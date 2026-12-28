@@ -376,7 +376,7 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
         // The shared dialogs keep their normal TV sizing, independently of the playback layout.
         when (dialog) {
             HudDialog.SPEED -> SpeedDialog(speed, { player.setSpeed(it); dialog = HudDialog.NONE }, { dialog = HudDialog.NONE })
-            HudDialog.SLEEP_TIMER -> SleepTimerDialog(sleepTimer, null) { dialog = HudDialog.NONE }
+            HudDialog.SLEEP_TIMER -> SleepTimerDialog(sleepTimer, null, onDismiss = { dialog = HudDialog.NONE })
             HudDialog.AUDIO -> TrackDialog(
                 stringResource(R.string.player_audio_track), player.audioTracks(),
                 onSelect = { player.selectAudio(it.mpvId); dialog = HudDialog.NONE }, onOff = null,

@@ -1,21 +1,14 @@
 package tv.own.owntv.player
 
 import tv.own.owntv.features.shell.LocalShowChannelNumbers
-import tv.own.owntv.ui.theme.hudShade
-import tv.own.owntv.ui.theme.hudInk
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -30,10 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.input.key.Key
@@ -42,11 +33,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -62,13 +49,15 @@ import tv.own.owntv.ui.components.LocalRemoteShortcuts
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.components.displayText // PlayerFailureReason.displayText, for the error overlay
-import tv.own.owntv.ui.theme.gradientWash
+import tv.own.owntv.ui.stage.StageButton
+import tv.own.owntv.ui.stage.StageFrame
+import tv.own.owntv.ui.theme.mpx
 
 /**
- * The full-screen player HUD. This file owns the HUD's STATE — visibility, direct tune, the dialog the
- * user has open, the zap/engine flashes — and composes the pieces that draw it. Those pieces live in
- * sibling files: [PlayerHudChrome] (top bar, OSD cards, transport, bottom bar), [PlayerHudControls]
- * (buttons, seek bars, shared formatters) and [PlayerHudDialogs] (every dialog the HUD opens).
+ * The full-screen player. This file owns its state (what is visible, the number being typed, the open panel,
+ * the short messages) and the remote's keys, and puts together the pieces that draw it: the sheet with the
+ * title, the timeline and the buttons (PlayerHudSheet, PlayerHudButtons), the cards over the picture
+ * (PlayerHudChrome) and the panels (PlayerHudDialogs).
  */
 
 @Composable
@@ -85,8 +74,8 @@ private const val DIRECT_TUNE_FEEDBACK_MS = 1_500L
 private const val DIRECT_TUNE_PLAYBACK_WAIT_MS = 8_000L
 private const val MAX_DIRECT_TUNE_DIGITS = 5
 private const val PLAYER_SHORTCUT_LONG_PRESS_MS = 600L
-/** Where the skip button sits: above the controls' dock, so the two never touch. */
-private val SKIP_PILL_BOTTOM = 150.dp
+/** Where the cards at the bottom stand: above the sheet, also while it is hidden, so they never jump. */
+private val ABOVE_SHEET = HUD_SHEET_HEIGHT + 32.mpx
 
 /** Re-poll for late-arriving audio/subtitle tracks while the track menu is open and still empty.
  *  20 × 300 ms = 6 s, comfortably past the slowest observed HDR/DTS track report, then it stops. */
@@ -98,7 +87,7 @@ private const val TRACK_POLL_TRIES = 20
  *  Counted from the stall, which itself only starts once the buffer (~10s) has run dry. */
 private const val RECONNECT_NOTICE_AFTER_MS = 10_000L
 
-internal enum class HudDialog { NONE, AUDIO, SUBS, SPEED, ZOOM, QUALITY, VOLUME, JUMP_BACK, SLEEP_TIMER, SOURCES }
+internal enum class HudDialog { NONE, AUDIO, SUBS, SPEED, ZOOM, QUALITY, VOLUME, JUMP_BACK, SLEEP_TIMER, SOURCES, MORE }
 
 /**
  * "Sources": the other versions of the live channel playing ([tv.own.owntv.core.live.ChannelVersions]).
@@ -206,20 +195,19 @@ fun PlayerHud(
     // Movie/episode only: the subtitle files in the chosen folder, same gating.
     onFindSubtitleInFolder: (() -> Unit)? = null,
     // Favorite toggle for the CURRENT item (live channel / movie / series). Null hides the button
-    // (no item context). [favorite] = current state — fills the star teal when true.
+    // (no item context). [favorite] = current state, which fills the heart.
     favorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
-    // Live guide card (Before / Now playing / Next for the playing channel) — supplied by the shell
-    // (the EPG data lives in LiveViewModel, not the player). Rendered on the right edge whenever the
-    // controls are visible, like the top-bar channel card; informational only, never focusable.
-    liveEpgCard: (@Composable () -> Unit)? = null,
+    // Not drawn any more: the sheet has the programme as its title and reads the guide itself. Kept until the
+    // shell stops passing it.
+    @Suppress("UNUSED_PARAMETER") liveEpgCard: (@Composable () -> Unit)? = null,
     // Now/next lines for the channel-change banner (the playing channel's guide). Null = name only.
     zapGuide: (@Composable () -> Unit)? = null,
     // The channel a CH+/- step moved to. The banner names it at once; the engine's metadata still
     // names the previous channel until the new stream opens, next to [zapGuide]'s new programme.
     zapChannel: DirectTuneChannelInfo? = null,
     // The archive's own wall-clock instant while catch-up/rewind is playing; null means the picture is
-    // the present, and only the real clock shows. Drives the second, framed clock at top centre.
+    // the present, and only the real clock shows. Drives the second time in the sheet's title line.
     // Lambda for the same reason as [timeshiftOffsetSec]: this instant advances every second too.
     watchingWallMs: (() -> Long?)? = null,
     // When the programme on air ends, read as the sleep timer opens. Null = no "End of programme".
@@ -253,17 +241,15 @@ fun PlayerHud(
     val providerBackOff by player.providerBackOff.collectAsStateWithLifecycle()
     val stalledSinceMs by player.stalledSinceMs.collectAsStateWithLifecycle()
     val nav by player.nav.collectAsStateWithLifecycle()
-    val volume by player.volume.collectAsStateWithLifecycle()
     val videoRes by player.videoRes.collectAsStateWithLifecycle()
     val streamChips by player.streamChips.collectAsStateWithLifecycle()
     val engineChip by player.engineChip.collectAsStateWithLifecycle()
-    val audioCount by player.audioCount.collectAsStateWithLifecycle()
     val audioDelayMs by player.audioDelayMs.collectAsStateWithLifecycle()
     val tunneled by player.audioDelayTunneled.collectAsStateWithLifecycle()
     val audioDelayRemembered by player.audioDelayRemembered.collectAsStateWithLifecycle()
-    val subCount by player.subCount.collectAsStateWithLifecycle()
     val zoomMode by player.zoomMode.collectAsStateWithLifecycle()
     val speed by player.speed.collectAsStateWithLifecycle()
+    val reportSavedMessage = stringResource(R.string.player_report_saved)
     val isLive = player.isLiveContent
     val switchedToExo = stringResource(R.string.player_switch_exo)
     val switchedToMpv = stringResource(R.string.player_switch_mpv)
@@ -276,12 +262,17 @@ fun PlayerHud(
     val stopsAtItemEnd by player.stopsAtItemEnd.collectAsStateWithLifecycle()
 
     var dialog by remember { mutableStateOf(HudDialog.NONE) }
-    val playFocus = remember { FocusRequester() }
+    // A panel opened from More goes back to More: Back is one level up.
+    var openedFromMore by remember { mutableStateOf(false) }
+    var lastInMore by remember { mutableStateOf<HudAction?>(null) }
+    val closeDialog: () -> Unit = { dialog = HudDialog.NONE }
+    val leaveDialog: () -> Unit = { dialog = if (openedFromMore) HudDialog.MORE else HudDialog.NONE }
+    val openMore: () -> Unit = { lastInMore = null; dialog = HudDialog.MORE }
+    val hudFocus = remember { HudFocus() }
     val retryFocus = remember { FocusRequester() }
     val catchFocus = remember { FocusRequester() }
     val nextFocus = remember { FocusRequester() }
-    // The timeline, and whether the next reveal of the controls lands on it rather than Play.
-    val seekFocus = remember { FocusRequester() }
+    // Whether the next reveal of the controls lands on the timeline rather than Pause.
     var focusSeekOnShow by remember { mutableStateOf(false) }
 
     // Skip intro & credits: core decides what the button does and when the episode moves on.
@@ -472,6 +463,8 @@ fun PlayerHud(
     val hudScope = androidx.compose.runtime.rememberCoroutineScope()
 
     LaunchedEffect(forceShow) { if (forceShow) controlsVisible = true }
+    // The More panel belongs to the sheet, which an error replaces.
+    LaunchedEffect(error) { if (error != null && dialog == HudDialog.MORE) dialog = HudDialog.NONE }
     LaunchedEffect(controlsVisible, player) { if (controlsVisible) player.refreshStreamChips() }
     DisposableEffect(showInfo, player) {
         if (showInfo) player.refreshStreamChips()
@@ -492,27 +485,30 @@ fun PlayerHud(
         // The next-episode countdown card owns focus while it's up so Play now / Cancel are reachable.
         if (showNextCard) { runCatching { nextFocus.requestFocus() }; return@LaunchedEffect }
         if (controlsVisible) {
-            val toSeek = focusSeekOnShow
-            focusSeekOnShow = false
-            when {
-                error != null -> runCatching { retryFocus.requestFocus() }
-                // Falls back to Play when no timeline is drawn after all (no duration yet, say).
-                toSeek -> runCatching { seekFocus.requestFocus() }.onFailure { runCatching { playFocus.requestFocus() } }
-                else -> runCatching { playFocus.requestFocus() }
+            if (error != null) {
+                runCatching { retryFocus.requestFocus() }
+            } else {
+                // The sheet opens on Pause. After a panel it returns to the button that opened the panel.
+                if (focusSeekOnShow) hudFocus.spot = HudSpot.Timeline
+                focusSeekOnShow = false
+                hudFocus.restore()
             }
         // With the controls hidden the skip button takes focus, so OK skips; the controls keep theirs.
         } else if (skipPillTakesFocus) {
+            hudFocus.spot = HudSpot.Button(HudAction.PLAY_PAUSE)
             runCatching { skipFocus.requestFocus() }.onFailure { runCatching { catchFocus.requestFocus() } }
-        } else runCatching { catchFocus.requestFocus() }
+        } else {
+            hudFocus.spot = HudSpot.Button(HudAction.PLAY_PAUSE)
+            runCatching { catchFocus.requestFocus() }
+        }
     }
 
-    // The player sits over opaque video (never a glass surface — see Glass.kt), so its HUD buttons
-    // stay flat regardless of glass mode: opt out of the DIALOGS default explicitly.
     val remoteShortcuts = LocalRemoteShortcuts.current
     var shortcutKeyCode by remember { mutableIntStateOf(android.view.KeyEvent.KEYCODE_UNKNOWN) }
     var shortcutPressedAt by remember { mutableLongStateOf(0L) }
     val okPress = remember { PlayerOkPressTracker() }
     val dispatchPlayerShortcut: (RemoteShortcutAction) -> Unit = { action ->
+        openedFromMore = false
         when (action) {
             RemoteShortcutAction.OPEN_SUBTITLE_CONTROLS -> { controlsVisible = true; dialog = HudDialog.SUBS }
             RemoteShortcutAction.OPEN_AUDIO_CONTROLS -> { controlsVisible = true; dialog = HudDialog.AUDIO }
@@ -695,22 +691,22 @@ fun PlayerHud(
         }
 
         // Stream technical info — drawn over everything (and kept up even when the controls auto-hide), so
-        // you can read live bitrate/buffer while watching. Toggled from the bottom bar's info button.
+        // you can read live bitrate/buffer while watching. Turned on and off in the More panel.
         if (showInfo) {
-            // Sits clear of the taller unified top strip (logo + guide) rather than under a title row.
-            StreamInfoOverlay(player, modifier = Modifier.align(Alignment.TopEnd).padding(top = 112.dp, end = 20.dp))
+            // Under the recording badge, which has the corner.
+            StreamInfoOverlay(player, modifier = Modifier.align(Alignment.TopEnd).padding(top = 110.mpx, end = StageFrame.End))
         }
 
         // Top-left OSD stack: the channel card (briefly on a zap, or the freshly tuned channel) plus the
         // direct-tune card, which pushes down under it. Drawn outside the controls-visible block so both
-        // zapping and digit entry stay visible with the HUD hidden. With the controls up the unified top
-        // strip already names the channel, so only a direct tune — whose card names the channel the stream
+        // zapping and digit entry stay visible with the HUD hidden. With the controls up the sheet
+        // already names the channel, so only a direct tune — whose card names the channel the stream
         // is still switching to — draws here.
         val tuned = (tuneOsd as? TuneOsd.Tuned)?.info
         Column(
             modifier = Modifier.align(Alignment.TopStart)
-                .padding(start = 28.dp, top = if (controlsVisible) 92.dp else 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(start = StageFrame.End, top = StageFrame.HeadTop),
+            verticalArrangement = Arrangement.spacedBy(20.mpx),
         ) {
             if (isLive && (tuned != null || (showFlash && !controlsVisible))) {
                 // A fresh tune drives the card from the lookup result, not player metadata: the Stalker and
@@ -739,94 +735,97 @@ fun PlayerHud(
         // stop button one stray D-pad press from the middle of a programme is not a kindness.
         RecordingBadge(modifier = Modifier.align(Alignment.TopEnd))
 
-        if (controlsVisible) {
-            // Scrims: a FLAT semi-transparent panel behind the controls, feathered to transparent only at
-            // the inner edge. A pure gradient faded out exactly where the chips and the Now/Next text sit,
-            // so those washed out on bright scenes; a hard-edged band would instead draw a visible seam
-            // across the picture. The colour stops give the panel first, then the feather.
-            Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(210.dp)
-                .gradientWash(
-                    vertical = true,
-                    0.0f to hudShade(0.72f),
-                    0.5f to hudShade(0.68f),
-                    1.0f to Color.Transparent,
-                ))
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(260.dp)
-                .gradientWash(
-                    vertical = true,
-                    0.0f to Color.Transparent,
-                    0.45f to hudShade(0.68f),
-                    1.0f to hudShade(0.78f),
-                ))
-
-            // The active engine (MPV/EXO) leads the mini chips so users can always tell which player is on.
-            // One unified strip: back · logo · chips-over-channel-name · Now/Next guide. The channel name
-            // used to be drawn twice (here and in a floating card below), with the guide stranded on the
-            // right edge — that space belongs to the history list now.
-            TopBar(
-                player, isLive, listOfNotNull(engineChip) + streamChips.ifEmpty { listOfNotNull(videoRes) }, duration, onBack,
-                modifier = Modifier.align(Alignment.TopStart),
-                below = matchLine,
-                trailing = if (error == null) liveEpgCard else null,
-                // Hidden behind an error overlay along with the rest of the chrome: a clock ticking
-                // over a failure message just draws the eye to the wrong thing.
-                centre = if (error == null) {
-                    { PlayerClock(watchingMs = watchingWallMs?.invoke()) }
-                } else null,
+        // A channel, live or replaying its archive: the sheet names it beside the programme.
+        val isChannel = isLive || zapChannel != null
+        val failure = error
+        if (controlsVisible && failure != null) {
+            PlaybackErrorSheet(
+                player = player, isChannel = isChannel, error = failure, info = errorInfo, currentError = { player.error.value },
+                retryFocus = retryFocus, onRetry = onRetry, onClose = onBack,
             )
-
-            // Hide the transport (play/seek/prev/next) and bottom bar while an error is up — the error
-            // overlay owns the screen with its own Retry, so the play/rewind/forward must not show behind it.
-            if (error == null) {
-                CenterControls(player, nav, isLive, onRewindLive, onForwardLive, timeshiftOffset, playFocus, modifier = Modifier.align(Alignment.Center))
-
-                val reportDuration = duration.takeIf { it > 0 }?.let { formatTime(it) }
-                val reportSavedMessage = stringResource(R.string.player_report_saved)
-
-                BottomBar(
-                    seekFocus = seekFocus,
-                    seekUpFocus = if (showSkipPill) skipFocus else null,
-                    player = player, isLive = isLive, position = { position.value }, duration = duration,
-                    volume = volume, audioCount = audioCount, subCount = subCount, zoomMode = zoomMode,
-                    speedLabel = formatSpeed(speed),
-                    onScrubLive = onScrubLive, timeshiftOffset = timeshiftOffset, goLive = goLive,
-                    liveProgrammes = liveProgrammes,
-                    liveGaps = liveGaps,
-                    onOpenJumpBack = if (onJumpBack != null || onOpenArchive != null) { { hudScope.launch { if (onOpenArchive?.invoke() != true) dialog = HudDialog.JUMP_BACK } } } else null,
-                    jumpBackIsArchive = catchupOpensArchive,
-                    onPreviousChannel = onPreviousChannel,
-                    onOtherChannels = onOtherChannels, otherChannelsCount = otherChannelsCount,
-                    hasSources = sources != null,
-                    compatMode = compatMode, onToggleCompatMode = toggleCompat,
-                    vodOnExo = vodOnExo, onToggleVodEngine = toggleVod,
-                    onInfo = { showInfo = !showInfo }, infoOn = showInfo,
-                    onReport = {
-                        val meta = player.currentMeta.value
-                        // The readout is gathered on the player's own thread now, so the report is
-                        // written from a coroutine. The confirmation still flashes immediately — the user
-                        // pressed a button and must see it acknowledged.
-                        // Read at the press, not per tick.
-                        val reportPosition = tv.own.owntv.ui.components.formatTimestamp(reportResources, position.value)
+        } else if (controlsVisible) {
+            val calls = HudCalls(
+                open = { openedFromMore = false; dialog = it },
+                favourite = onToggleFavorite,
+                goLive = goLive?.let { live -> { if ((timeshiftOffset() ?: 0) > 1) live.leaveRewind() else live.jump() } },
+                // The guide knows when the programme on air began; without an answer the list of moments opens.
+                fromStart = if (onJumpBack != null && jumpBackProgrammeStart != null) {
+                    {
+                        openedFromMore = false
                         hudScope.launch {
-                            val snapshot = buildString {
-                                appendLine(player.streamInfo().joinToString("\n") { (k, v) -> "  $k: $v" })
-                                appendLine("  position: $reportPosition${reportDuration?.let { " / $it" }.orEmpty()}")
-                            }
-                            PlaybackErrorLog.report(
-                                context = reportContext,
-                                engine = engineChip ?: "?",
-                                live = isLive,
-                                title = meta.title,
-                                snapshot = snapshot,
-                            )
+                            val start = jumpBackProgrammeStart()
+                            if (start != null) onJumpBack(start.offsetSec(System.currentTimeMillis())) else dialog = HudDialog.JUMP_BACK
                         }
-                        engineMsg = reportSavedMessage
-                        engineFlash++
+                    }
+                } else null,
+                channels = onOpenChannelList,
+                rewindLive = onRewindLive, forwardLive = onForwardLive,
+                catchUp = if (onJumpBack != null || onOpenArchive != null) {
+                    { openedFromMore = false; hudScope.launch { if (onOpenArchive?.invoke() != true) dialog = HudDialog.JUMP_BACK } }
+                } else null,
+                previousChannel = onPreviousChannel,
+                otherChannels = onOtherChannels,
+                hasSources = sources != null,
+                engine = toggleCompat ?: toggleVod,
+                pip = onPip, audioOnly = onAudioMode, multiview = onMultiview, record = onRecordThis,
+                info = { showInfo = !showInfo },
+                report = {
+                    // Read at the press. The readout itself is gathered on the player's own thread, so it is
+                    // written from a coroutine while the message answers the press at once.
+                    val meta = player.currentMeta.value
+                    val at = tv.own.owntv.ui.components.formatTimestamp(reportResources, position.value)
+                    val total = duration.takeIf { it > 0 }?.let { tv.own.owntv.ui.components.formatTimestamp(reportResources, it) }
+                    hudScope.launch {
+                        val snapshot = buildString {
+                            appendLine(player.streamInfo().joinToString("\n") { (k, v) -> "  $k: $v" })
+                            appendLine("  position: $at${total?.let { " / $it" }.orEmpty()}")
+                        }
+                        PlaybackErrorLog.report(context = reportContext, engine = engineChip ?: "?", live = isLive, title = meta.title, snapshot = snapshot)
+                    }
+                    engineMsg = reportSavedMessage
+                    engineFlash++
+                },
+            )
+            // Only whether it is rewound; the counting offset is read by the timeline.
+            val timeshifting by remember(timeshiftOffsetSec) { derivedStateOf { timeshiftOffsetSec?.invoke() != null } }
+            val buttons = hudButtons(
+                player, calls,
+                HudShown(
+                    favorite = favorite, isLive = isLive, timeshifting = timeshifting, catchUpIsArchive = catchupOpensArchive,
+                    otherChannelsCount = otherChannelsCount, onExo = if (onToggleCompatMode != null) compatMode != true else vodOnExo == true,
+                    recording = recordingThis, infoOn = showInfo,
+                ),
+            )
+            val layout = rememberHudLayout(buttons)
+            val guide = if (isChannel) rememberWatchedGuide() else null
+            HudSheet(
+                player = player, isChannel = isChannel, isLive = isLive,
+                chips = listOfNotNull(engineChip) + streamChips.ifEmpty { listOfNotNull(videoRes) },
+                guide = guide,
+                timeline = HudTimeline(
+                    positionMs = { position.value }, durationMs = duration, offsetSec = timeshiftOffset, goLive = goLive,
+                    onScrubLive = onScrubLive, programmes = liveProgrammes, gaps = liveGaps,
+                ),
+                watchingMs = { watchingWallMs?.invoke() },
+                buttons = buttons, layout = layout, focus = hudFocus,
+                ownsFocus = !inert && dialog == HudDialog.NONE && !showNextCard,
+                skipFocus = if (showSkipPill) skipFocus else null,
+                onMore = openMore, matchLine = matchLine,
+            )
+            if (dialog == HudDialog.MORE) {
+                val programme = programmeOnScreen(guide, liveProgrammes, System.currentTimeMillis(), 0).takeIf { !timeshifting }
+                HudMoreDialog(
+                    programme = programme,
+                    items = layout.split.more.mapNotNull { buttons[it] },
+                    first = lastInMore,
+                    onPick = { button ->
+                        lastInMore = button.action
+                        if (!button.staysOpen) dialog = HudDialog.NONE
+                        button.onClick()
+                        openedFromMore = true
                     },
-                    favorite = favorite, onToggleFavorite = onToggleFavorite,
-                    onOpenDialog = { dialog = it }, onPip = onPip, onAudioMode = onAudioMode,
-                    onMultiview = onMultiview, onRecordThis = onRecordThis, recordingThis = recordingThis, onBack = onBack,
-                    modifier = Modifier.align(Alignment.BottomStart),
+                    onHold = { button -> lastInMore = button.action; button.onHold?.invoke(); openedFromMore = true },
+                    onDismiss = closeDialog,
                 )
             }
         }
@@ -840,14 +839,14 @@ fun PlayerHud(
                 playFocus = nextFocus,
                 onPlayNow = { autoNextDismissed = true; player.next() },
                 onCancel = { autoNextDismissed = true; player.cancelAutoNext() },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 120.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = StageFrame.End, bottom = ABOVE_SHEET),
                 atCredits = upNext.coreAdvances,
             )
         }
         if (showNextNotice) {
             NextEpisodeNotice(
                 title = nextUpTitle ?: "",
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 120.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = StageFrame.End, bottom = ABOVE_SHEET),
             )
         }
         // The skip button sits where the next-episode card does, which never shows at the same time.
@@ -859,8 +858,7 @@ fun PlayerHud(
                     onSkip = { skip.skip() },
                     // With the controls hidden the button holds focus; any key but OK and Back still
                     // brings the controls up, as it would without the button.
-                    // Clear of the controls' dock, which reaches higher than the next-episode card's spot.
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = SKIP_PILL_BOTTOM)
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = StageFrame.End, bottom = ABOVE_SHEET)
                         .onKeyEvent { e ->
                             if (!controlsVisible && e.type == KeyEventType.KeyDown && e.key != Key.Back && !isPlayerOkKey(e.key)) {
                                 controlsVisible = true
@@ -871,38 +869,13 @@ fun PlayerHud(
             }
         }
 
-        // Engine-switch confirmation toast (bottom-center, semi-transparent) — shown briefly after the
-        // user flips the engine via the HUD's MPV/EXO toggle.
-        engineMsg?.let { msg ->
-            Box(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 104.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    msg,
-                    style = tv.own.owntv.ui.theme.stageText(25, 600),
-                    color = hudInk,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(hudShade(0.55f))
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-        }
+        // A short message: the engine switch, a part skipped by itself, a saved report.
+        engineMsg?.let { HudNote(it, Modifier.align(Alignment.BottomCenter).padding(bottom = if (controlsVisible) ABOVE_SHEET else StageFrame.HintBottom)) }
 
-        // Status overlay (always shown).
-        when {
-            error != null -> PlaybackErrorPanel(
-                error = error!!, info = errorInfo, currentError = { player.error.value },
-                retryFocus = retryFocus, onRetry = onRetry, onClose = onBack,
-                modifier = Modifier.align(Alignment.Center),
-            )
-            // A provider wait looks like loading, because that is what it is: the channel is queued behind
-            // the panel's own countdown and the engine re-asks by itself. The line under the spinner says
-            // why nothing is happening yet, so nobody reaches for Retry (or thinks the channel is dead).
-            buffering -> LoadingPanel(providerBackOff, stalledSinceMs, Modifier.align(Alignment.Center))
-        }
+        // A provider wait looks like loading, because that is what it is: the channel is queued behind
+        // the panel's own countdown and the engine re-asks by itself. The line under the spinner says
+        // why nothing is happening yet, so nobody reaches for Retry (or thinks the channel is dead).
+        if (error == null && buffering) LoadingPanel(providerBackOff, stalledSinceMs, Modifier.align(Alignment.Center))
     }
 
     when (dialog) {
@@ -925,8 +898,8 @@ fun PlayerHud(
             }
             TrackDialog(
                 stringResource(R.string.player_audio_track), audioTracks,
-                onSelect = { player.selectAudio(it.mpvId); dialog = HudDialog.NONE }, onOff = null,
-                onDismiss = { dialog = HudDialog.NONE },
+                onSelect = { player.selectAudio(it.mpvId); closeDialog() }, onOff = null,
+                onDismiss = leaveDialog,
                 // A/V-sync nudge wherever the engine can actually shift audio: mpv, VOD *and* live (a live
                 // stream can arrive with the provider's own drift baked in), on mpv and ExoPlayer alike.
                 audioDelayMs = audioDelayMs,
@@ -948,9 +921,9 @@ fun PlayerHud(
             val subDelay by player.subDelayMs.collectAsStateWithLifecycle()
             TrackDialog(
                 stringResource(R.string.player_subtitles), subTracks,
-                onSelect = { player.selectSubtitle(it.mpvId); dialog = HudDialog.NONE },
-                onOff = { player.disableSubtitles(); dialog = HudDialog.NONE },
-                onDismiss = { dialog = HudDialog.NONE },
+                onSelect = { player.selectSubtitle(it.mpvId); closeDialog() },
+                onOff = { player.disableSubtitles(); closeDialog() },
+                onDismiss = leaveDialog,
                 onSearchSubtitles = onSearchSubtitles?.let { open -> { dialog = HudDialog.NONE; open() } },
                 onSelectLocalSubtitle = onSelectLocalSubtitle?.let { open -> { dialog = HudDialog.NONE; open() } },
                 onFindSubtitleInFolder = onFindSubtitleInFolder?.let { open -> { dialog = HudDialog.NONE; open() } },
@@ -961,22 +934,23 @@ fun PlayerHud(
                 onResetSubDelay = player::resetSubtitleDelay,
             )
         }
-        HudDialog.SPEED -> SpeedDialog(current = speed, onSelect = { player.setSpeed(it); dialog = HudDialog.NONE }, onDismiss = { dialog = HudDialog.NONE })
-        HudDialog.ZOOM -> ZoomDialog(current = zoomMode, onSelect = { player.setZoomModeByUser(it); dialog = HudDialog.NONE }, onDismiss = { dialog = HudDialog.NONE })
+        HudDialog.SPEED -> SpeedDialog(current = speed, onSelect = { player.setSpeed(it); closeDialog() }, onDismiss = leaveDialog)
+        HudDialog.ZOOM -> ZoomDialog(current = zoomMode, onSelect = { player.setZoomModeByUser(it); closeDialog() }, onDismiss = leaveDialog)
         HudDialog.QUALITY -> {
             // Snapshot as it opens, like the track lists above: a live list would rebuild the rows.
             val heights = remember { player.videoQualities.value }
             val pick by player.videoQualityPick.collectAsStateWithLifecycle()
-            QualityDialog(heights, pick, onSelect = { player.selectVideoQuality(it); dialog = HudDialog.NONE }, onDismiss = { dialog = HudDialog.NONE })
+            QualityDialog(heights, pick, onSelect = { player.selectVideoQuality(it); closeDialog() }, onDismiss = leaveDialog)
         }
-        HudDialog.VOLUME -> VolumeDialog(player, onDismiss = { dialog = HudDialog.NONE })
+        HudDialog.VOLUME -> VolumeDialog(player, onDismiss = leaveDialog, onDone = closeDialog)
         HudDialog.SOURCES -> sources?.let { s ->
-            SourcesDialog(s, onDismiss = { dialog = HudDialog.NONE })
+            SourcesDialog(s, onDismiss = leaveDialog, onDone = closeDialog)
         } ?: run { dialog = HudDialog.NONE }
         HudDialog.SLEEP_TIMER -> SleepTimerDialog(
             timer = org.koin.compose.koinInject(),
             programmeEndMs = remember { sleepProgrammeEndMs?.invoke() },
-            onDismiss = { dialog = HudDialog.NONE },
+            onDismiss = leaveDialog,
+            onDone = closeDialog,
         )
         // "Go back to…". The options are read here, as the list opens, so the clock times shown are
         // relative to the moment the user asked rather than to when the HUD was first composed.
@@ -998,124 +972,80 @@ fun PlayerHud(
                     windowSec = windowSec,
                     programmeStart = start,
                     onPick = { dialog = HudDialog.NONE; onJumpBack?.invoke(it) },
-                    onDismiss = { dialog = HudDialog.NONE },
+                    onDismiss = leaveDialog,
                 )
             }
         }
-        HudDialog.NONE -> Unit
+        // Drawn beside the sheet, which holds its rows.
+        HudDialog.MORE, HudDialog.NONE -> Unit
     }
 }
 
-/** The error screen: what failed, the technical detail, and Retry. */
+/** Playing failed: what went wrong, the technical detail, and what to do about it. */
 @Composable
-private fun PlaybackErrorPanel(
+private fun BoxScope.PlaybackErrorSheet(
+    player: PlaybackEngine,
+    isChannel: Boolean,
     error: PlaybackFailure,
     info: ErrorInfo?,
     currentError: () -> PlaybackFailure?,
     retryFocus: FocusRequester,
     onRetry: () -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier,
 ) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(R.string.player_playback_error), style = tv.own.owntv.ui.theme.stageText(40, 600), color = Color.White)
-        Spacer(Modifier.height(8.dp))
-        Text(error.displayText(), style = tv.own.owntv.ui.theme.stageText(25, 400), color = Color.White.copy(alpha = 0.7f), textAlign = TextAlign.Center)
-        // Structured technical detail so a user can report the real cause without adb/logcat:
-        // plain reason → media spec (codec • resolution • decoder) → raw engine/codec line.
-        info?.let { info ->
-            info.reason?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(it.displayText(), style = tv.own.owntv.ui.theme.stageText(25, 400), color = Color.White.copy(alpha = 0.92f), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(0.8f))
-            }
-            info.spec?.let {
-                Spacer(Modifier.height(4.dp))
-                Text(it.displayText(), style = tv.own.owntv.ui.theme.stageText(22, 700), color = Color.White.copy(alpha = 0.55f), textAlign = TextAlign.Center)
-            }
-            info.raw?.takeIf { it.isNotBlank() }?.let {
-                Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.player_raw_error, it), style = tv.own.owntv.ui.theme.stageText(22, 400), color = Color.White.copy(alpha = 0.6f), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(0.8f))
-            }
-        }
-        // While a recording is what took the picture away, this screen has TWO buttons
-        // instead of a lone Retry, because Retry alone cannot work: the provider's only
-        // stream is busy and trying again just fails again.
-        //
-        // The default protects the recording — a live programme is gone forever, a rewatch
-        // is not — and the user can overrule it in one press. The parenthetical on the first
-        // button is the whole point: nobody should stop a recording without being told.
-        val recordingConflict = rememberRecordingConflict(error)
-        val onScreen = remember { mutableStateOf(true) }
-        DisposableEffect(Unit) { onDispose { onScreen.value = false } }
-        Spacer(Modifier.height(18.dp))
+    // While a recording is what took the picture away, Retry alone cannot work: the provider's only stream is
+    // busy, so trying again just fails again. The default protects the recording, because a live programme is
+    // gone forever and a rewatch is not. The first button says what it costs: nobody should stop a recording
+    // without being told.
+    val recordingConflict = rememberRecordingConflict(error)
+    val onScreen = remember { mutableStateOf(true) }
+    DisposableEffect(Unit) { onDispose { onScreen.value = false } }
+    HudErrorSheet(
+        player = player, isChannel = isChannel, title = stringResource(R.string.player_playback_error),
+        lines = listOfNotNull(
+            error.displayText(), info?.reason?.displayText(),
+            recordingConflict?.let { stringResource(R.string.player_recording_conflict) },
+        ).distinct(),
+        details = listOfNotNull(info?.spec?.displayText(), info?.raw?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.player_raw_error, it) }),
+    ) {
         if (recordingConflict != null) {
-            Text(
-                stringResource(R.string.player_recording_conflict),
-                style = tv.own.owntv.ui.theme.stageText(25, 400),
-                color = Color.White.copy(alpha = 0.92f),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(0.8f),
+            StageButton(
+                stringResource(R.string.player_keep_watching_stop_recording),
+                onClick = {
+                    val failed = error
+                    // Not when the player was closed, or shows something else, before the recording let go.
+                    recordingConflict.stopAndRetry { if (onScreen.value && currentError() == failed) onRetry() }
+                },
+                modifier = Modifier.focusRequester(retryFocus), icon = OwnTVIcon.PLAY, height = 72.mpx,
             )
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                tv.own.owntv.ui.stage.StageButton(
-                    stringResource(R.string.player_keep_watching_stop_recording),
-                    onClick = {
-                        val failed = error
-                        // Not when the player was closed, or shows something else, before the recording let go.
-                        recordingConflict.stopAndRetry { if (onScreen.value && currentError() == failed) onRetry() }
-                    },
-                    modifier = Modifier.focusRequester(retryFocus),
-                    icon = OwnTVIcon.PLAY,
-                    tinted = true,
-                )
-                tv.own.owntv.ui.stage.StageButton(
-                    stringResource(R.string.settings_close),
-                    onClick = onClose,
-                )
-            }
         } else {
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_retry), onClick = onRetry, modifier = Modifier.focusRequester(retryFocus), icon = OwnTVIcon.PLAY, tinted = true)
+            StageButton(stringResource(R.string.common_retry), onClick = onRetry, modifier = Modifier.focusRequester(retryFocus), icon = OwnTVIcon.REFRESH, height = 72.mpx)
         }
+        StageButton(stringResource(R.string.settings_close), onClick = onClose, icon = OwnTVIcon.CLOSE, height = 72.mpx)
     }
 }
 
 /** The loading ring, and why it is still there when the provider asked to wait or the connection is being made again. */
 @Composable
 private fun LoadingPanel(providerBackOff: ProviderBackOff?, stalledSinceMs: Long?, modifier: Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(26.mpx)) {
         OwnTVSpinner(sizeDp = 56)
-        val stalledSince = stalledSinceMs
-        if (providerBackOff == null && stalledSince != null) {
-            val showNotice by produceState(false, stalledSince) {
-                delay(RECONNECT_NOTICE_AFTER_MS - (android.os.SystemClock.elapsedRealtime() - stalledSince))
-                value = true
-            }
-            if (showNotice) {
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    stringResource(R.string.player_reconnecting),
-                    style = tv.own.owntv.ui.theme.stageText(25, 400),
-                    color = Color.White.copy(alpha = 0.85f),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(0.7f),
-                )
-            }
+        val reconnecting by produceState(false, stalledSinceMs) {
+            value = false
+            val since = stalledSinceMs ?: return@produceState
+            delay(RECONNECT_NOTICE_AFTER_MS - (android.os.SystemClock.elapsedRealtime() - since))
+            value = true
         }
-        providerBackOff?.let { wait ->
-            Spacer(Modifier.height(14.dp))
-            Text(
+        when {
+            providerBackOff != null -> HudNote(
                 stringResource(
                     R.string.player_provider_retry_after,
-                    wait.httpCode,
-                    wait.message ?: stringResource(R.string.player_provider_busy),
-                    wait.secondsLeft,
+                    providerBackOff.httpCode,
+                    providerBackOff.message ?: stringResource(R.string.player_provider_busy),
+                    providerBackOff.secondsLeft,
                 ),
-                style = tv.own.owntv.ui.theme.stageText(25, 400),
-                color = Color.White.copy(alpha = 0.85f),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(0.7f),
             )
+            reconnecting -> HudNote(stringResource(R.string.player_reconnecting))
         }
     }
 }
