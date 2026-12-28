@@ -37,9 +37,23 @@ class PageMotionTest {
     }
 
     @Test
-    fun `a very late frame moves a page no further than two normal ones`() {
-        assertEquals(steps(PageMotion.PAGE_MS, 34), steps(PageMotion.PAGE_MS, 400))
+    fun `a late frame moves a page no further than two normal ones`() {
+        assertEquals(steps(PageMotion.PAGE_MS, 34).take(4), steps(PageMotion.PAGE_MS, 100).take(4))
     }
+
+    @Test
+    fun `on a slow device a movement still ends soon`() {
+        // From the first frame that moves to the last one.
+        fun took(ms: Int, frameMs: Long) = (steps(ms, frameMs).size - 1) * frameMs
+        assertEquals(300L, took(PageMotion.PAGE_MS, 50))
+        assertEquals(400L, took(PageMotion.PAGE_MS, 100))
+        assertEquals(500L, took(PageMotion.COLUMN_MS, 100))
+        assertEquals(600L, took(PageMotion.PAGE_MS, 200))
+        assertEquals(1f, steps(PageMotion.PAGE_MS, 200).last(), 0f)
+    }
+
+    @Test
+    fun `the first frame of a movement already moves`() = assertTrue(steps(PageMotion.PAGE_MS, 100).first() > 0f)
 
     @Test
     fun `without animations it is there at once`() = assertEquals(listOf(1f), steps(0, 16))
@@ -129,6 +143,39 @@ class PageMotionTest {
         assertEquals(1f, column.open, 0f)
         column.moved(isThere = false)
         assertEquals(0f, column.open, 0f)
+    }
+
+    @Test
+    fun `a panel on its way out turns around where it is`() = runBlocking {
+        val column = column(isThere = true)
+        column.leave()
+        val frames = Frames(16)
+        val out = launch(frames) { column.move(isThere = false, inPicture = false) }
+        while (column.open >= PageMotion.START) yield()
+        out.cancel()
+        out.join()
+        val open = column.open
+        assertTrue(open > 0f && open < PageMotion.START)
+        column.enter(inPicture = false)
+        assertEquals(open, column.open, 0f)
+        column.moved(isThere = true)
+        assertEquals(1f, column.open, 0f)
+    }
+
+    @Test
+    fun `what is in the column fades once, and not with the page and the panel`() {
+        val section = PageArrival(null)
+        // The page of a show has its own arrival inside that of the section.
+        val page = PageArrival(section)
+        val column = column(isThere = false)
+        section.begin(direction = 1)
+        column.enter(inPicture = false)
+        fun visible() = page.wholeAlpha * columnFade(column.open, page.wholeAlpha)
+        assertEquals(PageMotion.START, visible(), 0.001f)
+        // The page is there already and the panel comes later, or is nearly away.
+        assertEquals(PageMotion.START, columnFade(open = 0.05f, page = 1f), 0f)
+        // Between two pages with a column only the page fades.
+        assertEquals(1f, columnFade(open = 1f, page = 0.5f), 0f)
     }
 
     @Test

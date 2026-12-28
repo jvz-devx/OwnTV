@@ -66,6 +66,12 @@ object PageMotion {
     /** Longer than this a frame does not count. A late one then makes the movement a little longer, and not a jump. */
     internal const val LONGEST_FRAME_NANOS = 34_000_000L
 
+    /** What the first frame of a movement counts for: the page has been drawn once by then. */
+    internal const val FIRST_FRAME_NANOS = 16_000_000L
+
+    /** A movement that takes this many times its duration on the clock is over in two more frames. */
+    internal const val LATEST = 1.5f
+
     /** Frames after a page host appears in which a page takes its place without moving: it is still being opened. */
     internal const val OPENING_FRAMES = 2
 }
@@ -79,11 +85,19 @@ internal fun pageMotionMs(ms: Int): Int = if (ValueAnimator.areAnimatorsEnabled(
 internal suspend fun glide(ms: Int, step: (Float) -> Unit) {
     val total = ms * 1_000_000f * (currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f)
     if (total <= 0f) return step(1f)
-    var last = withFrameNanos { it }
-    var done = 0L
+    var start = 0L
+    var last = 0L
+    var done = 0f
     while (done < total) {
         withFrameNanos { frame ->
-            done += (frame - last).coerceIn(0L, PageMotion.LONGEST_FRAME_NANOS)
+            done += when {
+                done == 0f -> {
+                    start = frame
+                    PageMotion.FIRST_FRAME_NANOS.toFloat()
+                }
+                frame - start > total * PageMotion.LATEST -> total / 2
+                else -> (frame - last).coerceIn(0L, PageMotion.LONGEST_FRAME_NANOS).toFloat()
+            }
             last = frame
             step(PageMotion.Ease.transform((done / total).coerceAtMost(1f)))
         }
@@ -104,6 +118,9 @@ class PageArrival internal constructor(private val parent: PageArrival?) {
 
     /** The same with that of the page around it, for something that does not go along. */
     internal val wholeShift: Float get() = shift + (parent?.wholeShift ?: 0f)
+
+    /** How visible this page is, together with the one around it. */
+    internal val wholeAlpha: Float get() = alpha * (parent?.wholeAlpha ?: 1f)
 
     /** False while this page or the one around it moves. A video surface waits for this: it cannot fade. */
     val isStill: Boolean get() = !isMoving && parent?.isStill != false
@@ -206,7 +223,8 @@ class PageColumn internal constructor(inPicture: Boolean) {
     internal fun enter(inPicture: Boolean) {
         columns++
         if (open == 0f) paint = paintFor(inPicture)
-        open = if (isOpening || ms == 0) 1f else open.coerceAtLeast(PageMotion.START)
+        // A panel still on its way out turns around where it is.
+        if (isOpening || ms == 0) open = 1f else if (open == 0f) open = PageMotion.START
     }
 
     internal fun leave() {
@@ -268,6 +286,12 @@ private fun ColumnPanel(inPicture: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalPageColumn provides column, content = content)
 }
 
+/**
+ * The fade of what is in the column, on top of that of the [page] it is on: together they are as visible as the panel
+ * is [open], but never less than a page in its first frame.
+ */
+internal fun columnFade(open: Float, page: Float): Float = (open.coerceAtLeast(PageMotion.START) / page).coerceAtMost(1f)
+
 /** What is in the column goes in and out with its panel [on], and does not take part in the movement of the page. */
 @Composable
 internal fun Modifier.movesWithPanel(on: PageColumn?, inPicture: Boolean): Modifier {
@@ -281,7 +305,7 @@ internal fun Modifier.movesWithPanel(on: PageColumn?, inPicture: Boolean): Modif
     return graphicsLayer {
         translationY = -(arrival?.wholeShift ?: 0f) * PageMotion.Shift.toPx()
         if (on != null) {
-            alpha = on.open
+            alpha = columnFade(on.open, arrival?.wholeAlpha ?: 1f)
             translationX = (1f - on.open) * PageMotion.ColumnSlide.toPx() * toStart
         }
         compositingStrategy = CompositingStrategy.ModulateAlpha
