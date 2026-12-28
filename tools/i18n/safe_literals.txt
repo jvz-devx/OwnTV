@@ -89,6 +89,7 @@
 3	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	,
 1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	·
+2	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	…
 1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	▶
 2	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	◀
 5	empty	app/src/main/java/tv/own/owntv/features/epg/EpgViewModel.kt	\0
@@ -1054,6 +1055,14 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/components/OwnTVAvatar.kt	\0
 1	empty	app/src/main/java/tv/own/owntv/ui/components/SetTmdbNameDialog.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/ui/components/SetTmdbNameDialog.kt	TMDB
+1	empty	app/src/main/java/tv/own/owntv/ui/components/ShownTitle.kt	\0
+1	technical	app/src/main/java/tv/own/owntv/ui/components/ShownTitle.kt	$code|
+1	technical	app/src/main/java/tv/own/owntv/ui/components/ShownTitle.kt	:
+1	technical	app/src/main/java/tv/own/owntv/ui/components/ShownTitle.kt	AM AT HE ID IN IS IT MA NO PA SO US
+1	technical	app/src/main/java/tv/own/owntv/ui/components/ShownTitle.kt	[ ]
+1	regex	app/src/main/java/tv/own/owntv/ui/components/ShownTitle.kt	^\\s*([A-Z]{2,3})(?:\\s*([|┃│¦:•★✪»])\\s*|\\s*[-–—]\\s+)
+1	regex	app/src/main/java/tv/own/owntv/ui/components/ShownTitle.kt	^\\s*([\\x{1F1E6}-\\x{1F1FF}]{2})\\s*(?:[|┃│¦:•-]\\s*)?
+1	regex	app/src/main/java/tv/own/owntv/ui/components/ShownTitle.kt	^\\s*[|┃│¦\\[({]\\s*([A-Z]{2,3})\\s*[|┃│¦\\])}]\\s*
 1	empty	app/src/main/java/tv/own/owntv/ui/components/StorageBrowser.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/ui/components/TimeWheel.kt	▲
 1	technical	app/src/main/java/tv/own/owntv/ui/components/TimeWheel.kt	▼
