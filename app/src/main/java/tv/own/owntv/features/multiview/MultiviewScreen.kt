@@ -1,7 +1,5 @@
 package tv.own.owntv.features.multiview
 
-import tv.own.owntv.ui.theme.hudShade
-import tv.own.owntv.ui.theme.hudInk
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +21,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +53,11 @@ import tv.own.owntv.player.describe
 import tv.own.owntv.player.LivePreviewEngine
 import tv.own.owntv.player.MultiviewGrid
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
+import tv.own.owntv.ui.theme.mpx
+import tv.own.owntv.ui.theme.stageAccent
+import tv.own.owntv.ui.theme.stageText
 
 /**
  * The Multiview grid: up to four live channels at once, grown from the one already playing.
@@ -67,7 +71,7 @@ import tv.own.owntv.ui.components.OwnTVIcon
  * | --- | --- |
  * | D-pad | move between tiles |
  * | OK on a filled tile | give it the sound |
- * | OK on an empty tile | open the channel list |
+ * | OK on an empty tile | pick a channel ([MultiviewChannelPicker]) |
  * | long OK, or MENU | the tile menu — fullscreen is the first thing in it |
  * | Back | leave, stopping every tile |
  *
@@ -79,17 +83,31 @@ import tv.own.owntv.ui.components.OwnTVIcon
 @Composable
 fun MultiviewScreen(
     state: MultiviewGrid,
-    onPickChannel: (tile: Int) -> Unit,
+    /** Unused: the grid has a picker of its own now. It goes when the shell stops passing it. */
+    @Suppress("UNUSED_PARAMETER") onPickChannel: (tile: Int) -> Unit = {},
     onFullscreen: (ChannelEntity) -> Unit,
     /** Back. Takes no channel: leaving the grid now stops playback rather than promoting a tile. */
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var menuFor by remember { mutableStateOf<Int?>(null) }
+    var pickFor by remember { mutableStateOf<Int?>(null) }
     val focusRequesters = remember(state.tiles.size) { List(state.tiles.size) { FocusRequester() } }
 
     LaunchedEffect(Unit) { runCatching { focusRequesters[state.focused].requestFocus() } }
-    BackHandler(enabled = menuFor == null) { onExit() }
+    BackHandler(enabled = menuFor == null && pickFor == null) { onExit() }
+    // The picker keeps the focus to itself while it is there, so the tile only gets it back once it is gone.
+    var pickedFor by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(pickFor) {
+        if (pickFor != null) {
+            pickedFor = pickFor
+        } else {
+            pickedFor?.let { tile ->
+                withFrameNanos { }
+                runCatching { focusRequesters[tile].requestFocus() }
+            }
+        }
+    }
 
     Box(modifier.fillMaxSize().background(Color.Black)) {
         // Two rows of two. With two tiles the second row is empty and never drawn, which is the
@@ -105,7 +123,7 @@ fun MultiviewScreen(
                             state = state,
                             index = index,
                             focusRequester = focusRequesters[index],
-                            onPickChannel = { onPickChannel(index) },
+                            onPickChannel = { pickFor = index },
                             onMenu = { menuFor = index },
                             modifier = Modifier.weight(1f).fillMaxSize(),
                         )
@@ -115,6 +133,13 @@ fun MultiviewScreen(
                     if (row.size == 1) Box(Modifier.weight(1f))
                 }
             }
+        }
+        pickFor?.let { tile ->
+            MultiviewChannelPicker(
+                current = state.tiles.getOrNull(tile)?.channel,
+                onPick = { channel -> pickFor = null; state.fill(tile, channel) },
+                onDismiss = { pickFor = null },
+            )
         }
     }
 
@@ -127,7 +152,7 @@ fun MultiviewScreen(
             } else {
                 null
             },
-            onChangeChannel = { menuFor = null; onPickChannel(tile) },
+            onChangeChannel = { menuFor = null; pickFor = tile },
             onFullscreen = { menuFor = null; state.tiles[tile].channel?.let(onFullscreen) },
             onSound = { menuFor = null; state.giveSoundTo(tile) },
             onSoundOnly = { menuFor = null; state.setSoundOnly(tile, tile !in state.soundOnly) },
@@ -156,12 +181,8 @@ private fun Tile(
     Box(
         modifier
             .clip(TileShape)
-            .background(tv.own.owntv.ui.theme.StageColors.Ink.copy(alpha = 0.04f))
-            .border(
-                width = if (focused) 3.dp else 1.dp,
-                color = if (focused) tv.own.owntv.ui.theme.stageAccent.accent else tv.own.owntv.ui.theme.StageColors.Ink.copy(alpha = 0.08f),
-                shape = TileShape,
-            )
+            .background(StageColors.Panel)
+            .border(if (focused) 8.mpx else 2.mpx, if (focused) stageAccent.focus else StageColors.Line, TileShape)
             .focusRequester(focusRequester)
             .onFocusChanged { if (it.isFocused) state.focus(index) }
             .focusable()
@@ -200,8 +221,8 @@ private fun Tile(
                 when {
                     index in state.soundOnly -> Text(
                         text = stringResource(R.string.multiview_sound_only_note),
-                        style = tv.own.owntv.ui.theme.stageText(25, 400),
-                        color = tv.own.owntv.ui.theme.StageColors.Muted,
+                        style = stageText(26, 500),
+                        color = StageColors.Muted,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.align(Alignment.Center).padding(24.dp),
                     )
@@ -210,8 +231,8 @@ private fun Tile(
                     // explanation — indistinguishable, to the user, from the app being broken.
                     engineState == LivePreviewEngine.State.ERROR -> Text(
                         text = tileFailureText(failure = failure),
-                        style = tv.own.owntv.ui.theme.stageText(25, 400),
-                        color = tv.own.owntv.ui.theme.StageColors.Muted,
+                        style = stageText(26, 500),
+                        color = StageColors.Muted,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.align(Alignment.Center).padding(24.dp),
                     )
@@ -231,8 +252,8 @@ private fun Tile(
             // The television, not the provider: it had already allowed this stream.
             tile.deviceLimit -> Text(
                 text = stringResource(R.string.multiview_decoder_exhausted),
-                style = tv.own.owntv.ui.theme.stageText(25, 400),
-                color = tv.own.owntv.ui.theme.StageColors.Muted,
+                style = stageText(26, 500),
+                color = StageColors.Muted,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.align(Alignment.Center).padding(24.dp),
             )
@@ -241,8 +262,8 @@ private fun Tile(
                 val text = refusal.displayText(LocalResources.current)
                 Text(
                     text = text,
-                    style = tv.own.owntv.ui.theme.stageText(25, 400),
-                    color = tv.own.owntv.ui.theme.StageColors.Muted,
+                    style = stageText(26, 500),
+                    color = StageColors.Muted,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
                 )
@@ -255,13 +276,14 @@ private fun Tile(
                 ) {
                     OwnTVIcon(
                         OwnTVIcon.ADD,
-                        tint = tv.own.owntv.ui.theme.StageColors.Muted,
-                        modifier = Modifier.size(28.dp),
+                        tint = StageColors.Muted,
+                        modifier = Modifier.size(56.mpx),
                     )
                     Text(
                         text = stringResource(R.string.multiview_add_channel),
-                        style = tv.own.owntv.ui.theme.stageText(25, 500),
-                        color = tv.own.owntv.ui.theme.StageColors.Muted,
+                        style = stageText(28, 600),
+                        color = StageColors.Text,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                     )
                 }
             }
@@ -296,34 +318,33 @@ private fun androidx.compose.foundation.layout.BoxScope.TileCaption(name: String
     Row(
         Modifier
             .align(Alignment.BottomStart)
-            .padding(10.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(hudShade(0.55f))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(18.mpx)
+            .background(StageColors.Panel, RoundedCornerShape(StageRadii.Plate))
+            .padding(horizontal = 16.mpx, vertical = 8.mpx),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.mpx),
     ) {
         if (audible) {
             OwnTVIcon(
                 OwnTVIcon.VOLUME_HIGH,
-                tint = tv.own.owntv.ui.theme.stageAccent.accent,
+                tint = stageAccent.accent,
                 modifier = Modifier
-                    .size(14.dp)
+                    .size(28.mpx)
                     .semantics { contentDescription = audioTileLabel },
             )
         }
         Text(
             text = name,
-            style = tv.own.owntv.ui.theme.stageText(25, 600),
-            color = hudInk,
+            style = stageText(26, 600),
+            color = StageColors.Text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-private val TileGap = 6.dp
-private val TileShape = RoundedCornerShape(10.dp)
+private val TileGap = 10.mpx
+private val TileShape = RoundedCornerShape(StageRadii.Poster)
 
 /** How long OK must be held for "open the tile menu" rather than "give it the sound". */
 private const val LongPressMs = 500L
