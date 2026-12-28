@@ -23,12 +23,14 @@ import tv.own.owntv.features.settings.PickerDialog
 import tv.own.owntv.features.settings.SettingValue
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.look.LookHue
+import tv.own.owntv.ui.look.LookMovement
 import tv.own.owntv.ui.look.LookPattern
 import tv.own.owntv.ui.look.LookPreferences
 import tv.own.owntv.ui.look.LookStrength
 import tv.own.owntv.ui.look.color
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.animationsOn
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
@@ -46,6 +48,13 @@ internal fun lookRows(ui: SettingsUi, prefs: LookPreferences = koinInject()): Li
     if (look.pattern == LookPattern.NONE) return listOf(pattern)
     return listOf(
         pattern,
+        RootRow(
+            "look_motion", OwnTVIcon.MOTION,
+            title = stringResource(R.string.settings_look_motion),
+            desc = stringResource(if (animationsOn) R.string.settings_look_motion_line else R.string.settings_look_motion_line_off),
+            chip = stringResource(look.movement.labelRes),
+            onClick = { prefs.set(look.copy(movement = LookMovement.entries.after(look.movement))) },
+        ),
         RootRow(
             "look_color", OwnTVIcon.PALETTE,
             title = stringResource(R.string.settings_look_color), desc = stringResource(R.string.settings_look_color_line),
@@ -67,12 +76,13 @@ internal fun lookRows(ui: SettingsUi, prefs: LookPreferences = koinInject()): Li
     )
 }
 
-/** How those rows draw their value: segments for the pattern and the strength, a dot and a name for a color. */
+/** How those rows draw their value: segments for the pattern, the motion and the strength, a dot and a name for a color. */
 @Composable
 internal fun lookExtras(prefs: LookPreferences = koinInject()): Map<String, RowExtra> {
     val look by prefs.choice.collectAsStateWithLifecycle()
     return mapOf(
         "look_pattern" to RowExtra(SettingValue.Segmented(LookPattern.entries.map { stringResource(it.labelRes) }, look.pattern.ordinal)),
+        "look_motion" to RowExtra(SettingValue.Segmented(LookMovement.entries.map { stringResource(it.labelRes) }, look.movement.ordinal)),
         "look_strength" to RowExtra(SettingValue.Segmented(LookStrength.entries.map { stringResource(it.labelRes) }, look.strength.ordinal)),
         "look_color" to RowExtra(SettingValue.Custom {
             HueValue(look.hue?.swatch() ?: stageAccent.accent, stringResource(look.hue?.labelRes ?: R.string.settings_look_accent))
@@ -125,6 +135,13 @@ private val LookPattern.labelRes: Int
         LookPattern.SILK -> R.string.settings_look_silk
         LookPattern.GLOW -> R.string.settings_look_glow
         LookPattern.RIBBED -> R.string.settings_look_ribbed
+    }
+
+@get:StringRes
+private val LookMovement.labelRes: Int
+    get() = when (this) {
+        LookMovement.MOVING -> R.string.settings_look_moving
+        LookMovement.STILL -> R.string.settings_look_still
     }
 
 @get:StringRes

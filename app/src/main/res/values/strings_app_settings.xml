@@ -11,7 +11,12 @@
     <!-- The picture behind the screens. -->
     <string name="settings_look_pattern">Background</string>
     <string name="settings_look_pattern_line">The picture behind the screens</string>
-    <string name="settings_look_pattern_help">Press OK for the next background. It stands still, and it is never drawn behind a video that fills the screen.</string>
+    <string name="settings_look_pattern_help">Press OK for the next background. You never see it behind a video that fills the screen.</string>
+    <string name="settings_look_motion">Motion</string>
+    <string name="settings_look_motion_line">Whether the background moves slowly</string>
+    <!-- Takes the place of "Whether the background moves slowly" while the Animations setting is off. -->
+    <string name="settings_look_motion_line_off">Stands still because Animations is off</string>
+    <string name="settings_look_motion_help">Press OK to switch between moving and still. A moving background pauses while you press keys. It always stands still when animations are off, in the app or on the TV, and when battery saver is on.</string>
     <string name="settings_look_color">Background color</string>
     <string name="settings_look_color_line">Follows the accent color until you pick one</string>
     <string name="settings_look_color_help">The main color of the background. How light it gets is limited, so text stays readable.</string>
@@ -27,6 +32,9 @@
     <string name="settings_look_silk">Silk</string>
     <string name="settings_look_glow">Glow</string>
     <string name="settings_look_ribbed">Ribbed glass</string>
+    <!-- The two choices for "Motion": the background moves, or it is a still picture. -->
+    <string name="settings_look_moving">Moving</string>
+    <string name="settings_look_still">Still</string>
     <string name="settings_look_calm">Calm</string>
     <string name="settings_look_normal">Normal</string>
     <string name="settings_look_strong">Strong</string>

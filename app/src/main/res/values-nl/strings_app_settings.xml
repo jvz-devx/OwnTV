@@ -7,7 +7,11 @@
     <!-- The picture behind the screens. -->
     <string name="settings_look_pattern">Achtergrond</string>
     <string name="settings_look_pattern_line">De afbeelding achter de schermen</string>
-    <string name="settings_look_pattern_help">Druk op OK voor de volgende achtergrond. Hij staat stil en je ziet hem nooit achter een video op volledig scherm.</string>
+    <string name="settings_look_pattern_help">Druk op OK voor de volgende achtergrond. Je ziet hem nooit achter een video op volledig scherm.</string>
+    <string name="settings_look_motion">Beweging</string>
+    <string name="settings_look_motion_line">Of de achtergrond langzaam beweegt</string>
+    <string name="settings_look_motion_line_off">Staat stil omdat Animaties uit staat</string>
+    <string name="settings_look_motion_help">Druk op OK om te wisselen tussen bewegend en stil. Een bewegende achtergrond pauzeert als je toetsen indrukt. Hij staat altijd stil als animaties uit staan, in de app of op de tv, en als batterijbesparing aan is.</string>
     <string name="settings_look_color">Kleur van de achtergrond</string>
     <string name="settings_look_color_line">Volgt de accentkleur tot je er een kiest</string>
     <string name="settings_look_color_help">De hoofdkleur van de achtergrond. Hij wordt nooit te licht of te donker, zodat tekst leesbaar blijft.</string>
@@ -23,6 +27,8 @@
     <string name="settings_look_silk">Zijde</string>
     <string name="settings_look_glow">Gloed</string>
     <string name="settings_look_ribbed">Ribbelglas</string>
+    <string name="settings_look_moving">Bewegend</string>
+    <string name="settings_look_still">Stil</string>
     <string name="settings_look_calm">Rustig</string>
     <string name="settings_look_normal">Normaal</string>
     <string name="settings_look_strong">Sterk</string>
