@@ -1,6 +1,7 @@
 package tv.own.owntv.features.epg
 
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -116,11 +117,16 @@ internal class GuideGridState {
 
     val channel: ChannelEntity? get() = channels.getOrNull(row)
 
-    /** The programme under the cursor, as far as its row is loaded. */
-    val programme: EpgProgrammeEntity?
-        get() = channel?.let { programmeAt(loaded[it.id], cursor) }
+    /**
+     * The programme under the cursor, as far as its row is loaded. Derived, because [loaded] is watched as a whole:
+     * every other row that finishes loading would redraw what shows this one.
+     */
+    val programme: EpgProgrammeEntity? by derivedStateOf { channel?.let { programmeAt(loaded[it.id], cursor) } }
 
     fun programmesOf(index: Int): List<EpgProgrammeEntity> = channels.getOrNull(index)?.let { loaded[it.id] }.orEmpty()
+
+    /** What the row of this channel showed last, or null when it was not on screen. */
+    fun programmesOfChannel(channelId: Long): List<EpgProgrammeEntity>? = loaded[channelId]
 
     /** Called by a row for what it shows. */
     fun loaded(channelId: Long, programmes: List<EpgProgrammeEntity>?) {
