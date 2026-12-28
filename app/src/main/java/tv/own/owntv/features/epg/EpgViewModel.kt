@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -276,8 +277,9 @@ class EpgViewModel(
 
     // This profile's customizations — shared by the Guide picker, guide rows, and manual EPG match.
     // It must be initialized before guideCategories (Kotlin property initializers run top-to-bottom).
+    // Read away from the main thread, here and below: the text of it holds every guide match, thousands after Auto-match.
     private val custom: StateFlow<SectionCustomizations> = settings.activeProfileId
-        .flatMapLatest { pid -> if (pid < 0) flowOf(SectionCustomizations()) else customize.observe(pid, MediaType.LIVE) }
+        .flatMapLatest { pid -> if (pid < 0) flowOf(SectionCustomizations()) else customize.observe(pid, MediaType.LIVE).flowOn(Dispatchers.Default) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, SectionCustomizations())
 
     /** Global guide shift in minutes; a per-channel override in [custom] wins over it. */
@@ -590,7 +592,7 @@ class EpgViewModel(
         // triggers the initial load.
         settings.activeProfileId
             .flatMapLatest { pid ->
-                if (pid < 0) flowOf(SectionCustomizations()) else customize.observeVisible(pid, MediaType.LIVE)
+                if (pid < 0) flowOf(SectionCustomizations()) else customize.observeVisible(pid, MediaType.LIVE).flowOn(Dispatchers.Default)
             }
             .distinctUntilChanged { before, after -> before.sealedCategories == after.sealedCategories }
             .drop(1)
@@ -1103,7 +1105,7 @@ class EpgViewModel(
         val windowEnd = nowAligned + settings.guideDaysToKeep.first() * DAY_MS
 
         // Respect customizations: hidden channels stay out of the guide, renames show.
-        val cust = customize.observeVisible(pid, MediaType.LIVE).first()
+        val cust = customize.observeVisible(pid, MediaType.LIVE).flowOn(Dispatchers.Default).first()
         val q = _query.value.trim()
         val showEmpty = settings.guideShowEmpty.first()
         val listed = if (showEmpty) channelDao.channelsForGuide(playlistIds, nameKeyOf(q), MAX_CHANNELS)
