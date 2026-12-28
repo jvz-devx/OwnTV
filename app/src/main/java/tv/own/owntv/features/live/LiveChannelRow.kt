@@ -91,8 +91,6 @@ internal fun LiveChannelRow(
     heartModifier: Modifier = Modifier,
     /** Null leaves the heart out. */
     onToggleFavorite: (() -> Unit)?,
-    /** The programme's title where the rest of it is not known. */
-    nowTitle: String? = null,
     playing: Boolean = false,
     trailing: String? = null,
 ) {
@@ -151,7 +149,7 @@ internal fun LiveChannelRow(
                         if (channel.catchup) OwnTVIcon(OwnTVIcon.REWIND, StageColors.Dim, Modifier.size(22.mpx))
                         mark?.let { StagePlaylistMark(it) }
                     }
-                    (now?.title ?: nowTitle)?.let {
+                    now?.title?.let {
                         Text(
                             it, style = stageText(24, 500).copy(lineHeight = 30.mpxSp), color = StageColors.Muted,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,

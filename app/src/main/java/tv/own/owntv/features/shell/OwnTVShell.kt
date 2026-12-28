@@ -461,7 +461,6 @@ fun OwnTVShell(
     // Only resolved while the overlay is actually open. Keyed on the channel set so a zap-list change re-resolves.
     // Shares the Live list's resolved titles, so opening the overlay over a list already on screen
     // asks for nothing, and only genuinely new channels cost a query.
-    val overlayNowPlaying by liveVm.nowPlaying.collectAsStateWithLifecycle()
     LaunchedEffect(showChannelList, zapChannels) {
         if (showChannelList && zapChannels.size > 1) liveVm.ensureNowPlaying(zapChannels)
     }
@@ -483,7 +482,6 @@ fun OwnTVShell(
     }
     val historyChannels = remember(historyEntries) { historyEntries.map { it.channel } }
     val historyWatchedAt = remember(historyEntries) { historyEntries.associate { it.channel.id to it.watchedAt } }
-    val historyNowPlaying = overlayNowPlaying // one shared map; the history rail adds to it below
     LaunchedEffect(historyChannels) { liveVm.ensureNowPlaying(historyChannels) }
     // The single most-recent resumable item, surfaced as a shared top-bar "Continue" chip.
     val continueTarget by homeVm.continueTarget.collectAsStateWithLifecycle()
@@ -2039,7 +2037,6 @@ fun OwnTVShell(
                                 liveVm.hideCategoryBrowser(); showChannelList = false; playCatchup(ch, p)
                             },
                             onDismiss = { liveVm.hideCategoryBrowser(); showChannelList = false },
-                            nowPlaying = overlayNowPlaying,
                             nowProgrammes = overlayProgrammes,
                             onMinute = liveVm::refreshNowPlaying,
                             favoriteIds = overlayFavoriteIds,
@@ -2058,7 +2055,6 @@ fun OwnTVShell(
                         tv.own.owntv.features.shell.components.ChannelListOverlay(
                             channels = zapChannels,
                             currentId = previewChannel?.id,
-                            nowPlaying = overlayNowPlaying,
                             nowProgrammes = overlayProgrammes,
                             onMinute = liveVm::refreshNowPlaying,
                             favoriteIds = overlayFavoriteIds,
@@ -2080,7 +2076,6 @@ fun OwnTVShell(
                     tv.own.owntv.features.shell.components.ChannelListOverlay(
                         channels = historyChannels,
                         currentId = previewChannel?.id,
-                        nowPlaying = historyNowPlaying,
                         nowProgrammes = overlayProgrammes,
                         onMinute = liveVm::refreshNowPlaying,
                         favoriteIds = overlayFavoriteIds,

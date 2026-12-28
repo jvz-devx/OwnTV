@@ -592,10 +592,10 @@ class LiveViewModel(
     /** Global guide shift (minutes); a per-channel override in [custom] wins over it. Changing it
      *  drops the now/next cache so the details pane reflects the new offset straight away. */
     // The first value is the stored one, not a change — and it can arrive synchronously during
-    // construction, before nowPlayingCache below exists (a monitor-enter NPE on cold start).
+    // construction, before nowPlaying below exists (a monitor-enter NPE on cold start).
     private val epgOffset: StateFlow<Int> = settings.epgOffsetMinutes
         .withIndex()
-        .onEach { if (it.index > 0) { epgReader.clearCache(); epgRefresh.value++; clearNowPlaying() } }
+        .onEach { if (it.index > 0) { epgReader.clearCache(); epgRefresh.value++; nowPlaying.clear() } }
         .map { it.value }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
@@ -2423,49 +2423,10 @@ class LiveViewModel(
     suspend fun nowPlayingFor(channels: List<ChannelEntity>): Map<Long, tv.own.owntv.core.parser.XtEpgEntry> =
         epgReader.nowProgrammesFor(channels, custom.value, epgOffset.value)
 
-    /**
-     * Current programme title per channel id, shared by the Live list and the in-player overlays.
-     *
-     * Bounded and least-recently-used: any screen may add to it, and none of them prunes on another's
-     * behalf. An earlier version had each caller drop everything outside its own list, which made the
-     * Live list and the channel-list overlay evict each other's work every time one opened.
-     */
-    private val nowPlayingCache = object : LinkedHashMap<Long, tv.own.owntv.core.parser.XtEpgEntry?>(256, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, tv.own.owntv.core.parser.XtEpgEntry?>?) = size > MAX_NOW_PLAYING
-    }
+    private val nowPlaying = NowPlaying(MAX_NOW_PLAYING)
 
-    private val _nowPlaying = MutableStateFlow<Map<Long, tv.own.owntv.core.parser.XtEpgEntry?>>(emptyMap())
-
-    /**
-     * Channel id → the programme airing now.
-     *
-     * Channels that were asked about and have no guide are held internally as null, so they are
-     * not asked again on every append; that sentinel is filtered out here, so such a row simply has
-     * no entry and draws no second line.
-     */
-    val nowPlaying: StateFlow<Map<Long, String>> = _nowPlaying
-        .map { found -> buildMap { found.forEach { (id, p) -> if (p != null) put(id, p.title) } } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
-
-    /** [nowPlaying] with the programme's start and stop, for the Stage rows' time left and progress. */
-    val nowProgrammes: StateFlow<Map<Long, tv.own.owntv.core.parser.XtEpgEntry>> = _nowPlaying
-        .map { found -> buildMap { found.forEach { (id, p) -> if (p != null) put(id, p) } } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
-
-    private fun publishNowPlaying(resolved: Map<Long, tv.own.owntv.core.parser.XtEpgEntry?>) {
-        synchronized(nowPlayingCache) {
-            nowPlayingCache.putAll(resolved)
-            _nowPlaying.value = HashMap(nowPlayingCache)
-        }
-    }
-
-    private fun cachedNowPlaying(): Map<Long, tv.own.owntv.core.parser.XtEpgEntry?> = synchronized(nowPlayingCache) { HashMap(nowPlayingCache) }
-
-    /** Forget every resolved title — the guide data or the offset moved underneath them. */
-    private fun clearNowPlaying() {
-        synchronized(nowPlayingCache) { nowPlayingCache.clear() }
-        _nowPlaying.value = emptyMap()
-    }
+    /** Channel id → the programme airing now, for the second line, the time left and the progress of a row. */
+    val nowProgrammes: StateFlow<Map<Long, tv.own.owntv.core.parser.XtEpgEntry>> get() = nowPlaying.programmes
 
     /**
      * Fill in "now playing" for [loaded], querying **only what is missing**.
@@ -2477,19 +2438,17 @@ class LiveViewModel(
      */
     fun ensureNowPlaying(loaded: List<ChannelEntity>) {
         if (loaded.isEmpty()) return
-        val known = cachedNowPlaying()
-        val nowMs = System.currentTimeMillis()
-        // A programme that has ended counts as missing: otherwise a list kept open (the in-player
-        // channel list) shows it for good. A channel with no guide stays remembered as null.
-        val missing = loaded.filter { ch -> ch.id !in known || known[ch.id]?.let { it.stopMs <= nowMs } == true }
-        if (missing.isEmpty()) return
-        viewModelScope.launch {
-            val found = runCatching { nowPlayingFor(missing) }.getOrDefault(emptyMap())
-            // Remember the ones with no guide too, as null — otherwise they are re-queried on
-            // every single append, which is most of the cost this removes.
-            publishNowPlaying(found + missing.filter { it.id !in found }.associate { it.id to null })
+        // Away from the main thread: this comes with each page while the list scrolls.
+        viewModelScope.launch(Dispatchers.Default) {
+            val missing = nowPlaying.missing(loaded, System.currentTimeMillis())
+            if (missing.isNotEmpty()) readNowPlaying(missing)
         }
     }
+
+    // The ones with no guide are remembered too — otherwise they are re-queried on every single append,
+    // which is most of the cost this removes.
+    private suspend fun readNowPlaying(channels: List<ChannelEntity>) =
+        nowPlaying.answered(channels, runCatching { nowPlayingFor(channels) }.getOrDefault(emptyMap()))
 
     /**
      * Re-read [loaded] because the programmes have turned over.
@@ -2504,10 +2463,7 @@ class LiveViewModel(
      */
     fun refreshNowPlaying(loaded: List<ChannelEntity>) {
         if (loaded.isEmpty()) return
-        viewModelScope.launch {
-            val found = runCatching { nowPlayingFor(loaded) }.getOrDefault(emptyMap())
-            publishNowPlaying(found + loaded.filter { it.id !in found }.associate { it.id to null })
-        }
+        viewModelScope.launch(Dispatchers.Default) { readNowPlaying(loaded) }
     }
 
     private suspend fun currentProfileId(): Long? {
