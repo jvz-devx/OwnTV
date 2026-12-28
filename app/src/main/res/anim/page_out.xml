@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- And away again. The app has closed the window by then: the page behind it has the focus and the keys. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="180"
+    android:interpolator="@interpolator/page_ease"
+    android:shareInterpolator="true">
+    <alpha
+        android:fromAlpha="1"
+        android:toAlpha="0" />
+    <translate
+        android:fromYDelta="0"
+        android:toYDelta="1.5%" />
+</set>

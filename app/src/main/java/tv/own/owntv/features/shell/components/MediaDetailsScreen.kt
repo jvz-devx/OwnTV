@@ -117,7 +117,7 @@ fun MediaDetailsScreen(details: MediaDetailsUi, onExit: () -> Unit, modifier: Mo
             else -> false
         }
     }
-    OwnTVPopup(onDismissRequest = onExit, stageLayout = true, stageScaled = false) {
+    OwnTVPopup(onDismissRequest = onExit, stageLayout = true, stageScaled = false, page = true) {
         LaunchedEffect(Unit) {
             // The window can take a few frames before it accepts the focus.
             repeat(20) {
