@@ -248,15 +248,16 @@ private const val MIN_VOICE_ROW = 232
 
 /**
  * What the remote's keys do here: an outlined key cap and a muted label. In a narrow column they wrap onto a
- * second line rather than being cut.
+ * second line rather than being cut. With [maxLines] the hints that do not fit any more are left out whole.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun StageKeyHints(hints: List<Pair<String, String>>, modifier: Modifier = Modifier, textSize: Int = 24) {
+fun StageKeyHints(hints: List<Pair<String, String>>, modifier: Modifier = Modifier, textSize: Int = 24, maxLines: Int = Int.MAX_VALUE) {
     androidx.compose.foundation.layout.FlowRow(
         modifier,
         horizontalArrangement = Arrangement.spacedBy(34.mpx),
         verticalArrangement = Arrangement.spacedBy(8.mpx),
+        maxLines = maxLines,
     ) {
         hints.forEach { (key, label) ->
             Row(verticalAlignment = Alignment.CenterVertically) {

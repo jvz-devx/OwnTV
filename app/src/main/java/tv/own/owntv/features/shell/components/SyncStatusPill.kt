@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -24,6 +25,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import tv.own.owntv.R
@@ -149,6 +151,10 @@ fun SyncStatusPill(modifier: Modifier = Modifier) {
         activeEpg.values.sortedBy { it.sourceId }.forEach { add(SyncLine.Epg(it)) }
         if (sportsRebuild is tv.own.owntv.core.sports.RebuildState.Running) add(SyncLine.Sports)
     }
+    // The key hints share this line and end where the pill starts.
+    val taken = tv.own.owntv.ui.stage.LocalHintLineTaken.current
+    DisposableEffect(taken) { onDispose { taken.intValue = 0 } }
+
     val shown = rows.take(MAX_ROWS)
     val hidden = rows.size - shown.size
 
@@ -156,6 +162,7 @@ fun SyncStatusPill(modifier: Modifier = Modifier) {
         modifier = modifier
             .padding(end = tv.own.owntv.ui.stage.StageFrame.End, bottom = 28.mpx)
             // The start of this line is for the key hints.
+            .onSizeChanged { taken.intValue = it.width }
             .widthIn(max = 760.mpx)
             .stageGlass(tv.own.owntv.ui.theme.StageRadii.Button, overContent = true)
             .padding(horizontal = 24.mpx, vertical = 12.mpx),

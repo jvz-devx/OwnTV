@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,13 +41,10 @@ import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
 import java.util.Date
 
-/** The Continue pill's content: the icon, the small action label ("Resume") and the title. */
-data class ContinuePill(val icon: OwnTVIcon, val iconFilled: Boolean, val action: String, val title: String, val onClick: () -> Unit)
-
 /**
  * The top-right cluster, on the header line of every screen: the clock, and before it the audio bar while
  * Audio mode runs and the playlist pill when there is more than one playlist. Home ([home]) also has the
- * Continue pill, the date and the weather; elsewhere they would only compete with the list.
+ * weather; elsewhere it would only compete with the list.
  *
  * [pillsFocusable] keeps the pills out of D-pad reach while focus is deep in a content list, so an
  * up-press at the top of a list never jumps here. [onPlaylistPillBounds] reports the playlist pill's
@@ -56,7 +52,6 @@ data class ContinuePill(val icon: OwnTVIcon, val iconFilled: Boolean, val action
  */
 @Composable
 fun StageStatusCluster(
-    continuePill: ContinuePill?,
     audioBar: (@Composable () -> Unit)?,
     playlistLabel: String,
     playlistInteractive: Boolean,
@@ -77,19 +72,7 @@ fun StageStatusCluster(
     ) {
         // Top, not centred: a taller audio bar (focused / open) must not push the playlist pill down.
         Row(Modifier.padding(top = 3.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.Top) {
-            when {
-                audioBar != null -> audioBar()
-                home && continuePill != null -> StagePill(
-                    text = continuePill.title,
-                    small = continuePill.action,
-                    icon = continuePill.icon,
-                    iconFilled = continuePill.iconFilled,
-                    onClick = continuePill.onClick,
-                    // Narrower than a pill's usual cap: "Last channel" and a long channel name, in a
-                    // long language, otherwise reach across the section's own header.
-                    modifier = Modifier.widthIn(max = 300.mpx).focusProperties { canFocus = pillsFocusable },
-                )
-            }
+            audioBar?.invoke()
             if (playlistInteractive) StagePill(
                 text = playlistLabel,
                 icon = OwnTVIcon.LAYERS,

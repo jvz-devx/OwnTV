@@ -14,11 +14,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.theme.StageColors
@@ -121,13 +125,23 @@ fun StageHeader(
     }
 }
 
-/** The one line of key hints at the bottom of the main part. */
+/**
+ * What the shell shows at the end of the hint line, in pixels wide: the progress of an import, a download or a
+ * recording. The hints stop before it. 0 while nothing runs.
+ */
+val LocalHintLineTaken = staticCompositionLocalOf { mutableIntStateOf(0) }
+
+/** The one line of key hints at the bottom of the main part. The first hint is the most useful one, the last goes first. */
 @Composable
 fun BoxScope.StageHintLine(hints: List<Pair<String, String>>, modifier: Modifier = Modifier) {
+    val taken = with(LocalDensity.current) { LocalHintLineTaken.current.intValue.toDp() }
     Box(
-        modifier.align(Alignment.BottomStart).padding(bottom = StageFrame.HintBottom).height(StageFrame.HintHeight),
+        modifier
+            .align(Alignment.BottomStart)
+            .padding(bottom = StageFrame.HintBottom, end = StageFrame.End + if (taken > 0.dp) taken + 34.mpx else 0.dp)
+            .height(StageFrame.HintHeight),
         contentAlignment = Alignment.CenterStart,
-    ) { StageKeyHints(hints) }
+    ) { StageKeyHints(hints, maxLines = 1) }
 }
 
 /**

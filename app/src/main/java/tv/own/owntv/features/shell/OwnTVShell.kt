@@ -103,6 +103,17 @@ internal val LocalShowChannelNumbers = androidx.compose.runtime.compositionLocal
 /** Which layer currently holds focus (drives Back navigation). */
 private enum class ShellLayer { SIDEBAR, CONTENT }
 
+/** The remote's shortcuts that act on the one player, or on the channel it shows. */
+private val PlayerShortcuts = setOf(
+    RemoteShortcutAction.PLAY_PAUSE,
+    RemoteShortcutAction.PREVIOUS_CHANNEL,
+    RemoteShortcutAction.RETURN_TO_LIVE,
+    RemoteShortcutAction.ENTER_MINI_PLAYER,
+    RemoteShortcutAction.ENTER_AUDIO_MODE,
+    RemoteShortcutAction.TOGGLE_FAVORITE,
+    RemoteShortcutAction.RECORD_OR_DOWNLOAD,
+)
+
 /** Player presentation: hidden, fullscreen, docked mini-player, or audio-only now-playing bar. */
 internal enum class PlayerMode { NONE, FULLSCREEN, MINI, AUDIO, AUDIO_HUD }
 
@@ -658,6 +669,8 @@ fun OwnTVShell(
         movieVm.saveProgressNow()
         seriesVm.saveEpisodeProgressNow()
         resumeVideo() // restore mpv `vid=auto` before stop so the next played item isn't left video-less
+        // Only a channel that filled the screen: a film or a song closed over the guide has no row there.
+        val liveWasFull = playerMode == PlayerMode.FULLSCREEN && zapSource == MainSection.LIVE_TV
         playerMode = PlayerMode.NONE
         showChannelList = false
         showHistoryList = false
@@ -667,8 +680,8 @@ fun OwnTVShell(
         subtitleController.clear() // leaving the player drops the OpenSubtitles item context
         if (selectedSection != MainSection.LIVE_TV) liveVm.clearLiveOnExo()
         // Closing back into a guide: it focuses the channel that was playing (zapped-to included).
-        epgVm.focusPlayingOnLoad = selectedSection == MainSection.EPG ||
-            (selectedSection == MainSection.LIVE_TV && liveInGuide())
+        epgVm.focusPlayingOnLoad = liveWasFull && (selectedSection == MainSection.EPG ||
+            (selectedSection == MainSection.LIVE_TV && liveInGuide()))
         restoreFocus = true
         if (selectedSection != MainSection.FILES) focusRail()
         Unit
@@ -827,7 +840,15 @@ fun OwnTVShell(
         }
         Unit
     }
+    // The Multiview grid draws over every page and stopped the player it grew out of, so there is nothing to dock.
+    val leaveMultiview = {
+        if (multiview != null) {
+            closeMultiview()
+            exitPlayer()
+        }
+    }
     val openShortcutSection: (MainSection) -> Unit = { section ->
+        leaveMultiview()
         if (playerMode == PlayerMode.FULLSCREEN) dockPlayer()
         if (section == MainSection.SEARCH) {
             searchVm.setQuery("")
@@ -912,7 +933,10 @@ fun OwnTVShell(
             else -> Unit
         }
     }
-    val dispatchRemoteShortcut: (RemoteShortcutAction) -> Unit = { action ->
+    val dispatchRemoteShortcut: (RemoteShortcutAction) -> Unit = dispatch@{ action ->
+        // These act on the one player, which is stopped while the grid is up. They would start it behind the tiles,
+        // or act on the first tile whichever one has the focus.
+        if (multiview != null && action in PlayerShortcuts) return@dispatch
         when (action) {
             RemoteShortcutAction.OPEN_HOME -> openShortcutSection(MainSection.HOME)
             RemoteShortcutAction.OPEN_LIVE_TV -> openShortcutSection(MainSection.LIVE_TV)
@@ -923,14 +947,19 @@ fun OwnTVShell(
             RemoteShortcutAction.OPEN_SEARCH -> openShortcutSection(MainSection.SEARCH)
             RemoteShortcutAction.OPEN_SETTINGS -> openShortcutSection(MainSection.SETTINGS)
             RemoteShortcutAction.OPEN_PROFILE_SWITCHER -> {
+                leaveMultiview()
                 if (playerMode == PlayerMode.FULLSCREEN) dockPlayer()
                 onSwitchProfile()
             }
             RemoteShortcutAction.OPEN_PLAYLIST_SWITCHER -> {
+                leaveMultiview()
                 if (playerMode == PlayerMode.FULLSCREEN) dockPlayer()
                 if (playlists.size > 1) showPlaylistPicker = true
             }
-            RemoteShortcutAction.CONTINUE_LAST_WATCHED -> continueLastWatched()
+            RemoteShortcutAction.CONTINUE_LAST_WATCHED -> {
+                leaveMultiview()
+                continueLastWatched()
+            }
             RemoteShortcutAction.FOCUS_NOW_PLAYING -> enterNowPlaying()
             RemoteShortcutAction.EXPAND_NOW_PLAYING -> if (playerMode == PlayerMode.MINI || playerMode == PlayerMode.AUDIO) expandPlayer()
             RemoteShortcutAction.ENTER_MINI_PLAYER -> if (playerMode == PlayerMode.FULLSCREEN) dockPlayer()
@@ -971,10 +1000,7 @@ fun OwnTVShell(
         val pid = activeProfileId ?: return@LaunchedEffect
         if (pid < 0) return@LaunchedEffect
         // The grid covers whatever a link opens, and the player it grew out of has nothing left to show.
-        if (multiview != null) {
-            closeMultiview()
-            exitPlayer()
-        }
+        leaveMultiview()
         when (deepLink) {
             LauncherDeepLink.OpenLiveSection -> {
                 onSelectSection(MainSection.LIVE_TV)
@@ -1055,8 +1081,6 @@ fun OwnTVShell(
             // Reached from a Search result: Back returns to Search once, its query, tab and row kept.
             searchReturn == selectedSection && focusedLayer != ShellLayer.SIDEBAR -> returnToSearch()
             focusedLayer == ShellLayer.SIDEBAR -> showExit = true
-            // Both are opened from Library, so Back returns there.
-            selectedSection == MainSection.DOWNLOADS || selectedSection == MainSection.FILES -> { restoreFocus = true; onSelectSection(MainSection.MORE) }
             else -> focusRail()
         }
     }
@@ -1517,6 +1541,8 @@ fun OwnTVShell(
 
                         selectedSection == MainSection.MOVIES -> MoviesScreen(
                             onFullscreen = { openFullscreen() },
+                            // As in Live TV: a film opened from Search goes back there.
+                            backToGroups = searchReturn != MainSection.MOVIES,
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
                             restoreFocus = restoreFocus,
                             onRestored = { restoreFocus = false },
@@ -1563,23 +1589,6 @@ fun OwnTVShell(
             }
           }
             tv.own.owntv.features.shell.components.StageStatusCluster(
-                continuePill = continueTarget?.takeIf { selectedSection != MainSection.SPORTS }?.let { target ->
-                    val live = target.kind == tv.own.owntv.features.home.ContinueKind.LIVE
-                    tv.own.owntv.features.shell.components.ContinuePill(
-                        icon = if (live) OwnTVIcon.LIVE_TV else OwnTVIcon.PLAY,
-                        iconFilled = !live,
-                        action = stringResource(
-                            when (target.action) {
-                                tv.own.owntv.features.home.ContinueAction.RESUME -> R.string.content_action_resume
-                                tv.own.owntv.features.home.ContinueAction.PLAY -> R.string.content_action_play
-                                tv.own.owntv.features.home.ContinueAction.NEXT_UP -> R.string.content_action_next_episode
-                                tv.own.owntv.features.home.ContinueAction.LAST_CHANNEL -> R.string.content_action_last_channel
-                            },
-                        ),
-                        title = target.name,
-                        onClick = continueLastWatched,
-                    )
-                },
                 audioBar = audioBarContent,
                 playlistLabel = playlistLabel,
                 // The other pages have their own tools on that line.
