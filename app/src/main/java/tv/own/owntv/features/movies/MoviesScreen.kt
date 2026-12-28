@@ -50,6 +50,8 @@ fun MoviesScreen(
     onRestored: () -> Unit = {},
     /** Hands the shell the way in from the menu: the open group. */
     onEntryHook: (((() -> Boolean)?) -> Unit)? = null,
+    /** False when a search result opened Movies: Back returns to Search, not to the groups. */
+    backToGroups: Boolean = true,
 ) {
     val vm: MovieViewModel = koinViewModel()
     val settingsVm: SettingsViewModel = koinViewModel()
@@ -128,6 +130,7 @@ fun MoviesScreen(
         onRestored = onRestored,
         onEntryHook = onEntryHook,
         modifier = modifier,
+        backToGroups = backToGroups,
     )
 
     subtitlesOf?.let { movie ->

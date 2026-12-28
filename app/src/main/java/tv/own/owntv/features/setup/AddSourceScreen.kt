@@ -62,8 +62,6 @@ import tv.own.owntv.ui.components.BrowseMode
 import tv.own.owntv.ui.components.DayStepperDialog
 import tv.own.owntv.ui.components.StorageBrowser
 
-private enum class SourceKind { XTREAM, M3U, STALKER, JELLYFIN, WEBDAV, SMB }
-
 /** UI state of the Xtream "Test HLS support" probe. Local to this screen — the probe is one short
  *  request and saves nothing unless the source already exists. */
 private sealed interface HlsTestUi {
@@ -131,51 +129,39 @@ fun AddSourceScreen(
     onRenameJellyfin: ((String) -> Unit)? = null,
     // Adding only: WebDAV and SMB servers are offered beside the playlists; called once one is saved.
     onServerSaved: (() -> Unit)? = null,
+    /** The caller's own, to have the form as it was when this page comes back. */
+    form: SourceForm? = null,
 ) {
     val editing = initial != null
-    var kind by remember {
-        mutableStateOf(
-            when (initial?.type) {
-                SourceType.M3U -> SourceKind.M3U
-                SourceType.STALKER -> SourceKind.STALKER
-                SourceType.JELLYFIN -> SourceKind.JELLYFIN
-                else -> SourceKind.XTREAM
-            },
-        )
-    }
-    var name by remember(initial) { mutableStateOf(initial?.name ?: "") }
-    var server by remember(initial) { mutableStateOf(if (initial?.type in setOf(SourceType.XTREAM, SourceType.JELLYFIN)) initial?.url.orEmpty() else "") }
-    var username by remember(initial) { mutableStateOf(initial?.takeUnless { it.type == SourceType.JELLYFIN }?.username.orEmpty()) }
-    var password by remember(initial) { mutableStateOf(initial?.takeUnless { it.type == SourceType.JELLYFIN }?.password.orEmpty()) }
-    var m3uUrl by remember(initial) { mutableStateOf(if (initial != null && initial.type == SourceType.M3U) initial.url else "") }
-    var portalUrl by remember(initial) { mutableStateOf(if (initial != null && initial.type == SourceType.STALKER) initial.url else "") }
-    var mac by remember(initial) { mutableStateOf(initial?.mac ?: "") }
-    var stalkerSerialNumber by remember(initial) { mutableStateOf(initial?.stalkerSerialNumber ?: "") }
-    var stalkerDeviceId by remember(initial) { mutableStateOf(initial?.stalkerDeviceId ?: "") }
-    var stalkerDeviceId2 by remember(initial) { mutableStateOf(initial?.stalkerDeviceId2 ?: "") }
-    var stalkerSignature by remember(initial) { mutableStateOf(initial?.stalkerSignature ?: "") }
+    val held = form ?: remember(initial) { SourceForm(initial) }
+    // These two of a stored playlist are read apart from it, and can come in later.
+    remember(held, initialAutoRefresh) { if (form == null) held.autoRefresh = initialAutoRefresh }
+    remember(held, initialIsDefault) { if (form == null) held.isDefault = initialIsDefault }
+    var kind by held::kind
+    var name by held::name
+    var server by held::server
+    var username by held::username
+    var password by held::password
+    var m3uUrl by held::m3uUrl
+    var portalUrl by held::portalUrl
+    var mac by held::mac
+    var stalkerSerialNumber by held::stalkerSerialNumber
+    var stalkerDeviceId by held::stalkerDeviceId
+    var stalkerDeviceId2 by held::stalkerDeviceId2
+    var stalkerSignature by held::stalkerSignature
+    var epgUrl by held::epgUrl
+    var userAgent by held::userAgent
+    var referer by held::referer
+    var autoRefresh by held::autoRefresh
+    var isDefault by held::isDefault
+    var preferHls by held::preferHls
+    var catchupPreferHls by held::catchupPreferHls
+    var syncLive by held::syncLive
+    var syncMovies by held::syncMovies
+    var syncSeries by held::syncSeries
+    var serverAddress by held::serverAddress
+    var serverReadOnly by held::serverReadOnly
     var showUaPresetPicker by remember { mutableStateOf(false) }
-    var epgUrl by remember(initial) { mutableStateOf(initial?.epgUrl ?: "") }
-    var userAgent by remember(initial) { mutableStateOf(initial?.userAgent ?: "") }
-    var referer by remember(initial) { mutableStateOf(initial?.httpReferer ?: "") }
-    var autoRefresh by remember(initialAutoRefresh) { mutableStateOf(initialAutoRefresh) }
-    var isDefault by remember(initialIsDefault) { mutableStateOf(initialIsDefault) }
-    var preferHls by remember(initial) { mutableStateOf(initial?.preferHls == true) }
-    var catchupPreferHls by remember(initial) { mutableStateOf(initial?.catchupPreferHls == true) }
-    // Edit: On(=Now)/Off from persisted flags. Add: default all Now for Xtream; Stalker defaults
-    // Live Now + Movies/Series Later when the kind switches (see LaunchedEffect below).
-    var syncLive by remember(initial) {
-        mutableStateOf(if (initial?.syncLive == false) SyncScopeChoice.Off else SyncScopeChoice.Now)
-    }
-    var syncMovies by remember(initial) {
-        mutableStateOf(if (initial?.syncMovies == false) SyncScopeChoice.Off else SyncScopeChoice.Now)
-    }
-    var syncSeries by remember(initial) {
-        mutableStateOf(if (initial?.syncSeries == false) SyncScopeChoice.Off else SyncScopeChoice.Now)
-    }
-    var hasRemoteStalkerScopes by remember { mutableStateOf(false) }
-    var serverAddress by remember { mutableStateOf("") }
-    var serverReadOnly by remember { mutableStateOf(true) }
     var showFileBrowser by remember { mutableStateOf(false) }
     var showAutoRefreshPicker by remember { mutableStateOf(false) }
     var showManualDaysPicker by remember { mutableStateOf(false) }
@@ -406,7 +392,7 @@ fun AddSourceScreen(
                     kind = SourceKind.JELLYFIN
                 }
                 SourceType.M3U -> {
-                    hasRemoteStalkerScopes = false
+                    held.stalkerScopesSet = false
                     m3uUrl = payload.server
                     kind = SourceKind.M3U
                 }
@@ -422,7 +408,7 @@ fun AddSourceScreen(
                     syncLive = payload.syncLive
                     syncMovies = payload.syncMovies
                     syncSeries = payload.syncSeries
-                    hasRemoteStalkerScopes = true
+                    held.stalkerScopesSet = true
                     kind = SourceKind.STALKER
                 }
                 else -> {
@@ -432,7 +418,7 @@ fun AddSourceScreen(
                     syncLive = payload.syncLive
                     syncMovies = payload.syncMovies
                     syncSeries = payload.syncSeries
-                    hasRemoteStalkerScopes = false
+                    held.stalkerScopesSet = false
                     kind = SourceKind.XTREAM
                 }
             }
@@ -442,15 +428,7 @@ fun AddSourceScreen(
         }
     }
 
-    // Stalker add defaults: Live Now, Movies/Series Later (VOD has no bulk endpoint). Skip when
-    // editing, retrying a failed add, or applying explicit choices from a remote Stalker payload.
-    LaunchedEffect(kind, initial, hasRemoteStalkerScopes) {
-        if (initial != null || kind != SourceKind.STALKER || hasRemoteStalkerScopes) return@LaunchedEffect
-        if (syncLive == SyncScopeChoice.Now && syncMovies == SyncScopeChoice.Now && syncSeries == SyncScopeChoice.Now) {
-            syncMovies = SyncScopeChoice.Later
-            syncSeries = SyncScopeChoice.Later
-        }
-    }
+    LaunchedEffect(held, kind) { held.stalkerDefaults() }
 
     val showContentToggles = kind == SourceKind.XTREAM || kind == SourceKind.STALKER
     val hasAnySectionOn = syncLive != SyncScopeChoice.Off || syncMovies != SyncScopeChoice.Off || syncSeries != SyncScopeChoice.Off
@@ -570,7 +548,8 @@ fun AddSourceScreen(
         )
         if (kind == SourceKind.JELLYFIN && onStartJellyfin != null) {
             JellyfinSourceFields(
-                name, { name = it }, server, { server = it }, initial, onStartJellyfin, onRenameJellyfin, username, password,
+                name, { name = it }, server, { server = it }, initial, onStartJellyfin, onRenameJellyfin,
+                username, { username = it }, password, { password = it },
             )
             return@StageFullPage
         }

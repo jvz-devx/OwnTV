@@ -148,7 +148,10 @@ fun SearchScreen(
     var filterFocused by remember { mutableStateOf<SearchKind?>(null) }
     var onHeart by remember { mutableStateOf(false) }
 
-    BoxWithConstraints(modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onChildFocused() }) {
+    // In the menu Back is the menu's own.
+    var pageFocused by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(modifier.fillMaxSize().onFocusChanged { pageFocused = it.hasFocus; if (it.hasFocus) onChildFocused() }) {
         val fit = SearchFit.of(maxWidth / 1.mpx)
         val entries = remember(shown, singleKind, searching, fit.columns) {
             searchEntries(shown, grouped = !singleKind, capChannels = searching && !singleKind, columns = fit.columns)
@@ -190,7 +193,7 @@ fun SearchScreen(
         var landOnFirst by remember { mutableStateOf(false) }
 
         // Back clears an active search or list (returning to the first page) before leaving the screen.
-        BackHandler(enabled = returnToHomeOnBack || query.isNotBlank() || intent != null) {
+        BackHandler(enabled = pageFocused && (returnToHomeOnBack || query.isNotBlank() || intent != null)) {
             if (!returnToHomeOnBack) runCatching { fieldFocus.requestFocus() }
             landOnFirst = false
             vm.setQuery("")

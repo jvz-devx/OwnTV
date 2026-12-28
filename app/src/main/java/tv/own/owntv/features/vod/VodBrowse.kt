@@ -70,6 +70,7 @@ import tv.own.owntv.features.categorylock.CategoryLockPrompts
 import tv.own.owntv.features.categorylock.CategoryLockViewModel
 import tv.own.owntv.features.categorylock.rememberListPinFocus
 import tv.own.owntv.features.groups.GroupColumn
+import tv.own.owntv.features.groups.GroupColumnRow
 import tv.own.owntv.features.groups.GroupColumnState
 import tv.own.owntv.features.groups.groupColumnHints
 import tv.own.owntv.features.groups.groupColumnPaging
@@ -117,6 +118,8 @@ internal fun <T : Any> VodBrowse(
     onRestored: () -> Unit,
     onEntryHook: (((() -> Boolean)?) -> Unit)?,
     modifier: Modifier = Modifier,
+    /** Back goes to the groups. False when it has to go straight back to where this was opened from. */
+    backToGroups: Boolean = true,
 ) {
     val lockVm: CategoryLockViewModel = koinViewModel()
     val settingsVm: SettingsViewModel = koinViewModel()
@@ -161,6 +164,8 @@ internal fun <T : Any> VodBrowse(
     var searchTyping by remember { mutableStateOf(false) }
     var searchFocused by remember { mutableStateOf(false) }
     var toolsFocused by remember { mutableStateOf(false) }
+    // "Enter PIN", which stands where the titles would be.
+    var pinFocused by remember { mutableStateOf(false) }
     val searching = searchOpen || query.isNotBlank()
 
     val openItem = groups.firstOrNull { it.key == selectedKey }
@@ -225,7 +230,8 @@ internal fun <T : Any> VodBrowse(
         searchOpen = false
         scope.launch { withFrameNanos { }; runCatching { searchTool.requestFocus() } }
     }
-    BackHandler(enabled = focus.hasFocus || toolsFocused) { if (searchFocused) closeSearch() else column.focus() }
+    val besideGroups = focus.hasFocus || toolsFocused || pinFocused
+    BackHandler(enabled = besideGroups && (backToGroups || searchFocused)) { if (searchFocused) closeSearch() else column.focus() }
 
     DisposableEffect(onEntryHook) {
         onEntryHook?.invoke { column.focus() }
@@ -371,7 +377,8 @@ internal fun <T : Any> VodBrowse(
 
         val body = Modifier.padding(start = StageFrame.Main - StageFrame.RowInset, end = StageFrame.End - StageFrame.RowInset, top = 150.mpx, bottom = StageFrame.BodyBottom).fillMaxSize()
         if (titles.itemCount == 0) {
-            VodEmpty(kind, titles, selectedKey, query, sealed, pinFocus, { column.focus() }, body.padding(start = StageFrame.RowInset, top = 40.mpx)) {
+            DisposableEffect(Unit) { onDispose { pinFocused = false } }
+            VodEmpty(kind, titles, selectedKey, query, sealed, pinFocus, { column.focus() }, body.padding(start = StageFrame.RowInset, top = 40.mpx).onFocusChanged { pinFocused = it.hasFocus }) {
                 openItem?.let { listPin.askedFromList(); lockVm.open(kind.type, it.key) }
             }
         } else {
@@ -414,6 +421,10 @@ internal fun <T : Any> VodBrowse(
 
         VodHintLine(
             column,
+            // Nothing beside the open group to go to: enterGroup leaves the focus in the column then.
+            nothingIn = selectedKey.takeIf {
+                it == shownKey && !sealed && query.isBlank() && titles.itemCount == 0 && titles.loadState.refresh !is LoadState.Loading
+            },
             listOf(
                 stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open),
                 stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_key_options),
@@ -554,8 +565,13 @@ private fun <T : Any> VodSelectedLine(vm: VodBrowseModel<T>, kind: VodKind<T>, m
 
 /** The keys of whatever has the focus. Apart from the screen, because those of the column change with every row. */
 @Composable
-private fun BoxScope.VodHintLine(column: GroupColumnState, titleHints: List<Pair<String, String>>, modifier: Modifier) =
-    StageHintLine(if (column.hasFocus) groupColumnHints(column) else titleHints, modifier)
+private fun BoxScope.VodHintLine(column: GroupColumnState, nothingIn: LiveKey?, titleHints: List<Pair<String, String>>, modifier: Modifier) {
+    if (!column.hasFocus) return StageHintLine(titleHints, modifier)
+    val hints = groupColumnHints(column)
+    val onEmpty = nothingIn != null && (column.row as? GroupColumnRow.Group)?.group?.item?.key == nothingIn
+    val ok = stringResource(R.string.common_ok)
+    StageHintLine(if (onEmpty) hints.filterNot { it.first == ok } else hints, modifier)
+}
 
 /** What stands where the titles would be. Nothing while they are loading. */
 @Composable

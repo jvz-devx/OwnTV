@@ -34,6 +34,7 @@ import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.categorylock.PlayingFileCategory
 import tv.own.owntv.core.categorylock.anyLockSealed
+import tv.own.owntv.features.profiles.onProfileSwitch
 import tv.own.owntv.player.OwnTVPlayer
 
 /** Lists the active profile's downloads and plays completed ones from local storage. */
@@ -76,8 +77,10 @@ class DownloadsViewModel(
      * until the PIN opens that category. Downloads whose source item no longer exists (deleted
      * playlist / re-sync id churn) are kept — they can't be resolved to a hide key — except while the
      * profile has a lock that is not open: which category held them is unknown, so they stay out too.
+     *
+     * Null until the first list is in, so that the screen can tell an empty list from one that is still coming.
      */
-    val downloads: StateFlow<List<DownloadEntity>> = settings.activeProfileId
+    val listed: StateFlow<List<DownloadEntity>?> = settings.activeProfileId
         .flatMapLatest { pid ->
             if (pid < 0) {
                 flowOf(emptyList())
@@ -95,7 +98,9 @@ class DownloadsViewModel(
                 }
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val downloads = listed.map { it.orEmpty() }
 
     private suspend fun isHidden(
         d: DownloadEntity,
@@ -192,6 +197,19 @@ class DownloadsViewModel(
 
     private val _lastPlayedId = MutableStateFlow<Long?>(null)
     val lastPlayedId: StateFlow<Long?> = _lastPlayedId.asStateFlow()
+
+    private val _tab = MutableStateFlow(DownloadsTab.RECORDINGS)
+
+    /** The open tab. Kept here because the player takes the screen away. */
+    val tab: StateFlow<DownloadsTab> = _tab.asStateFlow()
+    fun openTab(tab: DownloadsTab) { _tab.value = tab }
+
+    init {
+        viewModelScope.onProfileSwitch(settings.activeProfileId) {
+            _tab.value = DownloadsTab.RECORDINGS
+            _lastPlayedId.value = null
+        }
+    }
 
     /** "External player" for downloadable content — the screen must NOT open the fullscreen in-app player
      *  when on (mounting it spins up an mpv instance even though play() branched to the external app).

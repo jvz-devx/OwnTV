@@ -218,6 +218,7 @@ private fun OnboardingSteps(firstRun: Boolean, onDone: (Long?) -> Unit, onCancel
                 onRemotePayloadConsumed = { vm.consumeRemotePayload() },
                 onBack = { step = Step.ADD_CONTENT },
                 showDefaultToggle = false, // first playlist in setup: nothing to be "default" over yet
+                form = vm.sourceForm,
             )
             Step.IMPORTING -> ImportProgressStep(
                 state = importState,
@@ -687,6 +688,10 @@ private fun ImportProgressStep(
         SourceImporter.ImportState.Running, SourceImporter.ImportState.Idle,
         is SourceImporter.ImportState.NeedPassword -> {
             val display = progress?.importProgressDisplay()
+            val background = rememberFirstFocus()
+            // Back on the remote asks first: the import can have been running for a long time.
+            var askStop by remember { mutableStateOf(false) }
+            val stop = stringResource(R.string.setup_stop_import)
             WizardFrame(
                 step = WizardStep.PLAYLIST,
                 title = name?.let { stringResource(R.string.setup_importing_title, it) } ?: stringResource(R.string.setup_importing_catalog),
@@ -694,13 +699,28 @@ private fun ImportProgressStep(
                 back = WizardAction(stringResource(R.string.common_cancel), onCancel),
                 // Enter the app right away; the import keeps running (VM is activity-scoped) and content
                 // appears as it lands — no need to sit through a big movies/series sync.
-                next = WizardAction(stringResource(R.string.setup_run_in_background), onBackground, rememberFirstFocus()),
+                next = WizardAction(stringResource(R.string.setup_run_in_background), onBackground, background),
+                onBack = { askStop = true },
+                backHint = stop,
             ) {
                 SetupRow(
                     icon = OwnTVIcon.DOWNLOADS,
                     title = display?.primaryText() ?: stringResource(R.string.setup_preparing_catalog),
                     line = display?.detailText(),
                     onClick = {},
+                )
+            }
+            if (askStop) {
+                tv.own.owntv.ui.stage.StageConfirm(
+                    title = stringResource(R.string.setup_stop_import_title),
+                    // Playlists of another profile stay linked, and there is no form behind them.
+                    body = if (name != null) stringResource(R.string.setup_stop_import_body) else null,
+                    confirm = stop,
+                    onConfirm = onCancel,
+                    cancel = stringResource(R.string.setup_keep_importing),
+                    onCancel = { askStop = false; runCatching { background.requestFocus() } },
+                    focusCancel = true,
+                    eyebrow = null,
                 )
             }
         }
@@ -724,6 +744,7 @@ private fun ImportProgressStep(
                 back = null,
                 next = WizardAction(stringResource(R.string.setup_continue), onContinue, rememberFirstFocus()),
                 onBack = onContinue,
+                backHint = stringResource(R.string.setup_continue),
             ) {
                 if (state.offerGuide) {
                     SetupRow(

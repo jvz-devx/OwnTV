@@ -72,6 +72,10 @@ class SetupViewModel(
 
     private var importJob: Job? = null
 
+    /** The form of the playlist being added. It outlives the import page, so that a failed import comes back to it. */
+    var sourceForm = SourceForm()
+        private set
+
     fun syncPendingEpg() {
         val src = pendingEpgSource ?: return
         viewModelScope.launch {
@@ -98,6 +102,7 @@ class SetupViewModel(
      */
     fun createProfile(name: String, avatarId: Int, isKids: Boolean, pin: String?, picture: File?, onCreated: (Long) -> Unit = {}) {
         viewModelScope.launch {
+            sourceForm = SourceForm()
             val id = importer.createProfile(name, avatarId, isKids, pin)
             if (picture != null) profileDao.getById(id)?.let { profiles.setCustomAvatar(it, picture) }
             onCreated(id)
@@ -213,7 +218,10 @@ class SetupViewModel(
     // A backup may restore several profiles or a PIN-locked active profile. Restoring data is not
     // authenticating a viewer, so let MainActivity require the selected profile's PIN rather than
     // treating the restore as a gate pass.
-    private fun onRestored(onDone: (Long?) -> Unit) = onDone(null)
+    private fun onRestored(onDone: (Long?) -> Unit) {
+        sourceForm = SourceForm()
+        onDone(null)
+    }
 
     fun reset() = importer.reset()
 
@@ -239,6 +247,8 @@ class SetupViewModel(
 
     /** Completes onboarding → makes the new profile active, routing the app into the shell. */
     fun finish(onDone: (Long?) -> Unit = {}) {
+        // This view model outlives setup, and there is a password in the form.
+        sourceForm = SourceForm()
         viewModelScope.launch { onDone(importer.finish()) }
     }
 }

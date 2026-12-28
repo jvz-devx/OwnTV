@@ -34,7 +34,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
@@ -108,7 +108,7 @@ import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageText
 
 /** Movies and Series hold downloads; Recordings is live TV saved by the recorder, a file of the user's all the same. */
-private enum class DownloadsTab(val labelRes: Int) {
+enum class DownloadsTab(val labelRes: Int) {
     RECORDINGS(R.string.recording_title),
     MOVIES(R.string.common_nav_movies),
     SERIES(R.string.common_nav_series),
@@ -133,22 +133,24 @@ fun DownloadsScreen(
 ) {
     val vm: DownloadsViewModel = koinViewModel()
     val recVm: RecordingsViewModel = koinViewModel()
-    val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val loadedDownloads by vm.listed.collectAsStateWithLifecycle()
+    val downloads = loadedDownloads.orEmpty()
     val details by vm.details.collectAsStateWithLifecycle()
     val active by vm.active.collectAsStateWithLifecycle()
-    val lastPlayedId by vm.lastPlayedId.collectAsStateWithLifecycle()
     // Never mount the in-app player (it spins up mpv) when playback is handed to an external app.
     val externalPlayerOn by vm.externalPlayerOn.collectAsStateWithLifecycle()
     val localStorage by vm.storage.collectAsStateWithLifecycle()
     val downloadRoot by vm.downloadRoot.collectAsStateWithLifecycle()
-    val recordings by recVm.rows.collectAsStateWithLifecycle()
-    val seriesRules by recVm.seriesRules.collectAsStateWithLifecycle()
+    val loadedRecordings by recVm.rows.collectAsStateWithLifecycle()
+    val loadedRules by recVm.seriesRules.collectAsStateWithLifecycle()
+    val recordings = loadedRecordings.orEmpty()
+    val seriesRules = loadedRules.orEmpty()
     val recExternal by recVm.externalPlayerOn.collectAsStateWithLifecycle()
     val recMissing by recVm.missingFiles.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var tab by rememberSaveable { mutableStateOf(DownloadsTab.RECORDINGS) }
+    val tab by vm.tab.collectAsStateWithLifecycle()
     // Which tab holds which kind is core's rule: an episode download is EPISODE, which files under Series.
     val movies = remember(downloads) { downloads.filter { MediaFolders.folderFor(it.mediaType) == MediaFolders.MOVIES } }
     val series = remember(downloads) { downloads.filter { MediaFolders.folderFor(it.mediaType) == MediaFolders.SERIES } }
@@ -166,6 +168,7 @@ fun DownloadsScreen(
     // The ids in the list, top to bottom, for focus: entry, restore after playing, the neighbour after a delete.
     val listIds: List<Long> = if (tab == DownloadsTab.RECORDINGS) recordingIdsInOrder(recordings, seriesRules)
         else downloading.map { it.id } + onTv.map { it.id } + onServer.map { it.id }
+    val loaded = if (tab == DownloadsTab.RECORDINGS) loadedRecordings != null && loadedRules != null else loadedDownloads != null
 
     val rowFocus = remember { HashMap<Long, FocusRequester>() }
     fun focusOf(id: Long) = rowFocus.getOrPut(id) { FocusRequester() }
@@ -180,24 +183,29 @@ fun DownloadsScreen(
         if (runCatching { focusOf(id).requestFocus() }.getOrDefault(false)) return
         runCatching { listState.scrollToItem(listIds.indexOf(id).coerceAtLeast(0)) }
         withFrameNanos { }
-        runCatching { focusOf(id).requestFocus() }
+        if (!runCatching { focusOf(id).requestFocus() }.getOrDefault(false)) runCatching { tabFocus.requestFocus() }
     }
 
-    // Going into the page lands on the first row, or on the tabs when this tab is empty.
-    val entry: () -> Boolean = {
-        val first = listIds.firstOrNull()
-        if (first != null) runCatching { focusOf(first).requestFocus() }.getOrDefault(false) || runCatching { tabFocus.requestFocus() }.getOrDefault(false)
-        else runCatching { tabFocus.requestFocus() }.getOrDefault(false)
+    // Going into the page lands on the row it was left on, else on the first one, or on the tabs when this tab is
+    // empty. A row that is scrolled off the page is brought back first.
+    var lastFocusedId by remember { mutableStateOf<Long?>(null) }
+    val entry by rememberUpdatedState {
+        val id = lastFocusedId?.takeIf { it in listIds } ?: listIds.firstOrNull()
+        when {
+            id == null -> runCatching { tabFocus.requestFocus() }.getOrDefault(false)
+            runCatching { focusOf(id).requestFocus() }.getOrDefault(false) -> true
+            else -> { scope.launch { focusRow(id) }; true }
+        }
     }
-    DisposableEffect(onEntryHook, listIds.firstOrNull()) {
-        onEntryHook?.invoke(entry)
+    DisposableEffect(onEntryHook) {
+        onEntryHook?.invoke { entry() }
         onDispose { onEntryHook?.invoke(null) }
     }
 
-    // Returning from the player: back on the download that was played.
-    LaunchedEffect(restoreFocus, listIds.size) {
-        if (!restoreFocus || listIds.isEmpty()) return@LaunchedEffect
-        val id = lastPlayedId ?: recVm.lastPlayedId.value
+    // Returning from the player: back on the recording or download that was played.
+    LaunchedEffect(restoreFocus, loaded) {
+        if (!restoreFocus || !loaded) return@LaunchedEffect
+        val id = (if (tab == DownloadsTab.RECORDINGS) recVm.lastPlayedId else vm.lastPlayedId).value
         withFrameNanos { }
         if (id != null && id in listIds) focusRow(id) else entry()
         onRestored()
@@ -221,7 +229,6 @@ fun DownloadsScreen(
 
     // A row that changes group (a download finishes, a recording ends) is laid out anew and drops focus, which
     // then falls to the tabs. Put it back on that row, only when focus left the list at that very moment.
-    var lastFocusedId by remember { mutableStateOf<Long?>(null) }
     var listFocused by remember { mutableStateOf(false) }
     var listFocusLostAt by remember { mutableLongStateOf(0L) }
     val focusedGroup = lastFocusedId?.let { id ->
@@ -271,14 +278,25 @@ fun DownloadsScreen(
         ).joinToString(stringResource(R.string.content_epg_bits_separator))
     }
 
+    // An empty list is gone before it can say that it lost the focus.
+    val onRow = listFocused && listIds.isNotEmpty()
     LibraryPageFrame(
         title = stringResource(R.string.content_downloads_title),
         count = storageText,
         contentStart = contentStart,
         modifier = modifier.onFocusChanged { if (it.hasFocus) onChildFocused() },
-        hints = listOf(
-            stringResource(R.string.common_ok) to stringResource(R.string.content_key_watch),
-            HorizontalDirection.END.arrow(LocalLayoutDirection.current) to stringResource(R.string.settings_key_actions),
+        hints = listOfNotNull(
+            stringResource(R.string.common_ok) to stringResource(
+                when {
+                    !onRow -> R.string.content_key_select
+                    panel.shown?.playable == true -> R.string.content_key_watch
+                    // OK steps to the first of them on a row that cannot be played.
+                    else -> R.string.settings_key_actions
+                },
+            ),
+            if (onRow && panel.shown?.actions?.isNotEmpty() == true) {
+                HorizontalDirection.END.arrow(LocalLayoutDirection.current) to stringResource(R.string.settings_key_actions)
+            } else null,
             libraryBackHint(contentStart),
         ),
         tools = {
@@ -286,7 +304,11 @@ fun DownloadsScreen(
             LibraryTabs(
                 tabs = tabs.map { (t, n) -> LibraryTab(stringResource(t.labelRes), n) },
                 selected = tab.ordinal,
-                onSelect = { tab = tabs[it].first; scope.launch { runCatching { listState.scrollToItem(0) } } },
+                onSelect = {
+                    // A download can have the number of a recording.
+                    if (tabs[it].first != tab) lastFocusedId = null
+                    vm.openTab(tabs[it].first); scope.launch { runCatching { listState.scrollToItem(0) } }
+                },
                 focus = tabFocus,
             )
             Spacer(Modifier.weight(1f))
@@ -582,6 +604,8 @@ internal data class StageAction(val text: String, val icon: OwnTVIcon, val onCli
 /** What the panel shows about one row. [focus] is the row's own, and tells the rows apart. */
 internal class DownloadPanelRow(
     val focus: FocusRequester, val title: String, val line: String, val path: String?, val actions: List<StageAction>,
+    /** OK plays it. */
+    val playable: Boolean,
 )
 
 /** The row the panel is about: the one that had focus last, and before that the first in the list. */
@@ -611,7 +635,7 @@ internal fun StageDownloadRow(
     status: @Composable () -> Unit,
 ) {
     val panel = LocalDownloadPanel.current
-    val row = DownloadPanelRow(focus, title, line, path, actions)
+    val row = DownloadPanelRow(focus, title, line, path, actions, playable = onClick != null)
     // The status of a row changes while it is shown, and with it what can be done.
     SideEffect { if (panel != null && (panel.shown == null || panel.shown?.focus === focus)) panel.shown = row }
     LibraryRow(

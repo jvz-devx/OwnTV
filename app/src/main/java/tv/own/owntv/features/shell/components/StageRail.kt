@@ -53,6 +53,7 @@ import tv.own.owntv.ui.components.rememberAppliedIcon
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.stageSelectedBar
+import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -256,7 +257,11 @@ internal fun RailAvatar(initial: String, size: Int = 46, textSize: Int = 22, ava
         tv.own.owntv.ui.components.OwnTVAvatar(avatarId = avatarId, imagePath = imagePath, modifier = Modifier.size(size.mpx).clip(CircleShape))
         return
     }
-    Box(Modifier.size(size.mpx).background(StageColors.LineStrong, CircleShape), contentAlignment = Alignment.Center) {
-        Text(initial, style = stageText(textSize, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // On the focus fill the letter turns dark, so the disc under it turns as well, as in a ProfilePicture.
+    val palette = LocalStagePalette.current
+    val disc = if (palette.focused) palette.focusInk else StageColors.LineStrong
+    val ink = if (palette.focused) palette.focusFill else StageColors.Text
+    Box(Modifier.size(size.mpx).background(disc, CircleShape), contentAlignment = Alignment.Center) {
+        Text(initial, style = stageText(textSize, 700), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

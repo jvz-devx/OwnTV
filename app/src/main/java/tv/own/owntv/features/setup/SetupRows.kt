@@ -109,7 +109,7 @@ internal fun SetupRow(
             Column(Modifier.weight(1f)) {
                 Text(title, style = stageText(30, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!line.isNullOrBlank()) {
-                    Text(line, style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(line, style = stageText(22, 500), color = StageColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             value?.invoke()

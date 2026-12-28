@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.R
+import tv.own.owntv.core.categorylock.PinDoor
 import tv.own.owntv.core.database.entity.ProfileEntity
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.stage.StageFocus
@@ -51,7 +52,6 @@ fun ProfileGate(onEnter: (Long) -> Unit, onAddProfile: () -> Unit, modifier: Mod
     val profiles by vm.profiles.collectAsStateWithLifecycle()
 
     var pinFor by remember { mutableStateOf<ProfileEntity?>(null) }
-    var pinError by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
 
     LaunchedEffect(profiles.isNotEmpty()) {
@@ -60,7 +60,6 @@ fun ProfileGate(onEnter: (Long) -> Unit, onAddProfile: () -> Unit, modifier: Mod
 
     fun choose(p: ProfileEntity) {
         if (p.pinHash != null) {
-            pinError = false
             pinFor = p
         } else {
             vm.switchTo(p) { onEnter(p.id) }
@@ -101,14 +100,13 @@ fun ProfileGate(onEnter: (Long) -> Unit, onAddProfile: () -> Unit, modifier: Mod
     }
 
     pinFor?.let { p ->
-        PinDialog(
-            title = if (pinError) stringResource(R.string.profiles_wrong_pin) else stringResource(R.string.profiles_enter_pin, p.name),
-            onSubmit = { pin ->
-                if (vm.verifyPin(p, pin)) {
-                    vm.switchTo(p) { onEnter(p.id) }
-                } else pinError = true
-            },
+        PinPrompt(
+            door = PinDoor.PROFILE,
+            check = { vm.verifyPin(p, it) },
+            onUnlock = { vm.switchTo(p) { onEnter(p.id) } },
             onDismiss = { pinFor = null },
+            title = stringResource(R.string.profiles_enter_pin, p.name),
+            compact = false,
         )
     }
 }

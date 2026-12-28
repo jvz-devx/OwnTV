@@ -37,7 +37,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -98,7 +97,7 @@ import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 
-private enum class MusicTab(val label: Int) {
+internal enum class MusicTab(val label: Int) {
     ARTISTS(R.string.jellyfin_music_artists),
     RECENT(R.string.jellyfin_music_recent),
     PLAYED(R.string.jellyfin_music_recently_played),
@@ -108,7 +107,7 @@ private enum class MusicTab(val label: Int) {
  * One step of the browser: a library view, a search, an artist or an album. Kept while deeper steps are
  * open, so Back shows it again at once, on the item that was focused, without asking the server again.
  */
-private class MusicLevel(val folder: JellyfinMusicFolder, val opener: JellyfinMusicItem? = null) {
+internal class MusicLevel(val folder: JellyfinMusicFolder, val opener: JellyfinMusicItem? = null) {
     var entries by mutableStateOf(emptyList<JellyfinMusicItem>())
     var page by mutableIntStateOf(0)
     var loadedPage by mutableIntStateOf(-1)
@@ -124,7 +123,13 @@ private const val ALBUM = "MusicAlbum"
 @Composable
 internal fun JellyfinMusicScreen(
     sources: List<SourceEntity>,
+    spot: MusicSpot,
     active: Boolean,
+    /** The user opened it just now. Off when it is only shown again, beside the Library's column for instance. */
+    focusOnOpen: Boolean,
+    /** Back from the player: the focus goes to what was played. */
+    restoreFocus: Boolean,
+    onRestored: () -> Unit,
     player: OwnTVPlayer,
     onClose: () -> Unit,
     onPlay: suspend (Long, List<JellyfinMusicItem>, JellyfinMusicItem, Long) -> Unit,
@@ -132,12 +137,15 @@ internal fun JellyfinMusicScreen(
     contentStart: Dp,
     modifier: Modifier = Modifier,
 ) {
-    var source by remember(sources.map { it.id }) { mutableStateOf(sources.singleOrNull()) }
-    var lastSource by remember { mutableStateOf<Long?>(null) }
-    val server = source
+    // What is picked here takes the place of what had the focus.
+    var picked by remember { mutableStateOf(false) }
+    val server = sources.firstOrNull { it.id == spot.server } ?: sources.singleOrNull()
     if (server != null) {
         key(server.id) {
-            MusicLibrary(server, active, player, { if (sources.size > 1) source = null else onClose() }, onPlay, onEntryHook, contentStart, modifier)
+            MusicLibrary(
+                server, spot.library(server.id), active, focusOnOpen || picked, restoreFocus, onRestored, player,
+                { if (sources.size > 1) { picked = true; spot.toServers() } else onClose() }, onPlay, onEntryHook, contentStart, modifier,
+            )
         }
         return
     }
@@ -147,10 +155,10 @@ internal fun JellyfinMusicScreen(
         onEntryHook { runCatching { pickFocus.requestFocus() }.getOrDefault(false) }
         onDispose { onEntryHook(null) }
     }
-    LaunchedEffect(active) {
-        if (!active) return@LaunchedEffect
+    LaunchedEffect(active, restoreFocus) {
+        if (!active || !(focusOnOpen || picked || restoreFocus)) return@LaunchedEffect
         withFrameNanos { }
-        runCatching { pick.requestFocus() }
+        if (runCatching { pick.requestFocus() }.getOrDefault(false) && restoreFocus) onRestored()
     }
     val pageFocus = remember { PageFocus() }
     BackHandler(enabled = active && pageFocus.here) { onClose() }
@@ -164,10 +172,10 @@ internal fun JellyfinMusicScreen(
         ),
     ) {
         Column(Modifier.width(760.mpx)) {
-            val focused = sources.indexOfFirst { it.id == lastSource }.coerceAtLeast(0)
+            val focused = sources.indexOfFirst { it.id == spot.lastServer }.coerceAtLeast(0)
             sources.forEachIndexed { index, option ->
                 StageGroupItem(
-                    option.name, OwnTVIcon.DNS, { lastSource = option.id; source = option },
+                    option.name, OwnTVIcon.DNS, { picked = true; spot.pick(option.id) },
                     modifier = if (index == focused) Modifier.focusRequester(pick) else Modifier,
                     value = option.url.toUri().host,
                 )
@@ -179,7 +187,11 @@ internal fun JellyfinMusicScreen(
 @Composable
 private fun MusicLibrary(
     server: SourceEntity,
+    spot: MusicLibrarySpot,
     active: Boolean,
+    focusOnOpen: Boolean,
+    restoreFocus: Boolean,
+    onRestored: () -> Unit,
     player: OwnTVPlayer,
     onBack: () -> Unit,
     onPlay: suspend (Long, List<JellyfinMusicItem>, JellyfinMusicItem, Long) -> Unit,
@@ -191,14 +203,16 @@ private fun MusicLibrary(
     progress: JellyfinProgress = koinInject(),
 ) {
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableStateOf(MusicTab.ARTISTS) }
-    val stack = remember { mutableStateListOf(MusicLevel(JellyfinMusicFolder.Artists)) }
-    var query by remember { mutableStateOf("") }
+    var tab by spot::tab
+    val stack = spot.stack
+    var query by spot::query
     val trimmed = query.trim()
-    val search = remember(trimmed) { trimmed.takeIf { it.isNotEmpty() }?.let { MusicLevel(JellyfinMusicFolder.Search(it)) } }
+    val search = remember(trimmed) { spot.searchFor(trimmed) }
     // A search shows in place of the library view; an artist or album opened from it sits on top.
     val level = if (stack.size == 1 && search != null) search else stack.last()
-    var focusWanted by remember { mutableStateOf(true) }
+    var focusWanted by remember { mutableStateOf(focusOnOpen) }
+    LaunchedEffect(restoreFocus) { if (restoreFocus) focusWanted = true }
+    val restoring by rememberUpdatedState(restoreFocus)
     var retry by remember { mutableIntStateOf(0) }
     var resume by remember { mutableStateOf<Triple<String, Long, suspend (Long) -> Unit>?>(null) }
     var playFailed by remember { mutableStateOf(false) }
@@ -367,12 +381,15 @@ private fun MusicLibrary(
                     if (grid) gridState.scrollToItem(focusIndex) else listState.scrollToItem(listIndex(shown, focusIndex))
                 }
                 withFrameNanos { }
-                if (runCatching { target.requestFocus() }.getOrDefault(false)) focusWanted = false
+                if (runCatching { target.requestFocus() }.getOrDefault(false)) {
+                    focusWanted = false
+                    if (restoring) onRestored()
+                }
             }
             val cards = Modifier.musicCards(itemFocus)
             when {
                 shown.entries.isEmpty() && shown.failed -> MusicState(OwnTVIcon.WARNING, stringResource(R.string.files_music_unreachable)) {
-                    StageButton(stringResource(R.string.common_retry), { shown.failed = false; retry++ },
+                    StageButton(stringResource(R.string.common_retry), { shown.failed = false; focusWanted = true; retry++ },
                         Modifier.focusRequester(retryFocus), height = 60.mpx, textSize = 24)
                 }
                 shown.entries.isEmpty() && !shown.loaded -> MusicLoading(grid)

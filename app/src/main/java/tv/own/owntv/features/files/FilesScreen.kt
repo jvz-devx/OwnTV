@@ -78,9 +78,6 @@ private data class SavedFolder(val path: String?)
 /** A finished folder load: the folder it is for (null = the starting points) and its listing. */
 private data class DeviceLoaded(val folder: File?, val result: Result<FolderContents>?)
 
-/** The chosen tab. Files is dropped while a file plays, so it lives as long as the app, not the screen. */
-private val filesTab = mutableStateOf(FilePlaceKind.DEVICE.name)
-
 /**
  * Item counts of folders already counted, for the whole app session. Keyed by the folder entry itself, whose
  * modified time changes when something is added to or removed from it, so a changed folder is counted again.
@@ -106,18 +103,28 @@ internal fun FilesScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val musicProfile by settings.activeProfileId.collectAsStateWithLifecycle(-1L)
+    val profile by settings.activeProfileId.collectAsStateWithLifecycle(null)
     val sources = koinInject<tv.own.owntv.core.database.dao.SourceDao>()
-    val musicSources by remember(musicProfile) { sources.observeForProfile(musicProfile) }.collectAsStateWithLifecycle(emptyList())
-    val jellyfinSources = musicSources.filter { it.type == tv.own.owntv.core.model.SourceType.JELLYFIN && !it.password.isNullOrBlank() }
-    var musicOpen by rememberSaveable { mutableStateOf(false) }
-    // Held above the early return, so it survives while the music browser is shown in place of the files.
+    val musicSources by remember(profile) { profile?.let(sources::observeForProfile) ?: flowOf(null) }.collectAsStateWithLifecycle(null)
+    val filePlaces by settings.activeFilePlaces.collectAsStateWithLifecycle(null)
+    // Held above the early returns, so they survive while the music browser is shown in place of the files.
     val musicFocus = remember { FocusRequester() }
     var musicClosed by remember { mutableStateOf(false) }
-    if (musicOpen && jellyfinSources.isNotEmpty()) {
+    var musicOpened by remember { mutableStateOf(false) }
+    // Which tabs and folders there are is known a moment later. Drawn before that, the screen would open on This
+    // device for want of the others, and take the focus there.
+    val spots = profile?.let(FilesSpots::of) ?: return
+    val jellyfinSources = (musicSources ?: return)
+        .filter { it.type == tv.own.owntv.core.model.SourceType.JELLYFIN && !it.password.isNullOrBlank() }
+    val places = filePlaces ?: return
+    if (spots.music.isOpen && jellyfinSources.isNotEmpty()) {
         JellyfinMusicScreen(
-            jellyfinSources, active, player,
-            onClose = { musicOpen = false; musicClosed = true },
+            jellyfinSources, spots.music, active,
+            focusOnOpen = musicOpened,
+            restoreFocus = restoreFocus,
+            onRestored = onRestored,
+            player = player,
+            onClose = { musicOpened = false; spots.music.close(); musicClosed = true },
             onPlay = onMusicPlay,
             onEntryHook = onEntryHook,
             contentStart = contentStart,
@@ -132,14 +139,12 @@ internal fun FilesScreen(
         musicClosed = false
     }
     // Tabs: This device always; Jellyfin with a signed-in Jellyfin playlist; WebDAV with a saved server.
-    val places by settings.activeFilePlaces.collectAsStateWithLifecycle(FilePlaces())
     val webdavServers by koinInject<tv.own.owntv.core.download.DownloadServerProfileStore>().profiles.collectAsStateWithLifecycle()
     val picker = koinInject<FilePlacePicker>()
     FilePlacesPanel(onAddJellyfin = onAddPlaylist, picker = picker)
     val tabs = listOfNotNull(FilePlaceKind.DEVICE, FilePlaceKind.JELLYFIN.takeIf { jellyfinSources.isNotEmpty() },
         FilePlaceKind.WEBDAV.takeIf { webdavServers.isNotEmpty() })
-    var tabName by filesTab
-    val tab = FilePlaceKind.valueOf(tabName).takeIf { it in tabs } ?: FilePlaceKind.DEVICE
+    val tab = spots.tab.takeIf { it in tabs } ?: FilePlaceKind.DEVICE
     val tabFocus = remember { FilePlaceKind.entries.associateWith { FocusRequester() } }
     var tabChosen by remember { mutableStateOf(false) }
     // The chosen tab's button belongs to the new layout; without this, focus falls back to the side menu.
@@ -151,10 +156,11 @@ internal fun FilesScreen(
         }
         tabChosen = false
     }
-    val header: @Composable () -> Unit = { FilesTabs(tabs, tab, { tabName = it.name; tabChosen = true }, tabFocus) }
+    val header: @Composable () -> Unit = { FilesTabs(tabs, tab, { spots.tab = it; tabChosen = true }, tabFocus) }
     if (tab != FilePlaceKind.DEVICE) {
         RemoteFilesPane(
             kind = tab,
+            spot = spots.remote(tab),
             roots = remoteRoots(tab, places, jellyfinSources, webdavServers),
             header = header,
             contentStart = contentStart,
@@ -163,7 +169,7 @@ internal fun FilesScreen(
             restoreFocus = restoreFocus,
             onRestored = onRestored,
             onEntryHook = onEntryHook,
-            onOpenMusic = if (tab == FilePlaceKind.JELLYFIN) { { musicOpen = true } } else null,
+            onOpenMusic = if (tab == FilePlaceKind.JELLYFIN) { { musicOpened = true; spots.music.open() } } else null,
             musicFocus = musicFocus,
             onPlayJellyfin = onPlayJellyfin,
             onPlayWebdav = onPlayWebdav,
@@ -177,7 +183,6 @@ internal fun FilesScreen(
     val view by settings.filesViewMode.collectAsStateWithLifecycle(FileViewMode.LIST)
     val onlineCovers by settings.onlineCovers.collectAsStateWithLifecycle(false)
     var refresh by remember { mutableIntStateOf(0) }
-    val profile by settings.activeProfileId.collectAsStateWithLifecycle(null)
     val progressStore = koinInject<LocalFileProgressStore>()
     val progressFlow = remember(profile) { profile?.let(progressStore::observe) ?: flowOf(emptyMap()) }
     val progress by progressFlow.collectAsStateWithLifecycle(emptyMap())
@@ -233,6 +238,7 @@ internal fun FilesScreen(
     val headerFocus = remember { FocusRequester() }
     val fileFocus = remember { FocusRequester() }
     val previewOpenFocus = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
     val park = remember { FocusPark() }
     var pendingFolderFocus by remember { mutableStateOf<Pair<String?, String?>?>(null) }
     // A folder being opened is focused only once its own list is on screen.
@@ -266,7 +272,12 @@ internal fun FilesScreen(
     BackHandler(enabled = active && pageFocus.here && folder != null && !showSort && menu == null && info == null && resume == null && pendingDelete == null) {
         if (query.isNotBlank()) query = "" else goUp()
     }
-    val entryFocus = if (focusedIndex >= 0 && storage?.first == true) fileFocus else headerFocus
+    val failed = contents?.result?.isFailure == true
+    val entryFocus = when {
+        failed -> retryFocus
+        focusedIndex >= 0 && storage?.first == true -> fileFocus
+        else -> headerFocus
+    }
     val currentEntryFocus by rememberUpdatedState(entryFocus)
     DisposableEffect(onEntryHook, headerFocus) {
         onEntryHook {
@@ -283,7 +294,7 @@ internal fun FilesScreen(
         if (savedFolder == null || storage == null) return@LaunchedEffect
         withFrameNanos { }
         revealFile(focusedIndex, view == FileViewMode.GRID, listState, gridState)
-        val target = if (focusedIndex >= 0) fileFocus else headerFocus
+        val target = if (failed) retryFocus else if (focusedIndex >= 0) fileFocus else headerFocus
         if (!runCatching { target.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
         park.release()
         if (folderFocus != null) pendingFolderFocus = null
@@ -354,7 +365,7 @@ internal fun FilesScreen(
         },
     ) {
         when {
-            contents?.result?.isFailure == true -> FilesUnavailable { refresh++ }
+            failed -> FilesUnavailable(retryFocus) { park.park(); pendingFolderFocus = shown?.path to null; refresh++ }
             listing != null && entries.isEmpty() ->
                 LibraryNote(if (query.isBlank()) stringResource(R.string.files_empty) else stringResource(R.string.search_nothing_found, query))
             entries.isNotEmpty() -> FilesList(

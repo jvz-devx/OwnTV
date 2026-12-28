@@ -105,6 +105,7 @@ import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.live.parseLiveKey
 import tv.own.owntv.core.live.serialize
+import tv.own.owntv.features.profiles.onProfileSwitch
 
 // Shared code calls it a title. Here the names say which kind it is.
 @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
@@ -316,6 +317,7 @@ class SeriesViewModel(
                 places.clear()
                 // Not a title of a playlist that is no longer shown.
                 if (_selectedSeries.value?.sourceId?.let { it !in ids } == true) _selectedSeries.value = null
+                if (_openedSeries.value?.sourceId?.let { it !in ids } == true) closeSeries()
                 val key = _selected.value as? LiveKey.Folder ?: return@collect
                 val sourceId = categoryDao.getById(key.id)?.sourceId
                 if (sourceId == null || sourceId !in ids) _selected.value = LiveKey.All
@@ -416,6 +418,13 @@ class SeriesViewModel(
 
     init {
         listOf(_selectedSeries, _openedSeries).forEach { viewModelScope.clearWhenSealed(it, sealedCategoryIds) { s -> s.categoryId } }
+        viewModelScope.onProfileSwitch(settings.activeProfileId) {
+            closeSeries()
+            _selectedSeries.value = null
+            _search.value = ""
+            _categoryQuery.value = ""
+            places.clear()
+        }
         // Periodically persist the playing episode's resume position (same cadence as movies).
         // Episodes were previously *read* on play but never saved — resume never actually worked.
         // This is the crash backstop; the real saves are on pause and on leaving the player.

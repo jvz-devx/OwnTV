@@ -3,6 +3,11 @@
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <!-- Heading above the list of steps while the app is being set up. -->
     <string name="setup_column_title">Set up</string>
+    <!-- Back on the remote while a playlist is being imported: what it does, the question it asks, and the answer that goes on. -->
+    <string name="setup_stop_import">Stop the import</string>
+    <string name="setup_stop_import_title">Stop the import?</string>
+    <string name="setup_stop_import_body">What has come in so far is removed. The form stays filled in.</string>
+    <string name="setup_keep_importing">Keep importing</string>
     <!-- The step, and the page, where the user picks the languages of the channel groups they watch. -->
     <string name="setup_step_languages">Languages</string>
     <string name="setup_languages_ask">Found in the group names of your playlist. The first one you pick goes on top.</string>

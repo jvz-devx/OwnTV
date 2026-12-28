@@ -278,7 +278,9 @@ internal fun SeriesPage(
     var landed by remember { mutableStateOf(false) }
     var walkedOff by remember { mutableStateOf(false) }
 
-    BackHandler { vm.closeSeries() }
+    // In the menu Back is the menu's own.
+    var pageFocused by remember { mutableStateOf(false) }
+    BackHandler(enabled = pageFocused) { vm.closeSeries() }
     DisposableEffect(onEntryHook) {
         onEntryHook?.invoke { toSeasons() || runCatching { (if (landed) firstButton else waiting).requestFocus() }.getOrDefault(false) }
         onDispose { onEntryHook?.invoke(null) }
@@ -348,7 +350,7 @@ internal fun SeriesPage(
     val resumeAt = target?.takeUnless { it.id in completed }?.let { resumePosition(progress[it.id]?.positionMs ?: 0, resumeMode) } ?: 0L
     val direction = LocalLayoutDirection.current
 
-    BoxWithConstraints(modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onChildFocused() }) {
+    BoxWithConstraints(modifier.fillMaxSize().onFocusChanged { pageFocused = it.hasFocus; if (it.hasFocus) onChildFocused() }) {
         StageColumn(stringResource(R.string.content_seasons)) {
             SeasonList(
                 seasons = seasons,
