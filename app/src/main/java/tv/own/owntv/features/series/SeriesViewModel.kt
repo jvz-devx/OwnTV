@@ -412,6 +412,7 @@ class SeriesViewModel(
 
     private var playingEpisodeRef: PlayingEpisodeRef? = null
     private val resumeSaver = tv.own.owntv.core.player.ResumePositionSaver(progressDao)
+    private val watchNextPace = tv.own.owntv.features.vod.WatchNextPace()
 
     /** The episode in the player, for the remote's Download shortcut. */
     fun playingEpisode(): EpisodeEntity? = playingEpisodeRef?.episode
@@ -431,7 +432,7 @@ class SeriesViewModel(
         viewModelScope.launch {
             while (isActive) {
                 delay(10_000)
-                saveEpisodeProgressNow()
+                saveEpisodeProgressNow(passing = true)
             }
         }
         // Save on pause too — pausing and walking away otherwise loses up to 10s, and everything
@@ -505,8 +506,9 @@ class SeriesViewModel(
         _playingSeries.value?.categoryId?.takeIf { playingEpisodeRef?.let { !player.isLiveContent && playerIsOn(it) } == true }
 
     /** Saves the position of the episode the player is actually on — including one the player itself
-     *  switched to via prev/next or auto-advance, which re-pins the ref in [init]. */
-    fun saveEpisodeProgressNow() {
+     *  switched to via prev/next or auto-advance, which re-pins the ref in [init]. [passing] is the save every
+     *  ten seconds while it plays on; the launcher does not need each of those. */
+    fun saveEpisodeProgressNow(passing: Boolean = false) {
         val ref = playingEpisodeRef ?: return
         val ep = ref.episode
         if (player.isLiveContent || !playerIsOn(ref)) return
@@ -527,7 +529,9 @@ class SeriesViewModel(
                 }.getOrDefault(true)
                 if (!moved) return@launch // paused where it was last saved
                 Log.d(TAG, "saveEpisodeProgressNow episodeId=${ep.id} profile=$pid positionMs=$pos durationMs=$dur")
-                launcherIntegrationRepository.publishEpisodeProgress(pid, ep.id, pos, dur)
+                watchNextPace.publish(pid, ep.id, pos, dur, atOnce = !passing) {
+                    launcherIntegrationRepository.publishEpisodeProgress(pid, ep.id, pos, dur)
+                }
             }
         }
     }

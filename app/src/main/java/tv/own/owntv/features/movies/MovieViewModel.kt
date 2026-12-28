@@ -402,6 +402,7 @@ class MovieViewModel(
 
     private var playingRef: PlayingRef? = null
     private val resumeSaver = tv.own.owntv.core.player.ResumePositionSaver(progressDao)
+    private val watchNextPace = tv.own.owntv.features.vod.WatchNextPace()
 
     init {
         viewModelScope.clearWhenSealed(_selectedMovie, sealedCategoryIds) { it.categoryId }
@@ -416,7 +417,7 @@ class MovieViewModel(
         viewModelScope.launch {
             while (isActive) {
                 delay(10_000)
-                saveProgressNow()
+                saveProgressNow(passing = true)
             }
         }
         // Save on pause too — otherwise pausing and walking away loses up to 10s, and everything
@@ -972,8 +973,9 @@ class MovieViewModel(
     /** The category of the film the player is on now, if it is one of ours. */
     fun playingCategoryId(): Long? = playingRef?.takeIf { !player.isLiveContent && playerIsOn(it) }?.movie?.categoryId
 
-    /** Persist the resume position if the player is still on the movie we started. */
-    fun saveProgressNow() {
+    /** Persist the resume position if the player is still on the movie we started. [passing] is the save every
+     *  ten seconds while it plays on; the launcher does not need each of those. */
+    fun saveProgressNow(passing: Boolean = false) {
         val ref = playingRef ?: return
         val m = ref.movie
         if (player.isLiveContent || !playerIsOn(ref)) return
@@ -994,7 +996,9 @@ class MovieViewModel(
                 }.getOrDefault(true)
                 if (!moved) return@launch // paused where it was last saved
                 Log.d(TAG, "saveProgressNow movieId=${m.id} profile=$pid positionMs=$pos durationMs=$dur")
-                launcherIntegrationRepository.publishMovieProgress(pid, m.id, pos, dur)
+                watchNextPace.publish(pid, m.id, pos, dur, atOnce = !passing) {
+                    launcherIntegrationRepository.publishMovieProgress(pid, m.id, pos, dur)
+                }
             }
         }
     }
