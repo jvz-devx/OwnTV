@@ -648,7 +648,9 @@ internal class Introduction(
     /** Lets the app make its page under the example. It takes over when it is ready, but not within [rest]. */
     private fun wantApp(rest: Int) {
         isAppWanted = true
-        clock.later(rest) {
+        // Without animations nothing covers a page that is still filling, so the example stays until that has been done.
+        val isStill = clock.scale == 0f
+        clock.later(if (isStill) STILL_REST_MS else rest, isWait = isStill) {
             isRested = true
             change()
         }
@@ -678,7 +680,7 @@ internal class Introduction(
             return landIn(PLAYER_MS + 200)
         }
         // First what is only in the example goes, and then what is really there comes: it has other text in the same places.
-        val wait = if (isEarly) 0 else 100
+        val wait = if (isEarly) 0 else 80
         if (ending == IntroEnd.OTHER) travel(LookScreen.LISTS, wait + 220, hasPanel = false)
         stage.pages.getValue(page).every.forEach { clock.to(it.alpha, 0f, 110, 0, IntroEase.Even) }
         clock.to(stage.app, 1f, if (isEarly) EARLY_MS else 220, wait)
@@ -793,6 +795,7 @@ internal class Introduction(
         private const val CUT_MS = 240
         private const val EARLY_MS = 120
         private const val PLAYER_MS = 450
+        private const val STILL_REST_MS = 400
 
         /** So long OK does nothing after a new question: nobody has read it yet. */
         const val GUARD = 350
