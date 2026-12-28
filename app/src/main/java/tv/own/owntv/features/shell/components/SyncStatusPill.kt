@@ -42,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.components.compactCount
 import tv.own.owntv.ui.components.displayText
+import tv.own.owntv.ui.components.rememberSpinnerStep
 
 /**
  * Unobtrusive "sync running" pill (shell overlay, bottom middle). Reflects BOTH catalog syncs (a
@@ -157,6 +158,7 @@ fun SyncStatusPill(modifier: Modifier = Modifier) {
 
     val shown = rows.take(MAX_ROWS)
     val hidden = rows.size - shown.size
+    val step = rememberSpinnerStep()
 
     Column(
         modifier = modifier
@@ -173,7 +175,7 @@ fun SyncStatusPill(modifier: Modifier = Modifier) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OwnTVSpinner(sizeDp = 16)
+                OwnTVSpinner(sizeDp = 16, step = step)
                 Text(
                     line.text(),
                     style = stageText(24, 500),

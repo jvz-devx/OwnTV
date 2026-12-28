@@ -3,6 +3,7 @@ package tv.own.owntv.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -29,14 +30,9 @@ fun OwnTVSpinner(
     modifier: Modifier = Modifier,
     sizeDp: Int = 44,
     color: Color = tv.own.owntv.ui.theme.stageAccent.accent,
+    /** Spinners that stand together share one, or each asks for redraws of its own. */
+    step: IntState = rememberSpinnerStep(),
 ) {
-    val step = remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(SPINNER_TURN_MS / SPINNER_STEPS)
-            step.intValue = (step.intValue + 1) % SPINNER_STEPS
-        }
-    }
     Canvas(modifier = modifier.size(sizeDp.dp)) {
         val d = size.minDimension
         val stroke = d * 0.11f
@@ -50,6 +46,19 @@ fun OwnTVSpinner(
             style = Stroke(width = stroke, cap = StrokeCap.Round),
         )
     }
+}
+
+/** Where an [OwnTVSpinner] is in its turn. */
+@Composable
+fun rememberSpinnerStep(): IntState {
+    val step = remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(SPINNER_TURN_MS / SPINNER_STEPS)
+            step.intValue = (step.intValue + 1) % SPINNER_STEPS
+        }
+    }
+    return step
 }
 
 /** One turn of [OwnTVSpinner], as before it was stepped. */
