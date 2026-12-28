@@ -1,0 +1,136 @@
+package tv.own.owntv.features.look.intro
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import tv.own.owntv.core.nav.MainSection
+
+/** Why the introduction is open. */
+enum class IntroSituation { UPDATE, FIRST, SETTINGS }
+
+/** What the app opens on after it. */
+enum class IntroEnd {
+    /** Home, with and without favorites on it. */
+    HOME, HOME_PLAIN, LIVE, PROFILES,
+
+    /** The first page of the setup. */
+    SETUP,
+
+    /** The row it was opened from. */
+    SETTINGS,
+
+    /** A page there is no example of. */
+    OTHER,
+
+    /** A channel over the whole screen. */
+    PLAYER,
+}
+
+/** The pages behind the strip. Those with [isReal] are drawn by the app itself; the others are examples. */
+internal enum class IntroPage(val place: IntroPlace, val menu: MainSection? = null, val isReal: Boolean = false) {
+    FILM(IntroPlace.DETAILS),
+    HOME(IntroPlace.HOME, MainSection.HOME),
+    HOME_PLAIN(IntroPlace.HOME, MainSection.HOME),
+    LIVE(IntroPlace.LISTS, MainSection.LIVE_TV),
+    PROFILES(IntroPlace.PROFILES),
+    REAL_PROFILES(IntroPlace.PROFILES, isReal = true),
+    REAL_SETUP(IntroPlace.LISTS, isReal = true),
+    REAL_SETTINGS(IntroPlace.LISTS, isReal = true),
+}
+
+/** The parts of the film page, each with how far to the right its middle is: they come in along the way of the light. */
+internal enum class FilmPart(val at: Float) {
+    POSTER(372f), TITLE(900f), YEAR(700f), GENRE(700f), BUTTON_1(790f), BUTTON_2(1120f), BUTTON_3(1480f), PLOT(1200f), CAST(760f),
+    CAST_1(718f), CAST_2(896f), CAST_3(1074f), CAST_4(1252f), CAST_5(1430f),
+}
+
+/** The parts of a page in the order they come in. */
+internal class IntroPageParts(val rows: List<IntroPart>, val column: IntroPart? = null, val all: IntroPart? = null) {
+    val every = rows + listOfNotNull(column, all)
+}
+
+/** The texts of one question. */
+internal class IntroWords {
+    val ask = IntroPart()
+
+    /** Only with the color: the line about later. */
+    val later = IntroPart()
+    val values = IntroPart()
+    val about = IntroPart()
+    val keys = IntroPart()
+
+    /** In the order they come in. */
+    val every = listOf(ask, later, values, about, keys)
+}
+
+/** Everything of the introduction that is on the screen, and where it is. Only [Introduction] moves it. */
+@Stable
+internal class IntroStage(menuItems: Int) {
+    val film: List<IntroPart> = FilmPart.entries.map { IntroPart() }
+    val pages: Map<IntroPage, IntroPageParts> = IntroPage.entries.associateWith { page ->
+        fun rows(count: Int) = List(count) { IntroPart() }
+        when (page) {
+            IntroPage.FILM -> IntroPageParts(emptyList(), all = IntroPart())
+            IntroPage.HOME -> IntroPageParts(rows(4), IntroPart())
+            IntroPage.HOME_PLAIN -> IntroPageParts(rows(3), IntroPart())
+            IntroPage.LIVE -> IntroPageParts(rows(3), IntroPart())
+            IntroPage.PROFILES -> IntroPageParts(rows(4))
+            else -> IntroPageParts(rows(1))
+        }
+    }
+
+    /** The names in the menu and the profile under them. The icon at the top is another one: it is in the strip or here. */
+    val menu: List<IntroPart> = List(menuItems) { IntroPart() }
+    val menuIcon = IntroPart()
+
+    /** The section that is marked in the menu. */
+    var open by mutableStateOf(MainSection.HOME)
+
+    val iconX = Moving()
+    val iconY = Moving()
+    val iconSize = Moving()
+    val iconAlpha = Moving()
+
+    /** From the colors of the launch image, 0, to the accent. */
+    val iconLit = Moving()
+
+    /** The name under the icon, the hinge line and the shadow of the fold: they are only in the launch image. */
+    val launch = Moving()
+
+    val pattern = IntroWords()
+    val color = IntroWords()
+    val stripAlpha = Moving()
+    val stripY = Moving()
+
+    /** From the box around the icon, 0, to the whole strip. */
+    val stripOpen = Moving()
+
+    /** The filled focus on the strip. */
+    val focusX = Moving()
+    val focusWidth = Moving()
+    val focusAlpha = Moving()
+
+    val backX = Moving()
+    val backY = Moving()
+    val backAlpha = Moving()
+
+    /** Its colors: 0 for the dark ground of the launch image, 1 for those of the theme. */
+    val backLit = Moving()
+
+    /** The outline of the focus: how far it is from one place to the other, and how visible. */
+    val outlineWay = Moving()
+    val outlineAlpha = Moving()
+
+    /** The filled focus under the text of the page, where the outline has arrived. */
+    val landing = Moving()
+
+    /** The line after skipping. */
+    val told = IntroPart()
+
+    /** The page of the app itself, when that takes over from an example. */
+    val app = Moving()
+
+    /** Over everything, before a channel that fills the screen. */
+    val black = Moving()
+}
