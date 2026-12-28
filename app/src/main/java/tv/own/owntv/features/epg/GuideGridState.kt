@@ -110,6 +110,7 @@ internal class GuideGridState {
     private val loaded = mutableStateMapOf<Long, List<EpgProgrammeEntity>>()
 
     private var list: Any? = NoList
+    private var query = ""
     private var windowStart = 0L
     private var windowEnd = 0L
 
@@ -131,16 +132,20 @@ internal class GuideGridState {
 
     /**
      * Takes over what is loaded and what fits on screen. [list] says which list it is: another one starts at the
-     * top and at now, a newer version of the same one keeps the channel under the cursor. Called while composing.
+     * top and at now, a newer version of the same one keeps the channel under the cursor. [query] is the search the
+     * channels were found with: what another search finds starts at the top too, at the time that was on screen.
+     * Without a search the channel that was found stays under the cursor. Called while composing.
      */
-    fun update(list: Any?, channels: List<ChannelEntity>, visibleRows: Int, span: Long, windowStart: Long, windowEnd: Long, now: Long) =
+    fun update(list: Any?, channels: List<ChannelEntity>, visibleRows: Int, span: Long, windowStart: Long, windowEnd: Long, now: Long, query: String = "") =
         Snapshot.withoutReadObservation {
             this.windowStart = windowStart
             this.windowEnd = windowEnd
             this.span = span
             this.visibleRows = visibleRows
             val other = list != this.list
-            if (other) {
+            val found = query != this.query && query.isNotEmpty()
+            this.query = query
+            if (other || found) {
                 this.list = list
                 row = 0
                 firstRow = 0
