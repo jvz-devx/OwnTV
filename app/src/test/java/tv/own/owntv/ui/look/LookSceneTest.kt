@@ -1,5 +1,6 @@
 package tv.own.owntv.ui.look
 
+import androidx.compose.ui.unit.IntRect
 import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.floor
@@ -16,7 +17,7 @@ class LookSceneTest {
     private fun requestOf(pattern: LookPattern, screen: LookScreen, isLight: Boolean): LookRequest {
         val spot = pattern.spotOn(screen)!!
         val (from, to) = if (spot.picture.column > 0) 148 to 596 else 0 to 0
-        return LookRequest(spot.picture, LookChoice(pattern), tokensOf(isLight), from, to)
+        return LookRequest(spot.picture, LookChoice(pattern), tokensOf(isLight), from, to, spot.lower)
     }
 
     private fun everyScene(isSmall: Boolean = false, check: (LookScene, LookScreen, String) -> Unit) {
@@ -91,11 +92,14 @@ class LookSceneTest {
     }
 
     @Test
-    fun `grain goes to half size with the still picture`() {
-        val request = requestOf(LookPattern.GLOW, LookScreen.PROFILES, isLight = false)
-        val whole = LookScene.make(request, isSmall = false, ::asset) {}!!
-        val half = LookScene.make(request, isSmall = true, ::asset) {}!!
-        assertEquals(whole.bufferWidth / 2 to whole.bufferHeight / 2, half.bufferWidth to half.bufferHeight)
+    fun `the surface has one size for all pictures of a look, and grain goes to half size with the still picture`() {
+        fun sizeOf(pattern: LookPattern, isSmall: Boolean) = pattern.bufferWidth(isSmall) to pattern.bufferHeight(isSmall)
+        assertEquals(1920 to 1080, sizeOf(LookPattern.GLOW, isSmall = false))
+        assertEquals(960 to 540, sizeOf(LookPattern.GLOW, isSmall = true))
+        for (isSmall in listOf(false, true)) {
+            assertEquals(960 to 540, sizeOf(LookPattern.SILK, isSmall))
+            assertEquals(1920 to 270, sizeOf(LookPattern.RIBBED, isSmall))
+        }
     }
 
     @Test
@@ -117,18 +121,10 @@ class LookSceneTest {
     }
 
     @Test
-    fun `the picture takes the place it has on the screen`() {
-        val low = LookPattern.GLOW.spotOn(LookScreen.LISTS)!!
-        val request = requestOf(LookPattern.GLOW, LookScreen.LISTS, isLight = false)
-        val scene = LookScene.make(request, false, ::asset) {}!!
-        val box = LookFit(low, 148f).boxOf(scene, 1280f, 720f)
-        assertEquals(((low.picture.top + scene.top) * 2 / 3f).toInt(), box.top)
-        assertEquals(720, box.bottom)
-        assertEquals(((low.picture.left + scene.left) * 2 / 3f).toInt() to 1280, box.left to box.right)
-        // The menu of ribbed glass is as wide as the menu is now.
-        val menu = LookPattern.RIBBED.spotOn(LookScreen.HOME)!!
-        val strip = requestOf(LookPattern.RIBBED, LookScreen.HOME, isLight = false)
-        assertEquals(120, LookFit(menu, 120f).boxOf(LookScene.make(strip, false, ::asset) {}!!, 1920f, 1080f).right)
+    fun `the surface covers the whole screen, and ends where the screen ends`() {
+        assertEquals(IntRect(0, 0, 1280, 720), lookSurface(1280f, 720f))
+        assertEquals(IntRect(0, 0, 3840, 2160), lookSurface(3840f, 2160f))
+        assertEquals(IntRect(0, -780, 1920, 300), lookSurface(1920f, 300f))
     }
 
     @Test
@@ -194,36 +190,25 @@ class LookSceneTest {
     private fun LookScene.colorAt(x: Float, y: Float): List<Float> {
         val u = x * toPattern[0] + toPattern[2]
         val v = y * toPattern[1] + toPattern[3]
-        val (first, second, third) = read(pattern, patternWidth, patternHeight, u, v)
+        val (first, second, third) = readTexture(pattern, patternWidth, patternHeight, u, v)
         val tables = colors.size / LookScene.COLOR_WIDTH / 256
         val table = if (x.toInt() in columnFrom until columnTo) 1 else 0
         val height = 256 * tables
         val mixed = if (isGlow) {
-            val tileX = floor(x).toInt() + floor(y / 256).toInt() * 97 and 255
-            val at = ((floor(y).toInt() and 255) * 256 + tileX) * 2
+            // The grain belongs to the screen.
+            val across = floor(x).toInt() + request.picture.left
+            val down = floor(y).toInt() + request.picture.top + request.lower
+            val at = ((down and 255) * 256 + (across + (down shr 8) * 97 and 255)) * 2
             fun grain(i: Int) = noise!![at + i].toInt() and 255
             val place = first / 1020 + second / 1020 * LookScene.GRAIN_ROOM * (grain(0) - 128) / 128
-            read(colors, LookScene.COLOR_WIDTH, height, (grain(1) + 0.5f) / LookScene.COLOR_WIDTH, ((place - 0.5f / 255).coerceIn(0f, 1f) * 255 + 0.5f + 256 * table) / height)
+            readTexture(colors, LookScene.COLOR_WIDTH, height, (grain(1) + 0.5f) / LookScene.COLOR_WIDTH, ((place - 0.5f / 255).coerceIn(0f, 1f) * 255 + 0.5f + 256 * table) / height)
         } else {
             val row = (first / 4 + 0.5f + 256 * table) / height
-            val full = read(colors, LookScene.COLOR_WIDTH, height, (second / 4 + 0.5f) / LookScene.COLOR_WIDTH, row)
-            val bare = read(colors, LookScene.COLOR_WIDTH, height, (LookScene.BARE + 1f) / LookScene.COLOR_WIDTH, row)
+            val full = readTexture(colors, LookScene.COLOR_WIDTH, height, (second / 4 + 0.5f) / LookScene.COLOR_WIDTH, row)
+            val bare = readTexture(colors, LookScene.COLOR_WIDTH, height, (LookScene.BARE + 1f) / LookScene.COLOR_WIDTH, row)
             List(3) { bare[it] + (full[it] - bare[it]) * (third / 1020).coerceAtMost(1f) }
         }
         // The lowest ten bits are blue, and there are four steps in one of the screen.
         return mixed.reversed().map { it / 4 }
-    }
-
-    /** A texture with a straight line between its pixels, the way the graphics chip reads it. */
-    private fun read(texture: IntArray, width: Int, height: Int, u: Float, v: Float): List<Float> {
-        val x = u * width - 0.5f
-        val y = v * height - 0.5f
-        val left = floor(x).toInt()
-        val top = floor(y).toInt()
-        fun at(column: Int, row: Int, shift: Int) = (texture[row.coerceIn(0, height - 1) * width + column.coerceIn(0, width - 1)] shr shift and 1023).toFloat()
-        fun mix(a: Float, b: Float, share: Float) = a + (b - a) * share
-        return listOf(0, 10, 20).map { shift ->
-            mix(mix(at(left, top, shift), at(left + 1, top, shift), x - left), mix(at(left, top + 1, shift), at(left + 1, top + 1, shift), x - left), y - top)
-        }
     }
 }

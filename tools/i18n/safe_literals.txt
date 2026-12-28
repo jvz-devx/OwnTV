@@ -1108,6 +1108,7 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookChoice.kt	pattern
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookChoice.kt	second
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookChoice.kt	strength
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookGlide.kt	ready to change with the screen
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookJudge.kt	DEPRECATION
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookJudge.kt	NonAtomicOperationOnVolatileField
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookJudge.kt	look-watch
@@ -1115,6 +1116,10 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	no memory to move
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	nothing to move
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	the picture stands still
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookNet.kt	$name-far$LOOK_FILE
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookNet.kt	$name-net$LOOK_FILE
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookNet.kt	.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookNet.kt	the nets do not belong together
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPainter.kt	OWLK
 2	technical	app/src/main/java/tv/own/owntv/ui/look/LookPainter.kt	damaged pattern
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPainter.kt	not a pattern
@@ -1130,11 +1135,17 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	answered
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	owntv_look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero-dark
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero-dark.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero-light
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero-light.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-low-dark
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-low-dark.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-low-light
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-low-light.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-start-dark
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-start-dark.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-start-light
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-start-light.look
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	ribbed-foot-dark.look
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	ribbed-foot-light.look
@@ -1142,36 +1153,58 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	ribbed-strip-light.look
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	ribbed-wide-dark.look
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	ribbed-wide-light.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-quiet-dark
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-quiet-dark.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-quiet-light
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-quiet-light.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-show-dark
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-show-dark.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-show-light
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-show-light.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-stage-dark
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-stage-dark.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-stage-light
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-stage-light.look
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	$what 0x${Integer.toHexString(code)}
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	EGL_IMG_context_priority
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	area
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	across
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	area
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	colors
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	column
 2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	config
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	context
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	current
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	current
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	display
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	draw
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	edge
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	idle surface
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	kit
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	no change with the screen
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	no moving picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	noise
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	nothing to draw
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	origin
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	page
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	panel
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	pattern
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	pattern$i
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	picture
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	pictures
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	program $why
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	reaches
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	rows
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	rows
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	scene
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	share
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	shares
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	side
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	skip
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	surface
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	swap
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	the moving picture did not stop in time
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	the surface was gone: ${e.message}
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	toPattern
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	upload
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	toPatterns
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	waves
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookScene.kt	damaged noise
 1	technical	app/src/main/java/tv/own/owntv/ui/stage/StageComponents.kt	+

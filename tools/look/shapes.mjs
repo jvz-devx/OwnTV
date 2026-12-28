@@ -51,16 +51,25 @@ function example(look, palette, theme) {
 
 const RIBBON = { x: 0.9, y: 0.5, angle: 0, half: 0.3, wave: { amp: 0.12, freq: 0.5, phase: 0 }, swell: 0.15, wave2: { amp: 0.03, freq: 1.3, phase: 0.2 }, soft: 0.7, folds: 3, drift: 0.25, bend: 0.5, scale: 1, range: [0, 1], depth: 0.2, strength: 1, from: [-9, -8], to: [8, 9], relief: 0.5, light: 0.8, sheen: 0.3, gloss: 40, small: 0.8, seed: 1, floor: 0.1, skew: 0.5 };
 
+/** The line in the middle of a ribbon at a place along it: how far aside it lies, how much steeper that makes it, and its half width. */
+function lineOf(r, u) {
+  const a = TAU * (r.wave.freq * u + r.wave.phase), b = TAU * (r.wave2.freq * u + r.wave2.phase), slope = r.wave.amp * TAU * r.wave.freq * Math.cos(a) + r.wave2.amp * TAU * r.wave2.freq * Math.cos(b);
+  return { middle: r.wave.amp * Math.sin(a) + r.wave2.amp * Math.sin(b), tilt: Math.sqrt(1 + slope * slope), w: r.half * (1 + r.swell * Math.sin(TAU * (0.55 * u + r.wave.phase * 0.7 + 0.1))) };
+}
+/** Where on the screen a place of the first ribbon lies: u along it, v across it, -1..1 inside. The other way around of what silk does. */
+export function silkPlace(recipe) {
+  const r = { ...RIBBON, ...recipe.ribbons[0] }, c = Math.cos(rad(r.angle)), s = Math.sin(rad(r.angle));
+  return (u, v) => { const l = lineOf(r, u), aside = l.middle + v * l.tilt * l.w; return [(r.x + c * u - s * aside) * 1080, (r.y + s * u + c * aside) * 1080]; };
+}
+
 function silk(recipe, theme) {
   const color = example('silk', recipe.palette, theme), noise = noiseOf(recipe.seed || 1), calm = calmOf(recipe.calm), page = color.page[0], light = theme === 'light';
   const sheen = light ? labOf(TOKENS.light.raised) : labOfLch(fit([0.84, color.main[1] * 0.8, color.sheen]));
   const ribbons = recipe.ribbons.map(r => { known('silk ribbon', r, Object.keys(RIBBON)); return { ...RIBBON, ...r }; });
   /* along the ribbon, across it (-1..1 inside) and its half width */
   const at = (r, x, y) => {
-    const c = Math.cos(rad(r.angle)), s = Math.sin(rad(r.angle)), dx = x - r.x, dy = y - r.y, u = c * dx + s * dy, v = -s * dx + c * dy;
-    const a = TAU * (r.wave.freq * u + r.wave.phase), b = TAU * (r.wave2.freq * u + r.wave2.phase), slope = r.wave.amp * TAU * r.wave.freq * Math.cos(a) + r.wave2.amp * TAU * r.wave2.freq * Math.cos(b);
-    const w = r.half * (1 + r.swell * Math.sin(TAU * (0.55 * u + r.wave.phase * 0.7 + 0.1)));
-    return [u, (v - r.wave.amp * Math.sin(a) - r.wave2.amp * Math.sin(b)) / Math.sqrt(1 + slope * slope) / w, w];
+    const c = Math.cos(rad(r.angle)), s = Math.sin(rad(r.angle)), dx = x - r.x, dy = y - r.y, u = c * dx + s * dy, v = -s * dx + c * dy, { middle, tilt, w } = lineOf(r, u);
+    return [u, (v - middle) / tilt / w, w];
   };
   /* one fold: a round top and a narrow valley, leaning to one side */
   const fold = (a, k) => { const s = 0.5 + 0.5 * Math.sin(a + k * Math.cos(a)); return s * s * (3 - 2 * s) * 0.45 + s * 0.55; };
@@ -104,19 +113,37 @@ const FOLD = { amount: 0.6, gap: 0.12, amp: 0.05, freq: 1.3, phase: 0, up: 1.2, 
 const GRAIN = { amount: 0.12, dark: 0.3, full: 0.35, calm: 0.5, hue: 24 };
 export const grainOf = recipe => ({ ...GRAIN, ...recipe.grain });
 
-function grain(recipe) {
-  const r = recipe.ribbon, f = { ...FOLD, ...r.fold }, g = grainOf(recipe), noise = noiseOf(recipe.seed ?? 1), calm = calmOf(recipe.calm), warp = r.warp || [0.03, 0.9];
-  known('grain ribbon', r, ['y', 'slope', 'rise', 'bend', 'wave', 'wave2', 'above', 'below', 'left', 'from', 'to', 'thin', 'thinTo', 'top', 'gain', 'warp', 'fold']); known('grain fold', r.fold, Object.keys(FOLD)); known('grain', recipe.grain, Object.keys(GRAIN));
+/** The line of the glow: bent, a place on the screen with its soft irregularity, and at, the crest there with how far it reaches. */
+function bandOf(recipe) {
+  const r = recipe.ribbon, f = { ...FOLD, ...r.fold }, noise = noiseOf(recipe.seed ?? 1), warp = r.warp || [0.03, 0.9];
   /* the crest: a height, one big wave, a smaller faster one, and a rise at the right */
   const crest = x => r.y + (r.slope || 0) * (x - 0.5) + r.wave[0] * Math.sin(TAU * (r.wave[1] * x + r.wave[2])) + r.wave2[0] * Math.sin(TAU * (r.wave2[1] * x + r.wave2[2])) - (r.rise || 0) * clamp(x, 0, 1.5) ** (r.bend || 3);
+  const bent = (px, py) => {
+    const x = (px + 0.5) / 1080, y = (py + 0.5) / 1080, wx = x * warp[1], wy = y * warp[1];
+    return [(x + warp[0] * noise(wx + 3.1, wy + 3.1, 40)) / ASPECT, y + warp[0] * noise(wx + 17.7, wy + 17.7, 50)];
+  };
+  const at = x => {
+    const e = 0.004, slope = (crest(x + e) - crest(x - e)) / (2 * e * ASPECT), wide = mix(r.thin ?? 0.7, 1, smooth(0, r.thinTo ?? 0.8, x));
+    return { top: crest(x), bend: Math.sqrt(1 + slope * slope), up: r.above * wide, down: r.below * wide, fold: f.gap + f.amp * Math.sin(TAU * (f.freq * x + f.phase)) };
+  };
+  return { r, f, bent, at };
+}
+/** The height of the crest at a place across the screen, and how far it goes up, to the second fold and below that, in pixels. */
+export function glowCrest(recipe) {
+  const { f, bent, at } = bandOf(recipe);
+  return px => {
+    let y = 1080, line; for (let i = 0; i < 12; i++) { const [x, by] = bent(px, y); line = at(x); y += (line.top - by) * 1080; }
+    return { y, up: line.up * line.bend * 1080, fold: line.fold * 1080, down: line.down * f.down * line.bend * 1080 };
+  };
+}
+
+function grain(recipe) {
+  const { r, f, bent, at } = bandOf(recipe), g = grainOf(recipe), calm = calmOf(recipe.calm);
+  known('grain ribbon', r, ['y', 'slope', 'rise', 'bend', 'wave', 'wave2', 'above', 'below', 'left', 'from', 'to', 'thin', 'thinTo', 'top', 'gain', 'warp', 'fold']); known('grain fold', r.fold, Object.keys(FOLD)); known('grain', recipe.grain, Object.keys(GRAIN));
   const side = (d, up, down) => d < 0 ? Math.exp(-((-d / up) ** 1.55)) : Math.exp(-((d / down) ** 1.35));
   return (px, py) => {
-    let x = (px + 0.5) / 1080, y = (py + 0.5) / 1080; const wx = x * warp[1], wy = y * warp[1];
-    x += warp[0] * noise(wx + 3.1, wy + 3.1, 40); y += warp[0] * noise(wx + 17.7, wy + 17.7, 50);
-    x /= ASPECT;
-    const e = 0.004, top = crest(x), slope = (crest(x + e) - crest(x - e)) / (2 * e * ASPECT), bend = Math.sqrt(1 + slope * slope);
-    const wide = mix(r.thin ?? 0.7, 1, smooth(0, r.thinTo ?? 0.8, x)), up = r.above * wide, down = r.below * wide;
-    const a = side((y - top) / bend, up, down), b = f.amount * side((y - top - f.gap - f.amp * Math.sin(TAU * (f.freq * x + f.phase))) / bend, up * f.up, down * f.down);
+    const [x, y] = bent(px, py), { top, bend, up, down, fold } = at(x);
+    const a = side((y - top) / bend, up, down), b = f.amount * side((y - top - fold) / bend, up * f.up, down * f.down);
     const t = 1 - (1 - a) * (1 - b) - 0.55 * b * a * (1 - a), along = mix(r.left ?? 0.4, 1, smooth(r.from ?? 0.3, r.to ?? 0.9, x)), quiet = calm(px + 0.5, py + 0.5);
     return [clamp(t * along * (r.gain ?? 1)) * (r.top ?? 1) * quiet, mix(1, g.calm, 1 - quiet)];
   };

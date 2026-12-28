@@ -46,7 +46,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -66,10 +65,21 @@ import tv.own.owntv.ui.theme.animationsOn
  * picture as always. When it has been quiet for a second, the surface shows exactly that picture, the screen stops
  * drawing its own (it leaves that part of the window empty) and the surface starts to move. So the interface draws
  * nothing for the movement, and whenever the movement cannot be there, the still picture is.
+ *
+ * When the next screen has another picture of the same look, the one changes into the other: see LookGlide.kt. A look
+ * that stands still has the surface only for that.
  */
 
-/** A screen that has a picture behind it which may move. */
-internal class LookClaim(val request: LookRequest, val fit: LookFit, private val motion: LookMotion) : RememberObserver {
+/** A screen that has a picture behind it which may move. [stays]: it moves all the time, not only on the way to it. */
+internal class LookClaim(val request: LookRequest, val fit: LookFit, val stays: Boolean, val motion: LookMotion) : RememberObserver {
+    val style = LookStyle(request.choice, request.tokens, fit.columnFrom, fit.columnTo)
+
+    /** What the screen draws when the surface is closed, and what it begins with: the picture before it. */
+    var shown: ShownLook? = null
+    val start: ShownPicture?
+
+    /** How much of the panel color the screen before it had over its column. */
+    val panel = motion.panelNow()
 
     /** The still picture is on the screen, whole. Nothing may lie behind it before that. */
     var isReady by mutableStateOf(false)
@@ -80,19 +90,13 @@ internal class LookClaim(val request: LookRequest, val fit: LookFit, private val
     /** 0: the screen draws its still picture. 1: it leaves its place empty and the surface shows through. */
     var open by mutableFloatStateOf(0f)
 
-    /** The moving picture of the screen before this one. It stays until the picture of this one has come up over it. */
-    var before by mutableStateOf<LookShow?>(null)
-
     init {
+        start = Snapshot.withoutReadObservation { motion.glides.startOf(this) }
+        // The surface just goes on, with the same picture or on its way to this one.
         Snapshot.withoutReadObservation {
-            motion.claim?.takeIf { it.open == 1f }?.let { last ->
-                if (last.isLike(this)) {
-                    // From one list to the next the picture is the same: it just goes on.
-                    scene = last.scene
-                    open = 1f
-                } else {
-                    before = last.scene?.let { LookShow(it, last) }
-                }
+            if (motion.glides.takesOver(this)) {
+                scene = motion.claim?.takeIf { it.isLike(this) }?.scene
+                open = 1f
             }
         }
     }
@@ -105,13 +109,11 @@ internal class LookClaim(val request: LookRequest, val fit: LookFit, private val
     override fun onAbandoned() = Unit
 }
 
-/** A scene on the surface, or on its way there, and the screen it is for. */
-internal class LookShow(val scene: LookScene, val claim: LookClaim)
-
 /** Everything about the movement that outlives a screen. For the main thread. */
 internal class LookMotion(private val preferences: LookPreferences) {
     private val main = Handler(Looper.getMainLooper())
     private val claims = mutableStateListOf<LookClaim>()
+    val glides = LookGlides(this)
 
     /** The screen in front; the last one that came. */
     val claim: LookClaim? get() = claims.lastOrNull()
@@ -138,14 +140,24 @@ internal class LookMotion(private val preferences: LookPreferences) {
         private set
     private var wantsToAsk = false
 
+    /** The columns on the screen that have a fill of their own. */
+    val panels = ArrayList<LookPanel>(2)
+
+    fun panelNow(): Float = Snapshot.withoutReadObservation { panels.maxOfOrNull { it.share } ?: 0f }
+
     fun enter(new: LookClaim) {
-        claims.forEach { it.open = 0f }
+        if (show == null) new.open = 0f
+        // While the picture changes the old screen leaves its place empty as well, for as long as it is there.
+        claims.forEach { it.open = new.open }
         claims += new
+        if (new.open == 1f) glides.go(new, new.panel) else glides.stop()
         pace()
     }
 
     fun leave(old: LookClaim) {
+        val wasInFront = claim === old
         claims -= old
+        if (wasInFront) claim?.takeIf { it.open == 1f }?.let { glides.go(it, panelNow()) }
         pace()
     }
 
@@ -167,15 +179,23 @@ internal class LookMotion(private val preferences: LookPreferences) {
         pace()
     }
 
+    /** The surface shows something else than the still picture it began with. */
+    var hasMoved = false
+        private set
+
     private fun pace() {
-        renderer?.move(go = !keys.value && hasFocus && rests == 0 && claim?.open == 1f)
+        val go = !keys.value && hasFocus && rests == 0 && claim?.open == 1f && claim?.stays == true
+        if (go) hasMoved = true
+        renderer?.move(go)
     }
 
-    fun shown(scene: LookScene) {
-        val show = show ?: return
-        if (show.scene !== scene || show.claim !== claim) return
-        show.claim.scene = scene
+    fun shown(show: LookShow) {
+        if (this.show !== show || show.claim !== claim) return
+        hasMoved = false
+        show.claim.scene = show.scene
         show.claim.open = 1f
+        // The surface began with the panel already in it.
+        if (show.from != null) glides.go(show.claim, panel = 0f)
         pace()
     }
 
@@ -191,17 +211,20 @@ internal class LookMotion(private val preferences: LookPreferences) {
         }
     }
 
+    /** The still picture of [claim] cannot be made. Then it does not stay on the surface either. */
+    fun missing(claim: LookClaim) {
+        if (this.claim === claim) shut()
+    }
+
     /** The surface was on its way out and is wanted after all. */
     fun again() {
         if (show == null) lost++
     }
 
     fun shut() {
-        claims.forEach {
-            it.open = 0f
-            it.before = null
-        }
+        claims.forEach { it.open = 0f }
         show = null
+        glides.stop()
     }
 
     fun surfaceLost() {
@@ -213,6 +236,7 @@ internal class LookMotion(private val preferences: LookPreferences) {
     fun failed() {
         Log.i(LOOK_TAG, "the picture stands still")
         shut()
+        glides.letGo()
         failures++
         lost++
     }
@@ -407,32 +431,25 @@ private fun mayMove(motion: LookMotion): Boolean {
 private fun MotionSurface(motion: LookMotion) {
     val context = LocalContext.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val may = mayMove(motion) && LocalLook.current.moves
+    val may = mayMove(motion)
+    val watches = may && LocalLook.current.moves
     val fadeMs by rememberUpdatedState(LocalAnimationLevel.current.scale(LOOK_FADE_MS))
     var isPresent by remember { mutableStateOf(false) }
     LaunchedEffect(may) {
-        if (!may) {
-            motion.stopWatching()
-            motion.close(fadeMs)
-        } else if (isPresent) {
-            motion.again()
-        }
+        motion.glides.isAllowed = may
+        if (!may) motion.close(fadeMs) else if (isPresent) motion.again()
         isPresent = may
     }
+    LaunchedEffect(watches) { if (!watches) motion.stopWatching() }
     DisposableEffect(motion) { onDispose { motion.allGone() } }
     if (!isPresent) return
+    DisposableEffect(motion) { onDispose { motion.glides.letGo() } }
 
     // Asked for once, before the first surface: changing it when that comes would show as a flash.
     LaunchedEffect(context) { context.findActivity()?.window?.setFormat(PixelFormat.TRANSLUCENT) }
     val claim = motion.claim
-    LaunchedEffect(claim, claim?.isReady, motion.lost, isRtl) {
-        if (claim == null || !claim.isReady || claim.open == 1f) return@LaunchedEffect
-        // The screen goes first: it is opening at this very moment.
-        delay(SETTLE_MS)
-        motion.awaitQuiet()
-        val scene = motion.show?.takeIf { it.claim.isLike(claim) }?.scene ?: prepare(context, claim) ?: return@LaunchedEffect
-        motion.awaitQuiet()
-        motion.show = LookShow(scene, claim)
+    LaunchedEffect(claim, claim?.isReady, motion.lost, motion.glides.isGliding, isRtl) {
+        if (claim != null && claim.isReady && !motion.glides.isGliding) motion.glides.settle(context, claim, fadeMs)
     }
 
     val show = motion.show ?: return
@@ -443,7 +460,7 @@ private fun MotionSurface(motion: LookMotion) {
         modifier = Modifier.fillMaxSize().layout { measurable, constraints ->
             val width = constraints.maxWidth
             val height = constraints.maxHeight
-            val box = show.claim.fit.boxOf(show.scene, width.toFloat(), height.toFloat())
+            val box = lookSurface(width.toFloat(), height.toFloat())
             val surface = measurable.measure(Constraints.fixed(box.width, box.height))
             layout(width, height) {
                 surface.place(if (isRtl) width - box.right else box.left, box.top)
@@ -452,12 +469,13 @@ private fun MotionSurface(motion: LookMotion) {
     )
 }
 
-private suspend fun prepare(context: Context, claim: LookClaim): LookScene? = withContext(Dispatchers.Default) {
+/** What [make] gives, away from the main thread and after the interface. Null when it cannot be made. */
+internal suspend fun <T> prepared(make: (check: () -> Unit) -> T?): T? = withContext(Dispatchers.Default) {
     val thread = Process.myTid()
     val priority = Process.getThreadPriority(thread)
     Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 5)
     try {
-        LookScene.make(claim.request, isSmallDevice(context), { lookFile(context, it) }) { ensureActive() }
+        make { ensureActive() }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -491,14 +509,17 @@ private class LookSurfaceView(context: Context, private val motion: LookMotion) 
         if (this.show === show && this.isRtl == isRtl) return
         this.show = show
         this.isRtl = isRtl
-        holder.setFixedSize(show.scene.bufferWidth, show.scene.bufferHeight)
-        renderer?.show(show.scene, isRtl)
+        val pattern = show.claim.style.choice.pattern
+        holder.setFixedSize(pattern.bufferWidth(show.isSmall), pattern.bufferHeight(show.isSmall))
+        // Open already: then this only brings the scene for the shape that is there.
+        renderer?.show(show, isRtl, goesOn = show.claim.open == 1f)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
-        val new = LookRenderer(context, holder.surface, onShown = motion::shown, onFailed = motion::failed)
+        val new = motion.glides.engine(context)
         renderer = new
-        show?.let { new.show(it.scene, isRtl) }
+        new.attach(holder.surface)
+        show?.let { new.show(it, isRtl, goesOn = false) }
         motion.hasFocus = hasWindowFocus()
         motion.renderer = new
     }
@@ -527,8 +548,6 @@ private class LookSurfaceView(context: Context, private val motion: LookMotion) 
         val old = renderer ?: return
         renderer = null
         if (motion.renderer === old) motion.renderer = null
-        old.release()
+        old.detach()
     }
 }
-
-private const val SETTLE_MS = 1000L

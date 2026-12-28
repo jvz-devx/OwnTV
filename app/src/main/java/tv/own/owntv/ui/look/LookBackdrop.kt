@@ -3,7 +3,10 @@ package tv.own.owntv.ui.look
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -11,16 +14,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
@@ -28,11 +36,13 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.roundToInt
+import kotlinx.coroutines.async
 import org.koin.compose.koinInject
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.theme.LocalAnimationLevel
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.OwnTVTheme
+import tv.own.owntv.ui.theme.StageColors
 
 /**
  * The page behind a screen, in the look the user chose. It takes the place of stageBackground: the picture and the
@@ -42,8 +52,8 @@ import tv.own.owntv.ui.theme.OwnTVTheme
  * the player, which shows the bottom of its picture. Until the picture is made, or when it cannot be, there is the
  * flat page. A picture that comes later than the page fades in once, unless animations are off.
  *
- * When the picture may move (see LookMotion.kt) this draws nothing where the moving one shows through. In a popup and in
- * the panel of the player it is always the still picture.
+ * When the picture may move (see LookMotion.kt), or while it changes into this one, this draws nothing: the surface under
+ * the window shows through. In a popup and in the panel of the player it is always the still picture.
  */
 @Composable
 fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.current): Modifier {
@@ -68,66 +78,63 @@ fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.cur
             tokens = LookTokens(palette, if (choice.hue == null) accent else Color.Black),
             columnFrom = if (inColumn) (menu * DESIGN_WIDTH / screenWidth).roundToInt() else 0,
             columnTo = if (inColumn) (side * DESIGN_WIDTH / screenWidth).roundToInt() else 0,
+            lower = spot.lower,
         )
     }
-    val claim = if (screen.canMove && LocalLookOnSurface.current) lookClaim(choice, request, LookFit(spot, menu)) else null
+    val ground = LookGround(palette.page, columnColor, request.columnFrom, request.columnTo)
+    val fit = LookFit(spot, menu, (menu * DESIGN_WIDTH / screenWidth).roundToInt(), (side * DESIGN_WIDTH / screenWidth).roundToInt())
+    // A device with little memory gets no surface for the way to a picture that then stands still.
+    val moves = screen.canMove && LocalLookOnSurface.current && (choice.moves || !pictures.small)
+    val claim = if (moves) lookClaim(request, fit, stays = choice.moves) else null
     val first = remember(request) { pictures.ready(request) }
-    val shown = remember {
-        // Nothing fades when the picture is there at once.
-        if (first != null) claim?.before = null
-        ShownLook(first?.let { ShownPicture(it, spot) })
-    }
+    // Until the surface is there for the way from the last picture, that one stays.
+    val shown = remember { ShownLook(claim?.start ?: first?.let { ShownPicture(it, spot, ground) }) }
+    claim?.shown = shown
+    val context = LocalContext.current
     val fadeMs by rememberUpdatedState(LocalAnimationLevel.current.scale(LOOK_FADE_MS))
     LaunchedEffect(request, spot, claim) {
+        val motion = claim?.motion
+        val glides = motion?.let { async { it.glides.begin(context, claim, shown.now?.spot) } }
         pictures.use(request, first) { image ->
-            shown.show(image?.let { ShownPicture(it, spot) }, fadeMs)
-            claim?.before = null
+            shown.show(image?.let { ShownPicture(it, spot, ground) }, if (glides?.await() == true) 0 else fadeMs)
             // From here on the moving picture may take over: it starts as exactly this one.
             claim?.isReady = image != null
+            if (image == null) motion?.missing(claim)
         }
     }
-    val ground = LookGround(palette.page, columnColor, request.columnFrom, request.columnTo)
+    // The last screen may have had a panel over its picture. Then that stays until the picture has changed.
+    val look = koinInject<LookMotion>()
+    val left = remember(request, spot) { look.panelNow() }
+    val panel = LastPanel(spot, palette.panel.copy(alpha = left), fit)
     return drawBehind {
         val open = claim?.open ?: 0f
-        val scene = claim?.scene
-        if (open > 0f && scene != null) {
-            // The surface behind the window shows here: nothing is drawn over it but the rest of the page.
-            mirrored { ground(ground, claim.fit.boxOf(scene, size.width, size.height)) }
+        if (open > 0f) {
+            // The surface behind the window shows here: nothing is drawn over it.
+            mirrored { ground(ground, lookSurface(size.width, size.height)) }
             if (open < 1f) shown.now?.let { mirrored { picture(it, menu, alpha = 1f - open) } }
             return@drawBehind
         }
         val now = shown.now
         val fade = shown.fade
-        val before = claim?.before
-        if (before != null) {
-            // The last screen left its picture somewhere in its movement. From there to the new one, without a jump.
-            mirrored {
-                ground(ground, before.claim.fit.boxOf(before.scene, size.width, size.height))
-                if (shown.isFading) page(now, ground, menu, alpha = fade)
-            }
-            return@drawBehind
-        }
         mirrored {
-            page(if (fade >= 1f) now else shown.before, ground, menu)
+            page(if (fade >= 1f) now else shown.before, ground, panel, menu)
             // Where the new picture leaves the page free, the old one goes as well.
-            if (fade < 1f) page(now, ground, menu, alpha = fade)
+            if (fade < 1f) page(now, ground, panel, menu, alpha = fade)
         }
     }
 }
 
-private class ShownPicture(val image: ImageBitmap, val spot: LookSpot) {
+internal class ShownPicture(val image: ImageBitmap, val spot: LookSpot, val ground: LookGround) {
     fun isSame(other: ShownPicture?) = other != null && image === other.image && spot === other.spot
 }
 
 /** What is on screen, and what it was during the one short fade. */
-private class ShownLook(first: ShownPicture?) {
+internal class ShownLook(first: ShownPicture?) {
     var now by mutableStateOf(first)
         private set
     var before by mutableStateOf<ShownPicture?>(null)
         private set
     var fade by mutableFloatStateOf(1f)
-        private set
-    var isFading by mutableStateOf(false)
         private set
 
     suspend fun show(next: ShownPicture?, ms: Int) {
@@ -138,20 +145,21 @@ private class ShownLook(first: ShownPicture?) {
         }
         try {
             fade = 0f
-            isFading = true
             before = now
             now = next
             animate(0f, 1f, animationSpec = tween(ms)) { value, _ -> fade = value }
         } finally {
             fade = 1f
-            isFading = false
             before = null
         }
     }
 }
 
 /** The page without a picture. In some looks the column beside the menu is in it; places are 1920ths of the screen. */
-private class LookGround(val page: Color, val column: Color?, val columnFrom: Int, val columnTo: Int)
+internal class LookGround(val page: Color, val column: Color?, val columnFrom: Int, val columnTo: Int)
+
+/** What the screen before the one with [next] had over the column of its picture. */
+private class LastPanel(val next: LookSpot, val color: Color, val fit: LookFit)
 
 /** In a right-to-left language the menu is at the other side, and the picture goes with it. */
 private inline fun DrawScope.mirrored(draw: DrawScope.() -> Unit) {
@@ -159,9 +167,13 @@ private inline fun DrawScope.mirrored(draw: DrawScope.() -> Unit) {
 }
 
 /** A whole page: the picture, and the ground only where that is not, so no pixel is painted twice. */
-private fun DrawScope.page(shown: ShownPicture?, ground: LookGround, menu: Float, alpha: Float = 1f) {
-    ground(ground, shown?.placeOn(size, menu) ?: IntRect.Zero, alpha)
-    if (shown != null) picture(shown, menu, alpha)
+private fun DrawScope.page(shown: ShownPicture?, ground: LookGround, panel: LastPanel, menu: Float, alpha: Float = 1f) {
+    ground(shown?.ground ?: ground, shown?.placeOn(size, menu) ?: IntRect.Zero, alpha)
+    if (shown == null) return
+    picture(shown, menu, alpha)
+    if (panel.color.alpha == 0f || shown.spot === panel.next) return
+    val toScreen = size.width / DESIGN_WIDTH
+    drawRect(panel.color, Offset(panel.fit.columnFrom * toScreen, 0f), Size((panel.fit.columnTo - panel.fit.columnFrom) * toScreen, size.height), alpha = alpha)
 }
 
 /** Where the picture lies. The bottom of the screen is the bottom of what this is drawn on, also for a lower panel. */
@@ -210,29 +222,46 @@ private fun DrawScope.ground(ground: LookGround, hole: IntRect, alpha: Float = 1
     band(0f, bottom, size.width, size.height)
 }
 
-/** Where a picture lies on the screen, with the menu [menu] pixels wide as it is now. */
-internal data class LookFit(val spot: LookSpot, val menu: Float) {
+/** Where a picture lies on the screen, with the menu [menu] pixels wide as it is now; the column in 1920ths. */
+internal data class LookFit(val spot: LookSpot, val menu: Float, val columnFrom: Int, val columnTo: Int)
 
-    /** The place of the moving part, on something [width] wide that ends at the bottom of the screen. */
-    fun boxOf(scene: LookScene, width: Float, height: Float): IntRect {
-        val picture = spot.picture
-        val toScreen = width / DESIGN_WIDTH
-        val across = if (spot.area == LookArea.MENU) menu / picture.width else toScreen
-        val top = height - (DESIGN_HEIGHT - spot.top - scene.top) * toScreen
-        val left = picture.left * toScreen + scene.left * across
-        return IntRect(
-            left.roundToInt(), top.roundToInt(),
-            (left + scene.width * across).roundToInt(), (top + scene.height * toScreen).roundToInt(),
-        )
+/** Where the surface lies on something of this size that ends at the bottom of the screen: over all of it. */
+internal fun lookSurface(width: Float, height: Float): IntRect =
+    IntRect(0, (height - DESIGN_HEIGHT * width / DESIGN_WIDTH).roundToInt(), width.roundToInt(), height.roundToInt())
+
+/**
+ * The fill of a column that is not in the picture. It is a layer of its own: while it comes up after a change of the
+ * picture, nothing else is drawn again.
+ */
+@Composable
+internal fun BoxScope.LookColumnFill() {
+    val motion = koinInject<LookMotion>()
+    val panel = remember { LookPanel() }
+    DisposableEffect(motion, panel) {
+        motion.panels += panel
+        // This runs before the column is drawn for the first time.
+        if (Snapshot.withoutReadObservation { motion.glides.isChanging }) panel.begin()
+        onDispose { motion.panels -= panel }
     }
+    LaunchedEffect(panel) {
+        var last = 0L
+        while (panel.share < 1f) withFrameMillis {
+            if (last != 0L) panel.step((it - last).toFloat())
+            last = it
+        }
+    }
+    Box(
+        Modifier.matchParentSize().graphicsLayer {
+            alpha = panel.share
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }.background(StageColors.Panel),
+    )
 }
 
-/** Null when the picture stands still. When that was only just chosen, the moving one first fades out. */
 @Composable
-private fun lookClaim(choice: LookChoice, request: LookRequest, fit: LookFit): LookClaim? {
+private fun lookClaim(request: LookRequest, fit: LookFit, stays: Boolean): LookClaim {
     val motion = koinInject<LookMotion>()
-    if (!choice.moves && motion.show == null) return null
-    return remember(motion, request, fit) { LookClaim(request, fit, motion) }
+    return remember(motion, request, fit, stays) { LookClaim(request, fit, stays, motion) }
 }
 
 private const val DESIGN_WIDTH = 1920

@@ -12,7 +12,7 @@ node tools/look/make.mjs
 
 Needs Node 22 or later and no packages. It takes about ten seconds and writes
 
-- `app/src/main/assets/look/`: the patterns, about 0.8 MB together
+- `app/src/main/assets/look/`: the patterns, about 1.2 MB together
 - `app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt`: the numbers that belong to them
 
 The same recipes give the same files. Commit both. Then run the tests of `tv.own.owntv.ui.look`: they check that text
@@ -43,18 +43,18 @@ The same files also make the picture that moves (`LookMotion.kt`, `LookScene.kt`
 gets the pattern and the color table as textures. Slow waves move the place where the pattern is read; without them it is
 the still picture, so the one can take over from the other. Grain and ribs stand still.
 
-It has a surface of its own under the window, with fifteen pictures a second. Only cells of 40 pixels with something in them
-are drawn:
+It has a surface of its own under the window, with fifteen pictures a second. The surface covers the whole screen, so it
+never changes its size when a page changes. Only cells of 40 pixels with something in them are drawn, the rest is wiped:
 
 | Picture | Surface | Pixels drawn |
 | --- | --- | --- |
-| Silk, home | 960 x 180 | 0.06 million |
-| Silk, profiles | 540 x 340 | 0.12 million |
-| Silk, lists | 320 x 140 | 0.03 million |
-| Glow, home | 1920 x 240 | 0.43 million |
-| Glow, profiles | 1920 x 900 | 0.96 million |
-| Glow, lists | 1324 x 340 | 0.34 million |
-| Ribbed, menu | 148 x 270 | 0.04 million |
+| Silk, home | 960 x 540 | 0.06 million |
+| Silk, profiles | 960 x 540 | 0.12 million |
+| Silk, lists | 960 x 540 | 0.03 million |
+| Glow, home | 1920 x 1080 | 0.43 million |
+| Glow, profiles | 1920 x 1080 | 0.96 million |
+| Glow, lists | 1920 x 1080 | 0.34 million |
+| Ribbed, menu | 1920 x 270 | 0.04 million |
 | Ribbed, profiles | 1920 x 270 | 0.52 million |
 
 Film details are a window on top of the app and the panel of the player lies over a video, so those two always have the
@@ -66,12 +66,38 @@ because its grain is; a rib is only fine across, so ribbed glass has a quarter o
 Some text stands close to a bright part. `PINS` in `LookScene.kt` keeps the picture still there. When `LookColorsTest` fails
 on a moving picture after a recipe has changed, add the place it names, or give the waves a shorter reach.
 
+## From one screen to the next
+
+When the next screen has another picture of the same look, the one changes its shape into the other in about half a second
+(`LookGlide.kt`, `LookNet.kt`, `look_glide*`). `glide.mjs` makes two more files for every silk and glow picture:
+
+- `-net.look`: a net of places on the screen. The same entry is the same piece of the band or the cloth in every picture
+  of a look. On the way each piece lies between its places.
+- `-far.look`: the pattern once more, coarser, with what lies outside the screen. Pieces come from there and go there.
+
+The shader reads the pattern of both pictures, each at its own place, and mixes them before they get their color. That is
+why there is one band all the time and never two. Ribbed glass needs no files for this: its ribs stay where they are, the
+glass comes in from the menu and the light behind it rises.
+
+The column beside the menu is part of some pictures. On other screens it has a fill of its own or is not there at all, so at
+rest the surface shows the panel color only where the picture has it. When a screen with a fill goes, the surface takes over
+its color and lets it fade; when one comes, its fill comes up in a quarter of a second.
+
+A pixel takes four reads instead of three, and five or six when somebody goes to a third page halfway. In the column beside
+the menu it is one more for glow and two more for silk while the panel comes or goes. Glow draws 0.4 to 0.9 million pixels
+on the way, silk 0.1 to 0.3 and ribbed glass 0.52. It draws every picture of the screen, or every second one when the
+graphics chip needs more than 11 ms.
+
+At its start and its end the change is the picture that stands there. `LookNetTest` checks that. After a change to a recipe,
+look at the way as well: a net is laid along the crest of the glow and the upper fold of the silk.
+
 ## What is where
 
 | File | What it does |
 | --- | --- |
 | `shapes.mjs` | Calculates the shape and light of each look. The formulas of the prototype. |
 | `color.mjs` | The color lists in OKLCH. `LookColors.kt` has the same maths: change both. |
+| `glide.mjs` | The nets and the far patterns for the change from one picture to another. |
 | `pattern.mjs` | The file format, explained at the top. `LookPainter.kt` reads it. |
 | `paint.mjs` | Colors a pattern the way the app does, for `check.mjs`. |
 | `png.mjs` | Reads and writes PNG. |

@@ -2,6 +2,7 @@ package tv.own.owntv.ui.look
 
 import androidx.compose.ui.graphics.Color
 import java.io.File
+import kotlin.math.floor
 import tv.own.owntv.ui.theme.StagePalette
 
 /** The accents of the app: in the dark theme and in the light one. */
@@ -28,15 +29,29 @@ internal fun asset(name: String): ByteArray = File("src/main/assets/look/$name")
 
 /** The picture of [choice] on [screen] as ARGB, the way the app makes it. */
 internal fun painted(choice: LookChoice, tokens: LookTokens, screen: LookScreen, half: Boolean = false): IntArray {
-    val picture = choice.pattern.spotOn(screen)!!.picture
+    val spot = choice.pattern.spotOn(screen)!!
+    val picture = spot.picture
     val shape = LookShape.read(asset(if (tokens.isLight) picture.light else picture.dark))
     val grain = if (tokens.isLight) picture.lightGrain else picture.darkGrain
     val column = if (picture.column > 0) 148 to 596 else 0 to 0
-    val parts = lookParts(LookRequest(picture, choice, tokens, column.first, column.second), shape.width)
+    val parts = lookParts(LookRequest(picture, choice, tokens, column.first, column.second, spot.lower), shape.width)
     val width = if (half) shape.width / 2 else shape.width
     val out = IntArray(width * if (half) shape.height / 2 else shape.height)
-    LookPainter().paint(shape, parts, grain?.let { asset("grain.tile") }, grain?.let(LookPainter::gainOf), half, {}) { first, count, pixels ->
+    LookPainter().paint(shape, parts, grain?.let { asset("grain.tile") }, grain?.let(LookPainter::gainOf), half, picture.left, spot.top, {}) { first, count, pixels ->
         pixels.copyInto(out, first * width, 0, count * width)
     }
     return out
+}
+
+/** A texture with a straight line between its pixels, the way the graphics chip reads it. */
+internal fun readTexture(texture: IntArray, width: Int, height: Int, u: Float, v: Float): List<Float> {
+    val x = u * width - 0.5f
+    val y = v * height - 0.5f
+    val left = floor(x).toInt()
+    val top = floor(y).toInt()
+    fun at(column: Int, row: Int, shift: Int) = (texture[row.coerceIn(0, height - 1) * width + column.coerceIn(0, width - 1)] shr shift and 1023).toFloat()
+    fun mix(a: Float, b: Float, share: Float) = a + (b - a) * share
+    return listOf(0, 10, 20).map { shift ->
+        mix(mix(at(left, top, shift), at(left + 1, top, shift), x - left), mix(at(left, top + 1, shift), at(left + 1, top + 1, shift), x - left), y - top)
+    }
 }

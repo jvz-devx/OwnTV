@@ -37,6 +37,8 @@ internal data class LookRequest(
     val tokens: LookTokens,
     val columnFrom: Int,
     val columnTo: Int,
+    /** [LookSpot.lower]: the grain is that of the place on the screen. */
+    val lower: Int = 0,
 )
 
 /**
@@ -56,7 +58,7 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
     private var workshop: Workshop? = null
     private var closing: Job? = null
 
-    private val small: Boolean by lazy { isSmallDevice(app) }
+    val small: Boolean by lazy { isSmallDevice(app) }
 
     init {
         app.registerComponentCallbacks(this)
@@ -157,7 +159,7 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
             val soft = Bitmap.createBitmap(pattern.width shr shift, pattern.height shr shift, Bitmap.Config.ARGB_8888)
             soft.setHasAlpha(false)
             try {
-                painter.paint(pattern, parts, tile, grain?.let(LookPainter::gainOf), half, check) { first, count, pixels ->
+                painter.paint(pattern, parts, tile, grain?.let(LookPainter::gainOf), half, picture.left, picture.top + request.lower, check) { first, count, pixels ->
                     soft.setPixels(pixels, 0, soft.width, 0, first, soft.width, count)
                 }
                 val hard = soft.copy(Bitmap.Config.HARDWARE, false) ?: throw java.io.IOException("no graphics memory")

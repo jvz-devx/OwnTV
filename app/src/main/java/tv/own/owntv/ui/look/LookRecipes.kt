@@ -130,4 +130,20 @@ internal object LookRecipes {
         dark = "ribbed-foot-dark.look", light = "ribbed-foot-light.look",
         left = 1360, top = 840, width = 560, height = 240, column = 0f,
     )
+
+    /** Where the far picture of a pattern begins on the screen: tools/look/glide.mjs. */
+    val farPlaces = mapOf(
+        "silk-stage-dark" to LookFarPlace(-336, -656),
+        "silk-show-dark" to LookFarPlace(-112, 0),
+        "silk-quiet-dark" to LookFarPlace(-32, 0),
+        "silk-stage-light" to LookFarPlace(-336, -656),
+        "silk-show-light" to LookFarPlace(-112, 0),
+        "silk-quiet-light" to LookFarPlace(-32, 0),
+        "grain-hero-dark" to LookFarPlace(-48, -224),
+        "grain-start-dark" to LookFarPlace(-48, 0),
+        "grain-low-dark" to LookFarPlace(-48, 0),
+        "grain-hero-light" to LookFarPlace(-48, -224),
+        "grain-start-light" to LookFarPlace(-48, 0),
+        "grain-low-light" to LookFarPlace(-48, 0),
+    )
 }

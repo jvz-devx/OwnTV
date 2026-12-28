@@ -7,6 +7,7 @@ uniform vec2 picture;    // width and height of the whole picture
 uniform vec4 toPattern;  // from a pixel of the picture to a place in the pattern: times, then plus
 uniform vec3 waves[3];   // across, down, and where the wave is now
 uniform vec2 reaches[3]; // how far it pushes, in pixels
+uniform vec2 origin;    // where the picture is on the screen: the grain belongs to the screen
 uniform float skip;      // half a pixel where grain is drawn at half size, so it is the same grain
 uniform float side;      // -1 in a right-to-left language
 
@@ -21,7 +22,7 @@ void main() {
     // At the edge of the picture nothing is pushed over it: there is no pattern behind it.
     moved *= corner.z * smoothstep(vec2(0.0), vec2(160.0), min(place, picture - place));
     inPattern = (place + moved - skip) * toPattern.xy + toPattern.zw;
-    inNoise = (place - skip) / 256.0;
+    inNoise = (place + origin - skip) / 256.0;
     vec2 at = (place - area.xy) / area.zw * 2.0 - 1.0;
     gl_Position = vec4(at.x * side, -at.y, 0.0, 1.0);
 }
