@@ -338,7 +338,8 @@ internal fun <T : Any> VodBrowse(
         openItem == null -> stringResource(allLabel)
         else -> openItem.displayLabel(allLabel)
     }
-    val header = if (openItem?.key is LiveKey.Folder || openItem?.key is LiveKey.Custom) ProviderTags.parse(label).name else label
+    val named = openItem?.key is LiveKey.Folder || openItem?.key is LiveKey.Custom
+    val header = remember(label, named) { if (named) ProviderTags.parse(label).name else label }
     val direction = LocalLayoutDirection.current
     val shownTitles = rememberShownTitles()
 
