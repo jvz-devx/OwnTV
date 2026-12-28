@@ -1000,9 +1000,9 @@ fun LiveScreen(
         )
     }
 
-    val scheduledDay = tv.own.owntv.ui.format.rememberBestDateFormatter("EEEMMMd")
-    val scheduledTime = tv.own.owntv.ui.format.rememberSystemTimeFormatter()
     schedulingChannel?.let { ch ->
+        val scheduledDay = rememberBestDateFormatter("EEEMMMd")
+        val scheduledTime = rememberSystemTimeFormatter()
         ScheduleRecordingDialog(
             channelName = shownChannelName(ch.name),
             clashesFor = { start, stop -> vm.recordingClashes(ch, start, stop) },

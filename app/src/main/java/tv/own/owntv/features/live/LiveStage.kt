@@ -180,6 +180,8 @@ internal fun LiveStagePane(
             }
         }
         val now = nowNext?.now
+        // One for the whole pane: what comes next is drawn anew at each step through the list, and a formatter is slow to make.
+        val formatTime = rememberSystemTimeFormatter()
         (now?.title ?: title)?.let {
             Text(
                 it, style = stageText(32, 700, (-0.3).mpxSp).copy(lineHeight = 40.mpxSp), color = StageColors.Text,
@@ -188,7 +190,6 @@ internal fun LiveStagePane(
         }
         if (now != null) {
             val clockMs = rememberMinuteClock()
-            val formatTime = rememberSystemTimeFormatter()
             Text(
                 stringResource(R.string.content_live_time_range_plain, formatTime(now.startMs), formatTime(now.stopMs)),
                 style = stageText(24, 500).copy(fontFeatureSettings = Tabular), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -215,15 +216,14 @@ internal fun LiveStagePane(
                     .drawBehind { drawRect(line, size = Size(size.width, 2.mpx.toPx())) }
                     .padding(top = 20.mpx),
                 verticalArrangement = Arrangement.spacedBy(12.mpx),
-            ) { coming.forEach { LiveScheduleItem(it) } }
+            ) { coming.forEach { LiveScheduleItem(it, formatTime) } }
         }
     }
 }
 
 /** "20:30  The late news": one of the programmes after this one. */
 @Composable
-private fun LiveScheduleItem(p: XtEpgEntry) {
-    val formatTime = rememberSystemTimeFormatter()
+private fun LiveScheduleItem(p: XtEpgEntry, formatTime: (Long) -> String) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.mpx)) {
         Text(
             formatTime(p.startMs), style = stageText(24, 500).copy(fontFeatureSettings = Tabular), color = StageColors.Muted,
