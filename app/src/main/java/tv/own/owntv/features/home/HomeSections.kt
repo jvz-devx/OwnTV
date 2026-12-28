@@ -36,6 +36,7 @@ import tv.own.owntv.core.home.HeroItem
 import tv.own.owntv.core.home.TrendingHomeItem
 import tv.own.owntv.core.home.homeKey
 import tv.own.owntv.core.launcher.LauncherContinuationItem
+import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.model.HomeLiveRowMode
 import tv.own.owntv.core.model.HomeRow
 import tv.own.owntv.core.sports.SportsConfig
@@ -158,8 +159,8 @@ internal class HomeChannelFacts(
 /** What OK, holding OK and Menu do on the items of Home. */
 @Stable
 internal class HomeActions(
-    val onWatch: (channel: ChannelEntity, among: List<ChannelEntity>) -> Unit,
-    val onChannelMenu: (channel: ChannelEntity, among: List<ChannelEntity>) -> Unit,
+    val onWatch: (channel: ChannelEntity, among: List<ChannelEntity>, key: LiveKey?) -> Unit,
+    val onChannelMenu: (channel: ChannelEntity, among: List<ChannelEntity>, key: LiveKey?) -> Unit,
     val onChoose: () -> Unit,
     val onKeepWatching: (HeroItem) -> Unit,
     val onMatch: (Match) -> Unit,
@@ -208,14 +209,15 @@ internal fun HomeSectionView(
                     if (section.row == HomeRow.FAVORITE_CHANNELS && section.withProgramme) stringResource(R.string.home_favorites_on_now)
                     else section.row.displayTitle(),
                 )
+                val key = if (section.row == HomeRow.FAVORITE_CHANNELS) LiveKey.Favorites else LiveKey.History
                 HomeItemRow(section, line, section.channels) { i, channel ->
                     val programme = if (section.withProgramme) facts.onNow(channel) else null
-                    val menu = { actions.onChannelMenu(channel, section.channels) }
+                    val menu = { actions.onChannelMenu(channel, section.channels, key) }
                     HomeTile(
                         name = channel.shownName(),
                         line = programme?.title,
                         progress = programme?.progress(facts.now),
-                        onClick = { actions.onWatch(channel, section.channels) },
+                        onClick = { actions.onWatch(channel, section.channels, key) },
                         onLongClick = menu,
                         // In the row of favourites only the exception needs a mark.
                         favorite = if (section.row == HomeRow.FAVORITE_CHANNELS) false.takeIf { channel.id in facts.removed } else true.takeIf { channel.id in facts.favorites },
@@ -229,12 +231,12 @@ internal fun HomeSectionView(
                     section.channels.chunked(GRID_COLUMNS).forEachIndexed { r, cells ->
                         Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.CELL_GAP.mpx)) {
                             cells.forEachIndexed { c, channel ->
-                                val menu = { actions.onChannelMenu(channel, section.shown.all) }
+                                val menu = { actions.onChannelMenu(channel, section.shown.all, section.shown.group) }
                                 ChannelCell(
                                     channel = channel,
                                     line = facts.onNow(channel)?.title,
                                     favorite = true.takeIf { channel.id in facts.favorites },
-                                    onClick = { actions.onWatch(channel, section.shown.all) },
+                                    onClick = { actions.onWatch(channel, section.shown.all, section.shown.group) },
                                     onLongClick = menu,
                                     modifier = item(r * GRID_COLUMNS + c).menuKey(menu),
                                 )

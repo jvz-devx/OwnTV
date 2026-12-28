@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -154,7 +155,8 @@ fun ChannelListOverlay(
  * The list itself: the header, the rows and the key hints on the same lines as in Live TV. Shared by
  * [ChannelListOverlay] and [ChannelBrowserOverlay]. [entryIndex] is the row the focus lands on. With
  * [autoFocus] the list takes the focus as it opens. Without it the list waits for [focusTarget] to be asked,
- * and scrolls back to [entryIndex] whenever [channels] changes. Going towards [outward] past the rows calls
+ * and scrolls back to [entryIndex] whenever [channels] changes. When the channels change while the list has the
+ * focus, it keeps it, on [entryIndex]. Going towards [outward] past the rows calls
  * [onOutward], and past the other side opens the [guide]. The caller owns Back.
  */
 @Composable
@@ -215,6 +217,19 @@ internal fun ChannelListPanel(
     LaunchedEffect(if (autoFocus) Unit else channels) {
         runCatching { listState.scrollToItem(entryIndex) }
         if (autoFocus) runCatching { focusTarget.requestFocus() }
+    }
+    // The row with the focus can go when another list comes in, as when the whole group is read after a part of it.
+    // Whether this list had the focus is noted before the new channels are drawn.
+    val hadFocus = remember(channels) { Snapshot.withoutReadObservation { listFocused } }
+    LaunchedEffect(channels) {
+        if (!hadFocus || channels.isEmpty()) return@LaunchedEffect
+        repeat(2) { withFrameNanos { } }
+        if (listFocused) return@LaunchedEffect
+        runCatching { listState.scrollToItem(targetIndex) }
+        repeat(5) {
+            withFrameNanos { }
+            if (runCatching { focusTarget.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+        }
     }
 
     // The channel whose programmes are open over the list. The list stays composed behind the page, so

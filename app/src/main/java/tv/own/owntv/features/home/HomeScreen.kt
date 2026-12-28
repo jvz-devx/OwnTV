@@ -96,7 +96,8 @@ fun HomeScreen(
     seriesVm: SeriesViewModel,
     onPlayMovie: (movieId: Long, positionMs: Long) -> Unit,
     onPlayEpisode: (seriesId: Long, episodeId: Long, positionMs: Long) -> Unit,
-    onPlayChannel: (channelId: Long, zapChannels: List<ChannelEntity>) -> Unit,
+    /** [key] is the list of Live TV that the channels to zap through come from. */
+    onPlayChannel: (channelId: Long, zapChannels: List<ChannelEntity>, key: LiveKey?) -> Unit,
     onActivateTrending: (TrendingHomeItem, onUnavailable: () -> Unit) -> Unit,
     onOpenMovie: (MovieEntity) -> Unit,
     onOpenSeries: (SeriesEntity) -> Unit,
@@ -227,14 +228,14 @@ fun HomeScreen(
     // Where the card for someone without favourites leads: the groups they chose, else everything.
     val start = remember(rail) { preferredLanding(rail, hasFavourites = false)?.let { key -> rail.firstOrNull { it.key == key } } }
     val actions = HomeActions(
-        onWatch = { channel, among -> onPlayChannel(channel.id, among) },
-        onChannelMenu = { channel, among -> menu = ChannelMenu(channel, among) },
+        onWatch = { channel, among, key -> onPlayChannel(channel.id, among, key) },
+        onChannelMenu = { channel, among, key -> menu = ChannelMenu(channel, among, key) },
         onChoose = { onOpenGroup(start?.key ?: LiveKey.All) },
         onKeepWatching = { item ->
             when (item) {
                 is HeroItem.MovieHero -> onPlayMovie(item.movie.id, item.positionMs)
                 is HeroItem.SeriesHero -> onPlayEpisode(item.series.id, item.episode.id, item.positionMs)
-                is HeroItem.LiveHero -> onPlayChannel(item.channel.id, state.recentLive)
+                is HeroItem.LiveHero -> onPlayChannel(item.channel.id, state.recentLive, LiveKey.History)
             }
         },
         onMatch = onOpenMatch,
@@ -307,7 +308,7 @@ fun HomeScreen(
             channel = open.channel,
             showNumber = LocalShowChannelNumbers.current,
             focusStartMs = null,
-            onWatch = { details = null; onPlayChannel(open.channel.id, open.among) },
+            onWatch = { details = null; onPlayChannel(open.channel.id, open.among, open.key) },
             onPlayFromStart = { programme -> onPlayCatchup?.invoke(open.channel, programme) },
             onDismiss = { details = null },
         )
@@ -319,8 +320,8 @@ fun HomeScreen(
     InAppToast(toast)
 }
 
-/** The channel a menu or page is open for, and the channels it is zapped through with. */
-private class ChannelMenu(val channel: ChannelEntity, val among: List<ChannelEntity>)
+/** The channel a menu or page is open for, the channels it is zapped through with, and the list they come from. */
+private class ChannelMenu(val channel: ChannelEntity, val among: List<ChannelEntity>, val key: LiveKey?)
 
 /** "Dutch channels, on now", or with the name of the group where it is a favourite group of the user. */
 @Composable

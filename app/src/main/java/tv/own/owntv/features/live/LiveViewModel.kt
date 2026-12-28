@@ -697,6 +697,11 @@ class LiveViewModel(
     private val custResolved: StateFlow<CustState?> = combine(customOnceRead, hiddenCategoryIds) { c, h -> c?.let { CustState(it, h) } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** The locked provider folders not open this session, for a screen that reads channels again when a lock opens
+     *  or closes. Taken from what [ownCategoryChannels] reads with, so that already knows of the change. Null until read. */
+    val sealedFolders: StateFlow<Set<Long>?> = custResolved.map { it?.cust?.sealedCategoryIds }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     /** A rail with the context and the built-in lists it was built for. */
     private data class RailBuild(
         val ctx: Ctx?,
@@ -1378,9 +1383,9 @@ class LiveViewModel(
         scope = viewModelScope,
         playingChannelId = { playingChannel?.id },
         loadForChannel = ::channelsAroundChannel,
-        loadForCategory = ::channelsInCategory,
         loadWindowAround = ::buildZapList,
-        categoryName = { id -> categoryDao.getById(id)?.name },
+        // The name the user gave the group comes first, as in the group column.
+        categoryName = { id -> categoryDao.getById(id)?.let { custom.value.categoryNames[CustomizeKeys.category(it)] ?: it.name } },
         sealedCategories = sealedCategoryIds,
     )
     val canZap: StateFlow<Boolean> = zapList.canZap
@@ -1424,19 +1429,20 @@ class LiveViewModel(
 
     /** ◀ from the in-player channel list: categories beside the list CH± zaps in, on its category. */
     fun openChannelBrowser() {
-        peek.start(zapList.channels.value, zapList.key.value ?: playingChannel?.categoryId?.let { LiveKey.Folder(it) })
+        peek.open(zapList.channels.value, zapList.key.value, playingChannel?.categoryId, ::channelsOf)
         _showCategoryBrowser.value = true
     }
 
     /** OK on a category in the channel browser: its channels on the right. Nothing tunes, CH± is untouched. */
-    fun peekCategory(key: LiveKey) {
-        peek.load(key) {
-            when (key) {
-                is LiveKey.Folder -> channelsInCategory(key.id)
-                is LiveKey.Custom -> channelsInCustom(key)
-                LiveKey.Favorites, LiveKey.History, LiveKey.Catchup, LiveKey.All -> channelsInRail(key)
-            }
-        }
+    fun peekCategory(key: LiveKey) = peek.load(key) { channelsOf(key) }
+
+    /** [peekCategory] for going into a group that may be open already: it is not read a second time then. */
+    fun enterPeekCategory(key: LiveKey) { if (!peek.staysOn(key)) peekCategory(key) }
+
+    private suspend fun channelsOf(key: LiveKey): List<ChannelEntity> = when (key) {
+        is LiveKey.Folder -> channelsInCategory(key.id)
+        is LiveKey.Custom -> channelsInCustom(key)
+        LiveKey.Favorites, LiveKey.History, LiveKey.Catchup, LiveKey.All -> channelsInRail(key)
     }
 
     fun rememberPeekFocus(channelId: Long) = peek.rememberFocus(channelId)
@@ -1445,7 +1451,8 @@ class LiveViewModel(
     /** OK on a channel in the channel browser: CH± now steps through the list it was picked from, then it tunes. */
     fun watchFromPeek(channel: ChannelEntity) {
         val list = peek.channels.value
-        if (list != zapList.channels.value) {
+        // Until its group is read, the browser shows the CH± list or a part of it, and CH± keeps the list it has.
+        if (peek.whole && list != zapList.channels.value) {
             val key = peek.key.value
             zapList.armFromBrowse(
                 channels = list,
@@ -2010,14 +2017,17 @@ class LiveViewModel(
     /** Open a channel from a caller-owned rail (for example Home favorites), preserving that rail as the
      *  playback browse/zap context instead of replacing it with provider-category metadata. True when the app
      *  plays it, so the caller opens the player: not for a channel in a locked category or one that is gone,
-     *  which do not open, and not for one that went to an external player. */
-    suspend fun ensurePlayingByIdAsync(channelId: Long, zapChannels: List<ChannelEntity> = emptyList()): Boolean {
+     *  which do not open, and not for one that went to an external player. [key] is the list of Live TV that
+     *  [zapChannels] come from, or null when they are none, such as the channels showing one match. */
+    suspend fun ensurePlayingByIdAsync(channelId: Long, zapChannels: List<ChannelEntity> = emptyList(), key: LiveKey? = null): Boolean {
         val channel = channelDao.getById(channelId)?.takeUnless { customize.sealsCategory(settings.activeProfileId.first(), it.categoryId) } ?: return false
         if (zapChannels.isEmpty()) {
             // A single Home "continue watching" tile has no browse rail of its own.
             zapList.armFor(channel)
         } else {
-            zapList.armFromBrowse(zapChannels, title = null, key = null, categoryId = null)
+            // No category: Home holds only the first channels of a group, so a channel picked from that group
+            // later still loads all of it.
+            zapList.armFromBrowse(zapChannels, title = railItems.value.firstOrNull { it.key == key }?.title, key = key, categoryId = null)
         }
         ensurePlaying(channel)
         return playsInApp(channel)

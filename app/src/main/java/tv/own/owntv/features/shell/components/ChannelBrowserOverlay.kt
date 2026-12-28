@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
@@ -62,6 +63,8 @@ fun ChannelBrowserOverlay(
     playingId: Long?,
     entryChannelId: () -> Long?,
     onPickCategory: (LiveKey) -> Unit,
+    /** The user goes into a group, which can be the one that is open. */
+    onEnterCategory: (LiveKey) -> Unit,
     onFocusChannel: (ChannelEntity) -> Unit,
     onWatch: (ChannelEntity) -> Unit,
     onDismiss: () -> Unit,
@@ -80,6 +83,7 @@ fun ChannelBrowserOverlay(
     val channelFocus = remember { FocusRequester() }
     // The group whose channels get the focus once they are here.
     var entering by remember { mutableStateOf<LiveKey?>(null) }
+    var inChannels by remember { mutableStateOf(false) }
     // The row the channel list is entered on: the one last focused in this group, else the playing one.
     val entryIndex = remember(channels) {
         val id = entryChannelId()
@@ -89,11 +93,13 @@ fun ChannelBrowserOverlay(
     BackHandler { onDismiss() }
     LaunchedEffect(entering, shownKey, channels) {
         if (entering == null || entering != shownKey) return@LaunchedEffect
+        if (channels.isNotEmpty()) {
+            withFrameNanos { }
+            withFrameNanos { }
+            if (!inChannels) runCatching { channelFocus.requestFocus() }
+        }
+        // Last, because it is a key of this effect: clearing it first would stop the effect before the focus moves.
         entering = null
-        if (channels.isEmpty()) return@LaunchedEffect
-        withFrameNanos { }
-        withFrameNanos { }
-        if (column.hasFocus) runCatching { channelFocus.requestFocus() }
     }
     // The channels under the focus can go, when their group is locked. The groups are always there.
     LaunchedEffect(channels) {
@@ -111,7 +117,7 @@ fun ChannelBrowserOverlay(
             onOpen = { entering = null; onPickCategory(it.key) },
             onEnter = { item ->
                 entering = item.key
-                if (item.key != shownKey) onPickCategory(item.key)
+                onEnterCategory(item.key)
             },
             // Nothing lies beyond the groups: Back is the way out.
             onStart = {},
@@ -124,6 +130,7 @@ fun ChannelBrowserOverlay(
             outward = HorizontalDirection.START,
             onOutward = { column.focus() },
             outwardLabel = stringResource(R.string.content_live_groups),
+            modifier = Modifier.onFocusChanged { inChannels = it.hasFocus },
             nowProgrammes = nowProgrammes,
             nowPlaying = nowPlaying,
             favoriteIds = favoriteIds,
