@@ -155,7 +155,8 @@ fun EpgScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val liveNow by produceState(initialValue = System.currentTimeMillis()) {
         while (true) {
-            delay(30_000L)
+            // On the minute: the clock shows no smaller step, and that is when programmes begin and end.
+            delay(60_000L - System.currentTimeMillis() % 60_000L)
             value = System.currentTimeMillis()
         }
     }

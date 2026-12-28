@@ -278,8 +278,7 @@ internal fun GuideRow(
     Row(Modifier.fillMaxWidth().height(GuideSize.ROW.mpx)) {
         GuideChannelCell(channel, name, dot, favorite, active = selected && focused)
         Box(Modifier.padding(start = (GuideSize.CHANNEL + GuideSize.CHANNEL_OUT - GuideSize.CHANNEL_CELL).mpx).weight(1f).fillMaxHeight()) {
-            val catchupIds = remember(programmes, channel, now) { programmes.orEmpty().filter { vm.canCatchup(channel, it, now) }.mapTo(HashSet()) { it.id } }
-            GuideCells(state, programmes, now, focused = selected && focused, catchupIds, recordingStarts, reminderStarts)
+            GuideCells(state, programmes, now, focused = selected && focused, { vm.canCatchup(channel, it, now) }, recordingStarts, reminderStarts)
         }
     }
 }
@@ -342,7 +341,8 @@ private fun GuideCells(
     programmes: List<EpgProgrammeEntity>?,
     now: Long,
     focused: Boolean,
-    catchupIds: Set<Long>,
+    /** Asked for the cells that are drawn only: a row holds days of programmes. */
+    canReplay: (EpgProgrammeEntity) -> Boolean,
     recordingStarts: Set<Long>,
     reminderStarts: Set<Long>,
 ) {
@@ -410,7 +410,7 @@ private fun GuideCells(
                 marks = listOfNotNull(
                     Triple(OwnTVIcon.REC, if (here) colors.focusRecording else colors.recording, true).takeIf { p.startMs in recordingStarts },
                     Triple(OwnTVIcon.BELL, if (here) colors.focusMark else colors.mark, false).takeIf { p.startMs in reminderStarts },
-                    Triple(OwnTVIcon.REWIND, if (here) colors.focusMark else colors.mark, false).takeIf { p.id in catchupIds },
+                    Triple(OwnTVIcon.REWIND, if (here) colors.focusMark else colors.mark, false).takeIf { canReplay(p) },
                 ),
             )
         }
