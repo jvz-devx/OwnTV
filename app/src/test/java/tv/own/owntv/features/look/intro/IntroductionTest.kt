@@ -281,7 +281,7 @@ class IntroductionTest {
         assertEquals("the time to read stays", Mode.COLOR, screen.press(LookKey.OK).intro.mode)
         screen.pass(400).press(LookKey.OK).pass(330)
         assertEquals("the page behind it is still filling", Mode.ENDING, screen.intro.mode)
-        assertEquals(Mode.OVER, screen.pass(100).intro.mode)
+        assertEquals(Mode.OVER, screen.pass(200).intro.mode)
         assertEquals("no other examples", IntroPage.FILM, IntroTestScreen(options = IntroOptions(pace = 0f)).also { it.intro.begin() }.pass(9000).intro.page)
         val skipped = IntroTestScreen(options = IntroOptions(pace = 0f)).also { it.intro.begin() }.press(LookKey.BACK).pass(4900)
         assertTrue("the line about later has its time", skipped.intro.isTelling)

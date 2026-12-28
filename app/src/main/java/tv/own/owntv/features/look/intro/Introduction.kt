@@ -586,8 +586,11 @@ internal class Introduction(
             clock.to(s.outlineWay, 1f, 420, 30, IntroEase.Travel)
             if (to.isReal) isAppWanted = true
             clock.later(440) { arrive(to) }
-            if (!wasColor || to != page) turn(to, climbs = !isIconUp && ending != IntroEnd.PROFILES, column = if (wasOpening) 130 else 0)
-            if (ending == IntroEnd.PROFILES) clock.to(s.iconAlpha, 0f, 130)
+            // Settings has its own menu with its own icon, and "Who's watching?" has none.
+            val climbs = !isIconUp && ending != IntroEnd.PROFILES && ending != IntroEnd.SETTINGS
+            val losesIcon = ending == IntroEnd.PROFILES || ending == IntroEnd.SETTINGS && !isIconUp
+            if (!wasColor || to != page) turn(to, climbs, column = if (wasOpening) 130 else 0)
+            if (losesIcon) clock.to(s.iconAlpha, 0f, 130)
         }
         if (!yes && situation == IntroSituation.UPDATE && ending != IntroEnd.PLAYER) {
             isTelling = true
@@ -691,7 +694,8 @@ internal class Introduction(
     /** A real wait, so a key does not make it come before the movements it waits for. */
     private fun landIn(ms: Int) {
         clock.callOff(Wait.LANDED)
-        clock.later(((if (isEarly) EARLY_MS else ms) * clock.scale).toInt(), Wait.LANDED, isWait = true) { landed() }
+        // Before the introduction lets go of the focus the page has to have it, or the menu gets it.
+        clock.later(((if (isEarly) EARLY_MS else ms) * clock.scale).toInt().coerceAtLeast(FOCUS_MS), Wait.LANDED, isWait = true) { landed() }
     }
 
     private fun landed() {
@@ -795,6 +799,7 @@ internal class Introduction(
         private const val CUT_MS = 240
         private const val EARLY_MS = 120
         private const val PLAYER_MS = 450
+        private const val FOCUS_MS = 60
         private const val STILL_REST_MS = 400
 
         /** So long OK does nothing after a new question: nobody has read it yet. */

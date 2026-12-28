@@ -218,6 +218,8 @@ internal fun IntroductionScreen(show: IntroShow, goals: IntroGoals, launch: Intr
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     var isReady by remember { mutableStateOf(false) }
+    // The row in Settings that opened it keeps the focus until something moves.
+    var takesFocus by remember { mutableStateOf(intro.situation != IntroSituation.SETTINGS) }
     // It says so itself when it takes too long.
     suspend fun awaitLight(): LookLightState? = snapshotFlow { light?.state }.first { it != LookLightState.COMING }
     LaunchedEffect(intro) {
@@ -243,6 +245,7 @@ internal fun IntroductionScreen(show: IntroShow, goals: IntroGoals, launch: Intr
             intro.begin(IntroStart(hasLaunchImage = hadImage, hasName = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S, isLate = isLate))
         } else {
             withTimeoutOrNull(LIGHT_MS) { awaitLight() }
+            takesFocus = true
             intro.begin()
         }
         show.clock.wake()
@@ -250,6 +253,7 @@ internal fun IntroductionScreen(show: IntroShow, goals: IntroGoals, launch: Intr
     LaunchedEffect(intro) { show.clock.run() }
     LaunchedEffect(intro.next, light) { if (intro.next.isNotEmpty()) light?.prepare(intro.next) }
     LaunchedEffect(intro) {
+        snapshotFlow { takesFocus }.first { it }
         repeat(FOCUS_FRAMES) {
             withFrameNanos { }
             if (runCatching { focus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
