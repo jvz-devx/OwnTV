@@ -1204,7 +1204,9 @@ fun OwnTVShell(
         else -> null
     }
 
+    val pageTurns = tv.own.owntv.ui.stage.rememberPageTurns()
     CompositionLocalProvider(
+        tv.own.owntv.ui.stage.LocalPageTurns provides pageTurns,
         LocalRemoteShortcuts provides remoteShortcutEnvironment,
         LocalShowChannelNumbers provides directTuneEnabled,
         tv.own.owntv.features.shell.components.LocalClockWeather provides (weatherInfo to weatherFahrenheit),
@@ -1216,6 +1218,9 @@ fun OwnTVShell(
         modifier = modifier.fillMaxSize().lookBackdrop(lookScreen ?: LookScreen.LISTS, if (lookScreen == null) LookChoice() else look)
             .onFocusChanged { shellHasFocus[0] = it.hasFocus }
             .onPreviewKeyEvent { e ->
+                // Any key finds the page complete, except those that stay in the menu.
+                val inMenu = menuFocused && (e.key == Key.DirectionUp || e.key == Key.DirectionDown || e.key == Key.DirectionCenter || e.key == Key.Enter)
+                if (e.type == KeyEventType.KeyDown && !inMenu) pageTurns.finish()
                 if (e.key != Key.Back) return@onPreviewKeyEvent false
                 when (e.type) {
                     KeyEventType.KeyDown -> {
