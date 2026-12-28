@@ -17,6 +17,7 @@ import tv.own.owntv.features.settings.lock.SettingsPinViewModel
 import tv.own.owntv.features.downloads.DownloadsViewModel
 import tv.own.owntv.features.recordings.RecordingsViewModel
 import tv.own.owntv.features.epg.EpgViewModel
+import tv.own.owntv.features.groups.GroupLanguagesViewModel
 import tv.own.owntv.features.groups.GroupPreferencesStore
 import tv.own.owntv.core.content.SearchReader
 import tv.own.owntv.core.home.HomeFeedReader
@@ -237,5 +238,6 @@ val appModule = module {
     // The counts beside the sections in the open Stage rail.
     viewModelOf(::RailCountsViewModel)
     viewModelOf(::CategoryLockViewModel)
+    viewModelOf(::GroupLanguagesViewModel)
     single { tv.own.owntv.features.settings.lock.MenuChangeGate(get()) }
 }

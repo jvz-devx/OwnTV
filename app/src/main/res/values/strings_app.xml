@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Text only the TV app has. Everything the TV and the mobile app share is in the core library. -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Heading above the channel, film or series groups the user made a favourite. -->
+    <string name="groups_favourites">Favorite groups</string>
+    <!-- Heading above the categories the user made. -->
+    <string name="groups_own">Your categories</string>
+    <!-- Heading above groups whose name does not say which language they are for. -->
+    <string name="groups_general">More groups</string>
+    <!-- One row that opens and closes the groups in languages the user did not pick. -->
+    <string name="groups_others">Other languages</string>
+    <!-- Row in the group list that opens the question below. -->
+    <string name="groups_languages_choose">Choose your languages</string>
+    <string name="groups_languages_change">Change your languages</string>
+    <string name="groups_languages_title">Which languages do you watch?</string>
+    <string name="groups_languages_body">Their groups come first in Live TV, the guide, Movies and Series. The rest stays available under Other languages.</string>
+    <string name="groups_languages_none">Nothing picked: your playlist\'s own order</string>
+    <!-- The picked languages in the order they are shown, separated by an arrow: "Dutch › English". -->
+    <string name="groups_languages_order">First: <xliff:g id="languages" example="Dutch › English">%1$s</xliff:g></string>
+    <plurals name="groups_count">
+        <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> group</item>
+        <item quantity="other"><xliff:g id="count" example="12">%1$s</xliff:g> groups</item>
+    </plurals>
+</resources>

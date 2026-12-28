@@ -1,0 +1,73 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
+
+package tv.own.owntv.features.groups
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import tv.own.owntv.core.database.dao.CategoryDao
+import tv.own.owntv.core.database.dao.SourceDao
+import tv.own.owntv.core.model.MediaType
+import tv.own.owntv.core.repository.activeProfileSources
+import tv.own.owntv.core.settings.SettingsRepository
+
+/** The languages in the profile's playlists, how many groups each has, and the ones the user watches. */
+data class GroupLanguagesState(
+    val profileId: Long = -1L,
+    val found: List<Pair<String, Int>> = emptyList(),
+    val chosen: List<String> = emptyList(),
+    val answered: Boolean = true,
+)
+
+/** The question "Which languages do you watch?", asked once per profile and changed from the group list. */
+class GroupLanguagesViewModel(
+    settings: SettingsRepository,
+    sourceDao: SourceDao,
+    categoryDao: CategoryDao,
+    private val preferences: GroupPreferencesStore,
+) : ViewModel() {
+
+    val state: StateFlow<GroupLanguagesState> = activeProfileSources(settings, sourceDao)
+        .flatMapLatest { active ->
+            if (active.profileId < 0) return@flatMapLatest flowOf(GroupLanguagesState())
+            val names: Flow<List<String>> = combine(
+                listOf(MediaType.LIVE, MediaType.MOVIE, MediaType.SERIES).map { type ->
+                    categoryDao.observe(active.sourceIdsFor(type), type).map { groups -> groups.map { it.name } }
+                },
+            ) { it.toList().flatten() }
+            combine(names.map(GroupLanguage::count), preferences.observe(active.profileId)) { found, prefs ->
+                // A chosen language the playlists no longer have stays listed, so it can be taken out.
+                val gone = prefs.languages.filter { code -> found.none { it.first == code } }.map { it to 0 }
+                GroupLanguagesState(active.profileId, found + gone, prefs.languages, prefs.answered)
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GroupLanguagesState())
+
+    /**
+     * True when the profile has not been asked yet and there is something to choose between. It waits until
+     * the groups stop coming in: a playlist still importing would offer half of its languages.
+     */
+    val ask: StateFlow<Boolean> = state
+        .debounce(SETTLE_MS)
+        .map { !it.answered && it.found.size > 1 }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun save(profileId: Long, languages: List<String>) {
+        if (profileId >= 0) preferences.setLanguages(profileId, languages)
+    }
+
+    private companion object {
+        const val SETTLE_MS = 2_500L
+    }
+}

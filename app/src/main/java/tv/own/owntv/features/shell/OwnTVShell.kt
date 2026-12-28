@@ -2357,6 +2357,12 @@ fun OwnTVShell(
             )
     }
 
+    // Once per profile, when its playlist is in: which languages go first in the group lists.
+    tv.own.owntv.features.groups.GroupLanguagesQuestion(
+        enabled = playerMode == PlayerMode.NONE && multiview == null && incompleteRestore == null,
+        onClosed = { runCatching { shellContentFocus.requestFocus() } },
+    )
+
         val updateManager = koinInject<UpdateManager>()
         var showStartupToast by remember { mutableStateOf(false) }
         var showChangelog by remember { mutableStateOf(false) }

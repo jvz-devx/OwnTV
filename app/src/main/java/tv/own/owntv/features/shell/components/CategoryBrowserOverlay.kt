@@ -97,6 +97,7 @@ fun CategoryBrowserOverlay(
             listState = listState,
             onSelect = { onSelect(entries[it].item.key) },
             onLongSelect = {},
+            offerLanguages = false,
             onNavigateRight = {},
             focusRequester = listFocus,
             focusRowIndex = focusRow,

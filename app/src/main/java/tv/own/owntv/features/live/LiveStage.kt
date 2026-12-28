@@ -68,6 +68,9 @@ import tv.own.owntv.core.live.ProviderName
 import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.core.parser.EpgDetails
 import tv.own.owntv.core.parser.XtEpgEntry
+import tv.own.owntv.features.groups.GroupRow
+import tv.own.owntv.features.groups.GroupSection
+import tv.own.owntv.features.groups.groupRows
 import tv.own.owntv.features.home.timeLeftText
 import tv.own.owntv.ui.components.ChannelLogoTile
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -441,12 +444,46 @@ internal fun liveCategoryEntries(railItems: List<LiveRailItem>, railCounts: Map<
             mark = null,
         )
     }
-    val groupCountry = ProviderTags.sharedCountry(entries.mapNotNull { it.name })
-    // A group keeps its "UK|" unless the heading below says it for every group.
-    val labelled = entries.map { e -> e.name?.let { e.copy(label = ProviderTags.groupLabel(it, groupCountry)) } ?: e }
+    val labelled = entries.labelledBySection(generalCountry = true)
+    val groupCountry = entries.sharedCountryIn(GroupSection.General)
     val heading = (if (groupCountry != null) stringResource(R.string.content_live_groups_country, groupCountry) else stringResource(R.string.content_live_groups))
         .uppercase(androidx.compose.ui.text.intl.Locale.current.platformLocale)
     return labelled to heading
+}
+
+private fun List<LiveCategoryEntry>.sharedCountryIn(section: GroupSection): String? =
+    ProviderTags.sharedCountry(filter { it.item.section == section }.mapNotNull { it.name })
+
+/**
+ * The entries with their final names. A group keeps its "UK|" unless every group in its part of the list
+ * has the same one: then the heading above, or the part itself, already says it. [generalCountry] = that
+ * holds for the groups under the plain "Groups" heading too, because the heading shows the country.
+ */
+internal fun List<LiveCategoryEntry>.labelledBySection(generalCountry: Boolean): List<LiveCategoryEntry> {
+    val shared = HashMap<GroupSection, String?>()
+    return map { e ->
+        val section = e.item.section
+        val name = e.name ?: return@map e
+        val country = when (section) {
+            null, GroupSection.Others, GroupSection.Own -> null
+            GroupSection.General -> if (generalCountry) shared.getOrPut(section) { sharedCountryIn(section) } else null
+            else -> shared.getOrPut(section) { sharedCountryIn(section) }
+        }
+        e.copy(label = ProviderTags.groupLabel(name, country))
+    }
+}
+
+/** What stands above a part of the group list; [general] is the screen's own heading for the plain groups. */
+@Composable
+private fun groupHeading(section: GroupSection, general: String, languagesChosen: Boolean): String {
+    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    return when (section) {
+        GroupSection.Favourites -> stringResource(R.string.groups_favourites).uppercase(locale)
+        GroupSection.Own -> stringResource(R.string.groups_own).uppercase(locale)
+        is GroupSection.Language -> tv.own.owntv.features.groups.GroupLanguage.label(section.code, locale).uppercase(locale)
+        GroupSection.General -> if (languagesChosen) stringResource(R.string.groups_general).uppercase(locale) else general
+        GroupSection.Others -> stringResource(R.string.groups_others).uppercase(locale)
+    }
 }
 
 /**
@@ -484,29 +521,43 @@ internal fun LiveCategories(
     onSearchQueryChange: ((String) -> Unit)? = null,
     /** The category search is being typed in (the player's sheet then leaves ◀ to the text cursor). */
     onSearchEditingChange: (Boolean) -> Unit = {},
+    /** The row that opens the question which languages come first; off where the list is over the player. */
+    offerLanguages: Boolean = true,
 ) {
     var localQuery by remember { mutableStateOf("") }
     val query = searchQuery ?: localQuery
     val setQuery: (String) -> Unit = onSearchQueryChange ?: { localQuery = it }
-    val visible = remember(entries, query) {
+    // Null = the user has not touched it: open only while the category on screen is in there.
+    var othersOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val selectedInOthers = entries.getOrNull(selectedIndex)?.item?.section == GroupSection.Others
+    val rows = remember(entries, query, othersOpen, selectedInOthers, offerLanguages) {
         val q = query.trim()
-        if (q.isEmpty()) entries.indices.toList() else entries.indices.filter { entries[it].label.contains(q, ignoreCase = true) }
+        groupRows(
+            sections = entries.map { it.item.section },
+            matches = if (q.isEmpty()) null else { i -> entries[i].label.contains(q, ignoreCase = true) },
+            othersOpen = othersOpen ?: selectedInOthers,
+            offerLanguages = offerLanguages,
+        )
     }
-    val rowFocusers = remember(visible.size) { List(visible.size) { FocusRequester() } }
+    // The place of an entry among the lines, or -1 when it is folded away or not found by the search.
+    val placeOf: (Int) -> Int = { index -> rows.indexOfFirst { it is GroupRow.Entry && it.index == index } }
+    val languagesChosen = entries.any { it.item.section is GroupSection.Language || it.item.section == GroupSection.Others }
+    var choosingLanguages by remember { mutableStateOf(false) }
+    val rowFocusers = remember(rows.size) { List(rows.size) { FocusRequester() } }
     val searchFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     // CH+/− in the categories changes the selection; the highlight follows it there.
     var hasFocus by remember { mutableStateOf(false) }
     LaunchedEffect(selectedIndex) {
-        val pos = visible.indexOf(selectedIndex)
+        val pos = placeOf(selectedIndex)
         if (!hasFocus || pos < 0) return@LaunchedEffect
         runCatching { listState.scrollToItem(pos + 1) } // +1: the search field is item 0
         withFrameNanos { }
         runCatching { rowFocusers[pos].requestFocus() }
     }
-    LaunchedEffect(focusRowIndex, visible) {
+    LaunchedEffect(focusRowIndex, rows) {
         val target = focusRowIndex ?: return@LaunchedEffect
-        visible.indexOf(target).takeIf { it >= 0 }?.let { pos ->
+        placeOf(target).takeIf { it >= 0 }?.let { pos ->
             // A row further than the screen (a CH± jump) is not composed yet: scroll to it first.
             if (!runCatching { rowFocusers[pos].requestFocus() }.getOrDefault(false)) {
                 runCatching { listState.scrollToItem(pos + 1) } // +1: the search field is item 0
@@ -526,8 +577,6 @@ internal fun LiveCategories(
             runCatching { searchFocus.requestFocus() }
         }
     }
-    // Where the fixed entries end and the provider groups begin (the "GROUPS · DE" heading).
-    val firstGroup = entries.indexOfFirst { it.item.key is tv.own.owntv.core.live.LiveKey.Folder || it.item.key is tv.own.owntv.core.live.LiveKey.Custom }
     val catLayoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
     val rightKey = Modifier.onPreviewKeyEvent { e ->
         if (e.type == KeyEventType.KeyDown && e.key.horizontalDirection(catLayoutDirection) == HorizontalDirection.END) { onNavigateRight(); true } else false
@@ -558,7 +607,7 @@ internal fun LiveCategories(
                 .onFocusChanged { hasFocus = it.hasFocus }
                 .focusProperties {
                     onEnter = {
-                        val pos = visible.indexOf(selectedIndex)
+                        val pos = placeOf(selectedIndex)
                         val target = if (pos in rowFocusers.indices) rowFocusers[pos] else searchFocus
                         if (!runCatching { target.requestFocus() }.getOrDefault(false)) {
                             scope.launch {
@@ -590,17 +639,41 @@ internal fun LiveCategories(
                     horizontalPadding = if (sheet) 16.mpx else 18.mpx,
                 )
             }
-            visible.forEachIndexed { pos, index ->
-                val entry = entries[index]
-                if (index == firstGroup && query.isBlank()) {
-                    item(key = "__groups__") {
-                        if (sheet) StageGroupLabel(groupsHeading, sheet = true)
+            rows.forEachIndexed { pos, row ->
+                if (row is GroupRow.Heading) {
+                    item(key = "__heading__${row.section}") {
+                        val heading = groupHeading(row.section, groupsHeading, languagesChosen)
+                        if (sheet) StageGroupLabel(heading, sheet = true)
                         else Text(
-                            groupsHeading, style = stageText(12.5f, 800, 0.13.em), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            heading, style = stageText(12.5f, 800, 0.13.em), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = 14.mpx, top = 8.mpx, bottom = 8.mpx),
                         )
                     }
+                    return@forEachIndexed
                 }
+                if (row !is GroupRow.Entry) {
+                    item(key = if (row is GroupRow.Others) "__others__" else "__languages__") {
+                        val others = row as? GroupRow.Others
+                        LiveCategoryAction(
+                            text = stringResource(
+                                if (others != null) R.string.groups_others
+                                else if (languagesChosen) R.string.groups_languages_change else R.string.groups_languages_choose,
+                            ),
+                            icon = when (others?.open) {
+                                null -> OwnTVIcon.LANGUAGE
+                                true -> OwnTVIcon.CHEVRON_UP
+                                false -> OwnTVIcon.CHEVRON_DOWN
+                            },
+                            count = others?.groups,
+                            sheet = sheet,
+                            onClick = { if (others != null) othersOpen = !others.open else choosingLanguages = true },
+                            modifier = Modifier.focusRequester(rowFocusers[pos]).then(rightKey),
+                        )
+                    }
+                    return@forEachIndexed
+                }
+                val index = row.index
+                val entry = entries[index]
                 item(key = entry.item.key.toString()) {
                     val rowModifier = Modifier.focusRequester(rowFocusers[pos]).then(rightKey)
                         .onFocusChanged { if (it.hasFocus) onRowFocus(index) }
@@ -626,6 +699,42 @@ internal fun LiveCategories(
                 }
             }
         }
+        }
+    }
+    if (choosingLanguages) {
+        tv.own.owntv.features.groups.GroupLanguagesPage(onDismiss = {
+            choosingLanguages = false
+            scope.launch {
+                withFrameNanos { }
+                // Back to the row it was opened from, which the answer may have moved.
+                val pos = rows.indexOf(GroupRow.Languages)
+                runCatching { listState.scrollToItem(pos + 1) }
+                withFrameNanos { }
+                runCatching { rowFocusers[pos].requestFocus() }
+            }
+        })
+    }
+}
+
+/** A row of the group list's own, in the look of the groups around it: the folded languages, the question. */
+@Composable
+private fun LiveCategoryAction(text: String, icon: OwnTVIcon, count: Int?, sheet: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val shown = count?.let { tv.own.owntv.ui.components.formatCount(it) }
+    if (sheet) {
+        StageSheetItem(text = text, onClick = onClick, icon = icon, count = shown, modifier = modifier.padding(top = 8.mpx))
+        return
+    }
+    val a = stageAccent
+    StageSurface(onClick = onClick, radius = 15.mpx, modifier = modifier.fillMaxWidth().padding(top = 8.mpx, bottom = 2.mpx).heightIn(min = 52.mpx)) { focused ->
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.mpx, vertical = 7.mpx),
+            horizontalArrangement = Arrangement.spacedBy(12.mpx),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val on = if (focused) a.onAccent else null
+            OwnTVIcon(icon, on ?: StageColors.Muted, Modifier.size(20.mpx))
+            Text(text, style = stageText(18.5f, 600), color = on ?: StageColors.ItemText, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (shown != null) Text(shown, style = stageText(15, 700), color = on ?: StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

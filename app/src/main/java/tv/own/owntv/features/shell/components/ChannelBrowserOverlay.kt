@@ -126,6 +126,7 @@ fun ChannelBrowserOverlay(
                 listState = categoryListState,
                 onSelect = { onPickCategory(entries[it].item.key) },
                 onLongSelect = {},
+                offerLanguages = false,
                 onNavigateRight = { runCatching { channelFocus.requestFocus() } },
                 focusRequester = categoryFocus,
                 focusRowIndex = focusRow,

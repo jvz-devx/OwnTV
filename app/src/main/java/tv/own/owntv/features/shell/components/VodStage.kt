@@ -73,6 +73,7 @@ import tv.own.owntv.core.model.ContentMenu
 import tv.own.owntv.core.settings.SettingsRepository.SortMode
 import tv.own.owntv.features.epg.GuideMenuHost
 import tv.own.owntv.features.live.LiveCategoryEntry
+import tv.own.owntv.features.live.labelledBySection
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.features.live.displayLabel
@@ -604,8 +605,7 @@ internal fun vodCategoryEntries(
         val parsed = if (item.key is LiveKey.Folder || item.key is LiveKey.Custom) ProviderTags.parse(label) else null
         LiveCategoryEntry(
             item = item,
-            // No country heading here, so a group keeps its "UK|".
-            label = parsed?.let { ProviderTags.groupLabel(it, headingCountry = null) } ?: label,
+            label = parsed?.name ?: label,
             name = parsed,
             icon = when (item.key) {
                 LiveKey.Favorites -> OwnTVIcon.FAVORITE
@@ -617,7 +617,8 @@ internal fun vodCategoryEntries(
             mark = item.sourceId?.let(marks::get),
         )
     }
-    return entries to stringResource(R.string.content_vod_providers).uppercase(androidx.compose.ui.text.intl.Locale.current.platformLocale)
+    // The "PROVIDERS" heading names no country, so a group under it keeps its "UK|".
+    return entries.labelledBySection(generalCountry = false) to stringResource(R.string.content_vod_providers).uppercase(androidx.compose.ui.text.intl.Locale.current.platformLocale)
 }
 
 /**
