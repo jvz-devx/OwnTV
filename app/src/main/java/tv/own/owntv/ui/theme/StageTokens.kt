@@ -96,6 +96,7 @@ data class StagePalette(
             danger = if (isLight) Dark.danger else Light.danger,
             chipWarnText = if (isLight) Dark.chipWarnText else Light.chipWarnText,
             chipWarnFill = if (isLight) Dark.chipWarnFill else Light.chipWarnFill,
+            segmentOn = if (isLight) Dark.segmentOn else Light.segmentOn,
         )
     }
 

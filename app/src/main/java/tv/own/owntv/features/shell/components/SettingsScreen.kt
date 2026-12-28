@@ -234,7 +234,7 @@ private fun SettingsColumn(ui: SettingsUi, panel: SettingsPanelState, typeAtOnce
             StageSearchField(
                 query = ui.query,
                 onQueryChange = ui::type,
-                placeholder = stringResource(R.string.more_settings_search),
+                placeholder = stringResource(R.string.common_search),
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.mpx),
                 height = 60.mpx,
                 autoEdit = typeAtOnce,

@@ -69,11 +69,14 @@
         </intent>
     </queries>
 
+    <!-- enableOnBackInvokedCallback: Back has to arrive as a key, as it does on every older Android. From Android 16
+         it no longer does by default, and then holding Back, and Back in the settings column, did nothing. -->
     <application
         android:name=".OwnTVApp"
         android:allowBackup="false"
         android:banner="@drawable/owntv_banner_eggshell"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="false"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/owntv_icon_eggshell"
         android:label="@string/app_name"

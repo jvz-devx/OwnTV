@@ -724,7 +724,8 @@ fun StageSettingRow(
     val self = remember { FocusRequester() }
     val steps = onStep.takeIf { !LocalBesideSettingsColumn.current }
     val ok = stringResource(R.string.common_ok)
-    val shownHelp = if (help != null && onStep != null && steps == null) help.copy(hints = hintsBesideColumn(help.hints, ok)) else help
+    // A row that does not step with the arrows never says it does, whatever its value looks like.
+    val shownHelp = if (help != null && steps == null) help.copy(hints = hintsBesideColumn(help.hints, ok)) else help
     if (panel != null && (help?.extra != null || help?.footer != null)) {
         DisposableEffect(panel) { panel.sideRows++; onDispose { panel.sideRows-- } }
     }
