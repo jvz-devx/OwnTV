@@ -10,7 +10,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -30,6 +34,7 @@ import tv.own.owntv.core.files.FilePlacePicker.Step
 import tv.own.owntv.core.files.FilePlaces
 import tv.own.owntv.features.more.LibraryTab
 import tv.own.owntv.features.more.LibraryTabs
+import tv.own.owntv.features.more.neighbourOf
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StagePopup
@@ -96,19 +101,7 @@ internal fun FilePlacesPanel(onAddJellyfin: () -> Unit, picker: FilePlacePicker 
         }
     }
     when (current) {
-        Step.Places -> StagePopup(onDismiss = picker::back, title = stringResource(R.string.files_manage), eyebrow = null, width = 900.mpx) {
-            if (places.places.isEmpty()) {
-                Text(stringResource(R.string.files_places_none), style = stageText(24, 500), color = StageColors.Muted,
-                    modifier = Modifier.padding(bottom = 14.mpx))
-            }
-            FilePlaceKind.entries.forEach { kind ->
-                val added = places.of(kind)
-                if (added.isNotEmpty()) StagePopupLabel(kind.label(), Modifier.padding(top = 8.mpx))
-                added.forEach { place -> PlaceRow(place, picker) }
-            }
-            StagePopupOption(stringResource(R.string.files_add_folder), picker::add, modifier = Modifier.focusRequester(first),
-                leading = { StagePopupIcon(OwnTVIcon.ADD) })
-        }
+        Step.Places -> PlacesStep(picker, places, first)
         Step.Kinds -> StagePopup(onDismiss = picker::back, title = stringResource(R.string.files_add_folder), eyebrow = stringResource(R.string.files_manage)) {
             FilePlaceKind.entries.forEachIndexed { index, kind ->
                 StagePopupOption(kind.label(), { picker.choose(kind) }, modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
@@ -120,8 +113,37 @@ internal fun FilePlacesPanel(onAddJellyfin: () -> Unit, picker: FilePlacePicker 
     }
 }
 
+/** The added folders. OK takes one away, and the focus goes to the one beside it, or to "Add folder". */
 @Composable
-private fun PlaceRow(place: FilePlace, picker: FilePlacePicker) {
+private fun PlacesStep(picker: FilePlacePicker, places: FilePlaces, first: FocusRequester) {
+    val rows = FilePlaceKind.entries.flatMap(places::of)
+    val rowFocus = remember { HashMap<FilePlace, FocusRequester>() }
+    // Before the row is gone: its focus would have nowhere to go.
+    fun remove(place: FilePlace) {
+        val beside = neighbourOf(rows, rows.indexOf(place))?.let(rowFocus::get) ?: first
+        runCatching { beside.requestFocus() }
+        picker.remove(place)
+    }
+    StagePopup(onDismiss = picker::back, title = stringResource(R.string.files_manage), eyebrow = null, width = 900.mpx) {
+        if (rows.isEmpty()) {
+            Text(stringResource(R.string.files_places_none), style = stageText(24, 500), color = StageColors.Muted,
+                modifier = Modifier.padding(bottom = 14.mpx))
+        }
+        FilePlaceKind.entries.forEach { kind ->
+            val added = places.of(kind)
+            if (added.isNotEmpty()) StagePopupLabel(kind.label(), Modifier.padding(top = 8.mpx))
+            added.forEach { place ->
+                // Keyed, so that the focus stays with its folder when the one above it goes.
+                key(place) { PlaceRow(place, picker, Modifier.focusRequester(rowFocus.getOrPut(place) { FocusRequester() })) { remove(place) } }
+            }
+        }
+        StagePopupOption(stringResource(R.string.files_add_folder), picker::add, modifier = Modifier.focusRequester(first),
+            leading = { StagePopupIcon(OwnTVIcon.ADD) })
+    }
+}
+
+@Composable
+private fun PlaceRow(place: FilePlace, picker: FilePlacePicker, modifier: Modifier, onRemove: () -> Unit) {
     val servers by picker.webdavServers.collectAsStateWithLifecycle()
     val jellyfin by picker.jellyfinSources.collectAsStateWithLifecycle(emptyList())
     val where = when (place.kind) {
@@ -129,7 +151,7 @@ private fun PlaceRow(place: FilePlace, picker: FilePlacePicker) {
         FilePlaceKind.JELLYFIN -> jellyfin.firstOrNull { it.url == place.server && it.username == place.user }?.name ?: place.server
         FilePlaceKind.WEBDAV -> (listOfNotNull(servers.firstOrNull { it.id == place.server }?.title) + place.segments).joinToString(" / ")
     }
-    StagePopupOption(place.name, { picker.remove(place) }, subtitle = where, value = stringResource(R.string.settings_customize_remove),
+    StagePopupOption(place.name, onRemove, modifier = modifier, subtitle = where, value = stringResource(R.string.settings_customize_remove),
         leading = { StagePopupIcon(place.kind.icon()) })
 }
 
@@ -175,6 +197,15 @@ private fun BrowseStep(step: Step.Browse, picker: FilePlacePicker, places: FileP
     fun inFiles(folder: FilePlacePicker.Folder) = picker.placeFor(step, folder)?.let { p -> places.places.any { it.sameAs(p) } } == true
     val open = step.folders.filterNot(::inFiles)
     val allTicked = open.isNotEmpty() && open.all { it.id in selected }
+    // "Add N folders" goes away when it is pressed, so the focus moves on before that. With every folder added
+    // "Select all" goes as well, and then it moves on once more.
+    var adding by remember(step) { mutableStateOf(false) }
+    LaunchedEffect(open.isEmpty()) {
+        if (!adding || open.isNotEmpty()) return@LaunchedEffect
+        adding = false
+        withFrameNanos { }
+        if (place == null) runCatching { first.requestFocus() }
+    }
     StagePopup(onDismiss = picker::back, title = step.serverName, eyebrow = stringResource(R.string.files_add_folder), width = 900.mpx, scroll = false) {
         Text(
             (listOf(step.serverName) + step.trail.map { it.name }).joinToString(" / "),
@@ -200,7 +231,7 @@ private fun BrowseStep(step: Step.Browse, picker: FilePlacePicker, places: FileP
             if (selected.isNotEmpty()) {
                 StageButton(
                     pluralStringResource(R.plurals.files_add_selected, selected.size, selected.size),
-                    onClick = picker::addSelected, icon = OwnTVIcon.ADD, height = 60.mpx, textSize = 24, tinted = true,
+                    onClick = { adding = true; runCatching { first.requestFocus() }; picker.addSelected() }, icon = OwnTVIcon.ADD, height = 60.mpx, textSize = 24, tinted = true,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -211,11 +242,13 @@ private fun BrowseStep(step: Step.Browse, picker: FilePlacePicker, places: FileP
                     modifier = if (place == null && open.isEmpty()) Modifier.focusRequester(first) else Modifier,
                     leading = { StagePopupIcon(OwnTVIcon.BACK) })
             }
+            val firstIsFolder = place == null && open.isEmpty() && step.trail.isEmpty()
             items(step.folders, key = { it.id }) { folder ->
                 val already = inFiles(folder)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
                     StagePopupOption(folder.name, { if (!already) picker.toggle(folder) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f)
+                            .then(if (firstIsFolder && folder.id == step.folders.first().id) Modifier.focusRequester(first) else Modifier),
                         value = if (already) stringResource(R.string.files_folder_added) else null,
                         leading = { focused ->
                             StagePopupCheck(already || folder.id in selected, focused)
