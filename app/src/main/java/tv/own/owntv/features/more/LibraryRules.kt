@@ -1,0 +1,50 @@
+package tv.own.owntv.features.more
+
+import tv.own.owntv.core.nav.MainSection
+
+/** The pages of the Library, top to bottom. [DEVELOPER] exists only in local builds (BuildConfig.DEV_TOOLS). */
+enum class LibraryPage { FAVORITES, HISTORY, DOWNLOADS, FILES, CUSTOMIZE, BACKUP, LOCAL_SYNC, ERROR_LOG, ABOUT, DEVELOPER }
+
+/** The pages that ask for the Settings PIN when it is on: each of them can change or copy settings. */
+internal val LibraryPinPages = setOf(LibraryPage.CUSTOMIZE, LibraryPage.BACKUP, LibraryPage.LOCAL_SYNC, LibraryPage.DEVELOPER)
+
+/**
+ * The page that is open. Downloads and Files are sections of their own, because the player and the remote
+ * shortcuts know them as such; every other page belongs to the Library section and is [chosen] in it.
+ */
+internal fun libraryPageFor(section: MainSection, chosen: LibraryPage): LibraryPage = when (section) {
+    MainSection.DOWNLOADS -> LibraryPage.DOWNLOADS
+    MainSection.FILES -> LibraryPage.FILES
+    else -> if (chosen == LibraryPage.DOWNLOADS || chosen == LibraryPage.FILES) LibraryPage.FAVORITES else chosen
+}
+
+/** The section that shows [page]. */
+internal fun LibraryPage.section(): MainSection = when (this) {
+    LibraryPage.DOWNLOADS -> MainSection.DOWNLOADS
+    LibraryPage.FILES -> MainSection.FILES
+    else -> MainSection.MORE
+}
+
+/**
+ * A list that keeps what the user took out of it. [now] is what is stored, [before] what was on screen. An
+ * item of [before] that is gone from [now] stays at its place when [kept] holds its id, so a favorite that
+ * was removed by mistake can be put back with the same press.
+ */
+internal fun <T> keepListed(before: List<T>, now: List<T>, kept: Set<Long>, id: (T) -> Long): List<T> {
+    if (kept.isEmpty() || before.isEmpty()) return now
+    val stored = now.mapTo(HashSet(), id)
+    val result = now.toMutableList()
+    before.forEachIndexed { i, item ->
+        if (id(item) in stored || id(item) !in kept) return@forEachIndexed
+        // After the item it followed on screen. That one is in the result by now if it is kept as well.
+        val previous = before.subList(0, i).lastOrNull { b -> result.any { id(it) == id(b) } }
+        result.add(if (previous == null) 0 else result.indexOfFirst { id(it) == id(previous) } + 1, item)
+    }
+    return result
+}
+
+/** Where focus goes when the item at [index] leaves a list: the next one, or the one before it at the end. */
+internal fun <T> neighbourOf(list: List<T>, index: Int): T? = list.getOrNull(index + 1) ?: list.getOrNull(index - 1)
+
+/** Everything watched, newest first, whatever it is. */
+internal fun HistoryLists.newestFirst(): List<HistoryEntry> = (live + movies + series).sortedByDescending { it.watchedAt }

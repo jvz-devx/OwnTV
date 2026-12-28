@@ -90,13 +90,13 @@ fun MoveToCategoryDialog(
                     onClick = { selectedTarget = target.id },
                     chosen = selected,
                     leading = { f -> tv.own.owntv.ui.stage.StagePopupRadio(selected, f) },
-                    trailing = { Text(stringResource(R.string.common_number_grouped, target.count), style = stageText(18, 700), color = StageColors.Muted) },
+                    trailing = { Text(stringResource(R.string.common_number_grouped, target.count), style = stageText(22, 700), color = StageColors.Muted) },
                 )
             }
         }
         if (!linksFolder) {
             tv.own.owntv.ui.stage.StagePopupDivider()
-            // "Keep in origin" — ticked = copy (item stays in its provider folder / favorites).
+            // "Keep in origin", ticked = copy (item stays in its provider folder / favorites).
             tv.own.owntv.ui.stage.StagePopupOption(
                 title = stringResource(R.string.settings_move_category_keep, originName),
                 onClick = { keepInOrigin = !keepInOrigin },

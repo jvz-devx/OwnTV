@@ -24,7 +24,7 @@ import tv.own.owntv.ui.stage.StagePopupOption
 import tv.own.owntv.ui.theme.mpx
 
 /**
- * Core's question when playback opens on a one-stream playlist that a download was using — the
+ * Core's question when playback opens on a one-stream playlist that a download was using. The
  * download is already paused by then. "Keep downloading" closes the player through [onClosePlayer].
  * Back is the same as watching: the picture is already on, and the download stays paused.
  */

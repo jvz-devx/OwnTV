@@ -1,0 +1,277 @@
+package tv.own.owntv.features.more
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
+import tv.own.owntv.R
+import tv.own.owntv.core.database.entity.ChannelEntity
+import tv.own.owntv.core.database.entity.MovieEntity
+import tv.own.owntv.core.database.entity.SeriesEntity
+import tv.own.owntv.core.i18n.HorizontalDirection
+import tv.own.owntv.core.i18n.arrow
+import tv.own.owntv.core.live.ProviderTags
+import tv.own.owntv.core.model.MediaType
+import tv.own.owntv.features.home.ChannelPlate
+import tv.own.owntv.features.home.timeLeftText
+import tv.own.owntv.ui.components.MoveOrderOverlay
+import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.stage.StageFrame
+import tv.own.owntv.ui.stage.StageHeartCell
+import tv.own.owntv.ui.stage.StagePopupIcon
+import tv.own.owntv.ui.stage.StagePopupOption
+import tv.own.owntv.ui.stage.StagePoster
+import tv.own.owntv.ui.stage.StageProgress
+import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.mpx
+import tv.own.owntv.ui.theme.stageText
+
+/** A favourite's place in the page: its type and its id there. */
+internal typealias FavouriteKey = Pair<MediaType, Long>
+
+/** A film or show, as one kind of card. */
+private data class PosterItem(val key: FavouriteKey, val name: String, val art: String?)
+
+private val FilterTypes = listOf(null, MediaType.LIVE, MediaType.MOVIE, MediaType.SERIES)
+private const val POSTERS_PER_ROW = 5
+
+/**
+ * Everything the profile marked with a heart: channels as rows with what is on now, films and shows as
+ * posters under them. An item whose heart is taken away stays, with an empty heart, until another tab or
+ * page is opened.
+ */
+@Composable
+internal fun FavoritesPage(
+    vm: MoreCountsViewModel,
+    /** Hands the Library what going into the page does. */
+    setEntry: (() -> Boolean) -> Unit,
+    onPlayChannel: (Long) -> Unit,
+    onPlayMovie: (Long) -> Unit,
+    onOpenSeries: (Long) -> Unit,
+) {
+    val counts by vm.favorites.collectAsStateWithLifecycle()
+    val stored by vm.favouriteLists.collectAsStateWithLifecycle()
+    val move by vm.move.collectAsStateWithLifecycle()
+    var filter by rememberSaveable { mutableStateOf<MediaType?>(null) }
+    val tabFocus = remember { FocusRequester() }
+    val rows = rememberRowFocus<FavouriteKey>()
+
+    // Touched here means its heart was pressed since this tab opened: it stays listed whatever the heart says.
+    var touched by remember(filter) { mutableStateOf(emptySet<FavouriteKey>()) }
+    var removed by remember(filter) { mutableStateOf(emptySet<FavouriteKey>()) }
+    val shown = remember(filter) { arrayOf(stored) }
+    val lists = remember(stored, touched, filter) {
+        fun ids(type: MediaType) = touched.filter { it.first == type }.mapTo(HashSet()) { it.second }
+        stored.copy(
+            live = keepListed(shown[0].live, stored.live, ids(MediaType.LIVE)) { it.id },
+            movies = keepListed(shown[0].movies, stored.movies, ids(MediaType.MOVIE)) { it.id },
+            series = keepListed(shown[0].series, stored.series, ids(MediaType.SERIES)) { it.id },
+            onNow = shown[0].onNow + stored.onNow,
+        )
+    }
+    SideEffect { shown[0] = lists }
+    fun toggle(key: FavouriteKey) {
+        touched = touched + key
+        if (key in removed) {
+            removed = removed - key
+            vm.addFavourite(key.first, key.second)
+        } else {
+            removed = removed + key
+            vm.removeFavourite(key.first, key.second)
+        }
+    }
+
+    // What is on a channel now changes while the page is open.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(ON_NOW_REFRESH_MS)
+            vm.refreshOnNow()
+        }
+    }
+
+    var menu by remember { mutableStateOf<Pair<FavouriteKey, String>?>(null) }
+    var returnTo by remember { mutableStateOf<FavouriteKey?>(null) }
+    LaunchedEffect(menu, move) {
+        val target = returnTo
+        if (menu == null && move == null && target != null) {
+            withFrameNanos { }
+            rows.request(target)
+            returnTo = null
+        }
+    }
+
+    val live = if (filter == null || filter == MediaType.LIVE) lists.live else emptyList()
+    val movies = if (filter == null || filter == MediaType.MOVIE) lists.movies.map(::posterOf) else emptyList()
+    val series = if (filter == null || filter == MediaType.SERIES) lists.series.map(::posterOf) else emptyList()
+    val posters = movies + series
+    val keys = live.map { MediaType.LIVE to it.id } + posters.map { it.key }
+    SideEffect { setEntry { rows.enter(keys) || runCatching { tabFocus.requestFocus() }.getOrDefault(false) } }
+
+    val add = stringResource(R.string.content_add_favourite)
+    val remove = stringResource(R.string.content_remove_favourite)
+    val end = HorizontalDirection.END.arrow(LocalLayoutDirection.current)
+    LibraryPageFrame(
+        title = stringResource(R.string.content_category_favorites),
+        count = counts.total.toString(),
+        hints = listOf(
+            stringResource(R.string.common_ok) to stringResource(R.string.content_key_watch),
+            end to stringResource(R.string.library_key_heart),
+            stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_key_options),
+            stringResource(R.string.common_back) to stringResource(R.string.nav_library),
+        ),
+        tools = {
+            LibraryTabs(
+                tabs = listOf(
+                    LibraryTab(stringResource(R.string.content_epg_all), counts.total),
+                    LibraryTab(stringResource(R.string.common_nav_live_tv), counts.live),
+                    LibraryTab(stringResource(R.string.common_nav_movies), counts.movies),
+                    LibraryTab(stringResource(R.string.common_nav_series), counts.series),
+                ),
+                selected = FilterTypes.indexOf(filter),
+                onSelect = { filter = FilterTypes[it]; rows.forget() },
+                focus = tabFocus,
+            )
+        },
+    ) {
+        if (keys.isEmpty()) {
+            LibraryNote(stringResource(R.string.more_fav_empty_title), stringResource(R.string.more_fav_empty_body))
+            return@LibraryPageFrame
+        }
+        LazyColumn(Modifier.fillMaxSize().focusGroup(), contentPadding = PaddingValues(bottom = 24.mpx)) {
+            items(live, key = { "live" + it.id }, contentType = { "live" }) { channel ->
+                val key = MediaType.LIVE to channel.id
+                val favourite = key !in removed
+                ChannelRow(
+                    channel, lists, onPlayChannel, rows.modifier(key),
+                    onLongClick = { returnTo = key; menu = key to channel.name },
+                ) { rowFocused ->
+                    StageHeartCell(favourite, if (favourite) remove else add, onToggle = { toggle(key) }, visible = favourite || rowFocused)
+                }
+            }
+            if (posters.isNotEmpty()) {
+                if (live.isNotEmpty()) item(key = "heading") { LibraryHeading(stringResource(R.string.more_fav_movies_series)) }
+                posterRows(posters) { item ->
+                    StagePoster(
+                        title = item.name,
+                        line = stringResource(if (item.key.first == MediaType.MOVIE) R.string.search_movie else R.string.search_series),
+                        onClick = { if (item.key.first == MediaType.MOVIE) onPlayMovie(item.key.second) else onOpenSeries(item.key.second) },
+                        onLongClick = { returnTo = item.key; menu = item.key to item.name },
+                        width = 223.mpx, height = 317.mpx,
+                        favorite = item.key !in removed,
+                        modifier = rows.modifier(item.key),
+                    ) {
+                        if (!item.art.isNullOrBlank()) {
+                            AsyncImage(model = item.art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Box(Modifier.fillMaxSize().background(StageColors.ControlFill), contentAlignment = Alignment.Center) {
+                                OwnTVIcon(if (item.key.first == MediaType.MOVIE) OwnTVIcon.MOVIES else OwnTVIcon.SERIES, StageColors.Dim, Modifier.size(44.mpx))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    menu?.let { (key, name) ->
+        val favourite = key !in removed
+        LibraryMenu(name, onDismiss = { menu = null }) { first ->
+            StagePopupOption(
+                if (favourite) remove else add, onClick = { toggle(key); menu = null }, modifier = first,
+                leading = { StagePopupIcon(OwnTVIcon.FAVORITE) },
+            )
+            // An item without its heart has no place in the order any more.
+            if (favourite) {
+                StagePopupOption(
+                    stringResource(R.string.content_move), onClick = { menu = null; vm.startMove(key.first, key.second) },
+                    leading = { StagePopupIcon(OwnTVIcon.MOVE) },
+                )
+            }
+        }
+    }
+    move?.let { m ->
+        MoveOrderOverlay(
+            title = stringResource(R.string.content_move),
+            itemNames = m.names,
+            activeIndex = m.index,
+            onMove = vm::move,
+            onCommit = vm::commitMove,
+            onCancel = vm::cancelMove,
+        )
+    }
+}
+
+private const val ON_NOW_REFRESH_MS = 60_000L
+
+private fun posterOf(movie: MovieEntity) = PosterItem(MediaType.MOVIE to movie.id, movie.name, movie.posterUrl)
+private fun posterOf(series: SeriesEntity) = PosterItem(MediaType.SERIES to series.id, series.name, series.posterUrl)
+
+/** Posters in rows of five, as items of the page's one list. */
+private fun LazyListScope.posterRows(posters: List<PosterItem>, card: @Composable (PosterItem) -> Unit) {
+    val rows = posters.chunked(POSTERS_PER_ROW)
+    items(rows, key = { row -> "posters" + row.first().key.first.name + row.first().key.second }, contentType = { "posters" }) { row ->
+        Row(
+            Modifier.fillMaxWidth().padding(start = StageFrame.RowInset, top = 12.mpx, bottom = 16.mpx).focusGroup(),
+            horizontalArrangement = Arrangement.spacedBy(24.mpx),
+        ) { row.forEach { card(it) } }
+    }
+}
+
+/** A favourite channel: its logo, its name, and what is on now with how far that is. */
+@Composable
+private fun ChannelRow(
+    channel: ChannelEntity,
+    lists: FavouriteLists,
+    onPlay: (Long) -> Unit,
+    rowModifier: Modifier,
+    onLongClick: () -> Unit,
+    heart: @Composable (rowFocused: Boolean) -> Unit,
+) {
+    val programme = lists.onNow[channel.id]?.now
+    LibraryRow(onClick = { onPlay(channel.id) }, onLongClick = onLongClick, rowModifier = rowModifier, cell = { heart(it) }) {
+        ChannelPlate(channel, Modifier.size(96.mpx, 60.mpx))
+        LibraryRowText(
+            remember(channel.name) { ProviderTags.parse(channel.name).name },
+            programme?.title ?: stringResource(R.string.library_nothing_on),
+        )
+        if (programme != null) {
+            val duration = (programme.stopMs - programme.startMs).coerceAtLeast(1L)
+            Text(
+                timeLeftText(((programme.stopMs - lists.now).coerceAtLeast(0L) + 59_999L) / 60_000L),
+                style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
+            )
+            StageProgress(((lists.now - programme.startMs).toFloat() / duration).coerceIn(0f, 1f), Modifier.width(150.mpx), flat = true)
+        }
+    }
+}

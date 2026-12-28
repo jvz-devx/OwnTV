@@ -42,7 +42,7 @@ import tv.own.owntv.ui.theme.stageText
 
 /**
  * The "Download to" panel, drawn from core's [DownloadDestination]: one popup whose content follows
- * the step — choose a destination, browse a server's folders, add or edit a server, or the offline
+ * the step: choose a destination, browse a server's folders, add or edit a server, or the offline
  * question. Back always goes one step back. Hosted once by the shell; Downloads opens the server
  * list through [DownloadDestination.manage].
  */
@@ -96,9 +96,9 @@ private fun ChooseStep(destination: DownloadDestination) {
             modifier = if (onDevice) Modifier.focusRequester(first) else Modifier,
             leading = { StagePopupIcon(OwnTVIcon.DOWNLOADS, if (onDevice) stageAccent.accent else StageColors.Text) },
         )
-        StagePopupLabel(stringResource(R.string.download_servers).uppercase(), Modifier.padding(top = 18.mpx))
+        StagePopupLabel(stringResource(R.string.download_servers), Modifier.padding(top = 18.mpx))
         if (servers.isEmpty()) {
-            Text(stringResource(R.string.download_server_none), style = stageText(17, 500), color = StageColors.Muted,
+            Text(stringResource(R.string.download_server_none), style = stageText(22, 500), color = StageColors.Muted,
                 modifier = Modifier.padding(bottom = 8.mpx))
         }
         servers.forEach { server ->
@@ -108,7 +108,7 @@ private fun ChooseStep(destination: DownloadDestination) {
         }
         StagePopupOption(stringResource(R.string.download_server_add), destination::addServer,
             leading = { StagePopupIcon(OwnTVIcon.ADD) })
-        Text(stringResource(R.string.recording_staging), style = stageText(16, 500), color = StageColors.Muted,
+        Text(stringResource(R.string.recording_staging), style = stageText(22, 500), color = StageColors.Muted,
             modifier = Modifier.padding(top = 14.mpx))
         Message(destination)
     }
@@ -163,7 +163,7 @@ private fun EditStep(destination: DownloadDestination, step: Step.Edit) {
             modifier = Modifier.fillMaxWidth().focusRequester(first))
         StageFieldRow(OwnTVIcon.NETWORK, stringResource(R.string.setup_server_url), root, { root = it },
             modifier = Modifier.fillMaxWidth(), placeholder = "https://server/dav")
-        Text(stringResource(R.string.server_protocol_examples), style = stageText(15, 500), color = StageColors.Muted,
+        Text(stringResource(R.string.server_protocol_examples), style = stageText(22, 500), color = StageColors.Muted,
             modifier = Modifier.padding(start = 63.mpx, bottom = 6.mpx))
         StageFieldRow(OwnTVIcon.PERSON, stringResource(R.string.setup_username), user, { user = it }, modifier = Modifier.fillMaxWidth())
         // A saved password is never read back into the form: empty keeps it, and the dots say one is there.
@@ -177,7 +177,7 @@ private fun EditStep(destination: DownloadDestination, step: Step.Edit) {
         if (destination.plainHttpCredentials(root, user)) {
             Row(Modifier.padding(top = 12.mpx), horizontalArrangement = Arrangement.spacedBy(10.mpx), verticalAlignment = Alignment.Top) {
                 tv.own.owntv.ui.components.OwnTVIcon(OwnTVIcon.WARNING, StageColors.Warn, Modifier.size(20.mpx))
-                Text(stringResource(R.string.download_server_plain_http), style = stageText(16, 500), color = StageColors.Warn)
+                Text(stringResource(R.string.download_server_plain_http), style = stageText(22, 500), color = StageColors.Warn)
             }
         }
         Message(destination)
@@ -202,7 +202,7 @@ private fun BrowseStep(destination: DownloadDestination, step: Step.Browse) {
         width = 900.mpx, scroll = false) {
         Text(
             (listOf(stringResource(R.string.download_server_top_folder)) + step.path).joinToString(" / "),
-            style = stageText(16, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.StartEllipsis,
+            style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.StartEllipsis,
             modifier = Modifier.padding(bottom = 18.mpx),
         )
         StageButton(stringResource(R.string.setup_use_folder), onClick = { if (!busy) destination.useFolder() }, icon = OwnTVIcon.CHECK,
@@ -256,12 +256,12 @@ private const val SAVED_PASSWORD = "••••••••"
 /** The mark beside the destination in use. */
 private const val CHOSEN = "✓"
 
-/** The panel's last answer: an error in the danger colour, a success in accent. */
+/** The panel's last answer, with an error in the danger colour. */
 @Composable
 private fun Message(destination: DownloadDestination) {
     val message by destination.message.collectAsStateWithLifecycle()
     message?.let {
-        Text(stringResource(it.text), style = stageText(17, 600), color = if (it.error) StageColors.Danger else stageAccent.accent,
+        Text(stringResource(it.text), style = stageText(22, 600), color = if (it.error) StageColors.Danger else StageColors.Text,
             modifier = Modifier.padding(top = 14.mpx))
     }
 }

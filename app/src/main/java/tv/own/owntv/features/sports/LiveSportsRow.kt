@@ -49,7 +49,7 @@ fun LiveSportsRow(
             horizontalArrangement = Arrangement.spacedBy(15.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.sports_title), style = stageText(26, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.sports_title), style = stageText(26, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         LazyRow(
             Modifier.focusRestorer().focusGroup(),

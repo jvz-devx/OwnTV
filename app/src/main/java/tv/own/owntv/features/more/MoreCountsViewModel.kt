@@ -24,6 +24,7 @@ import tv.own.owntv.core.customize.sealsItemIn
 import tv.own.owntv.core.database.dao.ChannelDao
 import tv.own.owntv.core.database.dao.ContentOrderDao
 import tv.own.owntv.core.database.dao.HistoryDao
+import tv.own.owntv.core.database.dao.FavoriteDao
 import tv.own.owntv.core.database.dao.MovieDao
 import tv.own.owntv.core.database.dao.ProgressDao
 import tv.own.owntv.core.database.dao.SeriesDao
@@ -31,6 +32,7 @@ import tv.own.owntv.core.database.dao.SourceDao
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.ContentOrderEntity
 import tv.own.owntv.core.database.entity.EpisodeEntity
+import tv.own.owntv.core.database.entity.FavoriteEntity
 import tv.own.owntv.core.database.entity.MovieEntity
 import tv.own.owntv.core.database.entity.SeriesEntity
 import tv.own.owntv.core.live.GuideReader
@@ -52,7 +54,7 @@ data class TypeCounts(val live: Int = 0, val movies: Int = 0, val series: Int = 
 /** Whether this device is reachable for Local sync, and who it is paired with. */
 data class SyncSnapshot(val listening: Boolean = false, val devices: List<PairedDevice> = emptyList())
 
-/** More › Favourites: the starred items in the user's own order, with what is on each channel now. */
+/** Library › Favorites: the starred items in the user's own order, with what is on each channel now. */
 data class FavouriteLists(
     val live: List<ChannelEntity> = emptyList(),
     val onNow: Map<Long, GuideSlot> = emptyMap(),
@@ -62,7 +64,7 @@ data class FavouriteLists(
 )
 
 /**
- * One More › History row. [episode] is the show's last-watched episode; [positionMs] / [durationMs] its
+ * One Library › History row. [episode] is the show's last-watched episode; [positionMs] / [durationMs] its
  * (or the film's) saved progress, 0 when there is none.
  */
 data class HistoryEntry(
@@ -84,11 +86,11 @@ data class HistoryLists(
     val series: List<HistoryEntry> = emptyList(),
 )
 
-/** A favourite being moved in More › Favourites: the type's whole list and where the moving one is. */
+/** A favourite being moved in Library › Favorites: the type's whole list and where the moving one is. */
 data class FavouriteMove(val type: MediaType, val ids: List<Long>, val names: List<String>, val index: Int)
 
 /**
- * More's data: the sheet's counts, and the Favourites and History pages.
+ * The Library's data: the column's counts, and the Favorites and History pages.
  *
  * Deliberately its own view model and plain DAO reads, never a browse view model: on the TV
  * `koinViewModel()` scopes to the Activity, so borrowing `MoviesScreen`'s would share its pinned folder.
@@ -102,6 +104,7 @@ class MoreCountsViewModel(
     private val historyDao: HistoryDao,
     private val progressDao: ProgressDao,
     private val contentOrderDao: ContentOrderDao,
+    private val favoriteDao: FavoriteDao,
     private val userDataWriter: UserDataWriter,
     private val guide: GuideReader,
     private val customize: CustomizationStore,
@@ -220,6 +223,15 @@ class MoreCountsViewModel(
         val pid = ctx.value.profileId.takeIf { it >= 0 } ?: return
         viewModelScope.launch { userDataWriter.removeFavorite(pid, type, id) }
     }
+
+    /** Puts back a favourite that was just removed. Its place in the user's own order was never given up. */
+    fun addFavourite(type: MediaType, id: Long) {
+        val pid = ctx.value.profileId.takeIf { it >= 0 } ?: return
+        viewModelScope.launch { favoriteDao.add(FavoriteEntity(profileId = pid, mediaType = type, itemId = id)) }
+    }
+
+    /** Reads the lists again, for what is on each channel by now. */
+    fun refreshOnNow() { reload.value++ }
 
     /** The same removal each browse screen's "Remove from History" does, per type. */
     fun removeHistory(entry: HistoryEntry) {

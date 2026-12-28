@@ -48,7 +48,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -57,6 +56,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
@@ -73,9 +73,16 @@ import tv.own.owntv.core.jellyfin.JellyfinMusicFolder
 import tv.own.owntv.core.jellyfin.JellyfinMusicItem
 import tv.own.owntv.core.jellyfin.JellyfinProgress
 import tv.own.owntv.core.settings.SettingsRepository
+import tv.own.owntv.features.more.LibraryFrame
+import tv.own.owntv.features.more.LibraryHeading
+import tv.own.owntv.features.more.LibraryPageFrame
+import tv.own.owntv.features.more.LibraryTab
+import tv.own.owntv.features.more.LibraryTabs
+import tv.own.owntv.features.more.PageFocus
 import tv.own.owntv.player.OwnTVPlayer
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.stage.StageButton
+import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageGroupItem
 import tv.own.owntv.ui.stage.StageNotice
 import tv.own.owntv.ui.stage.StagePopup
@@ -83,14 +90,12 @@ import tv.own.owntv.ui.stage.StagePopupButton
 import tv.own.owntv.ui.stage.StagePoster
 import tv.own.owntv.ui.stage.StageRow
 import tv.own.owntv.ui.stage.StageSearchField
-import tv.own.owntv.ui.stage.StageTab
 import tv.own.owntv.ui.stage.StageTag
-import tv.own.owntv.ui.stage.drawBoxShadow
+import tv.own.owntv.ui.stage.StageTool
 import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
-import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageAccent
-import tv.own.owntv.ui.theme.stageShadow
 import tv.own.owntv.ui.theme.stageText
 
 private enum class MusicTab(val label: Int) {
@@ -124,6 +129,7 @@ internal fun JellyfinMusicScreen(
     onClose: () -> Unit,
     onPlay: suspend (Long, List<JellyfinMusicItem>, JellyfinMusicItem, Long) -> Unit,
     onEntryHook: ((() -> Boolean)?) -> Unit,
+    contentStart: Dp,
     modifier: Modifier = Modifier,
 ) {
     var source by remember(sources.map { it.id }) { mutableStateOf(sources.singleOrNull()) }
@@ -131,7 +137,7 @@ internal fun JellyfinMusicScreen(
     val server = source
     if (server != null) {
         key(server.id) {
-            MusicLibrary(server, active, player, { if (sources.size > 1) source = null else onClose() }, onPlay, onEntryHook, modifier)
+            MusicLibrary(server, active, player, { if (sources.size > 1) source = null else onClose() }, onPlay, onEntryHook, contentStart, modifier)
         }
         return
     }
@@ -146,10 +152,18 @@ internal fun JellyfinMusicScreen(
         withFrameNanos { }
         runCatching { pick.requestFocus() }
     }
-    BackHandler(enabled = active) { onClose() }
-    Column(modifier.fillMaxSize().padding(start = 20.mpx, end = 44.mpx, top = 52.mpx), verticalArrangement = Arrangement.spacedBy(14.mpx)) {
-        MusicTitle(stringResource(R.string.jellyfin_music), null)
-        Column(Modifier.width(760.mpx).padding(top = 10.mpx), verticalArrangement = Arrangement.spacedBy(6.mpx)) {
+    val pageFocus = remember { PageFocus() }
+    BackHandler(enabled = active && pageFocus.here) { onClose() }
+    LibraryPageFrame(
+        title = stringResource(R.string.jellyfin_music),
+        contentStart = contentStart,
+        modifier = modifier.then(pageFocus.modifier),
+        hints = listOf(
+            stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open),
+            stringResource(R.string.common_back) to stringResource(R.string.files_title),
+        ),
+    ) {
+        Column(Modifier.width(760.mpx)) {
             val focused = sources.indexOfFirst { it.id == lastSource }.coerceAtLeast(0)
             sources.forEachIndexed { index, option ->
                 StageGroupItem(
@@ -170,6 +184,7 @@ private fun MusicLibrary(
     onBack: () -> Unit,
     onPlay: suspend (Long, List<JellyfinMusicItem>, JellyfinMusicItem, Long) -> Unit,
     onEntryHook: ((() -> Boolean)?) -> Unit,
+    contentStart: Dp,
     modifier: Modifier,
     client: JellyfinClient = koinInject(),
     settings: SettingsRepository = koinInject(),
@@ -296,34 +311,40 @@ private fun MusicLibrary(
         }
         onDispose { onEntryHook(null) }
     }
-    BackHandler(enabled = active && resume == null && !playFailed) { back() }
+    val pageFocus = remember { PageFocus() }
+    BackHandler(enabled = active && pageFocus.here && resume == null && !playFailed) { back() }
 
-    Column(
-        modifier.fillMaxSize().padding(start = 20.mpx, end = 44.mpx, top = 52.mpx),
-        verticalArrangement = Arrangement.spacedBy(14.mpx),
-    ) {
-        MusicTitle(if (stack.size == 1) stringResource(R.string.jellyfin_music) else level.opener?.title.orEmpty(), server.name.takeIf { stack.size == 1 })
-        if (stack.size == 1) {
-            Row(Modifier.fillMaxWidth().height(56.mpx), verticalAlignment = Alignment.CenterVertically) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.mpx), verticalAlignment = Alignment.Bottom) {
-                    MusicTab.entries.forEach { option ->
-                        StageTab(stringResource(option.label), "", option == tab, { if (option != tab || query.isNotEmpty()) select(option) },
-                            if (option == tab) Modifier.focusRequester(tabFocus) else Modifier)
-                    }
-                }
+    LibraryPageFrame(
+        title = if (stack.size == 1) stringResource(R.string.jellyfin_music) else level.opener?.title.orEmpty(),
+        count = server.name.takeIf { stack.size == 1 },
+        contentStart = contentStart,
+        modifier = modifier.then(pageFocus.modifier),
+        hints = listOf(
+            stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open),
+            stringResource(R.string.common_back) to when {
+                stack.size == 1 -> stringResource(R.string.files_title)
+                stack.size == 2 -> trimmed.ifEmpty { stringResource(tab.label) }
+                else -> stack[stack.size - 2].opener?.title.orEmpty()
+            },
+        ),
+        tools = {
+            if (stack.size == 1) {
+                LibraryTabs(
+                    MusicTab.entries.map { LibraryTab(stringResource(it.label)) }, selected = tab.ordinal,
+                    onSelect = { MusicTab.entries[it].let { option -> if (option != tab || query.isNotEmpty()) select(option) } },
+                    focus = tabFocus,
+                )
                 Spacer(Modifier.weight(1f))
                 StageSearchField(query, { query = it }, stringResource(R.string.common_search), Modifier.width(380.mpx))
-            }
-        } else {
-            Row(Modifier.height(56.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
-                StageButton(stringResource(R.string.common_back), ::back, Modifier.focusRequester(backFocus),
-                    icon = OwnTVIcon.CHEVRON_LEFT, height = 56.mpx, textSize = 19)
+            } else {
+                StageTool(stringResource(R.string.common_back), ::back, Modifier.focusRequester(backFocus), icon = OwnTVIcon.CHEVRON_LEFT, boxed = true)
                 stack.dropLast(1).forEachIndexed { index, crumb ->
                     val label = if (index == 0) trimmed.ifEmpty { stringResource(tab.label) } else crumb.opener?.title.orEmpty()
-                    StageButton(label, { popTo(index + 1) }, Modifier.widthIn(max = 360.mpx), height = 46.mpx, textSize = 17)
+                    StageTool(label, { popTo(index + 1) }, Modifier.widthIn(max = 360.mpx))
                 }
             }
-        }
+        },
+    ) {
         key(level) {
             val shown = level
             val focusItem: (Int, JellyfinMusicItem) -> Modifier = { index, item ->
@@ -352,7 +373,7 @@ private fun MusicLibrary(
             when {
                 shown.entries.isEmpty() && shown.failed -> MusicState(OwnTVIcon.WARNING, stringResource(R.string.files_music_unreachable)) {
                     StageButton(stringResource(R.string.common_retry), { shown.failed = false; retry++ },
-                        Modifier.focusRequester(retryFocus), height = 56.mpx, textSize = 19)
+                        Modifier.focusRequester(retryFocus), height = 60.mpx, textSize = 24)
                 }
                 shown.entries.isEmpty() && !shown.loaded -> MusicLoading(grid)
                 shown.entries.isEmpty() -> MusicState(OwnTVIcon.AUDIO, when (val folder = shown.folder) {
@@ -365,12 +386,12 @@ private fun MusicLibrary(
                 grid -> {
                     LoadMore(shown) { gridState.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) to it.totalItemsCount } }
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(6),
+                        columns = GridCells.Fixed(5),
                         state = gridState,
                         modifier = cards.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 12.mpx, end = 12.mpx, top = 10.mpx, bottom = 40.mpx),
-                        horizontalArrangement = Arrangement.spacedBy(30.mpx),
-                        verticalArrangement = Arrangement.spacedBy(34.mpx),
+                        contentPadding = PaddingValues(start = StageFrame.RowInset, end = StageFrame.RowInset, top = 12.mpx, bottom = 24.mpx),
+                        horizontalArrangement = Arrangement.spacedBy(24.mpx),
+                        verticalArrangement = Arrangement.spacedBy(28.mpx),
                     ) {
                         itemsIndexed(shown.entries, key = { _, it -> it.id }) { index, item ->
                             BoxWithConstraints {
@@ -389,10 +410,9 @@ private fun MusicLibrary(
                 else -> {
                     LoadMore(shown) { listState.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) to it.totalItemsCount } }
                     LazyColumn(
-                        Modifier.widthIn(max = 1180.mpx).then(cards).fillMaxSize(),
+                        cards.fillMaxSize(),
                         state = listState,
-                        contentPadding = PaddingValues(start = 6.mpx, end = 6.mpx, top = 4.mpx, bottom = 40.mpx),
-                        verticalArrangement = Arrangement.spacedBy(6.mpx),
+                        contentPadding = PaddingValues(bottom = 24.mpx),
                     ) {
                         if (shown.folder is JellyfinMusicFolder.Search) {
                             musicGroup(R.string.jellyfin_music_artists, shown.entries, { it.type == ARTIST }, playingId, focusItem, ::open)
@@ -417,7 +437,7 @@ private fun MusicLibrary(
                 StagePopupButton(stringResource(R.string.common_resume), { resume = null; scope.launch { play(position) } })
                 StagePopupButton(stringResource(R.string.common_start_over), { resume = null; scope.launch { play(0L) } })
             },
-        ) { Text(title, color = StageColors.Text, style = stageText(20, 500)) }
+        ) { Text(title, color = StageColors.Text, style = stageText(24, 500)) }
     }
     if (playFailed) StageNotice(stringResource(R.string.files_music_unreachable), null, { playFailed = false })
 }
@@ -434,8 +454,7 @@ private fun LazyListScope.musicGroup(
     val rows = entries.withIndex().filter { take(it.value) }
     if (rows.isEmpty()) return
     item(key = "heading-$heading") {
-        Text(stringResource(heading), Modifier.padding(start = 20.mpx, top = 18.mpx, bottom = 8.mpx),
-            color = StageColors.Muted, style = stageText(24, 800), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        LibraryHeading(stringResource(heading))
     }
     rows.forEach { (index, item) ->
         item(key = item.id) {
@@ -471,18 +490,6 @@ private fun LoadMore(level: MusicLevel, position: () -> Pair<Int, Int>) {
     }
 }
 
-@Composable
-private fun MusicTitle(title: String, server: String?) {
-    Row(horizontalArrangement = Arrangement.spacedBy(18.mpx)) {
-        Text(title, Modifier.weight(1f, fill = false).alignByBaseline(), color = StageColors.Text,
-            style = stageText(46, 800, (-1).mpxSp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (server != null) {
-            Text(server, Modifier.alignByBaseline(), color = StageColors.Muted, style = stageText(21, 500),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
 /** The card list as one focus group: entering it lands on [itemFocus], the remembered card. */
 private fun Modifier.musicCards(itemFocus: FocusRequester): Modifier =
     focusProperties { onEnter = { runCatching { itemFocus.requestFocus() } } }.focusGroup()
@@ -499,16 +506,11 @@ private fun AlbumPage(
     playAlbum: (Boolean) -> Unit,
 ) {
     val tracks = level.entries
-    val shadow = stageShadow(0.45f)
-    Row(Modifier.fillMaxSize().padding(top = 10.mpx), horizontalArrangement = Arrangement.spacedBy(48.mpx)) {
-        Column(Modifier.width(400.mpx)) {
-            Box(
-                Modifier.size(400.mpx)
-                    .drawBehind { drawBoxShadow(shadow, 26.mpx.toPx(), 16.mpx.toPx(), dy = 10.mpx.toPx()) }
-                    .clip(RoundedCornerShape(16.mpx)),
-            ) { MusicArt(level.opener?.artwork ?: tracks.first().artwork, OwnTVIcon.AUDIO, 0.46f) }
+    Row(Modifier.fillMaxSize().padding(start = StageFrame.RowInset), horizontalArrangement = Arrangement.spacedBy(32.mpx)) {
+        Column(Modifier.width(364.mpx)) {
+            Box(Modifier.size(364.mpx).clip(RoundedCornerShape(StageRadii.Poster))) { MusicArt(level.opener?.artwork ?: tracks.first().artwork, OwnTVIcon.AUDIO, 0.46f) }
             (level.opener?.artist ?: tracks.first().artist)?.let {
-                Text(it, Modifier.padding(top = 24.mpx), color = StageColors.Text, style = stageText(24, 700),
+                Text(it, Modifier.padding(top = 24.mpx), color = StageColors.Text, style = stageText(28, 600),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             val total = tracks.sumOf { it.durationMs ?: 0L }
@@ -516,18 +518,17 @@ private fun AlbumPage(
                 pluralStringResource(R.plurals.files_music_song_count, tracks.size, tracks.size),
                 total.takeIf { it > 0 }?.let { DateUtils.formatElapsedTime(it / 1000) },
             ).joinToString(stringResource(R.string.content_epg_bits_separator))
-            Text(meta, Modifier.padding(top = 6.mpx), color = StageColors.Muted, style = stageText(18, 500), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.padding(top = 26.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
+            Text(meta, Modifier.padding(top = 6.mpx), color = StageColors.Muted, style = stageText(24, 500), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(top = 24.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
                 StageButton(stringResource(R.string.content_play), { playAlbum(false) }, Modifier.focusRequester(playFocus),
-                    icon = OwnTVIcon.PLAY, height = 56.mpx, textSize = 19)
-                StageButton(stringResource(R.string.audio_shuffle), { playAlbum(true) }, icon = OwnTVIcon.SWAP, height = 56.mpx, textSize = 19)
+                    icon = OwnTVIcon.PLAY, height = 60.mpx, textSize = 24)
+                StageButton(stringResource(R.string.audio_shuffle), { playAlbum(true) }, icon = OwnTVIcon.SWAP, height = 60.mpx, textSize = 24)
             }
         }
         LazyColumn(
             Modifier.weight(1f).musicCards(itemFocus).fillMaxSize(),
             state = listState,
-            contentPadding = PaddingValues(start = 6.mpx, end = 6.mpx, top = 4.mpx, bottom = 40.mpx),
-            verticalArrangement = Arrangement.spacedBy(6.mpx),
+            contentPadding = PaddingValues(bottom = 24.mpx),
         ) {
             itemsIndexed(tracks, key = { _, it -> it.id }) { index, item ->
                 MusicRow(item, item.id == playingId, index + 1, { open(item) }, focusItem(index, item))
@@ -550,11 +551,11 @@ private fun MusicRow(item: JellyfinMusicItem, playing: Boolean, number: Int?, on
         ALBUM -> item.artist
         else -> if (number != null) null else listOfNotNull(item.artist, item.album).joinToString(separator).ifEmpty { null }
     }
-    StageRow(onClick, if (number != null) 72.mpx else 84.mpx, modifier.fillMaxWidth()) { focused ->
+    StageRow(onClick, if (number != null) 64.mpx else LibraryFrame.RowHeight, modifier.fillMaxWidth(), horizontalPadding = StageFrame.RowInset) { focused ->
         if (number != null) {
             Box(Modifier.width(40.mpx), contentAlignment = Alignment.CenterEnd) {
-                if (playing) OwnTVIcon(OwnTVIcon.EQ, accent, Modifier.size(24.mpx))
-                else Text(number.toString(), color = if (focused) StageColors.FxLine else StageColors.Dim, style = stageText(19, 700), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (playing) OwnTVIcon(OwnTVIcon.EQ, if (focused) StageColors.Text else accent, Modifier.size(24.mpx))
+                else Text(number.toString(), color = if (focused) StageColors.Muted else StageColors.Dim, style = stageText(24, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else {
             Box(Modifier.size(56.mpx).clip(RoundedCornerShape(10.mpx))) {
@@ -562,19 +563,19 @@ private fun MusicRow(item: JellyfinMusicItem, playing: Boolean, number: Int?, on
             }
         }
         Column(Modifier.weight(1f)) {
-            Text(item.title, color = if (focused) StageColors.FxText else if (playing) accent else StageColors.Text,
-                style = stageText(21, 700), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(item.title, color = if (focused) StageColors.Text else if (playing) accent else StageColors.Text,
+                style = stageText(30, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (line != null) {
-                Text(line, color = if (focused) StageColors.FxLine else StageColors.Muted, style = stageText(16, 500),
+                Text(line, color = StageColors.Muted, style = stageText(24, 500),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (playing) {
-            StageTag(stringResource(R.string.shell_now_playing), tint = accent)
+            StageTag(stringResource(R.string.shell_now_playing), tint = if (focused) StageColors.Text else accent)
         } else {
             item.durationMs?.takeIf { it > 0 && item.type != ARTIST && item.type != ALBUM }?.let {
-                Text(DateUtils.formatElapsedTime(it / 1000), color = if (focused) StageColors.FxLine else StageColors.Dim,
-                    style = stageText(18, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(DateUtils.formatElapsedTime(it / 1000), color = if (focused) StageColors.Muted else StageColors.Dim,
+                    style = stageText(24, 500), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -598,8 +599,8 @@ private fun MusicLoading(grid: Boolean) {
     if (grid) {
         Column(Modifier.padding(start = 12.mpx, end = 12.mpx, top = 10.mpx), verticalArrangement = Arrangement.spacedBy(34.mpx)) {
             repeat(2) {
-                Row(horizontalArrangement = Arrangement.spacedBy(30.mpx)) {
-                    repeat(6) {
+                Row(horizontalArrangement = Arrangement.spacedBy(24.mpx)) {
+                    repeat(5) {
                         Column(Modifier.weight(1f)) {
                             Box(Modifier.fillMaxWidth().aspectRatio(1f).background(fill, RoundedCornerShape(16.mpx)))
                             Box(Modifier.padding(top = 12.mpx).fillMaxWidth(0.62f).height(17.mpx).background(fill, RoundedCornerShape(6.mpx)))
@@ -609,9 +610,9 @@ private fun MusicLoading(grid: Boolean) {
             }
         }
     } else {
-        Column(Modifier.widthIn(max = 1180.mpx).padding(start = 6.mpx, top = 4.mpx), verticalArrangement = Arrangement.spacedBy(6.mpx)) {
+        Column(Modifier) {
             repeat(6) {
-                Row(Modifier.height(84.mpx).padding(horizontal = 20.mpx), horizontalArrangement = Arrangement.spacedBy(18.mpx),
+                Row(Modifier.height(LibraryFrame.RowHeight).padding(horizontal = StageFrame.RowInset), horizontalArrangement = Arrangement.spacedBy(18.mpx),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(56.mpx).background(fill, RoundedCornerShape(10.mpx)))
                     Box(Modifier.width(420.mpx).height(20.mpx).background(fill, RoundedCornerShape(6.mpx)))
@@ -628,7 +629,7 @@ private fun MusicState(icon: OwnTVIcon, message: String, action: (@Composable ()
         Box(Modifier.size(96.mpx).background(StageColors.ControlFill, CircleShape), contentAlignment = Alignment.Center) {
             OwnTVIcon(icon, StageColors.Muted, Modifier.size(42.mpx))
         }
-        Text(message, color = StageColors.Muted, style = stageText(21, 500))
+        Text(message, color = StageColors.Muted, style = stageText(28, 500))
         action?.invoke()
     }
 }

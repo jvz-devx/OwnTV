@@ -16,21 +16,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.LocalDate
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.sports.model.League
 import tv.own.owntv.core.sports.model.Match
 import tv.own.owntv.features.live.LiveViewModel
-import tv.own.owntv.ui.stage.StageKeyHints
-import tv.own.owntv.ui.theme.mpx
-import java.time.LocalDate
+import tv.own.owntv.ui.stage.StageFrame
+import tv.own.owntv.ui.stage.StageHintLine
 
 /** A page over the tabs: a match, or a team. Back returns to the one below, then to the tab. */
 private sealed interface SportsPage {
@@ -40,7 +39,7 @@ private sealed interface SportsPage {
 
 /**
  * The Sports section: the Scores | Calendar | Leagues tabs, and the match and team pages opened from
- * them (Back returns to where each was opened) — or the match page from the player's *Match* button,
+ * them (Back returns to where each was opened), or the match page from the player's *Match* button,
  * when Back plays that channel again.
  */
 @Composable
@@ -49,7 +48,7 @@ fun SportsScreen(
     onAddPlaylist: () -> Unit,
     onChildFocused: () -> Unit,
     onEntryHook: (((() -> Boolean)?) -> Unit)?,
-    contentStart: Dp,
+    contentStart: Dp = StageFrame.Start,
     modifier: Modifier = Modifier,
     /** False while the player is full screen over the section: its Back is the player's. */
     active: Boolean = true,
@@ -57,7 +56,7 @@ fun SportsScreen(
     liveVm: LiveViewModel = koinViewModel(),
 ) {
     val playback = koinInject<SportsPlayback>()
-    // The section always opens on Scores, today — unless it is left for the player from a match page,
+    // The section always opens on Scores, today, unless it is left for the player from a match page,
     // which Back from the player opens again, and whose Back then lands on the tab it was opened from.
     DisposableEffect(Unit) {
         onDispose {
@@ -233,17 +232,11 @@ internal fun SportsTabFrame(
         onDispose { frame.onEntryHook?.invoke(null) }
     }
     Box(modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) frame.onChildFocused() }) {
-        Column(Modifier.fillMaxSize().focusGroup().padding(top = 39.mpx)) {
-            SportsHeader(frame.tab, frame.onTab, frame.tabFocus, { tabFocused = it }, Modifier.padding(start = frame.contentStart, end = 360.mpx)) {
-                subtitle()
-            }
+        Column(Modifier.fillMaxSize().focusGroup()) {
+            SportsHeader(frame.tab, frame.onTab, frame.tabFocus, { tabFocused = it }, frame.contentStart) { subtitle() }
             SportsChipRows(vm, filter, frame.contentStart, frame.tabFocus, chipFocus)
             body()
         }
-        StageKeyHints(
-            tabHints(frame.tab, tabFocused) ?: hints,
-            Modifier.align(Alignment.BottomEnd).padding(end = 60.mpx, bottom = 27.mpx),
-            textSize = 18,
-        )
+        StageHintLine(tabHints(frame.tab, tabFocused) ?: hints, Modifier.padding(start = frame.contentStart))
     }
 }

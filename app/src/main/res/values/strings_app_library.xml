@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Text of the Library section: favorites, history, downloads, own files, customizing and sports. -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Heading of a Library page that asks for the PIN before it opens. -->
+    <string name="library_locked">Protected by the Settings PIN</string>
+    <string name="library_locked_body">Press OK to enter the PIN.</string>
+    <!-- Second line of a channel without guide data. -->
+    <string name="library_nothing_on">No program information</string>
+    <!-- Key hint: the key that goes to the heart beside a row. One short word. -->
+    <string name="library_key_heart">Favorite</string>
+    <!-- Key hint: what Back does inside a folder. -->
+    <string name="library_key_folder_up">Up one folder</string>
+    <!-- Read aloud: the button that switches the file list to a grid. -->
+    <string name="library_files_show_grid">Show as grid</string>
+    <!-- Read aloud: the button that switches the file grid to a list. -->
+    <string name="library_files_show_list">Show as list</string>
+</resources>

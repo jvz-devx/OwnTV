@@ -9,18 +9,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.em
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import tv.own.owntv.R
 import tv.own.owntv.core.sports.GuideSport
 import tv.own.owntv.core.sports.SportsCatalog
@@ -31,18 +39,34 @@ import tv.own.owntv.core.sports.model.RaceSession
 import tv.own.owntv.core.sports.model.Score
 import tv.own.owntv.core.sports.model.Sport
 import tv.own.owntv.core.sports.model.Team
-import tv.own.owntv.ui.stage.drawBoxShadow
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import tv.own.owntv.ui.theme.stageTone
+
+/** The star of a team or league the user follows. Darker where the surface under it is light. */
+internal val SportsStar: Color
+    @Composable @ReadOnlyComposable
+    get() = stageTone(Color(0xFFFFD166), Color(0xFF9A5A08))
 
 /** The live red: the LIVE dot, a running minute. */
 internal val SportsLive = Color(0xFFFF4D4D)
+
+/**
+ * New scores can take the card under the focus away ([focusedKey] is not in [keys] any more). [refocus] then
+ * gives the focus a new place, before it falls back to the menu.
+ */
+@Composable
+internal fun RefocusWhenGone(focusedKey: String?, keys: List<String>, refocus: () -> Unit) {
+    // Read while the new list is composed: by the time the card is gone, nothing knows it had the focus.
+    val gone = remember(keys) { focusedKey?.takeIf { it !in keys } }
+    val latest by rememberUpdatedState(refocus)
+    LaunchedEffect(gone, keys) {
+        if (gone == null) return@LaunchedEffect
+        withFrameNanos { }
+        latest()
+    }
+}
 
 /** `.cr`: a team's crest (ESPN's 96 px logo) in a circle, or its abbreviation when there is none. */
 @Composable
@@ -71,10 +95,10 @@ private fun initials(name: String): String {
 
 /** `.pill-live`: the red dot and a white caps label ("LIVE", "LIVE · 63'"). */
 @Composable
-internal fun LiveMark(text: String, textSize: Float = 16.5f) {
+internal fun LiveMark(text: String, textSize: Int = 22) {
     Row(horizontalArrangement = Arrangement.spacedBy(7.mpx), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.mpx).drawBehind { drawBoxShadow(SportsLive.copy(alpha = 0.25f), 4.mpx.toPx(), size.minDimension / 2f); drawCircle(SportsLive) })
-        Text(text, style = stageText(textSize, 800, 0.06.em), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.size(11.mpx).background(SportsLive, CircleShape))
+        Text(text, style = stageText(textSize, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
