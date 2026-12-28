@@ -817,33 +817,6 @@ fun StagePoster(
     }
 }
 
-/** A 16:9 card (Keep watching): the still with its progress, then the title and a muted line ("S1 · E2 · 31 min left"). */
-@Composable
-fun StageStill(
-    title: String,
-    line: String?,
-    onClick: () -> Unit,
-    width: Dp,
-    height: Dp,
-    modifier: Modifier = Modifier,
-    titleSize: Int = 28,
-    lineSize: Int = 22,
-    progress: Float? = null,
-    onLongClick: (() -> Unit)? = null,
-    artwork: @Composable BoxScope.() -> Unit,
-) {
-    val accent = stageAccent.accent
-    PictureCard(onClick, onLongClick, width, modifier) {
-        Box(Modifier.size(width, height).clip(RoundedCornerShape(StageRadii.Poster))) {
-            artwork()
-            PictureProgress(progress, accent)
-        }
-        Spacer(Modifier.height(10.mpx))
-        Text(title, style = stageText(titleSize, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (line != null) Text(line, style = stageText(lineSize, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
 /** `.ep.w`: a watched episode's still at saturate(.55) brightness(.72). */
 private val WatchedFilter = ColorFilter.colorMatrix(
     ColorMatrix().apply {

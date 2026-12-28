@@ -10,8 +10,6 @@ import tv.own.owntv.core.theme.AccentColor
  * OwnTV's resolved Material 3 color roles for the current theme + accent. Read as `OwnTVTheme.colors`.
  *
  * Exposes the full M3 surface-container tiers and primary/secondary/tertiary roles the MD3 UI needs.
- * A few legacy aliases (`panel`/`card`/`rail`/`textPrimary`/`textSecondary`/`accent`) map onto M3
- * roles so older components keep working.
  */
 @Immutable
 data class OwnTVColors(
@@ -43,9 +41,7 @@ data class OwnTVColors(
     val onTertiary: Color,
     val tertiaryContainer: Color,
     val onTertiaryContainer: Color,
-    // Focus / status
-    val focusBorder: Color,
-    val focusGlow: Color,
+    // Status
     val favorite: Color,
     /**
      * The accent as it must look on the player's chrome, which is always dark scrim over video no
@@ -57,15 +53,7 @@ data class OwnTVColors(
     val accentOnVideo: Color,
     /** Text/icon colour for content drawn ON [accentOnVideo] — e.g. the count inside a badge. */
     val onAccentOnVideo: Color,
-) {
-    // Legacy aliases used by existing components.
-    val textPrimary: Color get() = onSurface
-    val textSecondary: Color get() = onSurfaceVariant
-    val panel: Color get() = surfaceContainerLow
-    val card: Color get() = surfaceContainerHigh
-    val rail: Color get() = surfaceContainer
-    val accent: Color get() = primary
-}
+)
 
 /**
  * Parses "#RRGGBB" / "RRGGBB" (also 8-digit AARRGGBB) into a [Color]; null when invalid.
@@ -104,15 +92,11 @@ private fun rolesFrom(seed: Color, isDark: Boolean): AccentRoles {
 /**
  * Build the resolved M3 tokens for a theme (dark/light) and accent. A valid [customAccent] hex
  * overrides the preset (its tonal roles are generated from the seed color).
- *
- * [focusHighlight] recolors the focus ring and its glow only: the accent still owns buttons,
- * chips and containers, so a loud focus color does not repaint the whole app. Blank = the accent.
  */
 fun ownTvColors(
     isDark: Boolean,
     accent: AccentColor,
     customAccent: String = "",
-    focusHighlight: String = "",
 ): OwnTVColors {
     val roles = parseAccentHex(customAccent)?.let { rolesFrom(it, isDark) } ?: AccentRoles(
         primary = accent.primary(isDark),
@@ -128,7 +112,6 @@ fun ownTvColors(
         primaryContainer = accent.primaryContainer(true),
         onPrimaryContainer = accent.onPrimaryContainer(true),
     )
-    val focus = parseAccentHex(focusHighlight) ?: primary
     return if (isDark) {
         OwnTVColors(
             isDark = true,
@@ -155,8 +138,6 @@ fun ownTvColors(
             onTertiary = DarkOnTertiary,
             tertiaryContainer = DarkTertiaryContainer,
             onTertiaryContainer = DarkOnTertiaryContainer,
-            focusBorder = focus,
-            focusGlow = focus.copy(alpha = 0.40f),
             favorite = DarkError,
             accentOnVideo = onVideoRoles.primary,
             onAccentOnVideo = onVideoRoles.onPrimary,
@@ -187,8 +168,6 @@ fun ownTvColors(
             onTertiary = LightOnTertiary,
             tertiaryContainer = LightTertiaryContainer,
             onTertiaryContainer = LightOnTertiaryContainer,
-            focusBorder = focus,
-            focusGlow = focus.copy(alpha = 0.28f),
             favorite = LightError,
             accentOnVideo = onVideoRoles.primary,
             onAccentOnVideo = onVideoRoles.onPrimary,
