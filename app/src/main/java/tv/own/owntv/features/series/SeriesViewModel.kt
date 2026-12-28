@@ -88,6 +88,14 @@ import tv.own.owntv.core.customize.planCategoryRestore
 import tv.own.owntv.core.customize.restoreCategoryToDefault
 import tv.own.owntv.core.database.entity.nameKeyOf
 import tv.own.owntv.features.live.LiveRailItem
+import tv.own.owntv.features.vod.FavouriteTitles
+import tv.own.owntv.features.vod.TitleMeta
+import tv.own.owntv.features.vod.TmdbNamePrefill
+import tv.own.owntv.features.vod.VodBrowseModel
+import tv.own.owntv.features.vod.VodCard
+import tv.own.owntv.features.vod.VodMoveState
+import tv.own.owntv.features.vod.VodPlace
+import tv.own.owntv.features.vod.VodProgress
 import tv.own.owntv.core.repository.activeProfileSources
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.player.MediaMeta
@@ -98,6 +106,8 @@ import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.live.parseLiveKey
 import tv.own.owntv.core.live.serialize
 
+// Shared code calls it a title. Here the names say which kind it is.
+@Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
 class SeriesViewModel(
     private val seriesDao: SeriesDao,
     /** Lets the browse screen tell core's drain which category to fill first. */
@@ -126,22 +136,21 @@ class SeriesViewModel(
     private val subtitleController: tv.own.owntv.core.subtitles.SubtitleController,
     /** Leaving during the end credits saves the episode as finished. */
     private val skip: tv.own.owntv.player.SkipSegmentController,
-) : ViewModel() {
+) : ViewModel(), VodBrowseModel<SeriesEntity> {
 
     /** The categories' search text, held here so it survives the player (see LiveViewModel). */
     private val _categoryQuery = kotlinx.coroutines.flow.MutableStateFlow("")
-    val categoryQuery: kotlinx.coroutines.flow.StateFlow<String> = _categoryQuery
-    fun setCategoryQuery(query: String) { _categoryQuery.value = query }
+    override val categoryQuery: kotlinx.coroutines.flow.StateFlow<String> = _categoryQuery
+    override fun setCategoryQuery(query: String) { _categoryQuery.value = query }
 
-    data class SeriesMoveState(val items: List<SeriesEntity>, val activeIndex: Int, val contextKey: String, val carried: Set<Long> = emptySet())
-    private val _moveState = MutableStateFlow<SeriesMoveState?>(null)
-    val moveState: StateFlow<SeriesMoveState?> = _moveState.asStateFlow()
+    private val _moveState = MutableStateFlow<VodMoveState<SeriesEntity>?>(null)
+    override val moveState: StateFlow<VodMoveState<SeriesEntity>?> = _moveState.asStateFlow()
 
     /** Hide and reorder a category from the rail — the same editor Settings → Customize writes through. */
     private val categoryEditor = GroupRailEditor(groupPreferences, customize, categoryDao, profileDao, MediaType.SERIES)
 
     private val _categoryMoveState = MutableStateFlow<CategoryMove?>(null)
-    val categoryMoveState: StateFlow<CategoryMove?> = _categoryMoveState.asStateFlow()
+    override val categoryMoveState: StateFlow<CategoryMove?> = _categoryMoveState.asStateFlow()
 
     private data class Ctx(
         val profileId: Long,
@@ -190,7 +199,7 @@ class SeriesViewModel(
     private val linkedFolderIds: Flow<Map<String, List<Long>>> = custom.map { it.linkedFolderIds }.distinctUntilChanged()
 
     /** The user's custom combined categories with live member counts — the "Move to…" dialog's list. */
-    val moveTargets: StateFlow<List<MoveTarget>> = combine(ctx, custom) { c, cust -> c to cust }
+    override val moveTargets: StateFlow<List<MoveTarget>> = combine(ctx, custom) { c, cust -> c to cust }
         .flatMapLatest { (c, cust) ->
             if (c.profileId < 0 || cust.customCategories.isEmpty()) flowOf(emptyList())
             else customCategoryDao.lockAwareCountsByContexts(
@@ -209,10 +218,10 @@ class SeriesViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** The stable key of a provider folder ([null] when the folder vanished) — the Move dialog's origin. */
-    fun folderKey(id: Long): String? = folderContextKeys.value[id]
+    override fun folderKey(id: Long): String? = folderContextKeys.value[id]
 
     /** Shows all of a provider folder in custom category [customId], now and as the provider changes it. */
-    fun linkFolder(folder: LiveKey.Folder, customId: String) {
+    override fun linkFolder(folder: LiveKey.Folder, customId: String) {
         val key = folderKey(folder.id) ?: return
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
@@ -221,7 +230,7 @@ class SeriesViewModel(
     }
 
     /** Creates a custom category — the Move dialog's "＋ New category…" flow. */
-    fun createCustomCategory(name: String) {
+    override fun createCustomCategory(name: String) {
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
             customize.createCustomCategory(pid, MediaType.SERIES, name)
@@ -235,7 +244,7 @@ class SeriesViewModel(
      * folder is marked in movedFromOrigin — the pager chain then drops it from that folder while
      * keeping it in All / search / recent.
      */
-    fun moveToCategory(itemKey: String, itemId: Long, originKey: String, targetId: String, keepInOrigin: Boolean) {
+    override fun moveToCategory(itemKey: String, itemId: Long, originKey: String, targetId: String, keepInOrigin: Boolean) {
         if (targetId == originKey) return
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
@@ -276,17 +285,17 @@ class SeriesViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** List ordering for this section (Provider order vs A–Z), persisted in DataStore. */
-    val sortMode: StateFlow<SettingsRepository.SortMode> = settings.sortSeries
+    override val sortMode: StateFlow<SettingsRepository.SortMode> = settings.sortSeries
         .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.SortMode.ALPHA)
 
-    fun setSort(mode: SettingsRepository.SortMode) {
+    override fun setSort(mode: SettingsRepository.SortMode) {
         viewModelScope.launch { settings.setSortSeries(mode) }
     }
 
-    val viewMode: StateFlow<SettingsRepository.VodViewMode> = settings.vodViewMode
+    override val viewMode: StateFlow<SettingsRepository.VodViewMode> = settings.vodViewMode
         .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.VodViewMode.GRID)
 
-    fun toggleViewMode() {
+    override fun toggleViewMode() {
         viewModelScope.launch {
             settings.setVodViewMode(
                 if (viewMode.value == SettingsRepository.VodViewMode.GRID) SettingsRepository.VodViewMode.LIST
@@ -296,7 +305,7 @@ class SeriesViewModel(
     }
 
     private val _selected = MutableStateFlow<LiveKey>(LiveKey.All)
-    val selectedKey: StateFlow<LiveKey> = _selected.asStateFlow()
+    override val selectedKey: StateFlow<LiveKey> = _selected.asStateFlow()
 
     // A playlist switch can leave a category of the previous playlist selected. The rail no longer lists
     // it, so the heading fell back to the rail's first row while the titles kept coming from that old
@@ -304,7 +313,8 @@ class SeriesViewModel(
     init {
         viewModelScope.launch {
             ctx.filter { it.profileId >= 0L }.map { it.sourceIds }.distinctUntilChanged().drop(1).collect { ids ->
-                // The hero shows the focused title until another takes focus: not one the rail no longer has.
+                places.clear()
+                // Not a title of a playlist that is no longer shown.
                 if (_selectedSeries.value?.sourceId?.let { it !in ids } == true) _selectedSeries.value = null
                 val key = _selected.value as? LiveKey.Folder ?: return@collect
                 val sourceId = categoryDao.getById(key.id)?.sourceId
@@ -313,46 +323,43 @@ class SeriesViewModel(
         }
     }
 
-    // Bumped after a favourite/history mutation so the pager rebuilds its (manual, non-reactive)
-    // PagingSource. Without this, unfavouriting on the Favorites category leaves the removed series in
-    // the paged snapshot, which breaks focus restore (the stale row disposes under focus).
+    // Bumped after a title leaves the history, so the pager reads it again: its query does not notice by itself
+    // every time, and a title that is gone but still listed takes the focus with it when it goes.
     private val _listRefresh = MutableStateFlow(0)
     private fun refreshList() { _listRefresh.value++ }
 
     private val _search = MutableStateFlow("")
-    val searchQuery: StateFlow<String> = _search.asStateFlow()
+    override val searchQuery: StateFlow<String> = _search.asStateFlow()
 
     private val _selectedSeries = MutableStateFlow<SeriesEntity?>(null)
     val selectedSeries: StateFlow<SeriesEntity?> = _selectedSeries.asStateFlow()
 
     /** On-demand TMDB enrichment for the focused series (show-level), tagged with the series id to avoid
      *  stale meta during the debounce. Null when off or no confident match. */
-    /** Bumped by [refetchSeriesMeta] to force the focused series' TMDB resolve to re-run after clearing its cache. */
+    /** Bumped by [refetchMeta] to force the focused series' TMDB resolve to re-run after clearing its cache. */
     private val _seriesMetaTick = MutableStateFlow(0L)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     /** TMDB details already resolved this session, by title id: shown without the focus debounce. */
     private val resolvedMeta = java.util.concurrent.ConcurrentHashMap<Long, tv.own.owntv.core.database.entity.MetadataCacheEntity>()
 
-    val selectedSeriesMeta: StateFlow<SeriesMeta?> = combine(_selectedSeries, _seriesMetaTick) { s, tick -> s to tick }
+    override val selectedMeta: StateFlow<TitleMeta?> = combine(_selectedSeries, _seriesMetaTick) { s, tick -> s to tick }
         .distinctUntilChanged { a, b -> a.first?.id == b.first?.id && a.second == b.second }
         // See MetadataRepository.FOCUS_DEBOUNCE_MS — 700 ms so scrolling past cards costs nothing.
         // A title resolved once this session shows at once; only an unseen one waits the focus debounce
         // (FOCUS_DEBOUNCE_MS: scrolling past cards must cost nothing), then reads the DB cache or TMDB.
         .transformLatest { (s, _) ->
             if (s == null) { emit(null); return@transformLatest }
-            resolvedMeta[s.id]?.let { emit(SeriesMeta(s.id, it)); return@transformLatest }
+            resolvedMeta[s.id]?.let { emit(TitleMeta(s.id, it)); return@transformLatest }
             delay(tv.own.owntv.core.metadata.MetadataRepository.FOCUS_DEBOUNCE_MS)
             val cache = runCatching { metadata.resolveSeries(s) }.getOrNull()
             if (cache != null) {
                 if (resolvedMeta.size > 500) resolvedMeta.clear()
                 resolvedMeta[s.id] = cache
             }
-            emit(SeriesMeta(s.id, cache))
+            emit(TitleMeta(s.id, cache))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    data class SeriesMeta(val seriesId: Long, val cache: tv.own.owntv.core.database.entity.MetadataCacheEntity?)
 
     /**
      * Poster fallback for tiles the provider gave no artwork for — see MovieViewModel.cachedPosters
@@ -360,12 +367,12 @@ class SeriesViewModel(
      */
     private val _posterProbe = MutableStateFlow<List<SeriesEntity>>(emptyList())
     private val _cachedPosters = MutableStateFlow<Map<Long, String>>(emptyMap())
-    val cachedPosters: StateFlow<Map<Long, String>> = _cachedPosters.asStateFlow()
+    override val cachedPosters: StateFlow<Map<Long, String>> = _cachedPosters.asStateFlow()
 
-    fun onPosterlessVisible(series: List<SeriesEntity>) { _posterProbe.value = series }
+    override fun onPosterlessVisible(series: List<SeriesEntity>) { _posterProbe.value = series }
 
     /** Source mode — the pane/details use it to flip provider/TMDB precedence. */
-    val metadataMode: StateFlow<tv.own.owntv.core.metadata.MetadataMode> = settings.metadataMode
+    override val metadataMode: StateFlow<tv.own.owntv.core.metadata.MetadataMode> = settings.metadataMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.metadata.MetadataMode.PROVIDER_PLUS_TMDB)
 
     private val _openedSeries = MutableStateFlow<SeriesEntity?>(null)
@@ -554,11 +561,27 @@ class SeriesViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val railItems: StateFlow<List<LiveRailItem>> = railBuild
+    override val railItems: StateFlow<List<LiveRailItem>> = railBuild
         .map { it?.items ?: defaultRail }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), defaultRail)
 
-    val series: Flow<PagingData<SeriesEntity>> = combine(
+    /** The Favorites group: a title stays in it with an empty heart until the user leaves it. */
+    private val favourites = FavouriteTitles<SeriesEntity>({ it.id }, { it.name })
+
+    override fun onOpened() = favourites.leave()
+
+    private fun favouriteTitles(c: Ctx, query: String): Flow<PagingData<SeriesEntity>> {
+        val ids = c.sourceIds.ifEmpty { listOf(-1L) }
+        val changes = combine(
+            favoriteDao.observeFavoriteIds(c.profileId, MediaType.SERIES),
+            seriesCountFlow(LiveKey.Favorites, c.profileId, c.sourceIds, emptySet(), seriesDao, customCategoryDao, { emptyList() }, emptySet()),
+        ) { favourites, listed -> favourites to listed }
+        return favourites.titles(c, query, changes) {
+            seriesDao.snapshotFavoritesManual(c.profileId, ContentOrderEntity.FAV_CONTEXT, ids, Int.MAX_VALUE)
+        }
+    }
+
+    override val titles: Flow<PagingData<SeriesEntity>> = combine(
         _selected, ctx, _search.map { it.trim() }.debounce(300).distinctUntilChanged(), sortMode, _listRefresh,
     ) { key, c, query, sort, _ -> Args(key, c, query, sort) }
         .combine(custResolved.filterNotNull()) { args, cs -> args to cs }
@@ -568,9 +591,11 @@ class SeriesViewModel(
         .flatMapLatest { (args, cs) ->
             // Hidden items/categories are filtered on each fresh PagingData inside the pager chain —
             // a customization change re-creates the pager (same pattern as Live TV).
-            Pager(PagingConfig(pageSize = 60, prefetchDistance = 30, initialLoadSize = 90, maxSize = 300)) {
+            val pages = if (args.key == LiveKey.Favorites) favouriteTitles(args.ctx, args.query)
+            else Pager(PagingConfig(pageSize = 60, prefetchDistance = 30, initialLoadSize = 90, maxSize = 300)) {
                 pagingSource(args.key, args.ctx, args.query, args.sort, cs.cust)
-            }.flow.map { paging ->
+            }.flow
+            pages.map { paging ->
                 val cust = cs.cust
                 val movedFrom = cust.movedFromOrigin
                 if (cust.hiddenItems.isEmpty() && cust.itemNames.isEmpty() && cs.hiddenCats.isEmpty() && movedFrom.isEmpty() && cust.sealedCategories.isEmpty()) paging
@@ -591,12 +616,12 @@ class SeriesViewModel(
 
     private data class Args(val key: LiveKey, val ctx: Ctx, val query: String, val sort: SettingsRepository.SortMode)
 
-    val count: StateFlow<Int> = combine(_selected, ctx, hiddenCategoryIds, sealedCategoryIds, linkedFolderIds, ::countFlow)
+    override val count: StateFlow<Int> = combine(_selected, ctx, hiddenCategoryIds, sealedCategoryIds, linkedFolderIds, ::countFlow)
         .flatMapLatest { it.throttleLatest() } // Cap live COUNT re-runs during bulk sync
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     /** The count beside every category (Stage sheet / column): one grouped query for the folders. */
-    val railCounts: StateFlow<Map<LiveKey, Int>> = combine(ctx, hiddenCategoryIds, railItems, sealedCategoryIds, linkedFolderIds) { c, hidden, items, sealed, linked ->
+    override val railCounts: StateFlow<Map<LiveKey, Int>> = combine(ctx, hiddenCategoryIds, railItems, sealedCategoryIds, linkedFolderIds) { c, hidden, items, sealed, linked ->
             val single = items.filter { it.key !is LiveKey.Folder }.map { item -> countFlow(item.key, c, hidden, sealed, linked).map { mapOf(item.key to it) } }
             val folders = seriesDao.observeCountsByCategory(c.sourceIds.ifEmpty { listOf(-1L) })
                 .map { rows -> rows.associate { LiveKey.Folder(it.categoryId) as LiveKey to it.itemCount } }
@@ -606,7 +631,7 @@ class SeriesViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Which playlist a show or category comes from (GOLD / JR), only while more than one is shown. */
-    val playlistMarks: StateFlow<Map<Long, tv.own.owntv.ui.stage.PlaylistMark>> = activeProfileSources(settings, sourceDao)
+    override val playlistMarks: StateFlow<Map<Long, tv.own.owntv.ui.stage.PlaylistMark>> = activeProfileSources(settings, sourceDao)
         .map { aps ->
             if (aps.seriesSourceIds.size < 2) emptyMap()
             else tv.own.owntv.ui.stage.PlaylistMark.forSources(aps.sources)
@@ -614,23 +639,23 @@ class SeriesViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Whether "Remove from history" has anything to remove for [series]. */
-    suspend fun isInHistory(series: SeriesEntity): Boolean {
+    override suspend fun isInHistory(series: SeriesEntity): Boolean {
         val pid = currentProfileId() ?: return false
         return historyDao.exists(pid, MediaType.SERIES, series.id)
     }
 
-    val favoriteIds: StateFlow<Set<Long>> = ctx
+    override val favoriteIds: StateFlow<Set<Long>> = ctx
         .flatMapLatest { favoriteDao.observeFavoriteIds(it.profileId, MediaType.SERIES) }
         .map { it.toSet() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** Per show, how far into its most recently watched episode this profile is — the bar on the
      *  show's poster and list row. A finished latest episode has no entry: nothing left to resume. */
-    val seriesProgress: StateFlow<Map<Long, Float>> = ctx
+    override val titleProgress: StateFlow<Map<Long, VodProgress>> = ctx
         .flatMapLatest { c -> if (c.profileId < 0) flowOf(emptyList()) else progressDao.observeLatestEpisodeProgressPerSeries(c.profileId) }
         .map { rows ->
             rows.filter { it.durationMs > 0 && it.positionMs < (it.durationMs * 0.95f).toLong() }
-                .associate { it.seriesId to it.positionMs.toFloat() / it.durationMs }
+                .associate { it.seriesId to VodProgress(it.positionMs.toFloat() / it.durationMs) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
@@ -706,39 +731,8 @@ class SeriesViewModel(
         }
     }
 
-    /**
-     * Set while this view model is serving More -> Favourites or More -> History rather than the
-     * browse section. Those screens are one folder each: the selection is theirs to fix, and it must
-     * not be persisted as the remembered category.
-     */
-    private var lockedKey: LiveKey? = null
-
-    /** What the browse section was showing before the pin, so [unlock] can put it back. */
-    private var previousKey: LiveKey? = null
-
-    fun lock(key: LiveKey) {
-        if (lockedKey == null) previousKey = _selected.value
-        lockedKey = key
-        _selected.value = key
-    }
-
-    /**
-     * Release the pin and put the browse section back where it was.
-     *
-     * **This is not optional bookkeeping.** On the television this view model is a single instance
-     * shared between the browse section and the More screens, so a pin that outlived the screen that
-     * took it froze the section's category rail — focusable, but every click a no-op. The screen that
-     * locks therefore unlocks on dispose.
-     */
-    fun unlock() {
-        val previous = previousKey ?: return
-        lockedKey = null
-        previousKey = null
-        _selected.value = previous
-    }
-
-    fun select(key: LiveKey) {
-        if (lockedKey != null) return
+    override fun select(key: LiveKey) {
+        if (key != LiveKey.Favorites) favourites.leave()
         categoryMemory.picked(key)
         _selected.value = key
         // Core's lazy-catalogue drain fills categories in the provider's order; tell it the user is
@@ -750,14 +744,21 @@ class SeriesViewModel(
             catalogPriority.clear()
         }
     }
-    fun setSearchQuery(query: String) { _search.value = query }
-    fun onSeriesFocused(s: SeriesEntity) { _selectedSeries.value = s }
+    override fun setSearchQuery(query: String) { _search.value = query }
+    override val places = HashMap<LiveKey, VodPlace>()
+    override val selectedTitle: StateFlow<SeriesEntity?> get() = selectedSeries
+    override fun onTitleFocused(title: SeriesEntity) { _selectedSeries.value = title }
+    override fun customizeKey(title: SeriesEntity): String = CustomizeKeys.series(title)
+    override fun card(title: SeriesEntity) = VodCard(
+        id = title.id, name = title.name, sourceId = title.sourceId, categoryId = title.categoryId, posterUrl = title.posterUrl,
+        year = title.year, rating = title.rating, runtimeSecs = null,
+    )
 
     /**
      * Manual "Refetch TMDB details": clear this series' cached match/details (incl. a 7-day
      * negative cache) and re-trigger [metadata.resolveSeries] for the focused series via the series meta tick.
      */
-    fun refetchSeriesMeta(series: SeriesEntity) {
+    override fun refetchMeta(series: SeriesEntity) {
         viewModelScope.launch {
             runCatching { metadata.clearSeries(series) }
             resolvedMeta.remove(series.id)
@@ -766,30 +767,24 @@ class SeriesViewModel(
         }
     }
 
-    /**
-     * Prefill for the "Set TMDB name" dialog: the saved override if any, else the cleaned
-     * provider title. [hasOverride] drives the dialog's Clear button. Episodes inherit the series match, so
-     * the override lives at the series level (no separate episode override).
-     */
-    data class TmdbNamePrefill(val title: String, val year: Int?, val hasOverride: Boolean)
-
-    suspend fun seriesTmdbNamePrefill(series: SeriesEntity): TmdbNamePrefill {
+    // Episodes take the match of their show.
+    override suspend fun tmdbNamePrefill(series: SeriesEntity): TmdbNamePrefill {
         metadata.seriesOverride(series)?.let { return TmdbNamePrefill(it.title, it.year, hasOverride = true) }
         val norm = tv.own.owntv.core.metadata.TitleNormalizer.normalize(series.name)
         return TmdbNamePrefill(norm.query, series.year ?: norm.year, hasOverride = false)
     }
 
     /** Save the hand-typed override and force a re-resolve under the new query. */
-    fun setSeriesTmdbName(series: SeriesEntity, title: String, year: Int?) {
+    override fun setTmdbName(series: SeriesEntity, name: String, year: Int?) {
         viewModelScope.launch {
-            runCatching { metadata.setSeriesOverride(series, title, year) }
+            runCatching { metadata.setSeriesOverride(series, name, year) }
             resolvedMeta.remove(series.id)
             _seriesMetaTick.value++
         }
     }
 
     /** Remove the override and re-resolve with the cleaned provider title. */
-    fun clearSeriesTmdbName(series: SeriesEntity) {
+    override fun clearTmdbName(series: SeriesEntity) {
         viewModelScope.launch {
             runCatching { metadata.clearSeriesOverride(series) }
             resolvedMeta.remove(series.id)
@@ -828,9 +823,8 @@ class SeriesViewModel(
 
     fun selectSeason(season: Int) { _selectedSeason.value = season }
 
-    // --- Episode enrichment: the focused episode's TMDB still/plot/rating for the right detail pane ---
+    // --- Episode enrichment: the focused episode's TMDB still/plot/rating for its details page ---
     private val _selectedEpisode = MutableStateFlow<EpisodeEntity?>(null)
-    val selectedEpisode: StateFlow<EpisodeEntity?> = _selectedEpisode.asStateFlow()
     fun onEpisodeFocused(ep: EpisodeEntity) { _selectedEpisode.value = ep }
 
     /**
@@ -1241,24 +1235,24 @@ class SeriesViewModel(
         }
     }
 
-    fun toggleFavorite(s: SeriesEntity) {
+    override fun toggleFavorite(s: SeriesEntity) {
+        if (_selected.value == LiveKey.Favorites) favourites.onToggled(s.id)
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
             if (favoriteIds.value.contains(s.id)) userDataWriter.removeFavorite(pid, MediaType.SERIES, s.id)
             else favoriteDao.add(FavoriteEntity(profileId = pid, mediaType = MediaType.SERIES, itemId = s.id))
-            refreshList() // the Favorites category uses a manual PagingSource — force a rebuild
         }
     }
 
     /** Hide a category by its rail key (undo via Settings → Customize). */
-    fun hideCategory(key: LiveKey) {
+    override fun hideCategory(key: LiveKey) {
         viewModelScope.launch {
             categoryEditor.hide(currentProfileId() ?: return@launch, key)
         }
     }
 
     /** Makes a group a favourite or takes it out; [onDone] hears which, to say so. */
-    fun toggleFavouriteGroup(key: LiveKey, onDone: (Boolean) -> Unit) {
+    override fun toggleFavouriteGroup(key: LiveKey, onDone: (Boolean) -> Unit) {
         viewModelScope.launch {
             categoryEditor.toggleFavourite(currentProfileId() ?: return@launch, key)?.let(onDone)
         }
@@ -1272,7 +1266,7 @@ class SeriesViewModel(
     }
 
     /** What restoring [key]'s category to the playlist default would undo (empty when nothing). */
-    suspend fun categoryRestorePlan(key: LiveKey): CategoryRestorePlan {
+    override suspend fun categoryRestorePlan(key: LiveKey): CategoryRestorePlan {
         val contextKey = categoryContextKey(key) ?: return CategoryRestorePlan()
         val pid = currentProfileId() ?: return CategoryRestorePlan()
         return planCategoryRestore(customize, contentOrderDao, pid, MediaType.SERIES, contextKey, customCategoryDao) {
@@ -1285,7 +1279,7 @@ class SeriesViewModel(
     }
 
     /** Back to the playlist's order and contents (see [restoreCategoryToDefault]). */
-    fun restoreCategory(key: LiveKey) {
+    override fun restoreCategory(key: LiveKey) {
         val contextKey = categoryContextKey(key) ?: return
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
@@ -1293,7 +1287,7 @@ class SeriesViewModel(
         }
     }
 
-    fun enterCategoryMoveMode(key: LiveKey) {
+    override fun enterCategoryMoveMode(key: LiveKey) {
         if (key !is LiveKey.Folder && key !is LiveKey.Custom) return
         viewModelScope.launch {
             val c = ctx.first { it.profileId >= 0 }
@@ -1306,14 +1300,14 @@ class SeriesViewModel(
         }
     }
 
-    fun moveCategory(from: Int, to: Int) {
+    override fun moveCategory(from: Int, to: Int) {
         val s = _categoryMoveState.value ?: return
         if (from !in s.rows.indices || to !in s.rows.indices || from == to) return
         val rows = s.rows.toMutableList().apply { add(to, removeAt(from)) }
         _categoryMoveState.value = s.copy(rows = rows, activeIndex = to, targetKey = rows[to].key, carried = s.carried + s.rows[from].key)
     }
 
-    fun commitCategoryMove() {
+    override fun commitCategoryMove() {
         val s = _categoryMoveState.value ?: return
         _categoryMoveState.value = null
         viewModelScope.launch {
@@ -1322,11 +1316,11 @@ class SeriesViewModel(
         }
     }
 
-    fun cancelCategoryMove() {
+    override fun cancelCategoryMove() {
         _categoryMoveState.value = null
     }
 
-    fun enterMoveMode(series: SeriesEntity, key: LiveKey) {
+    override fun enterMoveMode(series: SeriesEntity, key: LiveKey) {
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
             val contextKey = when (key) {
@@ -1344,34 +1338,34 @@ class SeriesViewModel(
             }
             val idx = items.indexOfFirst { it.id == series.id }
             if (idx < 0) return@launch
-            _moveState.value = SeriesMoveState(items, idx, contextKey)
+            _moveState.value = VodMoveState<SeriesEntity>(items, idx, contextKey)
         }
     }
 
-    /** Takes the item being moved out and puts it back at [target]; the rest close up around it. */
     /** Takes the item at [from] out and puts it back at [to]; the rest close up around it. */
-    fun move(from: Int, to: Int) {
+    override fun move(from: Int, to: Int) {
         val s = _moveState.value ?: return
         if (from !in s.items.indices || to !in s.items.indices || from == to) return
         val list = s.items.toMutableList().apply { add(to, removeAt(from)) }
         _moveState.value = s.copy(items = list, activeIndex = to, carried = s.carried + s.items[from].id)
     }
 
-    fun commitMove() {
+    override fun commitMove() {
         val s = _moveState.value ?: return
         _moveState.value = null
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
             contentOrderDao.saveMove(pid, MediaType.SERIES, s.contextKey, s.items.map { it.id }, s.carried)
+            favourites.refresh()
         }
     }
 
-    fun cancelMove() {
+    override fun cancelMove() {
         _moveState.value = null
     }
 
     /** Hide the series from all lists (undo via Settings → Customize → Hidden items). */
-    fun hideSeries(series: SeriesEntity) {
+    override fun hide(series: SeriesEntity) {
         if (_selectedSeries.value?.id == series.id) _selectedSeries.value = null
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
@@ -1379,7 +1373,7 @@ class SeriesViewModel(
         }
     }
 
-    fun removeFromHistory(seriesId: Long) {
+    override fun removeFromHistory(seriesId: Long) {
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
             // A show is watched one episode at a time, so its trace lives in the EPISODE rows too:
@@ -1465,7 +1459,7 @@ class SeriesViewModel(
                         },
                         // Not the favourites: for titles those are a list to watch later, not the way in.
                         opening = { preferredLanding(it, hasFavourites = false) },
-                        show = { key -> if (lockedKey != null) previousKey = key else _selected.value = key },
+                        show = { key -> _selected.value = key },
                     )
                 }
         }
