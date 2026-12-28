@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -28,8 +27,8 @@ import tv.own.owntv.features.downloads.StatusLine
 import tv.own.owntv.features.downloads.fileSize
 import tv.own.owntv.features.downloads.recordingWhen
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
-import tv.own.owntv.ui.theme.stageAccent
 
 /**
  * Everything the recorder has done, is doing, or could not do — the Downloads screen's Recordings tab.
@@ -89,8 +88,8 @@ internal fun LazyListScope.recordingItems(
                 actions = listOf(StageAction(stringResource(R.string.recording_stop_series), OwnTVIcon.CLOSE) { onStopSeries(s.rule) }),
                 onClick = null,
                 art = {
-                    Box(Modifier.fillMaxSize().background(tv.own.owntv.ui.stage.stageStillBack).padding(14.mpx), contentAlignment = Alignment.Center) {
-                        tv.own.owntv.features.live.LivePlate(s.channelLogoUrl, 162.mpx, 79.mpx)
+                    Box(Modifier.fillMaxSize().background(tv.own.owntv.ui.stage.stageStillBack).padding(8.mpx), contentAlignment = Alignment.Center) {
+                        tv.own.owntv.features.live.LivePlate(s.channelLogoUrl, 126.mpx, 64.mpx)
                     }
                 },
             ) {
@@ -127,12 +126,12 @@ internal fun LazyListScope.recordingItems(
                 onClick = if (r.status == RecordingStatus.COMPLETED && !gone) ({ onPlay(r) }) else null,
                 art = {
                     // The channel's logo on its plate, as everywhere a channel is named.
-                    Box(Modifier.fillMaxSize().background(tv.own.owntv.ui.stage.stageStillBack).padding(14.mpx), contentAlignment = Alignment.Center) {
-                        tv.own.owntv.features.live.LivePlate(r.channelIconUrl, 162.mpx, 79.mpx)
+                    Box(Modifier.fillMaxSize().background(tv.own.owntv.ui.stage.stageStillBack).padding(8.mpx), contentAlignment = Alignment.Center) {
+                        tv.own.owntv.features.live.LivePlate(r.channelIconUrl, 126.mpx, 64.mpx)
                     }
                 },
             ) {
-                if (gone) StatusLine(stringResource(R.string.content_downloads_file_missing), Color(0xFFEF4444)) else RecordingStatusText(r)
+                if (gone) StatusLine(stringResource(R.string.content_downloads_file_missing), StageColors.Danger) else RecordingStatusText(r)
             }
         }
     }
@@ -153,14 +152,14 @@ private fun recordingLine(r: RecordingEntity): String = buildList {
 @Composable
 private fun RecordingStatusText(r: RecordingEntity) {
     when (r.status) {
-        RecordingStatus.RECORDING -> StatusLine(stringResource(R.string.recording_group_now), stageAccent.accent)
+        RecordingStatus.RECORDING -> StatusLine(stringResource(R.string.recording_group_now), StageColors.Text)
         RecordingStatus.SCHEDULED -> StatusLine(recordingWhen(r.programmeStartMs))
         // One cut short by a full drive can be watched, and still says why it is short.
         RecordingStatus.COMPLETED -> RecordingRules.displayTextOf(r.failure, LocalResources.current)
             ?.let { StatusLine(it) } ?: StageReady()
         RecordingStatus.FAILED, RecordingStatus.MISSED -> StatusLine(
             RecordingRules.displayTextOf(r.failure, LocalResources.current) ?: stringResource(R.string.recording_failed_unknown),
-            Color(0xFFEF4444),
+            StageColors.Danger,
         )
         RecordingStatus.CANCELLED -> Unit
     }
