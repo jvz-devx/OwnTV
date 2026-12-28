@@ -6,6 +6,8 @@ import org.junit.Test
 class GroupRowsTest {
 
     private val nl = GroupSection.Language("nl")
+    private val ar = GroupSection.OtherLanguage("ar")
+    private val tr = GroupSection.OtherLanguage("tr")
 
     private fun rows(sections: List<GroupSection?>, open: Boolean = false, offer: Boolean = true, matches: ((Int) -> Boolean)? = null) =
         groupRows(sections, matches, open, offer)
@@ -20,7 +22,7 @@ class GroupRowsTest {
                 GroupRow.Others(open = false, groups = 2),
                 GroupRow.Languages,
             ),
-            rows(listOf(null, GroupSection.Favourites, nl, nl, GroupSection.Others, GroupSection.Others)),
+            rows(listOf(null, GroupSection.Favourites, nl, nl, ar, tr)),
         )
     }
 
@@ -28,7 +30,7 @@ class GroupRowsTest {
     fun `opened, the other languages follow their row`() {
         assertEquals(
             listOf(GroupRow.Heading(nl), GroupRow.Entry(0), GroupRow.Others(open = true, groups = 1), GroupRow.Entry(1), GroupRow.Languages),
-            rows(listOf(nl, GroupSection.Others), open = true),
+            rows(listOf(nl, ar), open = true),
         )
     }
 
@@ -36,7 +38,7 @@ class GroupRowsTest {
     fun `with only other languages nothing is folded away`() {
         assertEquals(
             listOf(GroupRow.Entry(0), GroupRow.Others(open = true, groups = 1), GroupRow.Entry(1)),
-            rows(listOf(null, GroupSection.Others), offer = false),
+            rows(listOf(null, ar), offer = false),
         )
     }
 
@@ -52,7 +54,7 @@ class GroupRowsTest {
     fun `a search shows matches from folded languages too, without headings`() {
         assertEquals(
             listOf(GroupRow.Entry(1), GroupRow.Entry(2)),
-            rows(listOf(null, nl, GroupSection.Others), matches = { it >= 1 }),
+            rows(listOf(null, nl, ar), matches = { it >= 1 }),
         )
     }
 

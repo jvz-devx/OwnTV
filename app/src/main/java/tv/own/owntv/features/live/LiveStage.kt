@@ -465,7 +465,7 @@ internal fun List<LiveCategoryEntry>.labelledBySection(generalCountry: Boolean):
         val section = e.item.section
         val name = e.name ?: return@map e
         val country = when (section) {
-            null, GroupSection.Others, GroupSection.Own -> null
+            null, GroupSection.Others, is GroupSection.OtherLanguage, GroupSection.Own -> null
             GroupSection.General -> if (generalCountry) shared.getOrPut(section) { sharedCountryIn(section) } else null
             else -> shared.getOrPut(section) { sharedCountryIn(section) }
         }
@@ -482,7 +482,7 @@ private fun groupHeading(section: GroupSection, general: String, languagesChosen
         GroupSection.Own -> stringResource(R.string.groups_own).uppercase(locale)
         is GroupSection.Language -> tv.own.owntv.features.groups.GroupLanguage.label(section.code, locale).uppercase(locale)
         GroupSection.General -> if (languagesChosen) stringResource(R.string.groups_general).uppercase(locale) else general
-        GroupSection.Others -> stringResource(R.string.groups_others).uppercase(locale)
+        GroupSection.Others, is GroupSection.OtherLanguage -> stringResource(R.string.groups_others).uppercase(locale)
     }
 }
 
@@ -529,7 +529,7 @@ internal fun LiveCategories(
     val setQuery: (String) -> Unit = onSearchQueryChange ?: { localQuery = it }
     // Null = the user has not touched it: open only while the category on screen is in there.
     var othersOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val selectedInOthers = entries.getOrNull(selectedIndex)?.item?.section == GroupSection.Others
+    val selectedInOthers = entries.getOrNull(selectedIndex)?.item?.section is GroupSection.OtherLanguage
     val rows = remember(entries, query, othersOpen, selectedInOthers, offerLanguages) {
         val q = query.trim()
         groupRows(
@@ -541,7 +541,7 @@ internal fun LiveCategories(
     }
     // The place of an entry among the lines, or -1 when it is folded away or not found by the search.
     val placeOf: (Int) -> Int = { index -> rows.indexOfFirst { it is GroupRow.Entry && it.index == index } }
-    val languagesChosen = entries.any { it.item.section is GroupSection.Language || it.item.section == GroupSection.Others }
+    val languagesChosen = entries.any { it.item.section is GroupSection.Language || it.item.section is GroupSection.OtherLanguage }
     var choosingLanguages by remember { mutableStateOf(false) }
     val rowFocusers = remember(rows.size) { List(rows.size) { FocusRequester() } }
     val searchFocus = remember { FocusRequester() }

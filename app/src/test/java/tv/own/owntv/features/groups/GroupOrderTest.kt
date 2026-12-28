@@ -47,7 +47,8 @@ class GroupOrderTest {
         assertEquals(listOf("NL| Sport", "NL| Algemeen", "UK| Sport", "24/7", "AR| News", "AR| Sport", "TR| Ulusal"), rail.names())
         assertEquals(GroupSection.Language("nl"), rail[0].section)
         assertEquals(GroupSection.General, rail[3].section)
-        assertEquals(GroupSection.Others, rail[4].section)
+        assertEquals(GroupSection.OtherLanguage("ar"), rail[4].section)
+        assertEquals(GroupSection.OtherLanguage("tr"), rail[6].section)
     }
 
     @Test
@@ -72,11 +73,18 @@ class GroupOrderTest {
     }
 
     @Test
-    fun `the user's own categories stay above the languages`() {
+    fun `the other language with most groups leads the others, whatever comes first in the playlist`() {
+        val rows = listOf("TR| Ulusal", "AR| News", "AR| Sport", "DE| Kino")
+        val arranged = arrangeGroups(rows, key = { it }, language = { it.take(2).lowercase() }, positions = emptyMap(), favourites = emptyList(), languages = listOf("nl"))
+        assertEquals(listOf("AR| News", "AR| Sport", "TR| Ulusal", "DE| Kino"), arranged.map { it.row })
+    }
+
+    @Test
+    fun `the user's own categories come after the languages and before the groups without one`() {
         val c = SectionCustomizations(customCategories = listOf(CustomCategory(id = "custom:x", name = "Mine")))
         val rail = rail(prefs("nl"), c)
-        assertEquals("Mine", rail.first().row.displayName)
-        assertEquals(GroupSection.Own, rail.first().section)
+        assertEquals(listOf("NL| Sport", "NL| Algemeen", "Mine", "24/7"), rail.names().take(4))
+        assertEquals(GroupSection.Own, rail[2].section)
     }
 
     @Test

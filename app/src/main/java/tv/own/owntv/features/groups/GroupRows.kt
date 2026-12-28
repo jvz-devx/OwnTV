@@ -1,6 +1,6 @@
 package tv.own.owntv.features.groups
 
-/** One line of the group list as it is drawn: a heading, one of the entries, or one of the two rows of its own. */
+/** One line of the category sheet as it is drawn: a heading, one of the entries, or one of the two rows of its own. */
 internal sealed interface GroupRow {
     data class Heading(val section: GroupSection) : GroupRow
 
@@ -15,7 +15,7 @@ internal sealed interface GroupRow {
 }
 
 /**
- * The lines of a group list. [sections] says for every entry which part it is in (null for Favorites,
+ * The lines of the category sheet over the player, and of the lists that do not use [GroupColumn] yet. [sections] says for every entry which part it is in (null for Favorites,
  * History and the other built-in lists, which come first). While [matches] narrows the list to a search
  * there are only entries: a match in a folded language must not stay hidden.
  *
@@ -29,12 +29,14 @@ internal fun groupRows(
     offerLanguages: Boolean,
 ): List<GroupRow> {
     if (matches != null) return sections.indices.filter(matches).map { GroupRow.Entry(it) }
-    val chosen = sections.any { it is GroupSection.Others || it is GroupSection.Language }
-    val others = sections.count { it == GroupSection.Others }
-    val open = othersOpen || sections.none { it != null && it != GroupSection.Others }
+    val chosen = sections.any { it is GroupSection.OtherLanguage || it is GroupSection.Language }
+    val others = sections.count { it is GroupSection.OtherLanguage }
+    val open = othersOpen || sections.none { it != null && it !is GroupSection.OtherLanguage }
     return buildList {
         var current: GroupSection? = null
-        sections.forEachIndexed { index, section ->
+        sections.forEachIndexed { index, own ->
+            // The sheet has one part for all of them.
+            val section = if (own is GroupSection.OtherLanguage) GroupSection.Others else own
             if (section != null && section != current) {
                 if (current == null && offerLanguages && !chosen) add(GroupRow.Languages)
                 current = section
