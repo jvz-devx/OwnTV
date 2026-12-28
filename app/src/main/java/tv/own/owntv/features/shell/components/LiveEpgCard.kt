@@ -1,8 +1,6 @@
 package tv.own.owntv.features.shell.components
 
-import tv.own.owntv.ui.theme.hudInk
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,17 +19,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import tv.own.owntv.R
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
+import tv.own.owntv.ui.stage.StageProgress
+import tv.own.owntv.ui.theme.StageRadii
+import tv.own.owntv.ui.theme.hudInk
+import tv.own.owntv.ui.theme.hudShade
+import tv.own.owntv.ui.theme.stageText
 import tv.own.owntv.core.live.EpgNowNext
 
 /** Which pair of slots a [LiveEpgCard] is describing: what is on air now, or what was on air
@@ -48,9 +48,9 @@ enum class EpgCardVariant { LIVE, ARCHIVE }
 fun LiveEpgCard(
     epg: EpgNowNext?,
     modifier: Modifier = Modifier,
-    // ARCHIVE renders the same two slots for a programme being replayed: different labels, a teal
-    // frame matching the "watching" clock, and progress measured against the replayed instant rather
-    // than against now. Two identically-labelled cards a few pixels apart would be unreadable.
+    // ARCHIVE renders the same two slots for a programme being replayed: different labels, its own panel, and
+    // progress measured against the replayed instant rather than against now. Two identically-labelled cards
+    // a few pixels apart would be unreadable.
     variant: EpgCardVariant = EpgCardVariant.LIVE,
     // ARCHIVE only: the wall-clock instant on screen, which drives the progress bar and "x min left".
     atMs: Long? = null,
@@ -67,9 +67,7 @@ fun LiveEpgCard(
 
     Row(
         modifier = if (!archive) modifier else modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(tv.own.owntv.ui.theme.stageAccent.accent.copy(alpha = 0.09f))
-            .border(1.dp, tv.own.owntv.ui.theme.stageAccent.accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+            .background(hudShade(0.7f), RoundedCornerShape(StageRadii.Row))
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -79,10 +77,10 @@ fun LiveEpgCard(
         // few letters ("Praç…", "11:45 A…").
         epg.now?.let { entry ->
             Column(Modifier.weight(1f, fill = false).widthIn(max = 300.dp)) {
-                SlotLabel(stringResource(if (archive) R.string.content_archive_playing else R.string.content_live_now), tv.own.owntv.ui.theme.stageAccent.accent)
+                SlotLabel(stringResource(if (archive) R.string.content_archive_playing else R.string.content_live_now))
                 Text(
                     entry.title,
-                    style = tv.own.owntv.ui.theme.stageText(25, 500),
+                    style = stageText(25, 500),
                     color = hudInk,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -105,8 +103,8 @@ fun LiveEpgCard(
                             formatTime(entry.stopMs),
                         )
                     },
-                    style = tv.own.owntv.ui.theme.stageText(20, 500),
-                    color = hudInk.copy(alpha = 0.5f),
+                    style = stageText(20, 500),
+                    color = hudInk.copy(alpha = QUIET),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -118,8 +116,8 @@ fun LiveEpgCard(
                 entry.description?.takeIf { it.isNotBlank() }?.let { synopsis ->
                     Text(
                         synopsis,
-                        style = tv.own.owntv.ui.theme.stageText(20, 500),
-                        color = hudInk.copy(alpha = 0.62f),
+                        style = stageText(20, 500),
+                        color = hudInk.copy(alpha = QUIET),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
@@ -129,15 +127,7 @@ fun LiveEpgCard(
                 if (span > 0f) {
                     val progress = ((nowMs - entry.startMs) / span).coerceIn(0f, 1f)
                     Spacer(Modifier.height(5.dp))
-                    Box(
-                        Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp))
-                            .background(hudInk.copy(alpha = 0.18f)),
-                    ) {
-                        Box(
-                            Modifier.fillMaxWidth(progress).height(2.dp)
-                                .clip(RoundedCornerShape(1.dp)).background(tv.own.owntv.ui.theme.stageAccent.accent),
-                        )
-                    }
+                    StageProgress(progress, Modifier.fillMaxWidth())
                 }
             }
         }
@@ -148,10 +138,10 @@ fun LiveEpgCard(
         epg.next?.let { entry ->
             // Wide enough for a 12-hour "11:45 AM – 12:30 PM" and a readable title.
             Column(Modifier.widthIn(min = 130.dp, max = 200.dp)) {
-                SlotLabel(stringResource(if (archive) R.string.content_archive_then else R.string.content_live_next), hudInk.copy(alpha = 0.45f))
+                SlotLabel(stringResource(if (archive) R.string.content_archive_then else R.string.content_live_next))
                 Text(
                     entry.title,
-                    style = tv.own.owntv.ui.theme.stageText(25, 400),
+                    style = stageText(25, 400),
                     color = hudInk.copy(alpha = 0.72f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -162,8 +152,8 @@ fun LiveEpgCard(
                         formatTime(entry.startMs),
                         formatTime(entry.stopMs),
                     ),
-                    style = tv.own.owntv.ui.theme.stageText(20, 500),
-                    color = hudInk.copy(alpha = 0.4f),
+                    style = stageText(20, 500),
+                    color = hudInk.copy(alpha = QUIET),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -185,14 +175,14 @@ fun ZapGuideLines(epg: EpgNowNext?, modifier: Modifier = Modifier) {
     val nowMs = remember(epg) { System.currentTimeMillis() }
     Column(modifier.padding(top = 8.dp)) {
         epg.now?.let { entry ->
-            SlotLabel(stringResource(R.string.content_live_now), tv.own.owntv.ui.theme.stageAccent.accent)
-            Text(entry.title, style = tv.own.owntv.ui.theme.stageText(25, 400), color = hudInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            SlotLabel(stringResource(R.string.content_live_now))
+            Text(entry.title, style = stageText(25, 400), color = hudInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val remaining = ((entry.stopMs - nowMs) / 60_000L).toInt()
             Text(
                 if (remaining in 1..600) stringResource(R.string.content_live_time_remaining, stringResource(R.string.content_live_time_range, formatTime(entry.startMs), formatTime(entry.stopMs)), remaining)
                 else stringResource(R.string.content_live_time_range, formatTime(entry.startMs), formatTime(entry.stopMs)),
-                style = tv.own.owntv.ui.theme.stageText(20, 500),
-                color = hudInk.copy(alpha = 0.5f),
+                style = stageText(20, 500),
+                color = hudInk.copy(alpha = QUIET),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -200,19 +190,17 @@ fun ZapGuideLines(epg: EpgNowNext?, modifier: Modifier = Modifier) {
             if (span > 0f) {
                 val progress = ((nowMs - entry.startMs) / span).coerceIn(0f, 1f)
                 Spacer(Modifier.height(5.dp))
-                Box(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(hudInk.copy(alpha = 0.18f))) {
-                    Box(Modifier.fillMaxWidth(progress).height(2.dp).clip(RoundedCornerShape(1.dp)).background(tv.own.owntv.ui.theme.stageAccent.accent))
-                }
+                StageProgress(progress, Modifier.fillMaxWidth())
             }
         }
         epg.next?.let { entry ->
             Spacer(Modifier.height(8.dp))
-            SlotLabel(stringResource(R.string.content_live_next), hudInk.copy(alpha = 0.45f))
-            Text(entry.title, style = tv.own.owntv.ui.theme.stageText(22, 700), color = hudInk.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            SlotLabel(stringResource(R.string.content_live_next))
+            Text(entry.title, style = stageText(22, 700), color = hudInk.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 stringResource(R.string.content_live_time_range, formatTime(entry.startMs), formatTime(entry.stopMs)),
-                style = tv.own.owntv.ui.theme.stageText(20, 500),
-                color = hudInk.copy(alpha = 0.4f),
+                style = stageText(20, 500),
+                color = hudInk.copy(alpha = QUIET),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -220,13 +208,15 @@ fun ZapGuideLines(epg: EpgNowNext?, modifier: Modifier = Modifier) {
     }
 }
 
+/** The second colour of the text on the picture. Anything fainter does not read over a moving image. */
+private const val QUIET = 0.72f
+
 @Composable
-private fun SlotLabel(text: String, color: Color) {
+private fun SlotLabel(text: String) {
     Text(
-        text.uppercase(),
-        style = tv.own.owntv.ui.theme.stageText(20, 500).copy(letterSpacing = 1.2.sp),
-        color = color,
-        fontWeight = FontWeight.Bold,
+        text,
+        style = stageText(20, 600),
+        color = hudInk.copy(alpha = QUIET),
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Ellipsis,
