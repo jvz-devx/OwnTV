@@ -1,0 +1,141 @@
+package tv.own.owntv.features.shell.components
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Locale
+import tv.own.owntv.ui.components.OwnTVIcon
+
+class SettingsUiTest {
+
+    @Test
+    fun `back goes from a page to its row, to the column, to the menu`() {
+        val ui = SettingsUi()
+        ui.openGroup(SettingsGroup.APPEARANCE)
+        assertEquals(SettingsFocus.Rows, ui.focus)
+        ui.open(SettingsTab.WEATHER)
+        ui.closeTab()
+        assertEquals(SettingsTab.ROOT, ui.tab)
+        assertEquals("tab_WEATHER", (ui.focus as SettingsFocus.Row).key)
+        ui.backFromRows()
+        assertEquals(SettingsFocus.Column, ui.focus)
+        assertFalse("nothing left here: the menu", ui.backFromColumn())
+    }
+
+    @Test
+    fun `a page opened from a pin on Quick returns to the pin`() {
+        val ui = SettingsUi()
+        ui.open(SettingsTab.HOME)
+        ui.closeTab()
+        assertEquals(SettingsGroup.QUICK, ui.group)
+        assertEquals("tab_HOME", (ui.focus as SettingsFocus.Row).key)
+    }
+
+    @Test
+    fun `a pin that jumps to a video row brings back to Quick`() {
+        val ui = SettingsUi()
+        ui.openVideoRow(SettingsGroup.PICTURE, "vp_zoom", fromPin = true)
+        assertEquals(SettingsGroup.PICTURE, ui.group)
+        assertEquals("vp_zoom", ui.videoRowKey)
+        ui.backFromRows()
+        assertEquals(SettingsGroup.QUICK, ui.group)
+        assertEquals(SettingsFocus.Row("vp_zoom"), ui.focus)
+        ui.backFromRows()
+        assertEquals("once is enough", SettingsFocus.Column, ui.focus)
+    }
+
+    @Test
+    fun `a page opened from a search result returns to that result`() {
+        val ui = SettingsUi()
+        ui.type("dns")
+        ui.pressResult(2)
+        ui.open(SettingsTab.DNS)
+        assertEquals("the column shows where the page lives", SettingsGroup.APP, ui.markedGroup)
+        ui.closeTab()
+        assertTrue(ui.searching)
+        assertNull(ui.markedGroup)
+        assertEquals(resultKey(2), (ui.focus as SettingsFocus.Row).key)
+        ui.backFromRows()
+        assertEquals(SettingsFocus.Search, ui.focus)
+        assertTrue("the first Back clears the text", ui.backFromColumn())
+        assertFalse(ui.searching)
+        assertFalse(ui.backFromColumn())
+    }
+
+    @Test
+    fun `typing puts the results in place of an open page`() {
+        val ui = SettingsUi()
+        ui.open(SettingsTab.EPG)
+        ui.type("e")
+        assertEquals(SettingsTab.ROOT, ui.tab)
+    }
+
+    @Test
+    fun `a popup returns to what opened it`() {
+        val ui = SettingsUi()
+        ui.open(SettingsDialog.THEME, "theme")
+        ui.dialog = null
+        ui.returnToOpener()
+        assertEquals("theme", (ui.focus as SettingsFocus.Row).key)
+        ui.focus = null
+        ui.returnToOpener()
+        assertNull("only once", ui.focus)
+
+        ui.type("theme")
+        ui.pressResult(0)
+        ui.open(SettingsDialog.THEME, "theme")
+        ui.returnToOpener()
+        assertEquals(resultKey(0), (ui.focus as SettingsFocus.Row).key)
+
+        // Languages stands in the column, also while the main part shows results.
+        ui.open(SettingsDialog.LANGUAGES, LANGUAGES_ITEM)
+        ui.returnToOpener()
+        assertEquals(LANGUAGES_ITEM, (ui.focus as SettingsFocus.Row).key)
+    }
+
+    @Test
+    fun `the column is entered on the open group`() {
+        val ui = SettingsUi()
+        ui.openGroup(SettingsGroup.LIVE)
+        assertSame(ui.rowFocus(SettingsGroup.LIVE.itemKey), ui.columnFocus)
+        ui.type("x")
+        assertSame(ui.searchField, ui.columnFocus)
+    }
+
+    @Test
+    fun `a page from outside stands in its group`() {
+        val ui = SettingsUi()
+        ui.openFromOutside(SettingsTab.EPG)
+        assertEquals(SettingsGroup.SOURCES, ui.group)
+        assertEquals(SettingsTab.EPG, ui.tab)
+        ui.closeTab()
+        assertEquals("tab_EPG", (ui.focus as SettingsFocus.Row).key)
+    }
+
+    @Test
+    fun `pins of removed settings go, pins of rows that are away for now stay`() {
+        assertEquals(
+            listOf("theme", "catchup_sources"),
+            keptPins(listOf("theme", "tab_GLASS_EFFECT", "catchup_sources", "navigation"), setOf("theme", "accent")),
+        )
+    }
+
+    @Test
+    fun `a setting is found by its own names, once`() {
+        fun entry(title: String, group: String = "App", other: String? = null) = SettingsSearchEntry(group, title, OwnTVIcon.INFO, otherTitle = other) {}
+        val all = listOf(entry("DNS"), entry("Proxy"), entry("DNS"), entry("Languages", other = "Which languages do you watch?"))
+        assertEquals(listOf("DNS"), matchSettings(all, " dns ").map { it.title })
+        assertEquals(listOf("Languages"), matchSettings(all, "watch").map { it.title })
+        assertEquals(emptyList<String>(), matchSettings(all, "app").map { it.title })
+    }
+
+    @Test
+    fun `the languages item shows a few codes or how many there are`() {
+        assertNull(languagesValue(emptyList(), Locale.US))
+        assertEquals("NL, EN", languagesValue(listOf("nl", "en"), Locale.US))
+        assertEquals("4", languagesValue(listOf("nl", "en", "de", "fr"), Locale.US))
+    }
+}

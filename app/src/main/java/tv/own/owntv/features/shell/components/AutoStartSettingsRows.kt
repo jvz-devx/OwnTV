@@ -48,7 +48,7 @@ internal class AutoStartSettingsState(private val context: Context) {
     }
 }
 
-/** One state for the root rows and their search entries, so a switch flipped in search shows on the row. */
+/** One state for the rows and what search shows of them, so a switch flipped in search shows on the row. */
 @Composable
 internal fun rememberAutoStartSettingsState(): AutoStartSettingsState {
     val context = LocalContext.current
@@ -57,32 +57,15 @@ internal fun rememberAutoStartSettingsState(): AutoStartSettingsState {
     return state
 }
 
-/** The rows that follow App startup on the Settings root: on boot, and on wake-up on a television. */
+/** The rows that follow App startup in App: on boot, and on wake-up on a television. */
 @Composable
 internal fun autoStartRootRows(state: AutoStartSettingsState): List<RootRow> = autoStartSwitches(state).map { s ->
     RootRow(
-        s.key, TileTone.SECONDARY, OwnTVIcon.POWER,
+        s.key, OwnTVIcon.POWER,
         title = stringResource(s.title), desc = stringResource(s.desc),
         chip = stringResource(if (s.on) R.string.common_on else R.string.common_off),
-        chipTone = if (s.on) TileTone.PRIMARY else TileTone.SECONDARY,
         onClick = s.toggle,
     )
-}
-
-/** The same switches in Settings search, flipped in place like the row. */
-@Composable
-internal fun autoStartSearchEntries(state: AutoStartSettingsState): List<SettingsSearchEntry> {
-    val group = stringResource(R.string.settings_group_app)
-    val keywords = stringResource(R.string.settings_search_keywords_auto_start)
-    return autoStartSwitches(state).map { s ->
-        SettingsSearchEntry(
-            group, stringResource(s.title), keywords, OwnTVIcon.POWER, TileTone.SECONDARY,
-            chip = stringResource(if (s.on) R.string.common_on else R.string.common_off),
-            chipTone = if (s.on) TileTone.PRIMARY else TileTone.SECONDARY,
-            showChevron = false,
-            onClick = s.toggle,
-        )
-    }
 }
 
 private class AutoStartSwitch(

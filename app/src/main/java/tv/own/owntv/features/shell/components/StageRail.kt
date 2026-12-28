@@ -214,15 +214,15 @@ private fun RailItem(icon: OwnTVIcon, label: String, active: Boolean, onClick: (
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             OwnTVIcon(icon, color, Modifier.size(36.mpx))
             Spacer(Modifier.height(5.mpx))
-            // A long name ("Einstellungen") gets smaller rather than being cut: the names are the point.
+            // A long name ("Einstellungen") gets a little smaller and the full width rather than being cut.
             BasicText(
                 label,
                 style = stageText(22, 600).copy(color = color, textAlign = TextAlign.Center),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 softWrap = false,
-                autoSize = TextAutoSize.StepBased(minFontSize = 16.mpxSp, maxFontSize = 22.mpxSp, stepSize = 0.5.mpxSp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.mpx),
+                autoSize = TextAutoSize.StepBased(minFontSize = 20.mpxSp, maxFontSize = 22.mpxSp, stepSize = 0.5.mpxSp),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

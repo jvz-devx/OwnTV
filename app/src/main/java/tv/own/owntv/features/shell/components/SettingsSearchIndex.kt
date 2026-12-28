@@ -1,0 +1,143 @@
+package tv.own.owntv.features.shell.components
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import tv.own.owntv.R
+import tv.own.owntv.features.settings.DNS_SEARCH_ROWS
+import tv.own.owntv.features.settings.PLAYER_BUTTONS_SEARCH_ROWS
+import tv.own.owntv.features.settings.PROFILE_WATCHING_SEARCH_ROWS
+import tv.own.owntv.features.settings.PROXY_SEARCH_ROWS
+import tv.own.owntv.features.settings.RECORDING_SEARCH_ROWS
+import tv.own.owntv.features.settings.SUBTITLE_APPEARANCE_SEARCH_ROWS
+import tv.own.owntv.features.settings.SettingValue
+import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.VIDEO_QUICK_ROWS
+import tv.own.owntv.features.settings.settingWords
+import tv.own.owntv.features.settings.videoGroupOf
+import tv.own.owntv.features.settings.videoQuickBinding
+import tv.own.owntv.features.settings.videoRowPath
+import tv.own.owntv.ui.components.OwnTVIcon
+
+/*
+ * What Settings search finds. The rows of the groups and of the Video player are taken from the rows
+ * themselves, so a new row can be found the day it exists. Only what stands on a page of its own, or in the
+ * column, is written out here; SettingsSearchCoverageTest holds that part to the pages.
+ *
+ * Backup, Local sync, the download folder and Clear history are not here: they are in Library, and a result
+ * for something that is not in Settings would be a lie about where it is.
+ */
+
+/** The settings with the typed text in their name. */
+@Composable
+internal fun settingsSearchResults(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState, extras: Map<String, RowExtra>): List<SettingsSearchEntry> =
+    matchSettings(
+        columnEntries(ui) + rowEntries(vm, ui, look, app, extras) + videoEntries(vm, ui) + subScreenSearchEntries(ui) + screenRowEntries(ui),
+        ui.query,
+    )
+
+/** What stands in the column itself, or is a page without rows of its own to find. */
+@Composable
+private fun columnEntries(ui: SettingsUi): List<SettingsSearchEntry> = listOf(
+    SettingsSearchEntry(stringResource(R.string.common_nav_settings), stringResource(R.string.settings_languages_item), OwnTVIcon.LANGUAGE, otherTitle = stringResource(R.string.groups_languages_title)) { ui.open(SettingsDialog.LANGUAGES) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_profile), stringResource(R.string.profiles_title), OwnTVIcon.PERSON) { ui.openGroup(SettingsGroup.PROFILE) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_watching_recording), stringResource(R.string.recording_settings_group), OwnTVIcon.REC) { ui.openGroup(SettingsGroup.WATCHING) },
+)
+
+/** Every row of every group, doing what the row does: open its page or list, or switch right here. */
+@Composable
+private fun rowEntries(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState, extras: Map<String, RowExtra>): List<SettingsSearchEntry> =
+    SettingsGroup.entries.flatMap { group ->
+        val path = stringResource(group.titleRes)
+        settingsRows(group, vm, ui, look, app).map { row ->
+            val extra = extras[row.key]
+            val words = settingWords(row.key, row.title, row.desc)
+            SettingsSearchEntry(
+                path, words.title, row.icon,
+                chip = resultValue(extra?.value ?: row.value) ?: row.chip,
+                otherTitle = row.title,
+                onClick = extra?.onClick ?: row.onClick,
+            )
+        }
+    }
+
+/** A value as the results write it, where a row draws a switch or segments. */
+@Composable
+private fun resultValue(value: SettingValue?): String? = when (value) {
+    is SettingValue.Switch -> stringResource(if (value.on) R.string.common_on else R.string.common_off)
+    is SettingValue.Choice -> value.text
+    is SettingValue.Opens -> value.text
+    is SettingValue.Stepper -> value.text
+    is SettingValue.Segmented -> value.options.getOrNull(value.selected)
+    else -> null
+}
+
+/** Every Video player row, bound as Quick binds it: a plain toggle flips here, anything else opens at its row. */
+@Composable
+private fun videoEntries(vm: SettingsViewModel, ui: SettingsUi): List<SettingsSearchEntry> = VIDEO_QUICK_ROWS.map { ref ->
+    val binding = key(ref.key) { videoQuickBinding(ref.key, vm) }
+    val title = stringResource(ref.titleRes)
+    SettingsSearchEntry(
+        videoRowPath(ref.key), settingWords(ref.key, title, null).title, ref.icon, chip = binding?.chip, otherTitle = title,
+        onClick = binding?.onToggle ?: when (ref.key) {
+            "vp_sub_style" -> ({ ui.open(SettingsTab.SUBTITLE_STYLE) })
+            else -> ({ ui.openVideoRow(SettingsGroup.of(videoGroupOf(ref.section)), ref.key, fromPin = false) })
+        },
+    )
+}
+
+/** The rows inside pages and popups by their own names, each list kept beside the rows it names. */
+@Composable
+private fun screenRowEntries(ui: SettingsUi): List<SettingsSearchEntry> {
+    @Composable fun path(vararg parts: String): String {
+        var path = parts.first()
+        for (part in parts.drop(1)) path = stringResource(R.string.settings_breadcrumb, path, part)
+        return path
+    }
+    @Composable fun rowsOf(path: String, titles: List<Int>, icon: OwnTVIcon, onClick: () -> Unit) =
+        titles.map { SettingsSearchEntry(path, stringResource(it), icon, onClick = onClick) }
+    val app = stringResource(R.string.settings_group_app)
+    val network = stringResource(R.string.settings_group_network)
+    val watching = stringResource(R.string.settings_group_watching_recording)
+    return rowsOf(path(watching, stringResource(R.string.recording_settings_group)), RECORDING_SEARCH_ROWS, OwnTVIcon.REC) { ui.openGroup(SettingsGroup.WATCHING) } +
+        rowsOf(path(watching, stringResource(R.string.settings_profile_group)), PROFILE_WATCHING_SEARCH_ROWS, OwnTVIcon.HISTORY) { ui.openGroup(SettingsGroup.WATCHING) } +
+        rowsOf(path(videoRowPath("vp_sub_style"), stringResource(R.string.settings_subtitle_appearance)), SUBTITLE_APPEARANCE_SEARCH_ROWS, OwnTVIcon.SUBTITLE) { ui.open(SettingsTab.SUBTITLE_STYLE) } +
+        rowsOf(path(app, network, stringResource(R.string.common_proxy)), PROXY_SEARCH_ROWS, OwnTVIcon.NETWORK) { ui.open(SettingsTab.NETWORK) } +
+        rowsOf(path(app, network, stringResource(R.string.settings_dns)), DNS_SEARCH_ROWS, OwnTVIcon.DNS) { ui.open(SettingsTab.DNS) } +
+        rowsOf(path(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_remote_shortcuts)), PLAYER_BUTTONS_SEARCH_ROWS, OwnTVIcon.CH_NAV) { ui.open(SettingsTab.CH_NAV) }
+}
+
+/** The settings that live inside a sub-screen, findable by their own names; each opens its screen. */
+@Composable
+private fun subScreenSearchEntries(ui: SettingsUi): List<SettingsSearchEntry> = listOf(
+    SettingsSearchEntry(stringResource(R.string.settings_group_sources), stringResource(R.string.settings_epg_sources_auto_refresh_title), OwnTVIcon.EPG) { ui.open(SettingsTab.EPG) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.home_row_now_trending), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.home_trending_style), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_hero_preview), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_live_keep_watching), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_movies_keep_watching), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_series_keep_watching), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_android_tv_home), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_ch_nav_up), OwnTVIcon.CH_NAV) { ui.open(SettingsTab.CH_NAV) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_ch_nav_down), OwnTVIcon.CH_NAV) { ui.open(SettingsTab.CH_NAV) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_remote_shortcuts), OwnTVIcon.CH_NAV) { ui.open(SettingsTab.CH_NAV) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_appearance), stringResource(R.string.settings_show_weather), OwnTVIcon.WEATHER) { ui.open(SettingsTab.WEATHER) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_appearance), stringResource(R.string.settings_temperature_unit), OwnTVIcon.WEATHER) { ui.open(SettingsTab.WEATHER) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_appearance), stringResource(R.string.settings_custom_location), OwnTVIcon.WEATHER) { ui.open(SettingsTab.WEATHER) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.settings_metadata_source), OwnTVIcon.IMAGE) { ui.open(SettingsTab.METADATA) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.settings_metadata_language), OwnTVIcon.IMAGE) { ui.open(SettingsTab.METADATA) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.settings_skip_group), OwnTVIcon.SKIP_NEXT) { ui.open(SettingsTab.THEINTRODB) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.settings_skip_button_show), OwnTVIcon.SKIP_NEXT) { ui.open(SettingsTab.THEINTRODB) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.settings_theintrodb_account), OwnTVIcon.PERSON) { ui.open(SettingsTab.THEINTRODB) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.player_subtitles_search_language), OwnTVIcon.SUBTITLE) { ui.open(SettingsTab.OPEN_SUBTITLES) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.player_subtitles_filter_title), OwnTVIcon.SUBTITLE) { ui.open(SettingsTab.OPEN_SUBTITLES) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.player_subtitles_stay_signed_in), OwnTVIcon.SUBTITLE) { ui.open(SettingsTab.OPEN_SUBTITLES) },
+    // Sports is the one menu item that can be hidden; its switch is on the Sports page.
+    SettingsSearchEntry(stringResource(R.string.settings_group_app), stringResource(R.string.sports_show_in_menu), OwnTVIcon.SPORTS) { ui.open(SettingsTab.SPORTS) },
+    // The Catch-up popup's second row; its first, the time zone, is the Catch-up row itself.
+    SettingsSearchEntry(stringResource(R.string.settings_group_sources), stringResource(R.string.settings_catchup_player), OwnTVIcon.CATCHUP) { ui.open(SettingsDialog.CATCHUP) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_sources), stringResource(R.string.settings_search_guide_logos), OwnTVIcon.EPG) { ui.open(SettingsTab.EPG) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.settings_metadata), OwnTVIcon.IMAGE) { ui.open(SettingsTab.METADATA) },
+)

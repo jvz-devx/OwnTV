@@ -6,7 +6,7 @@ import tv.own.owntv.R
  * The words of each Settings row on a Stage page, by row key: root rows by their own key
  * ("theme", "tab_SOURCES"), Video player rows by their Quick key ("vp_hw"), Recording rows by "rec_*", Player buttons rows by "pb_*".
  * A row's own title and description are used wherever a key is missing here; a long description
- * the row used to carry becomes its panel text when [SETTING_HELP] has nothing better.
+ * the row used to carry becomes that explanation when [SETTING_HELP] has nothing better.
  */
 
 /** The short line under the title. */
@@ -24,15 +24,11 @@ internal val SETTING_LINE: Map<String, Int> = mapOf(
     "catchup" to R.string.settings_line_catchup,
     "catchup_sources" to R.string.settings_line_catchup_sources,
     "accent" to R.string.settings_line_accent,
-    "tab_GLASS_EFFECT" to R.string.settings_line_glass_bg,
     "fonts" to R.string.settings_line_fonts,
     "popup_size" to R.string.settings_line_popup_size,
     "animations" to R.string.settings_line_animations,
     "tab_WEATHER" to R.string.settings_line_weather,
     "live_opens_in" to R.string.settings_line_live_opens_in,
-    "vod_layout" to R.string.settings_line_vod_layout,
-    "tab_PANEL_WIDTH" to R.string.settings_line_panel_width,
-    "tab_GUIDE_WIDTH" to R.string.settings_line_guide_width,
     "browsing_lists" to R.string.settings_line_browsing,
     "tab_HOME" to R.string.settings_line_home,
     "tab_CONTENT_MENUS" to R.string.settings_line_content_menus,
@@ -126,7 +122,7 @@ internal val SETTING_TITLE: Map<String, Int> = mapOf(
     "vp_reset_tracks" to R.string.settings_title_saved_tracks,
 )
 
-/** The context panel's explanation, where the row's own description is not already one. */
+/** The longer explanation under the rows, where the row's own description is not already one. */
 internal val SETTING_HELP: Map<String, Int> = mapOf(
     "quick_live_preview" to R.string.settings_help_live_preview,
     "quick_preview_sound" to R.string.settings_help_preview_audio,
@@ -142,19 +138,12 @@ internal val SETTING_HELP: Map<String, Int> = mapOf(
     "catchup_sources" to R.string.settings_catchup_timezone_per_playlist_description,
     "theme" to R.string.settings_help_theme,
     "accent" to R.string.settings_help_accent,
-    "focus_highlight" to R.string.settings_help_focus,
-    "tab_GLASS_EFFECT" to R.string.settings_help_bg_background,
     "fonts" to R.string.settings_help_fonts,
     "popup_size" to R.string.settings_help_popup_size,
     "ui_zoom" to R.string.settings_help_zoom,
     "animations" to R.string.settings_help_animations,
     "tab_WEATHER" to R.string.settings_help_weather,
-    "navigation" to R.string.settings_help_navigation,
-    "live_layout" to R.string.settings_help_live_layout,
     "live_opens_in" to R.string.settings_live_opens_in_description,
-    "vod_layout" to R.string.settings_help_vod_layout,
-    "tab_PANEL_WIDTH" to R.string.settings_panel_width_description,
-    "tab_GUIDE_WIDTH" to R.string.settings_guide_width_description,
     "browsing_lists" to R.string.settings_browsing_description,
     "tab_HOME" to R.string.settings_help_home,
     "tab_CONTENT_MENUS" to R.string.settings_content_menus_description,
@@ -194,7 +183,7 @@ internal val SETTING_HELP: Map<String, Int> = mapOf(
     "vp_pip" to R.string.settings_help_pip,
 )
 
-/** For a switch row, whether On is the recommended value (the panel tags it). Absent = no tag. */
+/** For a switch row, whether On is the recommended value. Absent = nothing is recommended. */
 internal val SWITCH_RECOMMENDED: Map<String, Boolean> = mapOf(
     "vp_hw" to true,
     "vp_sw_above_1080p" to false,

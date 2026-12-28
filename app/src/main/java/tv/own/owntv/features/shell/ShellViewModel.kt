@@ -23,7 +23,6 @@ import kotlinx.coroutines.launch
 import tv.own.owntv.core.customize.CategoryUnlockSession
 import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.nav.MainSection
-import tv.own.owntv.core.nav.NavVisibility
 import tv.own.owntv.core.network.ConnectivityObserver
 import tv.own.owntv.core.weather.WeatherInfo
 import tv.own.owntv.core.weather.WeatherRepository
@@ -49,7 +48,6 @@ class ShellViewModel(
     private val epgMigration: tv.own.owntv.core.epg.EpgMigration,
     private val autoRefresh: tv.own.owntv.core.sync.AutoRefresh,
     private val weatherRepository: WeatherRepository,
-    private val navVisibility: NavVisibility,
     private val profiles: tv.own.owntv.core.profile.ProfileManager,
     private val catalogSyncScheduler: tv.own.owntv.core.sync.work.CatalogSyncScheduler,
     private val importFinalizer: tv.own.owntv.core.sync.ImportFinalizer,
@@ -160,26 +158,6 @@ class ShellViewModel(
     val customAccent: StateFlow<String> = settings.customAccent
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
-    /** Focus ring color hex; blank = follow the accent. */
-    val focusHighlight: StateFlow<String> = settings.focusHighlight
-        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
-
-    /** Focus ring width in dp. */
-    val focusHighlightWidth: StateFlow<Int> = settings.focusHighlightWidth
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 2)
-
-    /** Background picture path (app-private); blank = no background (panels solid). */
-    val bgImagePath: StateFlow<String> = settings.bgImagePath
-        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
-
-    /** Resolved glass config (which surfaces + alpha). Empty scope = feature off. */
-    val glassConfig: StateFlow<tv.own.owntv.core.theme.GlassConfig> = settings.glassConfig
-        .stateIn(viewModelScope, SharingStarted.Eagerly, tv.own.owntv.core.theme.GlassConfig())
-
-    /** Glass & background: what sits behind every screen. */
-    val backgroundConfig: StateFlow<tv.own.owntv.core.theme.BackgroundConfig> = settings.backgroundConfig
-        .stateIn(viewModelScope, SharingStarted.Eagerly, tv.own.owntv.core.theme.BackgroundConfig())
-
     /** The active profile's avatar (so the sidebar reflects profile edits, not a separate setting). */
     val avatarId: StateFlow<Int> = settings.activeProfileId
         .flatMapLatest { pid -> if (pid < 0) flowOf(0) else profileDao.observeById(pid).map { it?.avatarId ?: 0 } }
@@ -264,30 +242,15 @@ class ShellViewModel(
     fun sectionToLeaveLockedSettings(): MainSection =
         sectionAfterLockedSettings(sectionBeforeSettings, visibleSections.value)
 
-    /** Which browse sections currently show as icons in the rail (v4.3.0 — Nav menu customization).
-     *  The rule itself lives in core's [NavVisibility], shared with the mobile app's bottom bar. */
-    val visibleSections: StateFlow<Set<MainSection>> = navVisibility.visibleSections()
+    /** The sections the menu has room for: all of them, Sports only while its own page says so. */
+    val visibleSections: StateFlow<Set<MainSection>> = settings.navMenuHidden.map(::menuSections)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainSection.allBrowse)
 
     init {
-        // v4.3.0 — if the section the user is viewing becomes hidden (in either mode), jump to the first
-        // still-visible browse item; if every browse item is hidden, fall back to Settings (always pinned).
-        // Search, Files and the pinned destinations can stay open when the menu changes.
+        // Sports hidden while it is open (from another profile's screen, or a restored backup): go Home.
         visibleSections
             .onEach { visible ->
-                val current = _selectedSection.value
-                // MORE is exempt for the same reason SETTINGS is: it is a pinned rail item, not a
-                // browse section, so it is never in `visible` and would otherwise be redirected away
-                // from the moment the user changed anything in Nav menu customization.
-                if (current in visible ||
-                    current == MainSection.SETTINGS ||
-                    current == MainSection.SEARCH ||
-                    current == MainSection.FILES ||
-                    current == MainSection.MORE
-                ) {
-                    return@onEach
-                }
-                _selectedSection.value = MainSection.browseOrder.firstOrNull { it in visible } ?: MainSection.SETTINGS
+                if (_selectedSection.value == MainSection.SPORTS && MainSection.SPORTS !in visible) _selectedSection.value = MainSection.HOME
             }
             .launchIn(viewModelScope)
     }
@@ -349,3 +312,10 @@ class ShellViewModel(
         return profileDao.resolveExistingProfileId(preferred)
     }
 }
+
+/**
+ * The sections in the menu when the user hid [hidden]. Only Sports can be hidden, on its own page. Older
+ * versions could hide more; those choices are ignored, because nothing is left to undo them with.
+ */
+internal fun menuSections(hidden: Set<String>): Set<MainSection> =
+    if (MainSection.SPORTS.name in hidden) MainSection.allBrowse - MainSection.SPORTS else MainSection.allBrowse
