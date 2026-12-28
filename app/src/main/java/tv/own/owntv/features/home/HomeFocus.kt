@@ -8,7 +8,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -205,12 +204,4 @@ internal class RowScroll(private val lead: Float, private val trail: Float) : Br
         offset + size > containerSize - trail -> offset + size - (containerSize - trail)
         else -> 0f
     }
-}
-
-/** Reports a control to its page when it takes the focus. Only the old Live sports row (LiveSportsRow) uses it. */
-@Composable
-internal fun Modifier.tracked(requester: FocusRequester? = null, track: (FocusRequester) -> Unit): Modifier {
-    val own = remember { FocusRequester() }
-    return (if (requester == null) focusRequester(own) else this)
-        .onFocusChanged { if (it.hasFocus) track(requester ?: own) }
 }

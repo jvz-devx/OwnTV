@@ -13,6 +13,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.R
 import tv.own.owntv.core.live.LiveKey
+import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.features.categorylock.CategoryLockPrompts
 import tv.own.owntv.features.categorylock.CategoryLockViewModel
@@ -100,7 +101,7 @@ internal fun HomeGroupColumn(
     }
     menuFor?.takeIf { move == null }?.let { item ->
         RailCategoryMenu(
-            item, item.displayLabel(), vm::categoryRestorePlan,
+            item, ProviderTags.parse(item.displayLabel()).name, vm::categoryRestorePlan,
             onHide = vm::hideCategory, onMove = vm::enterCategoryMoveMode, onRestore = vm::restoreCategory,
             onToggleLock = { lockVm.toggleLock(MediaType.LIVE, it) },
             onSealedAction = { key, action -> lockVm.open(MediaType.LIVE, key, action) },

@@ -360,4 +360,10 @@ class GroupColumnRowsTest {
             assertInSight(i, scroll, g)
         }
     }
+
+    @Test
+    fun `the count of a heading is short where the long one does not fit`() {
+        assertEquals("132 groups", shortUnlessItFits("132 groups", "132", room = 10, width = String::length))
+        assertEquals("132", shortUnlessItFits("132 groups", "132", room = 9, width = String::length))
+    }
 }

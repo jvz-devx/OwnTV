@@ -35,19 +35,24 @@ internal fun homeRowOrder(config: HomeConfig): List<HomeRow> {
 }
 
 /**
- * The group whose channels Home shows under the favourites: the first one in the language the user watches
- * most, else their first favourite group. Null when they chose neither, and for a group behind a PIN.
+ * The group whose channels Home shows under the favourites: the user's first favourite group, else the first
+ * one in the language they watch most. [rail] has both in the user's order. A category of their own counts
+ * when it is a favourite. Null when they chose neither, and a group behind a PIN is passed over.
  */
 internal fun homeGroup(rail: List<LiveRailItem>): LiveRailItem? {
-    val folders = rail.filter { it.key is LiveKey.Folder && !it.sealed }
-    return folders.firstOrNull { it.section is GroupSection.Language } ?: folders.firstOrNull { it.section == GroupSection.Favourites }
+    val groups = rail.filter { (it.key is LiveKey.Folder || it.key is LiveKey.Custom) && !it.sealed }
+    return groups.firstOrNull { it.section == GroupSection.Favourites } ?: groups.firstOrNull { it.section is GroupSection.Language }
 }
 
-/** The first [count] of [channels], the ones with a programme on now first. */
-internal fun <T> pickOnNow(channels: List<T>, count: Int, onNow: (T) -> Boolean): List<T> {
+/** [channels] with the ones that have a programme on now first. */
+internal fun <T> onNowFirst(channels: List<T>, onNow: (T) -> Boolean): List<T> {
     val (on, off) = channels.partition(onNow)
-    return (on + off).take(count)
+    return on + off
 }
+
+/** The first [count] of [channels] that are not in the row above already ([above]). Empty when that has them all. */
+internal fun <T> besideFavourites(channels: List<T>, above: Set<Long>, count: Int, id: (T) -> Long): List<T> =
+    channels.filter { id(it) !in above }.take(count)
 
 /**
  * The favourites to show: [fresh], and those of [removed] that were in [shown], each still behind the channel

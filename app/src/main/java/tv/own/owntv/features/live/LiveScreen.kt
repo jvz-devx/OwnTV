@@ -684,7 +684,7 @@ fun LiveScreen(
             val shownCount = count.takeUnless { sealed }
             LiveHeader(
                 title = headerLabel,
-                count = shownCount?.let { pluralStringResource(R.plurals.content_live_channel_count, it, it) },
+                count = shownCount?.let { androidx.compose.ui.platform.LocalResources.current.channelCount(it) },
                 query = searchQuery,
                 onQueryChange = vm::setSearchQuery,
                 sort = sortMode,
@@ -1056,7 +1056,7 @@ fun LiveScreen(
     LaunchedEffect(categoryMoveState != null) { if (categoryMoveState != null) contextCategory = null }
     contextCategory?.takeIf { categoryMoveState == null }?.let { item ->
         RailCategoryMenu(
-            item, item.displayLabel(), vm::categoryRestorePlan,
+            item, ProviderTags.parse(item.displayLabel()).name, vm::categoryRestorePlan,
             onHide = vm::hideCategory, onMove = vm::enterCategoryMoveMode, onRestore = vm::restoreCategory,
             onToggleLock = { lockVm.toggleLock(MediaType.LIVE, it) },
             onSealedAction = { key, action -> lockVm.open(MediaType.LIVE, key, action) },
@@ -1326,7 +1326,7 @@ private fun CatchupDialog(
                         onChooseExact = { manualTime = true },
                     )
                 } else {
-                    Text(stringResource(R.string.content_catchup_empty), style = tv.own.owntv.ui.theme.stageText(18, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
+                    Text(stringResource(R.string.content_catchup_empty), style = tv.own.owntv.ui.theme.stageText(24, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
                 }
             } else {
                 // CH+ / CH− page the list as they do every other list: the row jumped to takes over
@@ -1430,7 +1430,7 @@ internal fun EpgMatchDialog(
                     list == null -> androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(120.mpx), contentAlignment = Alignment.Center) { OwnTVSpinner(sizeDp = 24) }
                     list.isEmpty() -> Text(
                         if (query.isBlank()) stringResource(R.string.content_no_epg_data) else stringResource(R.string.content_no_guide_channels, query),
-                        style = tv.own.owntv.ui.theme.stageText(18, 500), color = tv.own.owntv.ui.theme.StageColors.Muted,
+                        style = tv.own.owntv.ui.theme.stageText(24, 500), color = tv.own.owntv.ui.theme.StageColors.Muted,
                         modifier = Modifier.padding(horizontal = 14.mpx, vertical = 12.mpx),
                     )
                     else -> LazyColumn(
@@ -1520,7 +1520,7 @@ internal fun EpgOffsetDialog(
         }
         Text(
             stringResource(if (currentMinutes == null) R.string.content_epg_offset_following_global else R.string.content_epg_offset_channel_only, liveEpgShiftLabel(globalMinutes)),
-            style = tv.own.owntv.ui.theme.stageText(15, 500), color = tv.own.owntv.ui.theme.StageColors.Muted, modifier = Modifier.padding(top = 12.mpx),
+            style = tv.own.owntv.ui.theme.stageText(22, 500), color = tv.own.owntv.ui.theme.StageColors.Muted, modifier = Modifier.padding(top = 12.mpx),
         )
     }
 }

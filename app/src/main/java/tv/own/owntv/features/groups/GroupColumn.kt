@@ -57,7 +57,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.Text
 import kotlinx.coroutines.Job
@@ -75,6 +77,7 @@ import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.formatCount
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.StageColumn
+import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeart
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StageSurface
@@ -93,6 +96,12 @@ private const val REST_MS = 250L
 private val RowHeight = 52.mpx
 private val RowPitch = 54.mpx
 private val HeadingGap = 12.mpx
+
+/**
+ * What the name and the count of a heading have together: the column without the margins of the row and its
+ * content, the chevron and the space around the count, and a little to spare for rounding.
+ */
+private val HeadingRoom = StageFrame.Column - (12 * 2 + 14 + 16 + 28 + 12 + 10 + 4).mpx
 
 /** The room at the bottom of the screen, below the list. */
 private val ListBottom = 40.mpx
@@ -442,7 +451,7 @@ private fun GroupColumnLine(
                     )
                     is GroupColumnRow.Heading -> {
                         Text(
-                            remember(row, text) { text.groups(row.groups) }, style = stageText(22, 500), color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            headingCount(title, row, text), style = stageText(22, 500), color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = 12.mpx, end = 10.mpx),
                         )
                         OwnTVIcon(if (row.open) OwnTVIcon.CHEVRON_DOWN else OwnTVIcon.CHEVRON, quiet, Modifier.size(28.mpx))
@@ -454,6 +463,24 @@ private fun GroupColumnLine(
         }
     }
 }
+
+/** "132 groups" behind a heading, or only "132" where the name of the heading would be cut for it. */
+@Composable
+private fun headingCount(title: String, row: GroupColumnRow.Heading, text: GroupColumnText): String {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val titleStyle = stageText(28, if (row.nested) 600 else 700)
+    val countStyle = stageText(22, 500)
+    return remember(title, row.groups, text, measurer, density, titleStyle, countStyle) {
+        fun width(of: String, style: TextStyle) = measurer.measure(of, style, softWrap = false, maxLines = 1).size.width
+        val room = with(density) { HeadingRoom.roundToPx() } - width(title, titleStyle)
+        shortUnlessItFits(text.groups(row.groups), formatCount(row.groups), room) { width(it, countStyle) }
+    }
+}
+
+/** [full] when it is no wider than [room], else [short]. */
+internal fun shortUnlessItFits(full: String, short: String, room: Int, width: (String) -> Int): String =
+    if (width(full) <= room) full else short
 
 @Composable
 private fun GroupColumnIcon(row: GroupColumnRow, count: Int?, type: MediaType, tint: androidx.compose.ui.graphics.Color) {

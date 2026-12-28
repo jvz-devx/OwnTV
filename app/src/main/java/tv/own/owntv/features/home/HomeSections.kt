@@ -91,6 +91,7 @@ internal sealed class HomeSection(val id: String) {
 /**
  * The sections to draw, in order, without the ones that have nothing in them. The favourites are the exception:
  * without any, they say how to add one. [favourites] are the ones to show, with those taken away on this visit.
+ * The channels of [group] that are among them are not shown a second time.
  */
 internal fun homeSections(
     state: HomeUiState,
@@ -104,7 +105,8 @@ internal fun homeSections(
     when (row) {
         HomeRow.FAVORITE_CHANNELS -> listOf(
             channels(favourites, state.config.favoriteLiveMode) ?: HomeSection.Welcome(),
-            group?.channels?.filter { it.id !in hidden }?.takeIf { it.isNotEmpty() }?.let { HomeSection.Group(group, it) },
+            group?.let { besideFavourites(it.channels, hidden + favourites.map(ChannelEntity::id), GROUP_CHANNELS, ChannelEntity::id) }
+                ?.takeIf { it.isNotEmpty() }?.let { HomeSection.Group(group, it) },
         )
         HomeRow.RECENT_CHANNELS -> listOf(channels(state.recentLive, state.config.recentLiveMode))
         HomeRow.HERO -> listOf(state.heroItems.takeIf { it.isNotEmpty() }?.let(HomeSection::KeepWatching))
@@ -139,6 +141,9 @@ internal val HomeSection.shape: HomeShape
     }
 
 private const val GRID_COLUMNS = 3
+
+/** Two lines of the grid. */
+private const val GROUP_CHANNELS = 2 * GRID_COLUMNS
 
 /** What a channel tile says besides its name. */
 @Stable

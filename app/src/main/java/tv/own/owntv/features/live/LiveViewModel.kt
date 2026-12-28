@@ -1411,13 +1411,6 @@ class LiveViewModel(
     private val _showCategoryBrowser = MutableStateFlow(false)
     val showCategoryBrowser: StateFlow<Boolean> = _showCategoryBrowser.asStateFlow()
 
-    /** Categories for the in-player category browser and the Multiview picker: the Live rail's own
-     *  folders, so custom categories, renames, hides, kids filtering and the order all match it. */
-    val browserCategories: StateFlow<List<Pair<LiveKey, String>>> = railItems
-        .map { items -> items.filter { (it.key is LiveKey.Folder || it.key is LiveKey.Custom) && !it.sealed }.map { it.key to it.title.orEmpty() } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    fun showCategories() { _showCategoryBrowser.value = true }
     fun hideCategoryBrowser() { _showCategoryBrowser.value = false }
 
     // --- Full-screen channel browser (◀◀: categories beside a category's channels) ---
@@ -1465,20 +1458,6 @@ class LiveViewModel(
         ensurePlaying(channel)
     }
 
-    /** Load channels for a category picked in the browser into the zap list. */
-    fun loadChannelsForCategory(key: LiveKey) {
-        val close = { _showCategoryBrowser.value = false }
-        when (key) {
-            is LiveKey.Folder -> zapList.armForCategory(key.id, close)
-            is LiveKey.Custom -> {
-                val title = browserCategories.value.firstOrNull { it.first == key }?.second.orEmpty()
-                zapList.armForKey(key, title, { channelsInCustom(key) }, close)
-            }
-            LiveKey.Favorites, LiveKey.History, LiveKey.Catchup, LiveKey.All ->
-                zapList.armForKey(key, null, { channelsInRail(key) }, close)
-        }
-    }
-
     /** A built-in rail for the in-player category sheet, bounded like every zap list and with the hide /
      *  rename treatment the browsing lists get. The long ones are in the order of Live TV and around the channel
      *  that plays: from the top, a channel far down a large playlist was not in its own list. */
@@ -1494,6 +1473,12 @@ class LiveViewModel(
             }
         }
         return raw.asListed(key, custom.value, hiddenCategoryIds.value)
+    }
+
+    /** The channels of a category the user made, for Home. It can ask before the user's edits are read, so this waits for them. */
+    suspend fun ownCategoryChannels(key: LiveKey.Custom): List<ChannelEntity> {
+        custResolved.filterNotNull().first()
+        return channelsInCustom(key)
     }
 
     /** One custom category in its rail order, with the hide/rename treatment the Live list gives it. */

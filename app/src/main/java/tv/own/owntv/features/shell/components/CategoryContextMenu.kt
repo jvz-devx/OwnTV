@@ -167,7 +167,7 @@ private fun RestoreConfirmPopup(
                         if (nothing) tv.own.owntv.R.string.content_category_restore_nothing
                         else tv.own.owntv.R.string.content_category_restore_question,
                     ),
-                    style = tv.own.owntv.ui.theme.stageText(18, 600),
+                    style = tv.own.owntv.ui.theme.stageText(24, 600),
                     color = tv.own.owntv.ui.theme.StageColors.MenuItemText,
                     modifier = Modifier.padding(start = 14.mpx, end = 14.mpx, top = 8.mpx, bottom = 12.mpx),
                 )
@@ -181,7 +181,7 @@ private fun RestoreConfirmPopup(
                             Modifier.size(6.mpx).clip(CircleShape)
                                 .background(tv.own.owntv.ui.theme.StageColors.Muted),
                         )
-                        Text(line, style = tv.own.owntv.ui.theme.stageText(17, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
+                        Text(line, style = tv.own.owntv.ui.theme.stageText(22, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
                     }
                 }
                 // Room between what will change and what to do about it.
