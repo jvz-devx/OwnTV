@@ -57,7 +57,9 @@ import tv.own.owntv.core.epg.displayLogoUrl
 import tv.own.owntv.core.model.RecordingStatus
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.features.home.durationText
+import tv.own.owntv.features.home.timeLeftText
 import tv.own.owntv.features.live.LivePlate
+import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.ChannelLogoTile
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVPopup
@@ -130,9 +132,12 @@ internal fun GuideVideo(
 /** Behind the white line on the video, in both themes. */
 private val VideoLabel = Color(0xCC0A0D0D)
 
-/** "Starts in 58 min · 20:05 – 21:40 · 95 min · Sky Cinema Family" — or "Live now · …", or just the times once it has been on. */
+/**
+ * "Starts in 58 min · 20:05 – 21:40 · 95 min · Sky Cinema Family", or just the times once it has been on. What is on
+ * now says how much of it is left instead of its length: "Live now · 20:05 – 21:40 · 31 min left".
+ */
 @Composable
-internal fun programmeEyebrow(p: EpgProgrammeEntity, channelName: String, now: Long): String {
+internal fun programmeEyebrow(p: EpgProgrammeEntity, channelName: String?, now: Long): String {
     val formatTime = rememberSystemTimeFormatter()
     val range = stringResource(R.string.content_live_time_range_plain, formatTime(p.startMs), formatTime(p.stopMs))
     val lead = when {
@@ -140,7 +145,8 @@ internal fun programmeEyebrow(p: EpgProgrammeEntity, channelName: String, now: L
         p.stopMs > now -> stringResource(R.string.content_live_now)
         else -> null
     }
-    val length = ((p.stopMs - p.startMs) / 60_000L).toInt().takeIf { it > 0 }?.let { stringResource(R.string.player_duration_minutes, it) }
+    val length = if (now in p.startMs until p.stopMs) timeLeftText((p.stopMs - now + 59_999) / 60_000)
+    else ((p.stopMs - p.startMs) / 60_000L).toInt().takeIf { it > 0 }?.let { stringResource(R.string.player_duration_minutes, it) }
     return listOfNotNull(lead, range, length, channelName).joinToString(" · ")
 }
 
@@ -443,7 +449,7 @@ internal fun GuideChannelMenu(
     val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
     GuideMenuHost(x = 1150f, top = 64.mpx, width = 560.mpx, onDismiss = onDismiss) {
         StageMenuHeader(
-            title = listOfNotNull(channel.number?.takeIf { showNumber }?.toString(), tv.own.owntv.core.live.ProviderTags.parse(channel.name).name).joinToString(" · "),
+            title = listOfNotNull(channel.number?.takeIf { showNumber }?.toString(), shownChannelName(channel.name)).joinToString(" · "),
             subtitle = stringResource(R.string.content_epg_no_programme),
         )
         GuideFavouriteItem(isFavorite, focus) { onFavorite(); onDismiss() }
@@ -681,7 +687,7 @@ private fun GuideReviewRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LivePlate(s.channel.displayLogoUrl, 70.mpx, 50.mpx)
-        Text(s.channel.name, style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(300.mpx))
+        Text(shownChannelName(s.channel.name), style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(300.mpx))
         Text("→", style = stageText(22, 400), color = StageColors.Dim)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
             Text(s.epgName ?: s.epgChannelId, style = stageText(24, 400), color = stageTone(Color(0xFFD3DCD8), StageColors.Body), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -705,7 +711,7 @@ private fun GuideReviewRow(
 @Composable
 internal fun reminderEyebrow(reminder: tv.own.owntv.core.database.entity.ReminderEntity): String = programmeEyebrow(
     EpgProgrammeEntity(sourceId = 0, epgChannelId = "", startMs = reminder.startMs, stopMs = reminder.stopMs, title = reminder.title),
-    reminder.channelName,
+    shownChannelName(reminder.channelName),
     System.currentTimeMillis(),
 )
 

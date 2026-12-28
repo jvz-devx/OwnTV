@@ -170,6 +170,7 @@ internal fun ChannelListPanel(
     nowPlaying: Map<Long, String> = emptyMap(),
     favoriteIds: Set<Long> = emptySet(),
     playlistMarks: Map<Long, PlaylistMark> = emptyMap(),
+    /** The name of the list, shown without the provider's country prefix and tags as in the header of Live TV. */
     title: String? = null,
     /** How many channels the group has, where [channels] is only a part of them. */
     total: Int? = null,
@@ -248,7 +249,7 @@ internal fun ChannelListPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                title ?: stringResource(R.string.content_channel_overlay_title), style = stageText(30, 600), color = StageColors.Body,
+                title?.let { remember(it) { ProviderTags.parse(it).name } } ?: stringResource(R.string.content_channel_overlay_title), style = stageText(30, 600), color = StageColors.Body,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
             )
             Text(

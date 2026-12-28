@@ -83,7 +83,7 @@ internal fun ChannelOsdCard(
 @Composable
 internal fun ChannelCard(player: PlaybackEngine, modifier: Modifier = Modifier, guide: (@Composable () -> Unit)? = null) {
     val meta by player.currentMeta.collectAsStateWithLifecycle()
-    ChannelOsdCard(title = meta.title, subtitle = meta.localizedSubtitle(), logoUrl = meta.logoUrl, modifier = modifier, guide = guide)
+    ChannelOsdCard(title = meta.shownTitle(isChannel = true), subtitle = meta.localizedSubtitle(), logoUrl = meta.logoUrl, modifier = modifier, guide = guide)
 }
 
 /**

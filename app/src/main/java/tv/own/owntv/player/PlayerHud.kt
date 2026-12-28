@@ -720,7 +720,7 @@ fun PlayerHud(
                 val named = tuned ?: zapChannel
                 if (named != null) {
                     val number = if (LocalShowChannelNumbers.current) named.number else null
-                    ChannelOsdCard(title = named.name, subtitle = number?.let { stringResource(R.string.player_channel_number, it) }, logoUrl = named.logoUrl, guide = zapGuide)
+                    ChannelOsdCard(title = shownChannelName(named.name), subtitle = number?.let { stringResource(R.string.player_channel_number, it) }, logoUrl = named.logoUrl, guide = zapGuide)
                 } else {
                     ChannelCard(player, guide = zapGuide)
                 }

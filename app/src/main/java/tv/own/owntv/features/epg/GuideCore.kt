@@ -24,6 +24,7 @@ import tv.own.owntv.R
 import tv.own.owntv.core.model.RecordingStatus
 import tv.own.owntv.core.database.entity.RecordingEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
+import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.longPressMenuGuard
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
@@ -70,7 +71,7 @@ internal fun ProgrammeDetailDialog(
     LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
     tv.own.owntv.ui.stage.StagePopup(
         onDismiss = onDismiss,
-        eyebrow = channelName.uppercase(),
+        eyebrow = shownChannelName(channelName).uppercase(),
         eyebrowAccent = true,
         title = programme.title,
         body = stringResource(R.string.content_epg_time_range, formatTime(programme.startMs), formatTime(programme.stopMs)),

@@ -214,12 +214,6 @@ val hudInk: Color
     @Composable @ReadOnlyComposable
     get() = if (LocalStagePalette.current.isLight) LocalStagePalette.current.text else Color.White
 
-/** A player panel or scrim of the dark theme's black [alpha]. */
-@Composable
-@ReadOnlyComposable
-fun hudShade(alpha: Float): Color =
-    if (LocalStagePalette.current.isLight) Color(244, 247, 245).copy(alpha = (alpha * 1.15f).coerceAtMost(0.92f)) else Color.Black.copy(alpha = alpha)
-
 /** A one-off dark shade kept exactly as it is, with its [light] counterpart: dark stays pixel-identical. */
 @Composable
 @ReadOnlyComposable

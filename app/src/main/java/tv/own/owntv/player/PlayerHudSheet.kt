@@ -199,7 +199,7 @@ private fun HudWho(
         // A channel's number stands before its name: this is where you look it up after zapping. The show's
         // name is left out where its art already says it.
         val name = when {
-            isChannel -> listOfNotNull(meta.subtitle?.takeIf { it.isNotBlank() && meta.rewindStartMs == null }, meta.title).joinToString(" ")
+            isChannel -> listOfNotNull(meta.subtitle?.takeIf { it.isNotBlank() && meta.rewindStartMs == null }, meta.shownTitle(isChannel = true)).joinToString(" ")
             episode && !showArt -> meta.subtitle.orEmpty()
             else -> ""
         }
@@ -244,7 +244,7 @@ private fun HudSmallLine(text: String, maxLines: Int = 1) {
 private fun HudTitle(meta: MediaMeta, isChannel: Boolean, guide: EpgNowNext?, timeline: HudTimeline) {
     val programme = if (isChannel) programmeOnScreen(guide, timeline.programmes, System.currentTimeMillis(), timeline.offsetSec() ?: 0) else null
     val title = programme?.title
-        ?: meta.title?.takeIf { it.isNotBlank() }
+        ?: meta.shownTitle(isChannel)?.takeIf { it.isNotBlank() }
         ?: meta.episodeNumber?.let { stringResource(R.string.player_episode_number, it) }.orEmpty()
     Text(
         title, style = stageText(48, 700, (-0.96).mpxSp).copy(lineHeight = 60.mpxSp), color = StageColors.Text,

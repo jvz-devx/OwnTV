@@ -98,7 +98,7 @@ fun MiniPlayer(
         val roomForName = maxWidth >= 200.dp
 
         Text(
-            meta.title.orEmpty(),
+            meta.shownTitle(player.isLiveContent).orEmpty(),
             style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().alpha(controlsAlpha)
                 .background(StageColors.Panel).padding(horizontal = 18.mpx, vertical = 10.mpx)

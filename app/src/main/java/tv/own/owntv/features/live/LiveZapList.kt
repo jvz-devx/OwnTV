@@ -56,8 +56,9 @@ class LiveZapList(
     private val _title = MutableStateFlow<String?>(null)
     val title: StateFlow<String?> = _title.asStateFlow()
 
-    /** The rail the list came from, for the built-in ones (Favorites / History / All) whose names are
-     *  UI strings rather than provider data and so can never appear in [title]. */
+    /** The list these channels are, as the group column knows it. The built-in ones (Favorites / History /
+     *  All) are named in the app's language, so they have a key and no [title]. Null when the caller
+     *  handed over channels that are no list of Live TV, such as those showing one match. */
     private val _key = MutableStateFlow<LiveKey?>(null)
     val key: StateFlow<LiveKey?> = _key.asStateFlow()
 
@@ -116,11 +117,17 @@ class LiveZapList(
             publish(
                 loaded = loadForChannel(channel),
                 categoryId = channel.categoryId,
-                title = channel.categoryId?.let { categoryName(it) }?.takeIf { it.isNotBlank() },
-                key = null,
+                title = nameOfListOf(channel),
+                key = keyOfListOf(channel),
             )
         }
     }
+
+    /** The list a channel is in by itself: its own group, or all channels when it has none. */
+    private fun keyOfListOf(channel: ChannelEntity): LiveKey = channel.categoryId?.let { LiveKey.Folder(it) } ?: LiveKey.All
+
+    private suspend fun nameOfListOf(channel: ChannelEntity): String? =
+        channel.categoryId?.let { categoryName(it) }?.takeIf { it.isNotBlank() }
 
     /** For a channel picked outside any list (the last channel, History, a Multiview tile, an archive):
      *  the list the user was stepping through stays when it holds [channel], else its own category's. */
@@ -136,7 +143,7 @@ class LiveZapList(
         loadJob = scope.launch {
             val loaded = loadForCategory(categoryId)
             if (loaded.isEmpty()) return@launch
-            publish(loaded, categoryId = categoryId, title = categoryName(categoryId), key = null)
+            publish(loaded, categoryId = categoryId, title = categoryName(categoryId), key = LiveKey.Folder(categoryId))
             onLoaded()
         }
     }
@@ -187,7 +194,7 @@ class LiveZapList(
         _key.value = key
     }
 
-    /** Publish a list without touching the context around it — the guarded rebuild's landing point. */
+    /** Put a list in place. The caller sets what it is called. */
     private fun replace(loaded: List<ChannelEntity>) {
         val open = if (sealedNow.isEmpty()) loaded else loaded.filterNot { it.categoryId in sealedNow }
         list = open
@@ -278,8 +285,8 @@ class LiveZapList(
 
         rebuildJob = scope.launch {
             try {
-                val rebuilt = try {
-                    loadWindowAround(tuned)
+                val (rebuilt, title) = try {
+                    loadWindowAround(tuned) to nameOfListOf(tuned)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -288,6 +295,11 @@ class LiveZapList(
                 }
                 if (myGeneration != generation) return@launch
                 if (playingChannelId() != tuned.id) return@launch
+                // The window is no longer the list the user came from, so it cannot keep that list's name.
+                _title.value = title
+                _key.value = keyOfListOf(tuned)
+                // It is only a part of the group, so a channel picked from the group later still loads all of it.
+                categoryId = null
                 replace(rebuilt)
                 pending = null
             } finally {

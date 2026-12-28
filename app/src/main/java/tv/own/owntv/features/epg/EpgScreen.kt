@@ -67,6 +67,7 @@ import tv.own.owntv.features.live.liveEpgShiftLabel
 import tv.own.owntv.features.live.okAction
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.shell.components.RailCategoryMenu
+import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.MoveOrderOverlay
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -81,6 +82,7 @@ import tv.own.owntv.ui.stage.StageHintLine
 import tv.own.owntv.ui.stage.shownColor
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
+import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageText
 
 @Composable
@@ -100,7 +102,7 @@ internal fun epgMatchSummaryText(summary: EpgMatchSummary): String = when (summa
     EpgMatchSummary.AddPlaylist -> stringResource(R.string.content_epg_add_playlist_first)
     EpgMatchSummary.NoData -> stringResource(R.string.content_epg_no_match_data)
     EpgMatchSummary.AllMatched -> stringResource(R.string.content_epg_all_matched)
-    is EpgMatchSummary.NoMatch -> stringResource(R.string.content_epg_no_match, summary.channelName)
+    is EpgMatchSummary.NoMatch -> stringResource(R.string.content_epg_no_match, shownChannelName(summary.channelName))
     is EpgMatchSummary.AutoMatched -> if (summary.review > 0) {
         stringResource(
             R.string.content_epg_auto_matched,
@@ -534,7 +536,7 @@ fun EpgScreen(
             value = null
             value = programme?.id?.takeIf { it > 0 }?.let { vm.programmeFull(it) }
         }
-        fun channelLine(ch: ChannelEntity) = listOfNotNull(ch.number?.takeIf { showChannelNumbers }?.toString(), ProviderTags.parse(ch.name).name).joinToString(" ")
+        fun channelLine(ch: ChannelEntity) = listOfNotNull(ch.number?.takeIf { showChannelNumbers }?.toString(), shownChannelName(ch.name)).joinToString(" ")
         var spoken = nothing?.title.orEmpty()
         Row(
             Modifier.padding(start = start, end = StageFrame.End, top = BAND_TOP.mpx).fillMaxWidth().height(bandHeight.mpx),
@@ -542,11 +544,12 @@ fun EpgScreen(
         ) {
             if (channel != null) {
                 val shown = full?.takeIf { it.id == programme?.id }?.copy(startMs = programme!!.startMs, stopMs = programme.stopMs) ?: programme
-                val title = shown?.title ?: ProviderTags.parse(channel.name).name
-                val meta = if (shown != null) programmeEyebrow(shown, channelLine(channel), liveNow) else stringResource(R.string.content_epg_no_programme)
-                spoken = "$title, $meta"
+                val title = shown?.title ?: shownChannelName(channel.name)
+                val times = if (shown != null) programmeEyebrow(shown, null, liveNow) else stringResource(R.string.content_epg_no_programme)
+                val by = if (shown != null) channelLine(channel) else null
+                spoken = listOfNotNull(title, times, by).joinToString(", ")
                 GuideBand(
-                    title = title, meta = meta, facts = shown?.let { programmeDetailsLine(it) }, description = shown?.description,
+                    title = title, times = times, channel = by, facts = shown?.let { programmeDetailsLine(it) }, description = shown?.description,
                     tall = withVideo, modifier = Modifier.weight(1f),
                 )
             } else Spacer(Modifier.weight(1f))
@@ -631,7 +634,7 @@ fun EpgScreen(
             StageHintLine(hints, hintsAt)
             GuideMatchStatus(
                 matching = matching, summary = matchSummary?.takeIf { review.isEmpty() },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = StageFrame.End, bottom = StageFrame.HintBottom),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = StageFrame.End, bottom = StageFrame.HintBottom - MATCH_OUT.mpx),
             )
         }
 
@@ -669,7 +672,7 @@ fun EpgScreen(
             title = p.title,
             subtitle = listOf(
                 stringResource(R.string.content_live_time_range_plain, formatTime(p.startMs), formatTime(p.stopMs)),
-                listOfNotNull(ch.number?.takeIf { showChannelNumbers }?.toString(), ProviderTags.parse(ch.name).name).joinToString(" "),
+                listOfNotNull(ch.number?.takeIf { showChannelNumbers }?.toString(), shownChannelName(ch.name)).joinToString(" "),
             ).joinToString(" · "),
             actions = guideProgrammeActions(
                 vm, ch, p, liveNow,
@@ -739,7 +742,7 @@ fun EpgScreen(
     }
     offsetChannel?.let { channel ->
         EpgOffsetDialog(
-            channelName = channel.name,
+            channelName = shownChannelName(channel.name),
             currentMinutes = vm.currentEpgShift(channel),
             globalMinutes = vm.globalEpgShift(),
             onSet = { vm.setEpgShift(channel, it) },
@@ -748,7 +751,7 @@ fun EpgScreen(
     }
     matchingChannel?.let { channel ->
         EpgMatchDialog(
-            channelName = channel.name,
+            channelName = shownChannelName(channel.name),
             currentMatch = vm.currentEpgMatch(channel),
             loadChannels = { vm.availableEpgChannels(channel.name, it) },
             onPick = { vm.setEpgMatch(channel, it); matchingChannel = null },
@@ -821,6 +824,9 @@ private const val BAND_HEIGHT = 88f
 private const val VIDEO_HEIGHT = 180f
 private const val TIMES_GAP = 13f
 
+/** How far two lines about Auto-match reach over and under the hint line. */
+private const val MATCH_OUT = 8f
+
 /** How far "Earlier today" goes back. */
 private const val EARLIER_MS = 3L * 60 * 60 * 1000
 
@@ -828,19 +834,22 @@ private const val EARLIER_MS = 3L * 60 * 60 * 1000
 @Composable
 private fun BoxScope.GuideGroupHints(column: GroupColumnState, modifier: Modifier) = StageHintLine(groupColumnHints(column), modifier)
 
-/** At the end of the hint line: Auto-match at work, and what came of it. */
+/**
+ * At the end of the hint line: Auto-match at work, and what came of it. The answer can be a whole sentence, which
+ * in Dutch does not fit beside the keys on one line, so it gets two, in the free space around that line.
+ */
 @Composable
 private fun GuideMatchStatus(matching: Boolean, summary: EpgMatchSummary?, modifier: Modifier) {
     if (!matching && summary == null) return
     Row(
-        modifier.height(StageFrame.HintHeight),
+        modifier.height(StageFrame.HintHeight + MATCH_OUT.mpx * 2),
         horizontalArrangement = Arrangement.spacedBy(12.mpx),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (matching) OwnTVSpinner(sizeDp = 18)
         Text(
             if (matching || summary == null) stringResource(R.string.content_epg_matching) else epgMatchSummaryText(summary),
-            style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = stageText(24, 500).copy(lineHeight = 29.mpxSp), color = StageColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 620.mpx),
         )
     }

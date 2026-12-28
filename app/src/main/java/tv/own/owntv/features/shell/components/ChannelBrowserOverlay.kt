@@ -36,6 +36,7 @@ import tv.own.owntv.features.groups.rememberGroupColumnState
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.LiveViewModel
 import tv.own.owntv.features.live.NoFavorites
+import tv.own.owntv.features.live.displayLabel
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.theme.StageColors
@@ -56,6 +57,7 @@ fun ChannelBrowserOverlay(
     railCounts: Map<LiveKey, Int>,
     shownKey: LiveKey?,
     channels: List<ChannelEntity>,
+    /** The heading where the shown list is none of [railItems]. */
     channelsTitle: String,
     playingId: Long?,
     entryChannelId: () -> Long?,
@@ -126,7 +128,8 @@ fun ChannelBrowserOverlay(
             nowPlaying = nowPlaying,
             favoriteIds = favoriteIds,
             playlistMarks = playlistMarks,
-            title = channelsTitle,
+            // From the same row the column marks as open, so the two never name different lists.
+            title = railItems.firstOrNull { it.key == shownKey }?.displayLabel() ?: channelsTitle,
             total = shownKey?.let(railCounts::get)?.takeIf { it > LiveViewModel.ZAP_LIST_LIMIT },
             showNumbers = showNumbers,
             focusTarget = channelFocus,

@@ -138,8 +138,10 @@ private fun Modifier.menuStart(onX: (Float) -> Unit): Modifier {
 @Composable
 internal fun GuideBand(
     title: String,
-    /** The channel, the time and the length. */
-    meta: String,
+    /** When it is on, and for how long or how much longer. Always shown in full. */
+    times: String,
+    /** The channel, where [title] is a program. */
+    channel: String?,
     facts: String?,
     description: String?,
     tall: Boolean,
@@ -151,7 +153,7 @@ internal fun GuideBand(
     if (tall) {
         Column(modifier) {
             Text(title, style = titleStyle, color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(meta, style = metaStyle, color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(times, channel).joinToString(" · "), style = metaStyle, color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (facts != null) Text(facts, style = metaStyle, color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!description.isNullOrBlank()) {
                 Text(
@@ -167,7 +169,13 @@ internal fun GuideBand(
                     title, style = titleStyle, color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
                 )
-                Text(meta, style = metaStyle, color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.alignByBaseline())
+                // The title gets what these leave over, so a long channel name may not take it all.
+                Row(Modifier.alignByBaseline()) {
+                    Text(times, style = metaStyle, color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (channel != null) {
+                        Text(" · $channel", style = metaStyle, color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 340.mpx))
+                    }
+                }
             }
             val line = listOfNotNull(facts, description?.takeIf { it.isNotBlank() }).joinToString(" · ")
             Text(line, style = textStyle, color = StageColors.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
