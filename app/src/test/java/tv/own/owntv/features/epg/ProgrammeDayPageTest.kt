@@ -40,6 +40,14 @@ class ProgrammeDayPageTest {
     }
 
     @Test
+    fun `a day read again keeps the programme, or the one that runs then`() {
+        assertEquals(2, indexAfterReload(day, startMs = 200))
+        assertEquals(2, indexAfterReload(day, startMs = 250))
+        assertEquals(0, indexAfterReload(day.drop(1), startMs = 50))
+        assertEquals(0, indexAfterReload(emptyList(), startMs = 50))
+    }
+
+    @Test
     fun `another day opens on the next to start, else the first`() {
         val gap = listOf(prog(0, 100), prog(300, 400))
         assertEquals(1, openingIndex(gap, wantedStartMs = null, now = 150))
