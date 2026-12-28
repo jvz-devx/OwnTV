@@ -444,6 +444,8 @@ class EpgViewModel(
     private var readAhead: GuideReadAhead? = null
     private var aheadJob: kotlinx.coroutines.Job? = null
 
+    private var letGoJob: kotlinx.coroutines.Job? = null
+
     /** Something changed off screen that the list does not show yet. */
     private var outdated = false
 
@@ -614,6 +616,19 @@ class EpgViewModel(
     /** Another list from here on. Off screen the old one goes, or the guide would open on it for a moment. */
     private fun readAnew() {
         if (onScreen.value) load() else letGo()
+    }
+
+    /**
+     * Up to 20,000 channels are too much to hold for a guide nobody goes back to: a while after the user went to
+     * another part of the app they go. Not while the player covers the guide ([inGuide] stays true then): Back
+     * opens it at once, and the player zaps through the same list.
+     */
+    fun keepList(inGuide: Boolean) {
+        letGoJob?.cancel()
+        letGoJob = if (inGuide) null else viewModelScope.launch {
+            kotlinx.coroutines.delay(KEEP_LIST_MS)
+            if (!onScreen.value) letGo()
+        }
     }
 
     private fun letGo() {
@@ -1023,6 +1038,7 @@ class EpgViewModel(
             visit = null
             load(GuideReadAhead(_query.value, key))
         }
+        keepList(inGuide = false) // from now on
     }
 
     private fun isReadAhead(category: tv.own.owntv.core.live.LiveKey?): Boolean =
@@ -1320,6 +1336,8 @@ class EpgViewModel(
         // longest observed gap with room to spare; a background refresh showing up ten seconds after
         // it settles is not something anyone is waiting on.
         private const val GUIDE_DATA_SETTLE_MS = 10_000L
+        // How long the channel list stays after the guide was left: a look at another page and back is instant.
+        private const val KEEP_LIST_MS = 5L * 60 * 1000
         // The stored programmes are counted for changes this long after the guide opened, when its list is there.
         private const val GUIDE_COUNT_START_MS = 3_000L
         private const val HALF_HOUR_MS = 30L * 60 * 1000
