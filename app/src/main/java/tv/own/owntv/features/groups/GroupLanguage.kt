@@ -10,7 +10,8 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * A code is a language ("nl", lower case) or, where a country has no one language of its own or this list
  * does not know it, a country ("BE", upper case); see [label]. Countries that share a language are one
- * code, so "UK|" and "US|" are both English.
+ * code, so "UK|" and "US|" are both English. Providers also sell parts of the world as one: Africa and Asia by
+ * their number in the region standard, and the countries of the former Yugoslavia as "EXYU".
  */
 internal object GroupLanguage {
 
@@ -66,6 +67,9 @@ so;SO SOM;somalia somali
 BE;BE BEL;belgie belgique belgium belgian belgisch belgische
 CH;CH SUI CHE;schweiz suisse switzerland swiss zwitserland
 AF;AF AFG;afghanistan afghan
+EXYU;EXYU YU;exyu
+002;AFR;africa african afrique afrika
+142;ASIA;asia asian azie
 """
 
     // Prefixes that are safe to read without a separator after them ("NL SPORT", "Films NL"). The rest are
@@ -91,13 +95,16 @@ AF;AF AFG;afghanistan afghan
     private val leading = Regex("""^[^\p{L}\p{N}]*([A-Z]{2,5})(\s*[|:┃│¦/\])}»•★✪]|\s+[-–—~]|[-–—]\s|\s|$)""")
     private val bracketed = Regex("""[\[({|┃]\s*([A-Z]{2,5})\s*[\])}|┃]""")
     private val trailing = Regex("""[\s|\-]([A-Z]{2,5})\s*$""")
+    private val exYu = Regex("""\bEX[- ]YU\b""")
     private val marks = Regex("""\p{Mn}+""")
     private val notLetters = Regex("""[^\p{L}]+""")
 
     // A rail is rebuilt on every change to it, with the same few hundred names each time.
     private val seen = ConcurrentHashMap<String, String>()
 
-    fun of(name: String): String? {
+    fun of(name: String): String? = ofWritten(exYu.replace(name, EXYU))
+
+    private fun ofWritten(name: String): String? {
         seen[name]?.let { return it.ifEmpty { null } }
         if (seen.size > MAX_SEEN) seen.clear()
         return detect(name).also { seen[name] = it.orEmpty() }
@@ -155,7 +162,8 @@ AF;AF AFG;afghanistan afghan
 
     /** What to call [code] on screen, in the app's language: "Dutch", "Belgium". */
     fun label(code: String, locale: Locale): String {
-        val name = if (code.first().isUpperCase()) Locale.Builder().setRegion(code).build().getDisplayCountry(locale)
+        if (code == EXYU) return "Ex-Yu"
+        val name = if (!code.first().isLowerCase()) Locale.Builder().setRegion(code).build().getDisplayCountry(locale)
         else Locale.forLanguageTag(code).getDisplayLanguage(locale)
         return name.ifEmpty { code }.replaceFirstChar { it.titlecase(locale) }
     }
@@ -165,6 +173,7 @@ AF;AF AFG;afghanistan afghan
         names.mapNotNull(::of).groupingBy { it }.eachCount().toList()
             .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
 
+    private const val EXYU = "EXYU"
     private const val MAX_SEEN = 8_000
     private const val REGIONAL_A = 0x1F1E6
     private const val LATIN_END = 0x024F

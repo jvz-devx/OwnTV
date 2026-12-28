@@ -52,6 +52,16 @@ class GroupLanguageTest {
     }
 
     @Test
+    fun `parts of the world that are sold as one are entries of their own`() {
+        assertLanguage("EXYU", "EXYU| GENERAL", "EX-YU| SPORT", "EX YU Films", "[EXYU] News")
+        assertLanguage("002", "AFR| CANAL", "AFRICA| NEWS")
+        assertLanguage("142", "ASIA| MOVIES")
+        assertLanguage(null, "24/7 YU-GI-OH")
+        assertEquals("Ex-Yu", GroupLanguage.label("EXYU", Locale.ENGLISH))
+        assertEquals("Africa", GroupLanguage.label("002", Locale.ENGLISH))
+    }
+
+    @Test
     fun `a country outside the list is still its own entry`() {
         assertLanguage("PH", "PH| Manila")
         assertEquals("Philippines", GroupLanguage.label("PH", Locale.ENGLISH))

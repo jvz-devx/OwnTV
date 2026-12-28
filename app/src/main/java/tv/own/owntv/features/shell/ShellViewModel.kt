@@ -24,6 +24,7 @@ import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.core.network.ConnectivityObserver
 import tv.own.owntv.core.weather.WeatherInfo
+import tv.own.owntv.features.profiles.onProfileSwitch
 import tv.own.owntv.core.weather.WeatherRepository
 import tv.own.owntv.core.database.dao.resolveExistingProfileId
 import tv.own.owntv.core.repository.SourceRepository
@@ -246,6 +247,8 @@ class ShellViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainSection.allBrowse)
 
     init {
+        // Whoever comes next starts at Home, not on the page the last viewer left open.
+        viewModelScope.onProfileSwitch(settings.activeProfileId) { _selectedSection.value = MainSection.HOME }
         // Sports hidden while it is open (from another profile's screen, or a restored backup): go Home.
         visibleSections
             .onEach { visible ->

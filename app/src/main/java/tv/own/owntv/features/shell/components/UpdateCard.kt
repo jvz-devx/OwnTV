@@ -38,8 +38,8 @@ import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
 
 /**
- * What the update check after the start found, at the top end below the line of the clock. "Checking" and "up
- * to date" pass by themselves and never touch focus.
+ * What the update check after the start found, at the top end below the line of the clock. Nothing found, or no
+ * connection, is nothing to say at every start: Library, About tells it to who asks.
  *
  * A found update asks a question: What's new, or Later (Back says Later too). It holds the focus until it has
  * its answer. The card floats over the page, so once focus had left it no arrow led back to it.
@@ -57,12 +57,12 @@ internal fun UpdateCard(
     val state by manager.state.collectAsStateWithLifecycle()
     LaunchedEffect(state) {
         when (state) {
-            UpdateManager.State.UpToDate -> { delay(2_000); manager.reset(); onDone() }
-            is UpdateManager.State.Failed -> { delay(2_500); manager.reset(); onDone() }
+            UpdateManager.State.UpToDate, is UpdateManager.State.Failed -> { manager.reset(); onDone() }
             UpdateManager.State.Idle -> onDone()
             else -> Unit
         }
     }
+    if (state !is UpdateManager.State.Downloading && state !is UpdateManager.State.Available) return
     Column(
         modifier
             .padding(top = StageFrame.BodyTop, end = StageFrame.End)
@@ -71,11 +71,9 @@ internal fun UpdateCard(
             .padding(horizontal = 30.mpx, vertical = 24.mpx),
     ) {
         when (val s = state) {
-            UpdateManager.State.Idle, UpdateManager.State.Checking -> Busy(stringResource(R.string.update_checking))
             is UpdateManager.State.Downloading -> Busy(stringResource(R.string.update_downloading, s.percent))
-            UpdateManager.State.UpToDate -> Line(stringResource(R.string.update_latest, manager.currentVersion))
-            is UpdateManager.State.Failed -> Line(updateFailureText(s.failure))
             is UpdateManager.State.Available -> Question(stringResource(R.string.update_ready, s.info.version, manager.currentVersion), onLater, onViewChangelog)
+            else -> Unit
         }
     }
 }

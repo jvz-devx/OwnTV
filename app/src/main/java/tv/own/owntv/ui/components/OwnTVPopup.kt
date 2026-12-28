@@ -56,6 +56,8 @@ fun OwnTVPopup(
     // The app's own density (2.0 × UI Zoom). A dialog window starts again from the display's density,
     // so Stage menus, drawn in design pixels, would come out at 100% zoom whatever the user chose.
     val appDensity = LocalDensity.current
+    // The menu keeps its focus in the window behind this one. The keys belong to the popup now.
+    val inner: @Composable () -> Unit = { CompositionLocalProvider(tv.own.owntv.ui.stage.LocalMenuHints provides null, content = content) }
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
@@ -126,7 +128,7 @@ fun OwnTVPopup(
                     tv.own.owntv.ui.theme.LocalPopupFontScaleFactor.current,
             )
             CompositionLocalProvider(LocalDensity provides stageDensity, LocalTvImeWatcher provides watcher, LocalTvImeMetrics provides metrics, tv.own.owntv.features.settings.LocalSettingsPanel provides null) {
-                Box(Modifier.fillMaxSize()) { content() }
+                Box(Modifier.fillMaxSize()) { inner() }
             }
             return@Dialog
         }
@@ -157,7 +159,7 @@ fun OwnTVPopup(
                 ) {
                     PopupFontTheme(fontScale = fontScale) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            content()
+                            inner()
                         }
                     }
                 }

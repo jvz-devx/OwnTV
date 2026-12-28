@@ -124,7 +124,8 @@ private fun GateTile(name: String, note: String?, onClick: () -> Unit, modifier:
         ) { Box(Modifier.size(AVATAR_SIZE.mpx), content = picture) }
         Text(
             name, style = stageText(28, 600), color = StageColors.Text, textAlign = TextAlign.Center,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 16.mpx),
+            // Two lines: "Add profile" is longer than a tile in several languages.
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 16.mpx),
         )
         if (note != null) Text(note, style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

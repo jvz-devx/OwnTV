@@ -2219,7 +2219,9 @@ fun OwnTVShell(
     // Once per profile, when its playlist is in: which languages go first in the group lists.
     tv.own.owntv.features.groups.GroupLanguagesQuestion(
         enabled = playerMode == PlayerMode.NONE && multiview == null && incompleteRestore == null,
-        onClosed = { runCatching { shellContentFocus.requestFocus() } },
+        // The question comes right after the start, with the focus in the menu. Asking the whole page for it
+        // then put it on Search, the first item, instead of on the page that is open.
+        onClosed = { if (focusedLayer == ShellLayer.SIDEBAR) focusRail() else runCatching { shellContentFocus.requestFocus() } },
     )
 
         // The update check shortly after launch, once per session: see UpdateCard. Not in Settings, whose own
