@@ -57,9 +57,12 @@ import tv.own.owntv.core.categorylock.sealedCategoryKeys
 import tv.own.owntv.core.sync.LibraryLoading
 import tv.own.owntv.player.HeroPreviewEngine
 
-/** Some channels of one group, for "on now" under the favourites: [channels] to show, [all] to zap through. */
+/**
+ * The channels of one group, for "on now" under the favourites: [channels] in the order to show them, those with
+ * a programme on now first, and [all] in the order of the group, to zap through.
+ */
 @Immutable
-data class HomeGroupChannels(val group: LiveKey.Folder, val channels: List<ChannelEntity>, val all: List<ChannelEntity>)
+data class HomeGroupChannels(val group: LiveKey, val channels: List<ChannelEntity>, val all: List<ChannelEntity>)
 
 @Immutable
 data class TrendingDetailsMetadata(
@@ -276,24 +279,36 @@ class HomeViewModel(
 
     /**
      * Reads the channels of [group] for Home, as Live TV lists them: in the user's order, without the hidden
-     * ones and under the names the user gave them. [contextKey] is what that order is stored under. [onNow] says
-     * which channels have a programme on now; those are shown first. Null empties it.
+     * ones and under the names the user gave them. [contextKey] is what that order is stored under. [own] reads a
+     * category the user made. [onNow] says which channels have a programme on now. Null empties it.
      */
-    suspend fun loadGroupChannels(group: LiveKey.Folder?, contextKey: String, onNow: suspend (List<ChannelEntity>) -> Set<Long>) {
+    suspend fun loadGroupChannels(
+        group: LiveKey?,
+        contextKey: String,
+        own: suspend (LiveKey.Custom) -> List<ChannelEntity>,
+        onNow: suspend (List<ChannelEntity>) -> Set<Long>,
+    ) {
         val pid = currentProfileId()
-        if (group == null || pid == null || customize.sealsCategory(pid, group.id)) {
+        val all = when {
+            pid == null -> null
+            group is LiveKey.Folder -> if (customize.sealsCategory(pid, group.id)) null else folderChannels(pid, group, contextKey)
+            group is LiveKey.Custom -> own(group).take(GROUP_CHANNELS)
+            else -> null
+        }
+        if (group == null || all == null) {
             _groupChannels.value = null
             return
         }
-        val all = withContext(Dispatchers.IO) {
-            val cust = customize.observeVisible(pid, MediaType.LIVE).first()
-            val alpha = settings.sortLive.first() == SettingsRepository.SortMode.ALPHA
-            channelDao.snapshotByCategoryManual(group.id, pid, contextKey, alpha, GROUP_CHANNELS)
-                .filter { CustomizeKeys.channel(it) !in cust.hiddenItems }
-                .map { it.copy(name = cust.displayName(it)) }
-        }
         val on = onNow(all)
-        _groupChannels.value = HomeGroupChannels(group, pickOnNow(all, GROUP_CHANNELS_SHOWN) { it.id in on }, all)
+        _groupChannels.value = HomeGroupChannels(group, onNowFirst(all) { it.id in on }, all)
+    }
+
+    private suspend fun folderChannels(pid: Long, group: LiveKey.Folder, contextKey: String): List<ChannelEntity> = withContext(Dispatchers.IO) {
+        val cust = customize.observeVisible(pid, MediaType.LIVE).first()
+        val alpha = settings.sortLive.first() == SettingsRepository.SortMode.ALPHA
+        channelDao.snapshotByCategoryManual(group.id, pid, contextKey, alpha, GROUP_CHANNELS)
+            .filter { CustomizeKeys.channel(it) !in cust.hiddenItems }
+            .map { it.copy(name = cust.displayName(it)) }
     }
 
     /** Titles stored so far while one of this profile's playlists still loads after setup; 0 once none does. */
@@ -439,8 +454,5 @@ class HomeViewModel(
     private companion object {
         /** The channels read from a group: enough to zap through, few enough to look up in the guide at once. */
         const val GROUP_CHANNELS = 200
-
-        /** Two rows of three. */
-        const val GROUP_CHANNELS_SHOWN = 6
     }
 }

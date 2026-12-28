@@ -1475,6 +1475,12 @@ class LiveViewModel(
         return raw.asListed(key, custom.value, hiddenCategoryIds.value)
     }
 
+    /** The channels of a category the user made, for Home. It can ask before the user's edits are read, so this waits for them. */
+    suspend fun ownCategoryChannels(key: LiveKey.Custom): List<ChannelEntity> {
+        custResolved.filterNotNull().first()
+        return channelsInCustom(key)
+    }
+
     /** One custom category in its rail order, with the hide/rename treatment the Live list gives it. */
     private suspend fun channelsInCustom(key: LiveKey.Custom): List<ChannelEntity> {
         val c = ctx.value

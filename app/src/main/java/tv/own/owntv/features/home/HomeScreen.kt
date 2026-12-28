@@ -154,9 +154,11 @@ fun HomeScreen(
     }
 
     val group = remember(rail) { homeGroup(rail) }
-    val groupKey = group?.key as? LiveKey.Folder
+    val groupKey = group?.key
     LaunchedEffect(groupKey, state.isLoading) {
-        if (!state.isLoading) vm.loadGroupChannels(groupKey, groupKey?.let { liveVm.folderKey(it.id) }.orEmpty()) { liveVm.nowPlayingFor(it).keys }
+        if (state.isLoading) return@LaunchedEffect
+        val contextKey = (groupKey as? LiveKey.Folder)?.let { liveVm.folderKey(it.id) }.orEmpty()
+        vm.loadGroupChannels(groupKey, contextKey, own = liveVm::ownCategoryChannels) { liveVm.nowPlayingFor(it).keys }
     }
     val groupChannels by vm.groupChannels.collectAsStateWithLifecycle()
 
@@ -250,7 +252,8 @@ fun HomeScreen(
         onTitleMenu = { pages.menu = it },
     )
     val facts = HomeChannelFacts(now, onNow, favoriteChannels, removed)
-    val groupTitle = group?.takeIf { it.key == groupChannels?.group }?.let { homeGroupTitle(it) }
+    // Of the group whose channels are on screen, which is the old one until those of another are read.
+    val groupTitle = rail.firstOrNull { it.key == groupChannels?.group }?.let { homeGroupTitle(it) }
 
     Box(modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onChildFocused() }) {
         HomeGroupColumn(

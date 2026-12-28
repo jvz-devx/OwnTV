@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.model.HomeConfig
 import tv.own.owntv.core.model.HomeRow
@@ -45,22 +46,64 @@ class HomeOrderTest {
         LiveRailItem(LiveKey.Folder(id), title = "Group $id", sealed = sealed, section = section)
 
     @Test
-    fun theGroupOfTheUsersLanguageComesFirst() {
+    fun theFirstFavouriteGroupComesBeforeTheUsersLanguage() {
         val rail = listOf(
             LiveRailItem(LiveKey.All),
+            group(5, GroupSection.Favourites, sealed = true),
+            group(9, GroupSection.Favourites),
             group(1, GroupSection.Favourites),
-            group(2, GroupSection.Language("nl"), sealed = true),
             group(3, GroupSection.Language("nl")),
         )
+        assertEquals(LiveKey.Folder(9), homeGroup(rail)?.key)
+    }
+
+    @Test
+    fun withoutAFavouriteGroupTheUsersLanguageIsShown() {
+        val rail = listOf(
+            LiveRailItem(LiveKey.All),
+            group(2, GroupSection.Language("nl"), sealed = true),
+            group(3, GroupSection.Language("nl")),
+            group(4, GroupSection.Language("en")),
+        )
         assertEquals(LiveKey.Folder(3), homeGroup(rail)?.key)
-        assertEquals(LiveKey.Folder(1), homeGroup(rail.dropLast(1))?.key)
-        assertNull(homeGroup(listOf(LiveRailItem(LiveKey.All), group(4, GroupSection.General))))
+        assertNull(homeGroup(listOf(LiveRailItem(LiveKey.All), group(4, GroupSection.General), group(5, GroupSection.OtherLanguage("ar")))))
+    }
+
+    @Test
+    fun aCategoryOfTheirOwnCountsWhenItIsAFavourite() {
+        val own = LiveKey.Custom("mine")
+        fun rail(section: GroupSection) = listOf(LiveRailItem(own, title = "Mine", section = section), group(3, GroupSection.Language("nl")))
+        assertEquals(own, homeGroup(rail(GroupSection.Favourites))?.key)
+        assertEquals(LiveKey.Folder(3), homeGroup(rail(GroupSection.Own))?.key)
     }
 
     @Test
     fun channelsWithAProgrammeGoFirst() {
-        assertEquals(listOf(2, 4, 6), pickOnNow((1..6).toList(), 3) { it % 2 == 0 })
-        assertEquals(listOf(2, 1, 3), pickOnNow(listOf(1, 2, 3), 3) { it == 2 })
+        assertEquals(listOf(2, 4, 6, 1, 3, 5), onNowFirst((1..6).toList()) { it % 2 == 0 })
+    }
+
+    @Test
+    fun channelsOfTheRowAboveAreNotShownAgain() {
+        val group = (1L..9L).toList()
+        assertEquals(listOf(2L, 4L, 5L), besideFavourites(group, setOf(1, 3), 3) { it })
+        assertEquals(emptyList<Long>(), besideFavourites(group, group.toSet(), 3) { it })
+    }
+
+    private fun channel(id: Long) = ChannelEntity(id = id, sourceId = 1, remoteId = "$id", name = "Channel $id", streamUrl = "http://example.invalid/$id")
+
+    private fun firstRow(favourites: List<Long>, group: List<Long>): List<HomeSection> {
+        val channels = group.map(::channel)
+        return homeSections(
+            HomeUiState(isLoading = false), favourites.map(::channel), HomeGroupChannels(LiveKey.Folder(1), channels, channels), emptyList(), emptySet(),
+        )
+    }
+
+    @Test
+    fun theGroupRowGoesWhenEveryChannelIsAFavourite() {
+        val shown = firstRow(favourites = listOf(1, 2), group = listOf(1, 2, 3)).filterIsInstance<HomeSection.Group>().single()
+        assertEquals(listOf(3L), shown.channels.map { it.id })
+        assertEquals(listOf(1L, 2L, 3L), shown.shown.all.map { it.id })
+        assertTrue(firstRow(favourites = listOf(1, 2), group = listOf(1, 2)).none { it is HomeSection.Group })
     }
 
     private fun kept(shown: List<Long>, fresh: List<Long>, removed: Set<Long>) = keepRemoved(shown, fresh, removed) { it }
