@@ -46,6 +46,7 @@ import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.features.shell.components.vodRating
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.formatCount
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.StageHeartCell
 import tv.own.owntv.ui.stage.StagePlaylistMark
@@ -191,6 +192,7 @@ internal fun SearchPosters(
     onFocus: (SearchItem) -> Unit,
     onClick: (SearchItem) -> Unit,
 ) {
+    val titles = rememberShownTitles()
     var last by remember(entry.key) { mutableStateOf(entry.items.first().key) }
     LazyRow(
         state = state,
@@ -212,8 +214,8 @@ internal fun SearchPosters(
     ) {
         items(entry.items, key = { it.key }) { item ->
             val poster = when (item) {
-                is SearchItem.Movie -> PosterArt(item.movie.name, item.movie.posterUrl, item.movie.rating, OwnTVIcon.MOVIES)
-                is SearchItem.Series -> PosterArt(item.series.name, item.series.posterUrl, item.series.rating, OwnTVIcon.SERIES)
+                is SearchItem.Movie -> PosterArt(titles.of(item.movie.name), item.movie.posterUrl, item.movie.rating, OwnTVIcon.MOVIES)
+                is SearchItem.Series -> PosterArt(titles.of(item.series.name), item.series.posterUrl, item.series.rating, OwnTVIcon.SERIES)
                 else -> return@items
             }
             StagePoster(

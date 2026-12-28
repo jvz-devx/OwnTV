@@ -39,6 +39,7 @@ import tv.own.owntv.features.vod.vodDetails
 import tv.own.owntv.ui.components.MenuAction
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberInAppToast
+import tv.own.owntv.ui.components.rememberShownTitles
 
 /** Movies: the posters of the open group. OK opens the page of a film, which plays it. */
 @Composable
@@ -140,7 +141,7 @@ fun MoviesScreen(
         LaunchedEffect(subtitles) { if (subtitles?.isEmpty() == true) subtitlesOf = null }
         subtitles?.takeIf { it.isNotEmpty() }?.let { items ->
             SubtitleDeletePopup(
-                contentTitle = movie.name,
+                contentTitle = rememberShownTitles().of(movie.name),
                 items = items,
                 onDelete = { sub -> vm.deleteSubtitle(sub.cacheId); subtitles = items.filterNot { it.cacheId == sub.cacheId } },
                 onDismiss = { subtitlesOf = null },

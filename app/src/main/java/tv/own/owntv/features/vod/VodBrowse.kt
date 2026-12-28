@@ -94,6 +94,7 @@ import tv.own.owntv.ui.components.MoveOrderOverlay
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.onDpadLeft
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeader
 import tv.own.owntv.ui.stage.StageHintLine
@@ -339,6 +340,7 @@ internal fun <T : Any> VodBrowse(
     }
     val header = if (openItem?.key is LiveKey.Folder || openItem?.key is LiveKey.Custom) ProviderTags.parse(label).name else label
     val direction = LocalLayoutDirection.current
+    val shownTitles = rememberShownTitles()
 
     BoxWithConstraints(
         modifier.fillMaxSize()
@@ -485,7 +487,7 @@ internal fun <T : Any> VodBrowse(
     moveState?.let { move ->
         MoveOrderOverlay(
             title = stringResource(if (kind.series) R.string.content_reorder_series else R.string.content_reorder_movie),
-            itemNames = move.items.map { vm.card(it).name },
+            itemNames = move.items.map { shownTitles.of(vm.card(it).name) },
             activeIndex = move.activeIndex,
             onMove = vm::move,
             onCommit = vm::commitMove,
@@ -697,6 +699,7 @@ private fun <T : Any> VodTitles(
     val progress by vm.titleProgress.collectAsStateWithLifecycle()
     val cachedPosters by vm.cachedPosters.collectAsStateWithLifecycle()
     val marks by vm.playlistMarks.collectAsStateWithLifecycle()
+    val shownTitles = rememberShownTitles()
     ScrolledByFocus {
         LazyVerticalGrid(
             state = grid,
@@ -715,6 +718,7 @@ private fun <T : Any> VodTitles(
                     return@items
                 }
                 val card = vm.card(title)
+                val name = remember(card.name, shownTitles) { shownTitles.of(card.name) }
                 val poster = card.posterUrl?.takeIf { it.isNotBlank() } ?: cachedPosters[card.id]
                 val favourite = card.id in favourites
                 val seen = progress[card.id]
@@ -728,13 +732,13 @@ private fun <T : Any> VodTitles(
                     )
                 if (asList) {
                     VodListRow(
-                        card = card, posterUrl = poster, placeholder = kind.icon, progress = seen, mark = marks[card.sourceId],
+                        card = card, name = name, posterUrl = poster, placeholder = kind.icon, progress = seen, mark = marks[card.sourceId],
                         heart = favourite.takeIf { favourite || inFavourites },
                         onClick = { onOpen(title) }, onLongClick = { onMenu(title) }, modifier = item,
                     )
                 } else {
                     StagePoster(
-                        title = card.name,
+                        title = name,
                         rating = card.rating?.takeIf { it > 0 }?.let(::vodRating),
                         width = posters.width.mpx, height = posters.height.mpx,
                         progress = seen?.fraction, watched = seen?.finished == true, favorite = favourite,

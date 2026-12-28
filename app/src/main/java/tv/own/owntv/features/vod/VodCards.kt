@@ -32,6 +32,7 @@ import tv.own.owntv.features.shell.components.VodTitleInfo
 import tv.own.owntv.features.shell.components.vodRating
 import tv.own.owntv.features.shell.components.vodRuntime
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.StageHeart
@@ -81,7 +82,7 @@ internal fun factParts(year: Int?, runtimeSecs: Int?, rating: Double?): List<Str
 /** The details page of [info]. */
 @Composable
 internal fun vodDetails(info: VodTitleInfo) = MediaDetailsUi(
-    title = info.title,
+    title = rememberShownTitles().of(info.title),
     backdropUrl = info.backdropUrl,
     posterUrl = info.posterUrl,
     metaLine = (factParts(info.year, info.runtimeSecs, info.rating) + info.tags).joinToString(" · "),
@@ -122,6 +123,8 @@ internal val VodRowHeight = 118.mpx
 @Composable
 internal fun VodListRow(
     card: VodCard,
+    /** The name of [card] as it is shown. */
+    name: String,
     posterUrl: String?,
     placeholder: OwnTVIcon,
     progress: VodProgress?,
@@ -135,7 +138,7 @@ internal fun VodListRow(
     StageRow(onClick = onClick, onLongClick = onLongClick, height = VodRowHeight, horizontalPadding = 12.mpx, gap = 20.mpx, modifier = modifier.fillMaxWidth()) {
         Box(Modifier.size(66.mpx, 94.mpx).clip(RoundedCornerShape(StageRadii.Plate))) { VodPosterArt(posterUrl, placeholder) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.mpx)) {
-            Text(card.name, style = stageText(28, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, style = stageText(28, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val line = factParts(card.year, card.runtimeSecs, card.rating).joinToString(" · ")
             if (line.isNotEmpty()) Text(line, style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (progress != null && !progress.finished && progress.fraction > 0f) StageProgress(progress.fraction, Modifier.padding(top = 4.mpx).width(260.mpx), flat = true)
