@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -46,7 +48,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.tv.material3.Text
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -75,6 +76,7 @@ import tv.own.owntv.ui.stage.pageMotionMs
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
+import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageText
 
 /** The launch image of Android, for as long as it is on the screen. The activity knows about it; the opening waits for it. */
@@ -327,9 +329,12 @@ private fun Told(intro: Introduction, isRtl: Boolean) {
             Modifier.align(Alignment.BottomStart).fillMaxWidth().moves(intro.stage.told, isRtl).heightIn(min = StageFrame.HintHeight),
             contentAlignment = if (isAlone) Alignment.Center else Alignment.CenterStart,
         ) {
-            Text(
-                introWhere(R.string.look_intro_skipped), style = stageText(26, 500), color = StageColors.Body,
-                textAlign = if (isAlone) TextAlign.Center else TextAlign.Start, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            // There is room for one line under the page. With a large zoom it is smaller, which is as large as it is without.
+            BasicText(
+                introWhere(R.string.look_intro_skipped),
+                style = stageText(26, 500).copy(color = StageColors.Body, textAlign = if (isAlone) TextAlign.Center else TextAlign.Start),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = 15.mpxSp, maxFontSize = 26.mpxSp, stepSize = 0.5.mpxSp),
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
