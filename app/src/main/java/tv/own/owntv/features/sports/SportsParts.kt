@@ -79,7 +79,7 @@ internal fun Crest(team: Team?, size: Int) {
         if (url.isNullOrBlank()) {
             Text(
                 crestLetters(team?.abbreviation.orEmpty(), team?.shortName.orEmpty(), size),
-                style = stageText(maxOf(18f, size * 0.3f), 700), color = StageColors.Text, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                style = stageText(maxOf(18f, size * 0.3f), 700), color = StageColors.Text, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
             )
         } else {
             AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding((size * 0.1f).mpx))
