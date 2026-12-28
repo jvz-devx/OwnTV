@@ -12,6 +12,7 @@ import androidx.paging.PagingSource
 import androidx.paging.cachedIn
 import androidx.paging.filter
 import androidx.paging.map
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -31,7 +32,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.isActive
@@ -46,7 +49,6 @@ import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.content.movieCountFlow
 import tv.own.owntv.core.categorylock.clearWhenSealed
 import tv.own.owntv.core.categorylock.lockAwareCountsByContexts
-import tv.own.owntv.core.categorylock.visibleOnceRead
 import tv.own.owntv.core.customize.seals
 import tv.own.owntv.core.customize.sealsItemIn
 import tv.own.owntv.core.customize.CategoryMove
@@ -79,7 +81,10 @@ import tv.own.owntv.core.customize.CategoryRestorePlan
 import tv.own.owntv.core.customize.planCategoryRestore
 import tv.own.owntv.core.customize.restoreCategoryToDefault
 import tv.own.owntv.core.database.entity.nameKeyOf
+import tv.own.owntv.features.live.ListRules
 import tv.own.owntv.features.live.LiveRailItem
+import tv.own.owntv.features.live.listRules
+import tv.own.owntv.features.live.visibleOffMain
 import tv.own.owntv.features.vod.FavouriteTitles
 import tv.own.owntv.features.vod.TitleMeta
 import tv.own.owntv.features.vod.TmdbNamePrefill
@@ -187,13 +192,17 @@ class MovieViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
-    /** This profile's customizations for Movies, null until read: the item lists wait for them. */
-    private val customOnceRead: StateFlow<SectionCustomizations?> = ctx
-        .flatMapLatest { c -> customize.visibleOnceRead(c.profileId, MediaType.MOVIE) }
+    /** This profile's customizations for Movies with the [ctx] they were read for, null until read. Read once here for
+     *  all of Movies, because reading them means going through the whole stored text. */
+    private val customRead: StateFlow<Pair<Ctx, SectionCustomizations?>?> = ctx
+        .flatMapLatest { c -> customize.visibleOffMain(c.profileId, MediaType.MOVIE).map { c to it } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** The customizations of [c] itself, never those of the profile before a switch. */
+    private fun customOf(c: Ctx): Flow<SectionCustomizations> = customRead.mapNotNull { read -> read?.takeIf { it.first == c }?.second }
+
     /** This profile's hide/rename/reorder customizations for Movies. */
-    private val custom: StateFlow<SectionCustomizations> = customOnceRead.filterNotNull()
+    private val custom: StateFlow<SectionCustomizations> = customRead.mapNotNull { it?.second }
         .stateIn(viewModelScope, SharingStarted.Eagerly, SectionCustomizations())
     private val sealedCategoryIds: Flow<Set<Long>> = custom.map { it.sealedCategoryIds }.distinctUntilChanged()
 
@@ -261,30 +270,23 @@ class MovieViewModel(
         }
     }
 
+    /** The customizations and the ids of the groups they hide, with the [ctx] they are for. Null until read. */
+    private val rulesRead: StateFlow<Pair<Ctx, ListRules?>?> = ctx
+        .flatMapLatest { c ->
+            val rules = if (c.profileId < 0) flowOf(ListRules(SectionCustomizations(), emptySet()))
+            else listRules(
+                observeGroups(c.sourceIds), customOf(c),
+                profileDao.observeById(c.profileId).map { it?.isKids == true }.distinctUntilChanged(),
+            )
+            rules.map { c to it }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     /**
      * Category DB ids of this profile's hidden Movie categories — so hiding a category hides its
      * movies everywhere (All, search, Home rails), not just the rail folder (mirrors Live TV).
      */
-    private val hiddenCategoryIds: StateFlow<Set<Long>> = ctx
-        .flatMapLatest { c ->
-            if (c.profileId < 0) {
-                flowOf(emptySet())
-            } else {
-                combine(observeGroups(c.sourceIds), custom, profileDao.observeById(c.profileId)) { cats, cust, profile ->
-                    tv.own.owntv.core.content.AdultCategoryClassifier.hiddenCategoryIds(
-                        cats,
-                        cust.hiddenCategories,
-                        profile?.isKids == true,
-                    )
-                }
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-
-    /** Customizations + resolved hidden-category ids, bundled so the list pipeline takes one flow. */
-    private data class CustState(val cust: SectionCustomizations, val hiddenCats: Set<Long>)
-    private val custResolved: StateFlow<CustState?> = combine(customOnceRead, hiddenCategoryIds) { c, h -> c?.let { CustState(it, h) } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    private val hiddenCategoryIds: Flow<Set<Long>> = rulesRead.mapNotNull { it?.second?.hiddenCats }.distinctUntilChanged()
 
     /** List ordering for this section (Provider order vs A–Z), persisted in DataStore. */
     override val sortMode: StateFlow<SettingsRepository.SortMode> = settings.sortMovies
@@ -455,7 +457,7 @@ class MovieViewModel(
             if (c.profileId < 0) flowOf(null)
             else combine(
                 observeGroups(c.sourceIds),
-                customize.observeVisible(c.profileId, MediaType.MOVIE),
+                customOf(c),
                 sortMode,
                 profileDao.observeById(c.profileId),
                 groupPreferences.observe(c.profileId),
@@ -484,7 +486,7 @@ class MovieViewModel(
                     )
                 }
                 ArrangedRail(c.profileId, c.sourceIds, groups.languages, items)
-            }
+            }.flowOn(Dispatchers.Default) // sorts and names every group, and there can be thousands
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -511,7 +513,9 @@ class MovieViewModel(
     override val titles: Flow<PagingData<MovieEntity>> = combine(
         _selected, ctx, _search.map { it.trim() }.debounce(300).distinctUntilChanged(), sortMode, _listRefresh,
     ) { key, c, query, sort, _ -> Args(key, c, query, sort) }
-        .combine(custResolved.filterNotNull()) { args, cs -> args to cs }
+        // After a switch the list waits for its own rules: with those of before, it could show what is hidden or locked.
+        .combine(rulesRead) { args, read -> read?.takeIf { it.first == args.ctx }?.second?.let { args to it } }
+        .filterNotNull()
         // Rebuild the pager when a folder gains/loses manual order: the fast-path plain
         // PagingSource doesn't observe content_order, so the switch must recreate it.
         .combine(orderedContexts) { p, _ -> p }
@@ -552,9 +556,10 @@ class MovieViewModel(
             val single = items.filter { it.key !is LiveKey.Folder }.map { item -> countFlow(item.key, c, hidden, sealed, linked).map { mapOf(item.key to it) } }
             val folders = movieDao.observeCountsByCategory(c.sourceIds.ifEmpty { listOf(-1L) })
                 .map { rows -> rows.associate { LiveKey.Folder(it.categoryId) as LiveKey to it.itemCount } }
-            combine(single + folders) { parts -> parts.fold(emptyMap<LiveKey, Int>()) { acc, m -> acc + m } }.throttleLatest()
+            combine(single + folders) { parts -> buildMap { parts.forEach(::putAll) } }.throttleLatest()
         }
         .flatMapLatest { it }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Which playlist a title or category comes from (GOLD / JR), only while more than one is shown. */
