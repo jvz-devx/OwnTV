@@ -76,9 +76,11 @@ import tv.own.owntv.features.live.LiveCategoryEntry
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.features.live.displayLabel
+import tv.own.owntv.ui.components.FAVOURITE_ACTION
 import tv.own.owntv.ui.components.MenuAction
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.arranged
+import tv.own.owntv.ui.components.favouriteFirst
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.StageGroupLabel
 import tv.own.owntv.ui.stage.StageKeyHints
@@ -548,7 +550,7 @@ internal fun VodOptionsMenu(
     top: Dp = 60.mpx,
     artWidth: Dp = 52.mpx,
     artHeight: Dp = 78.mpx,
-    firstFocusKey: String = "favourite",
+    firstFocusKey: String = FAVOURITE_ACTION,
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -557,7 +559,7 @@ internal fun VodOptionsMenu(
         R.string.content_menu_group_watch, R.string.content_menu_group_library,
         R.string.content_menu_group_organise, R.string.content_menu_group_details,
     ).map { stringResource(it).uppercase(locale) }
-    val arrangedMenu = arranged(menu, actions)
+    val arrangedMenu = arranged(menu, actions).favouriteFirst()
     val ordered = arrangedMenu.actions
     val focusKey = ordered.firstOrNull { it.key == firstFocusKey && it.key !in disabled }?.key ?: ordered.firstOrNull { it.key !in disabled }?.key
     GuideMenuHost(x = x, top = top, width = 540.mpx, onDismiss = onDismiss) {
@@ -571,8 +573,10 @@ internal fun VodOptionsMenu(
         )
         var previousGroup: Int? = null
         ordered.forEach { action ->
-            if (arrangedMenu.headings && action.group != previousGroup) StageGroupLabel(labels[action.group])
-            previousGroup = action.group
+            if (arrangedMenu.headings && action.key != FAVOURITE_ACTION) {
+                if (action.group != previousGroup) StageGroupLabel(labels[action.group])
+                previousGroup = action.group
+            }
             StageMenuItem(
                 text = action.label, icon = action.icon, value = values[action.key],
                 enabled = action.key !in disabled, onClick = action.onClick,

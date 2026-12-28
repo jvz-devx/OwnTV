@@ -12,7 +12,6 @@ import tv.own.owntv.R
 import tv.own.owntv.core.customize.CategoryRestorePlan
 import tv.own.owntv.core.customize.categoryRestoreSummary
 import tv.own.owntv.core.live.LiveKey
-import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.core.categorylock.SealedCategoryAction
 import tv.own.owntv.features.customize.MoveTarget
 import tv.own.owntv.features.customize.MoveToCategoryDialog
@@ -20,6 +19,7 @@ import tv.own.owntv.features.groups.GroupSection
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.ui.components.InAppToastState
 import tv.own.owntv.ui.components.TextInputDialog
+import tv.own.owntv.ui.components.showFavourite
 
 /**
  * The long-press menu of a category in the Live TV, Movies and Series lists, wired to what each item
@@ -87,7 +87,7 @@ internal fun RailCategoryMenu(
         favourite = (item.section == GroupSection.Favourites).takeIf { real },
         onToggleFavourite = {
             onToggleFavourite(item.key) { added ->
-                toast.show(resources.getString(if (added) R.string.content_favourite_added_named else R.string.content_favourite_removed_named, ProviderTags.parse(name).name))
+                toast.showFavourite(resources, name, added)
             }
             onClose()
         },

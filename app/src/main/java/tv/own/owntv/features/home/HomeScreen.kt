@@ -100,6 +100,8 @@ import tv.own.owntv.features.shell.components.VodGroupWatch
 import tv.own.owntv.features.shell.components.VodGroupLibrary
 import tv.own.owntv.features.shell.components.VodGroupDetails
 import tv.own.owntv.core.model.ContentMenu
+import tv.own.owntv.ui.components.FAVOURITE_ACTION
+import tv.own.owntv.ui.components.rememberFavouriteToast
 import tv.own.owntv.ui.components.MenuAction
 import tv.own.owntv.features.movies.MovieViewModel
 import tv.own.owntv.features.series.SeriesViewModel
@@ -200,6 +202,7 @@ fun HomeScreen(
     val trendingDetailsFocus = remember { FocusRequester() }
     val trendingVersionsFocus = remember { FocusRequester() }
     val trendingToast = rememberInAppToast()
+    val sayFavourite = rememberFavouriteToast(trendingToast)
     var trailerVideoKey by remember { mutableStateOf<String?>(null) }
     var trailerTitle by remember { mutableStateOf<String?>(null) }
     var detailsItem by remember { mutableStateOf<TrendingHomeItem?>(null) }
@@ -764,7 +767,8 @@ fun HomeScreen(
                     trailerVideoKey = trailerKey
                 })
             }
-            add(MenuAction("favourite", stringResource(if (isFavorite) R.string.content_remove_favourite else R.string.content_add_favourite), OwnTVIcon.FAVORITE, group = VodGroupLibrary) {
+            add(MenuAction(FAVOURITE_ACTION, stringResource(if (isFavorite) R.string.content_remove_favourite else R.string.content_add_favourite), OwnTVIcon.FAVORITE, group = VodGroupLibrary) {
+                sayFavourite(title, !isFavorite)
                 vm.toggleTrendingFavorite(ci)
                 contextTrendingItem = null
             })
@@ -797,7 +801,6 @@ fun HomeScreen(
             actions = actions,
             disabled = emptySet(),
             onDismiss = { contextTrendingItem = null },
-            firstFocusKey = if (trailerKey != null) "play_trailer" else "favourite",
         )
     }
     // "Download all episodes" from the trending menu asks first, as it does on the Series page.

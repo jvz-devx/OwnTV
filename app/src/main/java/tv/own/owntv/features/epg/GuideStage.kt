@@ -354,6 +354,7 @@ internal fun guideProgrammeActions(
     onEpgOffset: () -> Unit,
     /** Only where the review popup is on screen to show the result (the guide, not Live TV's list). */
     autoMatch: Boolean = true,
+    onFavorite: () -> Unit = { vm.toggleFavoriteChannel(ch) },
 ): GuideProgrammeActions {
     val recordingRows by vm.recordingRows.collectAsStateWithLifecycle()
     val reminderRows by vm.reminderRows.collectAsStateWithLifecycle()
@@ -390,7 +391,7 @@ internal fun guideProgrammeActions(
         onSeries = if (upcoming) ({ seriesRule?.let { vm.stopSeries(it) } ?: vm.recordSeries(ch, p) }) else null,
         onRecordFromCatchup = if (!upcoming && canCatchup && recording == null) ({ vm.record(ch, p) }) else null,
         isFavorite = ch.id in favoriteIds,
-        onFavorite = { vm.toggleFavoriteChannel(ch) },
+        onFavorite = onFavorite,
         onPickEpg = onPickEpg,
         onAutoMatch = if (autoMatch) ({ vm.autoMatchOne(ch) }) else null,
         epgOffsetValue = vm.currentEpgShift(ch)?.let { tv.own.owntv.features.live.liveEpgShiftLabel(it) }
@@ -399,11 +400,21 @@ internal fun guideProgrammeActions(
     )
 }
 
+/** Favourite the channel: the first item of both guide menus, and the one with the focus. */
+@Composable
+private fun GuideFavouriteItem(isFavorite: Boolean, focus: FocusRequester, onClick: () -> Unit) {
+    StageMenuItem(
+        text = stringResource(if (isFavorite) R.string.content_epg_remove_favourite else R.string.content_epg_add_favourite),
+        icon = OwnTVIcon.FAVORITE, iconFilled = isFavorite, onClick = onClick,
+        modifier = Modifier.focusRequester(focus),
+    )
+}
+
 /**
  * ☰ Programme options, 560 wide at the right: "Wish" + "20:05 – 21:40 · 259 Sky Cinema Family";
- * DETAILS Program details (focused first) · NEW Remind me (5 min before) · WATCH Watch channel, Watch from start ("after 20:05" until it starts),
+ * favourite the channel (focused first) · DETAILS Program details · NEW Remind me (5 min before) · WATCH Watch channel, Watch from start ("after 20:05" until it starts),
  * Play catch-up in… (Ask) · RECORD Record, Record every showing, Record from catch-up · CHANNEL
- * favourite, Pick EPG manually, EPG time offset (Global). Also Live TV's ▶ Schedule → OK menu.
+ * Pick EPG manually, EPG time offset (Global). Also Live TV's ▶ Schedule → OK menu.
  */
 @Composable
 internal fun GuideProgrammeMenu(title: String, subtitle: String, actions: GuideProgrammeActions, leadMinutes: Int, onDetails: () -> Unit, onDismiss: () -> Unit) {
@@ -421,11 +432,11 @@ internal fun GuideProgrammeMenu(title: String, subtitle: String, actions: GuideP
     )
     GuideMenuHost(x = 1150f, top = 64.mpx, width = 560.mpx, onDismiss = onDismiss) {
         StageMenuHeader(title = title, subtitle = subtitle)
+        GuideFavouriteItem(actions.isFavorite, focus) { actions.onFavorite(); onDismiss() }
         StageGroupLabel(stringResource(R.string.content_menu_group_details).uppercase(locale))
         StageMenuItem(
             text = stringResource(R.string.content_programme_details), icon = OwnTVIcon.INFO,
             onClick = { onDismiss(); onDetails() },
-            modifier = Modifier.focusRequester(focus),
         )
         StageGroupLabel(stringResource(R.string.content_menu_group_new).uppercase(locale))
         StageMenuItem(
@@ -475,12 +486,9 @@ internal fun GuideProgrammeMenu(title: String, subtitle: String, actions: GuideP
             enabled = actions.onRecordFromCatchup != null,
             onClick = { actions.onRecordFromCatchup?.invoke(); onDismiss() },
         )
-        StageGroupLabel(stringResource(R.string.content_menu_group_channel).uppercase(locale))
-        StageMenuItem(
-            text = stringResource(if (actions.isFavorite) R.string.content_epg_remove_favourite else R.string.content_epg_add_favourite),
-            icon = OwnTVIcon.FAVORITE,
-            onClick = { actions.onFavorite(); onDismiss() },
-        )
+        if (actions.onAutoMatch != null || actions.onPickEpg != null || actions.onEpgOffset != null) {
+            StageGroupLabel(stringResource(R.string.content_menu_group_channel).uppercase(locale))
+        }
         if (actions.onAutoMatch != null) {
             StageMenuItem(text = stringResource(R.string.content_epg_match_button), icon = OwnTVIcon.SPARKLE, onClick = { onDismiss(); actions.onAutoMatch.invoke() })
         }
@@ -580,13 +588,10 @@ internal fun GuideChannelMenu(
             title = listOfNotNull(channel.number?.takeIf { showNumber }?.toString(), tv.own.owntv.core.live.ProviderTags.parse(channel.name).name).joinToString(" · "),
             subtitle = stringResource(R.string.content_epg_no_programme),
         )
+        GuideFavouriteItem(isFavorite, focus) { onFavorite(); onDismiss() }
         StageGroupLabel(stringResource(R.string.content_menu_group_watch).uppercase(locale))
-        StageMenuItem(text = stringResource(R.string.content_epg_watch_channel), icon = OwnTVIcon.LIVE_TV, onClick = { onDismiss(); onWatch() }, modifier = Modifier.focusRequester(focus))
+        StageMenuItem(text = stringResource(R.string.content_epg_watch_channel), icon = OwnTVIcon.LIVE_TV, onClick = { onDismiss(); onWatch() })
         StageGroupLabel(stringResource(R.string.content_menu_group_channel).uppercase(locale))
-        StageMenuItem(
-            text = stringResource(if (isFavorite) R.string.content_epg_remove_favourite else R.string.content_epg_add_favourite),
-            icon = OwnTVIcon.FAVORITE, onClick = { onFavorite(); onDismiss() },
-        )
         StageMenuItem(text = stringResource(R.string.content_epg_match_button), icon = OwnTVIcon.SPARKLE, onClick = { onDismiss(); onAutoMatch() })
         StageMenuItem(text = stringResource(R.string.content_epg_pick_manually), icon = OwnTVIcon.EPG, onClick = { onDismiss(); onPickEpg() })
         StageMenuItem(text = stringResource(R.string.content_epg_time_offset), icon = OwnTVIcon.CLOCK, value = epgOffsetValue, onClick = { onDismiss(); onEpgOffset() })

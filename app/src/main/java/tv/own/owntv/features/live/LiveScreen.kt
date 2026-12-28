@@ -87,6 +87,9 @@ import tv.own.owntv.ui.components.jumpLazyListTo
 import tv.own.owntv.ui.components.longPressMenuGuard
 import tv.own.owntv.ui.components.trapAllFocusExit
 import tv.own.owntv.core.model.ContentMenu
+import tv.own.owntv.ui.components.FAVOURITE_ACTION
+import tv.own.owntv.ui.components.favouriteFirst
+import tv.own.owntv.ui.components.showFavourite
 import tv.own.owntv.ui.components.MenuAction
 import tv.own.owntv.ui.components.arranged
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -1040,7 +1043,11 @@ fun LiveScreen(
             epgShiftMinutes = vm.currentEpgShift(ch),
             canMove = selectedKey is LiveKey.Folder || selectedKey is LiveKey.Custom || selectedKey == LiveKey.Favorites,
             isHistory = selectedKey == LiveKey.History,
-            onToggleFavorite = { vm.toggleFavorite(ch); contextChannel = null },
+            onToggleFavorite = {
+                multiviewToast.showFavourite(multiviewRes, ch.name, added = ch.id !in favoriteIds)
+                vm.toggleFavorite(ch)
+                contextChannel = null
+            },
             onRename = { renaming = ch; contextChannel = null },
             onHide = { vm.hideChannel(ch); contextChannel = null },
             onMatchEpg = { matchingEpg = ch; contextChannel = null },
@@ -1251,7 +1258,7 @@ private fun ChannelContextMenu(
         // Always offered, regardless of the Live TV external-player default — this is the per-channel
         // escape hatch for a stream neither in-app engine can open (same as Movies/Series/Downloads).
         add(MenuAction("play_external", stringResource(R.string.content_play_external_short), OwnTVIcon.EXTERNAL, group = watch, onClick = onPlayExternal))
-        add(MenuAction("favourite", if (isFavorite) stringResource(R.string.content_remove_favourite) else stringResource(R.string.content_add_favourite), OwnTVIcon.FAVORITE, group = chan, onClick = onToggleFavorite))
+        add(MenuAction(FAVOURITE_ACTION, if (isFavorite) stringResource(R.string.content_remove_favourite) else stringResource(R.string.content_add_favourite), OwnTVIcon.FAVORITE, group = chan, onClick = onToggleFavorite))
         add(MenuAction("rename", stringResource(R.string.content_rename), OwnTVIcon.PENCIL, group = chan, onClick = onRename))
         add(MenuAction("hide", stringResource(R.string.content_hide_channel), OwnTVIcon.EYE_OFF, group = chan, onClick = onHide))
         if (isHistory) add(MenuAction("remove_history", stringResource(R.string.content_remove_history), OwnTVIcon.HISTORY, group = chan, onClick = onRemoveFromHistory))
@@ -1293,18 +1300,22 @@ private fun ChannelContextMenu(
                         LivePlate(channel.displayLogoUrl, 70.mpx, 50.mpx)
                     },
                 )
-                val menu = arranged(ContentMenu.LIVE, actions)
+                val menu = arranged(ContentMenu.LIVE, actions).favouriteFirst()
+                // The favourite has the focus wherever the user put it; hidden, the first item has.
+                val focused = menu.actions.indexOfFirst { it.key == FAVOURITE_ACTION }.coerceAtLeast(0)
                 var previousGroup: Int? = null
                 menu.actions.forEachIndexed { index, action ->
-                    if (menu.headings && action.group != previousGroup) tv.own.owntv.ui.stage.StageGroupLabel(groupLabels[action.group])
-                    previousGroup = action.group
+                    if (menu.headings && action.key != FAVOURITE_ACTION) {
+                        if (action.group != previousGroup) tv.own.owntv.ui.stage.StageGroupLabel(groupLabels[action.group])
+                        previousGroup = action.group
+                    }
                     tv.own.owntv.ui.stage.StageMenuItem(
                         text = action.label,
                         icon = action.icon,
-                        iconFilled = action.icon == OwnTVIcon.REC,
+                        iconFilled = action.icon == OwnTVIcon.REC || (action.key == FAVOURITE_ACTION && isFavorite),
                         value = values[action.key],
                         onClick = action.onClick,
-                        modifier = if (index == 0) Modifier.focusRequester(focus) else Modifier,
+                        modifier = if (index == focused) Modifier.focusRequester(focus) else Modifier,
                     )
                 }
             }

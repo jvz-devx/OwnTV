@@ -118,6 +118,8 @@ import tv.own.owntv.ui.components.MoveOrderOverlay
 import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.rememberInAppToast
 import tv.own.owntv.core.model.ContentMenu
+import tv.own.owntv.ui.components.FAVOURITE_ACTION
+import tv.own.owntv.ui.components.rememberFavouriteToast
 import tv.own.owntv.ui.components.MenuAction
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.ResumeDialog
@@ -198,6 +200,7 @@ fun MoviesScreen(
     var showDeleteSubs by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val toast = rememberInAppToast()
+    val sayFavourite = rememberFavouriteToast(toast)
     // Id + list position of the movie the context menu was opened on. The id re-focuses the same item
     // when it survives (Favourite/Download/Cancel); when the item is REMOVED (Remove from history, or
     // un-Favourite while on the Favorites category), it's gone from the paged list, so we re-focus the
@@ -908,8 +911,8 @@ fun MoviesScreen(
             if (!tv.own.owntv.core.jellyfin.isJellyfinCatalogItem(m.streamUrl)) add(MenuAction("play_external", stringResource(R.string.content_play_external_short), OwnTVIcon.EXTERNAL, group = VodGroupWatch) {
                 contextMovie = null; vm.playExternal(m)
             })
-            add(MenuAction("favourite", stringResource(if (favoriteIds.contains(m.id)) R.string.content_remove_favourite else R.string.content_add_favourite), OwnTVIcon.FAVORITE, group = VodGroupLibrary) {
-                vm.toggleFavorite(m); contextMovie = null
+            add(MenuAction(FAVOURITE_ACTION, stringResource(if (favoriteIds.contains(m.id)) R.string.content_remove_favourite else R.string.content_add_favourite), OwnTVIcon.FAVORITE, group = VodGroupLibrary) {
+                sayFavourite(m.name, m.id !in favoriteIds); vm.toggleFavorite(m); contextMovie = null
             })
             add(MenuAction("mark_watched", stringResource(if (watched) R.string.content_mark_unwatched else R.string.content_mark_watched), OwnTVIcon.CHECK, group = VodGroupLibrary) {
                 if (watched) vm.markMovieUnwatched(m) else vm.markMovieWatched(m)

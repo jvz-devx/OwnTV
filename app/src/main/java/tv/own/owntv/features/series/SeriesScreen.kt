@@ -146,6 +146,8 @@ import tv.own.owntv.ui.components.MoveOrderOverlay
 import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.rememberInAppToast
 import tv.own.owntv.core.model.ContentMenu
+import tv.own.owntv.ui.components.FAVOURITE_ACTION
+import tv.own.owntv.ui.components.rememberFavouriteToast
 import tv.own.owntv.ui.components.MenuAction
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
@@ -269,6 +271,7 @@ private fun SeriesGrid(
     val metadataMode by vm.metadataMode.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     val toast = rememberInAppToast()
+    val sayFavourite = rememberFavouriteToast(toast)
     val series = vm.series.collectAsLazyPagingItems()
     val moveState by vm.moveState.collectAsStateWithLifecycle()
     val categoryMoveState by vm.categoryMoveState.collectAsStateWithLifecycle()
@@ -953,8 +956,8 @@ private fun SeriesGrid(
             add(MenuAction("play_trailer", stringResource(R.string.content_play_trailer), OwnTVIcon.PLAY_CIRCLE, group = VodGroupWatch) {
                 trailerKey?.let { contextSeries = null; trailerTitle = s.name; trailerVideoKey = it }
             })
-            add(MenuAction("favourite", stringResource(if (favoriteIds.contains(s.id)) R.string.content_remove_favourite else R.string.content_add_favourite), OwnTVIcon.FAVORITE, group = VodGroupLibrary) {
-                vm.toggleFavorite(s); contextSeries = null
+            add(MenuAction(FAVOURITE_ACTION, stringResource(if (favoriteIds.contains(s.id)) R.string.content_remove_favourite else R.string.content_add_favourite), OwnTVIcon.FAVORITE, group = VodGroupLibrary) {
+                sayFavourite(s.name, s.id !in favoriteIds); vm.toggleFavorite(s); contextSeries = null
             })
             add(MenuAction("download", stringResource(R.string.content_download_all_episodes), OwnTVIcon.DOWNLOADS, group = VodGroupLibrary) {
                 vm.askBulkDownload(s, null); contextSeries = null
@@ -1312,6 +1315,7 @@ private fun EpisodeView(
     var contextEpisodeId by remember { mutableStateOf<Long?>(null) }
     val epContextFocus = remember { FocusRequester() }
     val toast = rememberInAppToast()
+    val sayFavourite = rememberFavouriteToast(toast)
 
     BackHandler { vm.closeSeries() }
     // The show's own details (backdrop, genres, synopsis) are resolved for the focused show; opening one
@@ -1833,8 +1837,8 @@ private fun EpisodeView(
             add(MenuAction("play_trailer", stringResource(R.string.content_play_trailer), OwnTVIcon.PLAY_CIRCLE, group = VodGroupWatch) {
                 trailerKey?.let { openWindow(); trailerVideoKey = it }
             })
-            add(MenuAction("favourite", stringResource(if (favoriteIds.contains(series.id)) R.string.content_remove_favourite else R.string.content_add_favourite), OwnTVIcon.FAVORITE, group = VodGroupLibrary) {
-                vm.toggleFavorite(series); close()
+            add(MenuAction(FAVOURITE_ACTION, stringResource(if (favoriteIds.contains(series.id)) R.string.content_remove_favourite else R.string.content_add_favourite), OwnTVIcon.FAVORITE, group = VodGroupLibrary) {
+                sayFavourite(series.name, series.id !in favoriteIds); vm.toggleFavorite(series); close()
             })
             add(MenuAction("download", stringResource(R.string.content_download_all_episodes), OwnTVIcon.DOWNLOADS, group = VodGroupLibrary) {
                 vm.askBulkDownload(series, null); close()

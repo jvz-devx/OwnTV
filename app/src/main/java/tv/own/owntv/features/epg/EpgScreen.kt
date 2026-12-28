@@ -78,8 +78,11 @@ import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.features.live.edgeScrollSpec
 import tv.own.owntv.features.live.liveCategoryEntries
 import tv.own.owntv.features.live.liveEpgShiftLabel
+import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
+import tv.own.owntv.ui.components.rememberFavouriteToast
+import tv.own.owntv.ui.components.rememberInAppToast
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.shownColor
 import tv.own.owntv.ui.stage.stageFocusLook
@@ -452,6 +455,14 @@ fun EpgScreen(
         if (p != null && p.stopMs <= now && vm.canCatchup(ch, p, now)) playFromStart(ch, p) else watch(ch)
     }
 
+    val favouriteToast = rememberInAppToast()
+    val sayFavourite = rememberFavouriteToast(favouriteToast)
+    val favoriteIds by vm.favoriteChannelIds.collectAsStateWithLifecycle()
+    val toggleFavourite: (ChannelEntity) -> Unit = { ch ->
+        sayFavourite(ch.name, ch.id !in favoriteIds)
+        vm.toggleFavoriteChannel(ch)
+    }
+
     /** What [p] on [ch] can do right now — the programme menu, Record ▾ and the buttons on top share it. */
     @Composable
     fun actionsFor(ch: ChannelEntity, p: EpgProgrammeEntity): GuideProgrammeActions = guideProgrammeActions(
@@ -460,6 +471,7 @@ fun EpgScreen(
         onPlayFromStart = { playFromStart(ch, p) },
         onPickEpg = { matchingChannel = ch },
         onEpgOffset = { offsetChannel = ch },
+        onFavorite = { toggleFavourite(ch) },
     )
 
     // Channel names as the rows show them: provider tags parsed off, and the category's own name left out
@@ -817,11 +829,11 @@ fun EpgScreen(
     channelMenuFor?.let { ch ->
         GuideChannelMenu(
             channel = ch,
-            isFavorite = ch.id in vm.favoriteChannelIds.collectAsStateWithLifecycle().value,
+            isFavorite = ch.id in favoriteIds,
             epgOffsetValue = vm.currentEpgShift(ch)?.let { liveEpgShiftLabel(it) } ?: stringResource(R.string.content_epg_offset_global_short),
             showNumber = showChannelNumbers,
             onWatch = { watch(ch) },
-            onFavorite = { vm.toggleFavoriteChannel(ch) },
+            onFavorite = { toggleFavourite(ch) },
             onAutoMatch = { vm.autoMatchOne(ch) },
             onPickEpg = { matchingChannel = ch },
             onEpgOffset = { offsetChannel = ch },
@@ -883,6 +895,7 @@ fun EpgScreen(
             chNavDownSkip = chNavDownSkip,
         )
     }
+    InAppToast(favouriteToast)
 }
 
 /**
