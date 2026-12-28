@@ -2,8 +2,10 @@
 
 package tv.own.owntv.features.epg
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -14,6 +16,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
 import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.customize.seals
 import tv.own.owntv.core.customize.sealsItemIn
@@ -52,6 +55,30 @@ internal fun guideDataChanges(
         // Before the pause and not after it: a change soon after the opening would be taken for the first count.
         .filter { (!first || wasReading).also { first = false } }
         .debounce(settleMs)
+}
+
+/**
+ * Has [letGo] called [afterMs] after the user left the guide, or after a list was read for a guide that then was not
+ * opened. In the guide it never is, also not when a list is still being read for it as it opens.
+ */
+internal class GuideListKeeper(private val scope: CoroutineScope, private val afterMs: Long, private val letGo: () -> Unit) {
+    private var inGuide = false
+    private var job: Job? = null
+
+    /** The user came to the guide or left it. The player over the guide is not leaving it. */
+    fun place(inGuide: Boolean) {
+        this.inGuide = inGuide
+        startOver()
+    }
+
+    /** A list was read just now: the time starts again. */
+    fun startOver() {
+        job?.cancel()
+        job = if (inGuide) null else scope.launch {
+            delay(afterMs)
+            letGo()
+        }
+    }
 }
 
 /** The list of [category] and [query], read before the guide opened on it. */

@@ -444,7 +444,7 @@ class EpgViewModel(
     private var readAhead: GuideReadAhead? = null
     private var aheadJob: kotlinx.coroutines.Job? = null
 
-    private var letGoJob: kotlinx.coroutines.Job? = null
+    private val listKeeper = GuideListKeeper(viewModelScope, KEEP_LIST_MS) { if (!onScreen.value) letGo() }
 
     /** Something changed off screen that the list does not show yet. */
     private var outdated = false
@@ -621,15 +621,10 @@ class EpgViewModel(
     /**
      * Up to 20,000 channels are too much to hold for a guide nobody goes back to: a while after the user went to
      * another part of the app they go. Not while the player covers the guide ([inGuide] stays true then): Back
-     * opens it at once, and the player zaps through the same list.
+     * opens it at once, and the player zaps through the same list. After a channel was watched from the guide the
+     * player goes on holding that list for CH+ and CH-, until it zaps through another one.
      */
-    fun keepList(inGuide: Boolean) {
-        letGoJob?.cancel()
-        letGoJob = if (inGuide) null else viewModelScope.launch {
-            kotlinx.coroutines.delay(KEEP_LIST_MS)
-            if (!onScreen.value) letGo()
-        }
-    }
+    fun keepList(inGuide: Boolean) = listKeeper.place(inGuide)
 
     private fun letGo() {
         cancelLoad()
@@ -1038,7 +1033,7 @@ class EpgViewModel(
             visit = null
             load(GuideReadAhead(_query.value, key))
         }
-        keepList(inGuide = false) // from now on
+        listKeeper.startOver()
     }
 
     private fun isReadAhead(category: tv.own.owntv.core.live.LiveKey?): Boolean =
