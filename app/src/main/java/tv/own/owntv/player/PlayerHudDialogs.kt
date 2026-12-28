@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -29,6 +30,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
@@ -37,15 +39,14 @@ import tv.own.owntv.ui.components.longPressMenuGuard
 import tv.own.owntv.R
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
-import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.displayLabel
 import tv.own.owntv.ui.format.localizedDecimal
 
 /**
- * Every dialog the HUD opens — tracks, speed, zoom, volume and subtitle timing — plus the scaffold and
- * row they share. Split out of [PlayerHud]; behaviour unchanged.
+ * Every panel the player opens: the rest of the controls, tracks, speed, picture size, quality, volume, the
+ * sleep timer and the other versions of a channel, with the panel and the rows they share.
  */
 
 private val SPEEDS = listOf(0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
@@ -54,9 +55,56 @@ private val SPEEDS = listOf(0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
  *  reproduced there exactly. */
 private const val AV_SYNC_STEP_MS = 25
 
-/** Subtitle timing: 0.1 s per ◀ ▶, up to a minute either way. */
+/** Subtitle timing: 0.1 s for each press of Left or Right, up to a minute either way. */
 private const val SUB_DELAY_STEP_MS = 100
 private const val SUB_DELAY_MAX_MS = 60_000
+
+/**
+ * Everything that has no button in the sheet's row, one under the other with what it is set to now. It opens on
+ * [first], the row a panel was opened from, or on the top one. [programme] stands above the rows with its
+ * description, for reading only.
+ */
+@Composable
+internal fun HudMoreDialog(
+    programme: HudProgramme?,
+    items: List<HudButton>,
+    first: HudAction?,
+    onPick: (HudButton) -> Unit,
+    onHold: (HudButton) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    val header = programme?.description != null
+    val target = remember { items.indexOfFirst { it.action == first }.coerceAtLeast(0) }
+    val state = androidx.compose.foundation.lazy.rememberLazyListState(if (target == 0) 0 else target + if (header) 1 else 0)
+    val focusAction = remember { items.getOrNull(target)?.action }
+    LaunchedEffect(Unit) { requestFocusRetrying(focus) }
+    // A held OK can open it: that press must not pick the row it lands on.
+    DialogScaffold(stringResource(R.string.player_bar_more_options), onDismiss, Modifier.longPressMenuGuard(), state) {
+        if (header) item(key = "programme") {
+            Column(Modifier.padding(start = 22.mpx, end = 22.mpx, bottom = 14.mpx)) {
+                Text(programme.title, style = stageText(26, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(programme.description, style = stageText(22, 500), color = StageColors.Muted, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        items(items.size, key = { items[it].action.name }) { index ->
+            val item = items[index]
+            tv.own.owntv.ui.stage.StagePopupOption(
+                title = item.label,
+                onClick = { onPick(item) },
+                onLongClick = if (item.onHold != null) ({ onHold(item) }) else null,
+                modifier = if (item.action == focusAction) Modifier.focusRequester(focus) else Modifier,
+                chosen = item.active,
+                leading = { focused ->
+                    tv.own.owntv.ui.stage.StagePopupIcon(item.icon, if (item.active && !focused) tv.own.owntv.ui.theme.stageAccent.accent else StageColors.Text)
+                },
+                trailing = {
+                    item.value?.let { Text(it, style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                },
+            )
+        }
+    }
+}
 
 @Composable
 internal fun TrackDialog(
@@ -112,7 +160,7 @@ internal fun TrackDialog(
     }
     DialogScaffold(title = title, onDismiss = onDismiss, state = listState) {
         if (tracks.isEmpty() && onOff == null) {
-            item { Text(stringResource(R.string.player_no_tracks), style = stageText(18, 400), color = StageColors.Muted, modifier = Modifier.padding(vertical = 10.mpx)) }
+            item { Text(stringResource(R.string.player_no_tracks), style = stageText(24, 500), color = StageColors.Muted, modifier = Modifier.padding(vertical = 10.mpx)) }
         }
         if (onOff != null) {
             item {
@@ -165,7 +213,7 @@ internal fun TrackDialog(
             item {
                 Text(
                     stringResource(R.string.player_av_sync_tunneled, formatDelay(audioDelayMs)),
-                    style = stageText(16, 500), color = StageColors.Muted,
+                    style = stageText(22, 500), color = StageColors.Muted,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 12.mpx),
                 )
             }
@@ -247,6 +295,8 @@ internal fun SleepTimerDialog(
     /** When the programme on air ends; null offers no such row. */
     programmeEndMs: Long?,
     onDismiss: () -> Unit,
+    /** A choice was made; Back is [onDismiss], which can lead to the panel this one came from. */
+    onDone: () -> Unit = onDismiss,
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { requestFocusRetrying(focus) }
@@ -265,7 +315,7 @@ internal fun SleepTimerDialog(
                     label = stringResource(R.string.common_off),
                     selected = false,
                     modifier = Modifier.focusRequester(focus),
-                    onClick = { timer.cancel(); onDismiss() },
+                    onClick = { timer.cancel(); onDone() },
                 )
             }
         }
@@ -275,7 +325,7 @@ internal fun SleepTimerDialog(
                 label = stringResource(R.string.player_duration_minutes, minutes),
                 selected = false,
                 modifier = if (!running && index == 0) Modifier.focusRequester(focus) else Modifier,
-                onClick = { timer.start(minutes * 60_000L); onDismiss() },
+                onClick = { timer.start(minutes * 60_000L); onDone() },
             )
         }
         programmeEndMs?.takeIf { it > System.currentTimeMillis() }?.let { endMs ->
@@ -283,7 +333,7 @@ internal fun SleepTimerDialog(
                 OptionRow(
                     label = stringResource(R.string.player_sleep_timer_end_of_programme),
                     selected = false,
-                    onClick = { timer.start(endMs - System.currentTimeMillis()); onDismiss() },
+                    onClick = { timer.start(endMs - System.currentTimeMillis()); onDone() },
                 )
             }
         }
@@ -292,7 +342,7 @@ internal fun SleepTimerDialog(
                 OptionRow(
                     label = stringResource(if (kind == SleepTimer.EndKind.EPISODE) R.string.player_sleep_timer_end_of_episode else R.string.player_sleep_timer_end_of_movie),
                     selected = false,
-                    onClick = { timer.startUntilItemEnd(); onDismiss() },
+                    onClick = { timer.startUntilItemEnd(); onDone() },
                 )
             }
         }
@@ -345,14 +395,13 @@ internal fun ZoomDialog(current: ZoomMode, onSelect: (ZoomMode) -> Unit, onDismi
     }
 }
 
-/** Auto (Settings → Maximum video quality), then every height this stream offers, highest first. */
 /**
- * "Sources": the playing channel and its other versions, best picture first, the one on screen ringed.
+ * "Sources": the playing channel and its other versions, best picture first, the one on screen marked.
  * Each row names the version, then its category and playlist, with the provider's quality marks at the
  * end. Opens once the list is read (a quick indexed lookup, then cached for the channel).
  */
 @Composable
-internal fun SourcesDialog(sources: HudSources, onDismiss: () -> Unit) {
+internal fun SourcesDialog(sources: HudSources, onDismiss: () -> Unit, onDone: () -> Unit = onDismiss) {
     val versions by produceState<List<tv.own.owntv.core.live.ChannelVersion>?>(null) { value = sources.load() }
     val list = versions ?: return
     val focus = remember { FocusRequester() }
@@ -371,7 +420,7 @@ internal fun SourcesDialog(sources: HudSources, onDismiss: () -> Unit) {
                 chosen = playing,
                 modifier = if (index == focusIndex) Modifier.focusRequester(focus) else Modifier,
                 leading = { f -> tv.own.owntv.ui.stage.StagePopupRadio(playing, f) },
-                onClick = { onDismiss(); if (!playing) sources.onPick(v.channel) },
+                onClick = { onDone(); if (!playing) sources.onPick(v.channel) },
             )
         }
         // Only the channel itself: say so, rather than leave a list of one that looks like a fault.
@@ -381,6 +430,7 @@ internal fun SourcesDialog(sources: HudSources, onDismiss: () -> Unit) {
     }
 }
 
+/** Auto (Settings, Maximum video quality), then every height this stream offers, highest first. */
 @Composable
 internal fun QualityDialog(heights: List<Int>, current: Int?, onSelect: (Int?) -> Unit, onDismiss: () -> Unit) {
     val focus = remember { FocusRequester() }
@@ -402,7 +452,7 @@ internal fun QualityDialog(heights: List<Int>, current: Int?, onSelect: (Int?) -
 }
 
 @Composable
-internal fun VolumeDialog(player: PlaybackEngine, onDismiss: () -> Unit) {
+internal fun VolumeDialog(player: PlaybackEngine, onDismiss: () -> Unit, onDone: () -> Unit = onDismiss) {
     val volume by player.volume.collectAsStateWithLifecycle()
     // Mute the channel and "–" disables; without the shared guard focus died there (see
     // [tv.own.owntv.ui.components.rememberStepperFocus]).
@@ -414,13 +464,13 @@ internal fun VolumeDialog(player: PlaybackEngine, onDismiss: () -> Unit) {
     tv.own.owntv.ui.stage.StagePopup(
         onDismiss = onDismiss, title = stringResource(R.string.player_volume), eyebrow = null, width = 640.mpx,
         buttons = {
-            tv.own.owntv.ui.stage.StageButton(stringResource(if (volume == 0) R.string.player_unmute else R.string.player_mute), onClick = { player.toggleMute() }, height = 56.mpx, textSize = 19)
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_done), onClick = onDismiss, height = 56.mpx, textSize = 19, tinted = true)
+            tv.own.owntv.ui.stage.StageButton(stringResource(if (volume == 0) R.string.player_unmute else R.string.player_mute), onClick = { player.toggleMute() })
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_done), onClick = onDone, tinted = true)
         },
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.mpx, Alignment.CenterHorizontally)) {
             StepButton(stringResource(R.string.common_minus), enabled = volume > 0, modifier = Modifier.focusRequester(steppers.minus)) { player.adjustVolumeByUser(-5) }
-            Text(stringResource(R.string.player_percent, volume), style = stageText(44, 800), color = stageAccent.accent, modifier = Modifier.width(160.mpx), textAlign = TextAlign.Center)
+            Text(stringResource(R.string.player_percent, volume), style = stageText(44, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(180.mpx), textAlign = TextAlign.Center)
             StepButton(stringResource(R.string.common_plus), enabled = volume < 150, modifier = Modifier.focusRequester(steppers.plus)) { player.adjustVolumeByUser(5) }
         }
     }
@@ -462,8 +512,7 @@ private fun StepButton(label: String, enabled: Boolean, modifier: Modifier = Mod
 }
 
 /**
- * The player's pick-one popups (tracks, speed, zoom, quality, sleep timer) as Stage popups: the title,
- * then `.opt` rows. A REAL dialog window, not an in-place overlay: it owns the D-pad focus scope, so
+ * The player's panels: the title, then rows. A REAL dialog window, not an in-place overlay: it owns the D-pad focus scope, so
  * nothing in the HUD behind it (play button, catch-all focusable, stream-info chips) can compete for or
  * steal focus — which is what intermittently locked the subtitle/audio pickers out of focus on
  * codec-heavy (HDR/DTS) streams. Back is handled by the window itself via onDismissRequest.
@@ -482,7 +531,7 @@ private fun DialogScaffold(
     }
 }
 
-/** `.opt` with a radio: one of a list, the current one ringed. */
+/** One of a list, with a radio: the current one is marked. */
 @Composable
 private fun OptionRow(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     tv.own.owntv.ui.stage.StagePopupOption(
@@ -491,7 +540,7 @@ private fun OptionRow(label: String, selected: Boolean, modifier: Modifier = Mod
     )
 }
 
-/** `.opt` that opens something (search, a file, the timing panel): its icon instead of a radio. */
+/** A row that opens something (search, a file, a folder): its icon instead of a radio. */
 @Composable
 private fun ActionRow(label: String, icon: OwnTVIcon, onClick: () -> Unit) {
     tv.own.owntv.ui.stage.StagePopupOption(title = label, onClick = onClick, leading = { tv.own.owntv.ui.stage.StagePopupIcon(icon) })

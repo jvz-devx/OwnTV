@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="player_bar_from_start">Vanaf het begin</string>
+    <string name="player_bar_mini">Minispeler</string>
+    <string name="player_bar_stream_info">Streaminfo</string>
+    <string name="player_bar_report">Deze stream melden</string>
+    <string name="player_bar_more_options">Meer opties</string>
+    <string name="player_hint_arrows">◀ ▶</string>
+    <string name="player_hint_seek">Terug of vooruit in de tijd</string>
+    <string name="player_hint_subtitles">Ondertitels kiezen</string>
+    <string name="player_hint_audio">Audiospoor kiezen</string>
+    <string name="player_hint_channels">Zenderlijst openen</string>
+    <string name="player_next_programme">Straks, <xliff:g id="time" example="20:30">%1$s</xliff:g>: <xliff:g id="programme" example="Evening News">%2$s</xliff:g></string>
+    <string name="player_mini_size">Grootte</string>
+</resources>

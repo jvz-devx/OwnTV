@@ -1,0 +1,66 @@
+package tv.own.owntv.features.multiview
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import tv.own.owntv.core.database.entity.ChannelEntity
+import tv.own.owntv.core.live.LiveKey
+import tv.own.owntv.features.live.LiveRailItem
+
+class MultiviewPickerTest {
+    private val news = LiveRailItem(LiveKey.Folder(1), title = "News")
+    private val sport = LiveRailItem(LiveKey.Folder(2), title = "Sport")
+    private val locked = LiveRailItem(LiveKey.Folder(3), title = "Locked", locked = true, sealed = true)
+    private val favorites = LiveRailItem(LiveKey.Favorites)
+    private val history = LiveRailItem(LiveKey.History)
+    private val labels = mapOf(LiveKey.Favorites to "Favorites", LiveKey.History to "Recently watched", news.key to "News", sport.key to "Sport")
+
+    private fun channel(id: Long) = ChannelEntity(id = id, sourceId = 1, name = "Channel $id", streamUrl = "")
+
+    private fun ids(channels: List<ChannelEntity>) = channels.map { it.id }
+
+    @Test
+    fun favoritesStandOnTopAndALockedGroupIsLeftOut() {
+        val shown = pickerGroups(listOf(history, favorites, news, locked, sport), labels, "")
+        assertEquals(listOf(favorites, history, news, sport), shown)
+    }
+
+    @Test
+    fun searchingLooksAtTheNamesOnScreen() {
+        assertEquals(listOf(sport), pickerGroups(listOf(favorites, news, sport), labels, " spo "))
+        assertEquals(listOf(history), pickerGroups(listOf(favorites, history, news), labels, "recent"))
+    }
+
+    @Test
+    fun itOpensOnTheFavoritesWhenThereAreAny() {
+        assertEquals(LiveKey.Favorites, openingGroup(listOf(favorites, history, news, sport), hasFavorites = true, channelGroup = 2))
+    }
+
+    @Test
+    fun withoutFavoritesItOpensOnTheGroupOfTheTile() {
+        assertEquals(sport.key, openingGroup(listOf(favorites, history, news, sport), hasFavorites = false, channelGroup = 2))
+    }
+
+    @Test
+    fun anUnknownGroupFallsBackToTheFirstThatHasChannels() {
+        val groups = listOf(favorites, history, news, sport)
+        assertEquals(news.key, openingGroup(groups, hasFavorites = false, channelGroup = 99))
+        assertEquals(news.key, openingGroup(groups, hasFavorites = false, channelGroup = null))
+        assertEquals(LiveKey.Favorites, openingGroup(listOf(favorites, history), hasFavorites = false, channelGroup = null))
+        assertNull(openingGroup(emptyList(), hasFavorites = true, channelGroup = null))
+    }
+
+    @Test
+    fun aGroupShowsItsFavoritesFirstAndKeepsBothOrders() {
+        val list = (1L..5L).map(::channel)
+        assertEquals(listOf(2L, 4L, 1L, 3L, 5L), ids(favoritesFirst(list, setOf(4, 2), news.key)))
+        assertEquals(ids(list), ids(favoritesFirst(list, setOf(99), news.key)))
+    }
+
+    @Test
+    fun favoritesAndHistoryKeepTheirOwnOrder() {
+        val list = listOf(channel(3), channel(1), channel(2))
+        assertEquals(listOf(3L, 1L, 2L), ids(favoritesFirst(list, setOf(1, 2), LiveKey.Favorites)))
+        assertEquals(listOf(3L, 1L, 2L), ids(favoritesFirst(list, setOf(2), LiveKey.History)))
+    }
+}

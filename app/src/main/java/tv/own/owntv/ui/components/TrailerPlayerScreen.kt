@@ -8,7 +8,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -43,7 +41,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.Text
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
@@ -55,15 +52,13 @@ import kotlinx.coroutines.delay
 import tv.own.owntv.BuildConfig
 import tv.own.owntv.R
 import tv.own.owntv.ui.stage.StageButton
+import tv.own.owntv.ui.stage.StageConfirm
 import tv.own.owntv.ui.stage.StageKeyHints
 import tv.own.owntv.ui.stage.StageProgress
-import tv.own.owntv.ui.stage.stageGlass
 import tv.own.owntv.ui.theme.StageColors
-import tv.own.owntv.ui.theme.gradientWash
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.ownTvTween
-import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -71,9 +66,9 @@ import androidx.compose.runtime.setValue
 /**
  * In-app YouTube trailer player in the Stage design: a fullscreen WebView-backed IFrame
  * player (`android-youtube-player`) in its own window over everything (rail and clock included), with a
- * HUD in the Stage look — the eyebrow "TRAILER" and the [title] at the top, a play / pause button, the
- * progress track, the time and the key hints at the bottom, each over a dark wash. The HUD fades after
- * a few seconds without a key, so YouTube's own subtitles are not covered; any key brings it back.
+ * solid sheet over the bottom, like the player's: the [title] and the time, the progress bar, one button and
+ * the keys. The sheet goes away after a few seconds without a key, so YouTube's own subtitles are not
+ * covered; any key brings it back.
  * OK = pause / play, ◀ ▶ = 10 s, Back = exit. Focus stays in Compose; the WebView is a pure video
  * surface, which sidesteps the classic "iframe steals D-pad focus" problem.
  *
@@ -244,62 +239,50 @@ private fun TrailerPlayerContent(videoKey: String, title: String?, onExit: () ->
             AndroidView(factory = { playerView }, modifier = Modifier.fillMaxSize())
 
             val hudAlpha by animateFloatAsState(if (hudVisible) 1f else 0f, ownTvTween(320), label = "trailerHud")
-            val wash = Color(5, 8, 10)
-            // Top: the eyebrow and the title over a 300 high wash.
-            Box(
-                Modifier.align(Alignment.TopStart).fillMaxWidth().height(300.mpx).graphicsLayer { alpha = hudAlpha }
-                    .gradientWash(true, 0f to wash.copy(alpha = 0.85f), 1f to wash.copy(alpha = 0f)),
+            // The player's own sheet, lower: the title and the time, the bar, then the one button and the keys.
+            Column(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().graphicsLayer { alpha = hudAlpha }
+                    .background(StageColors.Page)
+                    .padding(start = fx(176), end = fx(64), top = 26.mpx, bottom = 34.mpx),
             ) {
-                Column(Modifier.padding(start = fx(84), top = 56.mpx, end = fx(84))) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.mpx)) {
                     Text(
-                        stringResource(R.string.home_trending_trailer).uppercase(androidx.compose.ui.text.intl.Locale.current.platformLocale),
-                        style = stageText(15, 800, 0.12.em), color = stageAccent.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.home_trending_trailer),
+                        style = stageText(44, 700, (-0.9).mpxSp), color = StageColors.Text,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                     )
-                    if (!title.isNullOrBlank()) {
-                        Text(
-                            title, style = stageText(46, 800, (-1).mpxSp), color = StageColors.Text,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.mpx),
-                        )
+                    if (BuildConfig.DEV_TOOLS) {
+                        reportedPlaybackQuality?.let { quality ->
+                            Text(quality.name, style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
+                    Text(
+                        stringResource(R.string.player_trailer_progress, formatSec(currentSec), formatSec(durationSec)),
+                        style = stageText(26, 500).copy(fontFeatureSettings = "tnum"), color = StageColors.Muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
-            }
-            // Bottom: play / pause, the progress track and the time, then the key hints.
-            Box(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth().height(260.mpx).graphicsLayer { alpha = hudAlpha }
-                    .gradientWash(true, 0f to wash.copy(alpha = 0f), 1f to wash.copy(alpha = 0.9f)),
-            ) {
-                Column(Modifier.align(Alignment.BottomStart).padding(start = fx(84), end = fx(84), bottom = 44.mpx)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.mpx)) {
-                        StageButton(
-                            text = null, round = true, iconFilled = true,
-                            icon = if (playing) OwnTVIcon.PAUSE else OwnTVIcon.PLAY,
-                            onClick = { keyStamp++; player?.let { if (playing) it.pause() else it.play() } },
-                            modifier = Modifier.focusRequester(playFocus),
-                        )
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            StageProgress(
-                                if (durationSec > 0f) (currentSec / durationSec).coerceIn(0f, 1f) else 0f,
-                                Modifier.weight(1f),
-                            )
-                        }
-                        Text(
-                            stringResource(R.string.player_trailer_progress, formatSec(currentSec), formatSec(durationSec)),
-                            style = stageText(20, 700).copy(fontFeatureSettings = "tnum"), color = StageColors.Text,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        if (BuildConfig.DEV_TOOLS) {
-                            reportedPlaybackQuality?.let { quality ->
-                                Text(quality.name, style = stageText(15, 700), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    StageProgress(
+                        if (durationSec > 0f) (currentSec / durationSec).coerceIn(0f, 1f) else 0f,
+                        Modifier.fillMaxWidth().padding(top = 18.mpx),
+                    )
+                }
+                Row(
+                    Modifier.padding(top = 24.mpx),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(34.mpx),
+                ) {
+                    StageButton(
+                        text = stringResource(if (playing) R.string.home_trending_pause else R.string.home_trending_play),
+                        icon = if (playing) OwnTVIcon.PAUSE else OwnTVIcon.PLAY, iconFilled = true,
+                        onClick = { keyStamp++; player?.let { if (playing) it.pause() else it.play() } },
+                        height = 72.mpx, modifier = Modifier.focusRequester(playFocus),
+                    )
                     StageKeyHints(
                         listOf(
-                            stringResource(R.string.common_ok) to stringResource(if (playing) R.string.home_trending_pause else R.string.home_trending_play),
                             "◀ ▶" to stringResource(R.string.player_trailer_skip),
                             stringResource(R.string.common_back) to stringResource(R.string.player_trailer_exit),
                         ),
-                        Modifier.padding(top = 22.mpx, start = 4.mpx),
                     )
                 }
             }
@@ -315,42 +298,17 @@ private const val HUD_FIRST_HIDE_MS = 8_000L
 
 /**
  * When no trailer video can play in the app (owners can block embedded players, and some boxes have no
- * usable WebView): a Stage panel saying so, with Open in YouTube (tinted, focused) and Cancel. Back cancels.
+ * usable WebView): a question with Open in YouTube, which has the focus, and Cancel. Back cancels.
  */
 @Composable
-private fun TrailerBlockedDialog(onOpen: () -> Unit, onCancel: () -> Unit) {
-    val openFocus = remember { FocusRequester() }
-    OwnTVPopup(onDismissRequest = onCancel, stageLayout = true) {
-        LaunchedEffect(Unit) { runCatching { openFocus.requestFocus() } }
-        BackHandler { onCancel() }
-        Box(
-            Modifier.fillMaxSize().background(Color(2, 5, 6).copy(alpha = 0.55f)).trapAllFocusExit().focusGroup(),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(Modifier.width(720.mpx).stageGlass(30.mpx, overContent = true).padding(horizontal = 36.mpx, vertical = 32.mpx)) {
-                Text(
-                    stringResource(R.string.home_trending_trailer).uppercase(androidx.compose.ui.text.intl.Locale.current.platformLocale),
-                    style = stageText(14, 800, 0.12.em), color = stageAccent.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    stringResource(R.string.player_trailer_blocked_title), style = stageText(30, 800, (-0.5).mpxSp), color = StageColors.Text,
-                    modifier = Modifier.padding(top = 6.mpx),
-                )
-                Text(
-                    stringResource(R.string.player_trailer_blocked_body), style = stageText(18, 400).copy(lineHeight = (18 * 1.45f).mpxSp),
-                    color = StageColors.Muted, modifier = Modifier.padding(top = 10.mpx, bottom = 28.mpx),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
-                    StageButton(
-                        stringResource(R.string.player_trailer_open_youtube), onClick = onOpen, icon = OwnTVIcon.EXTERNAL,
-                        height = 56.mpx, textSize = 19, tinted = true, modifier = Modifier.focusRequester(openFocus),
-                    )
-                    StageButton(stringResource(R.string.common_cancel), onClick = onCancel, height = 56.mpx, textSize = 19)
-                }
-            }
-        }
-    }
-}
+private fun TrailerBlockedDialog(onOpen: () -> Unit, onCancel: () -> Unit) = StageConfirm(
+    title = stringResource(R.string.player_trailer_blocked_title),
+    body = stringResource(R.string.player_trailer_blocked_body),
+    confirm = stringResource(R.string.player_trailer_open_youtube),
+    onConfirm = onOpen,
+    onCancel = onCancel,
+    eyebrow = stringResource(R.string.home_trending_trailer),
+)
 
 /** External fallback: YouTube app if installed, else any browser. Never throws. */
 private fun openInYouTube(context: Context, videoKey: String) {

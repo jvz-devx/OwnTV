@@ -1,28 +1,25 @@
 package tv.own.owntv.player
 
-import tv.own.owntv.ui.theme.hudOnAccent
-import tv.own.owntv.ui.theme.hudAccent
-import tv.own.owntv.ui.theme.hudShade
-import tv.own.owntv.ui.theme.hudInk
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,29 +27,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.activity.compose.BackHandler
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
-import tv.own.owntv.ui.stage.StageFocus
-import tv.own.owntv.ui.stage.StageSurface
+import tv.own.owntv.R
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.stage.StageSurface
+import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
+import tv.own.owntv.ui.theme.mpx
+import tv.own.owntv.ui.theme.stageAccent
+import tv.own.owntv.ui.theme.stageText
 
 /**
  * The docked mini-player (dock-to-corner model). The mpv surface is rendered behind this by the shell;
- * this overlays the title, the window's own progress hairline and one floating control pill. Navigate
- * to it with the D-pad to use it; expand returns to fullscreen.
+ * this adds the title, a progress line and one solid panel with the buttons and the name of the focused one.
+ * Go to it with the D-pad to use it; expand returns to fullscreen.
  */
 @Composable
 fun MiniPlayer(
@@ -85,24 +86,31 @@ fun MiniPlayer(
     if (focused && onBack != null) BackHandler { onBack() }
     // Small windows show the four verbs that matter and park the window ones behind the "more" tile.
     var windowCluster by remember { mutableStateOf(false) }
-    val accent = hudAccent
+    var named by remember { mutableStateOf("") }
+    val accent = stageAccent.accent
+    val track = StageColors.Line
 
     BoxWithConstraints(modifier = modifier.onFocusChanged { focused = it.hasFocus }.focusGroup()) {
-        // The pill carries eight tiles at full width. Below this the window cannot hold them without
+        // The panel carries eight buttons at full width. Below this the window cannot hold them without
         // scrolling, so collapse first and let the scroll stay as the backstop it always was.
         val compact = maxWidth < 300.dp
+        // The smallest windows keep the picture instead of naming the button.
+        val roomForName = maxWidth >= 200.dp
 
-        // The window itself is the focus indicator: an accent rim the moment it holds focus.
-        if (focused) {
-            Box(Modifier.matchParentSize().border(2.dp, accent, RoundedCornerShape(14.dp)))
-        }
+        Text(
+            meta.title.orEmpty(),
+            style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().alpha(controlsAlpha)
+                .background(StageColors.Panel).padding(horizontal = 18.mpx, vertical = 10.mpx)
+                .then(if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
+        )
 
-        // Progress along the TOP edge — the bottom belongs to the pill and its shadow. Live streams
-        // have no duration, so the hairline simply isn't there.
+        // Progress along the top edge: the bottom belongs to the buttons. A live stream has no duration,
+        // so the line simply isn't there.
         if (duration > 0L) {
             Box(
-                Modifier.align(Alignment.TopStart).fillMaxWidth().height(2.dp)
-                    .background(hudInk.copy(alpha = 0.18f))
+                Modifier.align(Alignment.TopStart).fillMaxWidth().height(5.mpx)
+                    .background(track)
                     .drawBehind {
                         val frac = (positionState.value.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
                         val w = size.width * frac
@@ -112,115 +120,83 @@ fun MiniPlayer(
             )
         }
 
-        Row(
-            modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().alpha(controlsAlpha)
-                .background(Brush.verticalGradient(listOf(hudShade(0.6f), Color.Transparent)))
-                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        Column(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().alpha(controlsAlpha)
+                .background(StageColors.Panel).padding(horizontal = 8.mpx, vertical = 8.mpx),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.mpx),
         ) {
-            Text(
-                meta.title ?: "",
-                style = tv.own.owntv.ui.theme.stageText(22, 700),
-                color = hudInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().then(
-                    if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
-                ),
-            )
-        }
-
-        // One floating pill inset from the bottom, not a bar welded to the edge. Play leads it as an
-        // accent circle; the rest are dark tiles grouped by what they do, hairlines between groups.
-        Row(
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).alpha(controlsAlpha)
-                .clip(CircleShape)
-                .background(hudShade(0.62f))
-                .border(1.dp, hudInk.copy(alpha = 0.12f), CircleShape)
-                .padding(horizontal = 6.dp, vertical = 5.dp)
-                .horizontalScroll(rememberScrollState())
-                .focusGroup(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            MiniBtn(
-                if (rememberPlayRequested(player)) OwnTVIcon.PAUSE else OwnTVIcon.PLAY,
-                lead = true,
-                modifier = entryFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
-            ) { player.togglePlayPause() }
-
-            // Volume is a plain mute toggle here on purpose — the three-step ladder belongs to the
-            // full player, where there is room to show what step you are on.
-            val volumeTile = @Composable {
-                MiniBtn(if (volume <= 0) OwnTVIcon.VOLUME_MUTE else OwnTVIcon.VOLUME_HIGH) { player.toggleMute() }
+            if (roomForName) {
+                Text(named, style = stageText(22, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            when {
-                !compact -> {
-                    PillSeparator()
-                    volumeTile()
-                    MiniBtn(OwnTVIcon.HEADPHONES, onClick = onAudioMode)
-                    PillSeparator()
-                    MiniBtn(OwnTVIcon.ZOOM, onClick = onCycleSize)
-                    MiniBtn(OwnTVIcon.PIP, onClick = onCyclePosition)
-                    PillSeparator()
-                    MiniBtn(OwnTVIcon.EXPAND, onClick = onExpand)
-                    MiniBtn(OwnTVIcon.CLOSE, onClick = onClose)
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).focusGroup(),
+                horizontalArrangement = Arrangement.spacedBy(6.mpx),
+            ) {
+                val playing = rememberPlayRequested(player)
+                MiniButton(
+                    if (playing) OwnTVIcon.PAUSE else OwnTVIcon.PLAY,
+                    stringResource(if (playing) R.string.content_downloads_pause else R.string.content_play),
+                    { named = it },
+                    entryFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
+                    onClick = player::togglePlayPause,
+                )
+                // Volume is a plain mute here on purpose: the steps belong to the full player, where there
+                // is room to show which one you are on.
+                if (!compact || !windowCluster) {
+                    MiniButton(
+                        if (volume <= 0) OwnTVIcon.VOLUME_MUTE else OwnTVIcon.VOLUME_HIGH,
+                        stringResource(if (volume <= 0) R.string.player_unmute else R.string.player_mute),
+                        { named = it }, onClick = player::toggleMute,
+                    )
                 }
-                windowCluster -> {
-                    PillSeparator()
-                    MiniBtn(OwnTVIcon.HEADPHONES, onClick = onAudioMode)
-                    MiniBtn(OwnTVIcon.ZOOM, onClick = onCycleSize)
-                    MiniBtn(OwnTVIcon.PIP, onClick = onCyclePosition)
-                    MiniBtn(OwnTVIcon.MORE, active = true) { windowCluster = false }
+                if (!compact || windowCluster) {
+                    MiniButton(OwnTVIcon.HEADPHONES, stringResource(R.string.player_tool_audio_only), { named = it }, onClick = onAudioMode)
+                    MiniButton(OwnTVIcon.ZOOM, stringResource(R.string.player_mini_size), { named = it }, onClick = onCycleSize)
+                    MiniButton(OwnTVIcon.PIP, stringResource(R.string.settings_position), { named = it }, onClick = onCyclePosition)
                 }
-                else -> {
-                    PillSeparator()
-                    volumeTile()
-                    PillSeparator()
-                    MiniBtn(OwnTVIcon.EXPAND, onClick = onExpand)
-                    MiniBtn(OwnTVIcon.CLOSE, onClick = onClose)
-                    MiniBtn(OwnTVIcon.MORE) { windowCluster = true }
+                if (!compact || !windowCluster) {
+                    MiniButton(OwnTVIcon.EXPAND, stringResource(R.string.player_pip_expand), { named = it }, onClick = onExpand)
+                    MiniButton(OwnTVIcon.CLOSE, stringResource(R.string.content_close), { named = it }, onClick = onClose)
+                }
+                if (compact) {
+                    MiniButton(OwnTVIcon.MORE, stringResource(R.string.common_nav_more), { named = it }, on = windowCluster) { windowCluster = !windowCluster }
                 }
             }
         }
+
+        // The window itself says it holds the focus, in the colour every focused thing has. Drawn last, so
+        // the panels cannot cover it.
+        if (focused) Box(Modifier.matchParentSize().border(5.mpx, stageAccent.focus, RoundedCornerShape(14.dp)))
     }
 }
 
-/** The hairline that groups the pill's verbs: sound — window — exit. */
+/** One square button. There is no room for a word on it, so [onNamed] shows [label] above the row while it has the focus. */
 @Composable
-private fun PillSeparator() {
-    Box(Modifier.padding(horizontal = 2.dp).width(1.dp).height(20.dp).background(hudInk.copy(alpha = 0.18f)))
-}
-
-@Composable
-private fun MiniBtn(
+private fun MiniButton(
     icon: OwnTVIcon,
+    label: String,
+    onNamed: (String) -> Unit,
     modifier: Modifier = Modifier,
-    lead: Boolean = false,
-    active: Boolean = false,
+    /** The button shows a second set of controls that is open now. */
+    on: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val accent = hudAccent
-    val size = if (lead) 38.dp else 30.dp
+    var focused by remember { mutableStateOf(false) }
+    // Also when the word changes under the focus: Pause becomes Play.
+    LaunchedEffect(focused, label) { if (focused) onNamed(label) }
     StageSurface(
         onClick = onClick,
-        radius = size / 2,
-        modifier = modifier.size(size),
-        // The dark tiles take focus as light. Play is already the accent circle, so washing it in
-        // more accent would say nothing — it fills and takes a white ring instead.
-        focusStyle = if (lead) StageFocus.FILLED else StageFocus.FX,
-        // Play is the one accent circle; everything else is a small dark tile.
-        idle = Modifier.background(if (lead) accent else hudInk.copy(alpha = 0.10f), CircleShape),
+        radius = StageRadii.Pill,
+        modifier = modifier.size(56.mpx).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = label },
+        idle = Modifier.background(StageColors.Raised, RoundedCornerShape(StageRadii.Pill)),
         contentAlignment = Alignment.Center,
-    ) { focusedTile ->
+    ) {
         OwnTVIcon(
             icon,
-            tint = when {
-                lead -> hudOnAccent
-                focusedTile || active -> accent
-                else -> hudInk
-            },
+            tint = if (on) stageAccent.accent else StageColors.Text,
             filled = true,
-            modifier = Modifier.size(if (lead) 19.dp else 16.dp),
+            modifier = Modifier.size(28.mpx),
         )
     }
 }

@@ -1,7 +1,6 @@
 package tv.own.owntv.features.subtitles
 
 import tv.own.owntv.ui.theme.StageColors
-import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 import tv.own.owntv.ui.theme.mpx
 import androidx.activity.compose.BackHandler
@@ -87,7 +86,7 @@ fun SubtitleSearchScreen(
                             primary = stringResource(tv.own.owntv.R.string.settings_close), onPrimary = onDismiss,
                         )
                         SubtitleSearchViewModel.UiState.Loading ->
-                            Centered { OwnTVSpinner(); Spacer(Modifier.height(12.mpx)); Text(stringResource(tv.own.owntv.R.string.player_subtitles_working), style = stageText(18, 400), color = StageColors.Muted) }
+                            Centered { OwnTVSpinner(); Spacer(Modifier.height(12.mpx)); Text(stringResource(tv.own.owntv.R.string.player_subtitles_working), style = stageText(24, 500), color = StageColors.Muted, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                         is SubtitleSearchViewModel.UiState.Empty -> Message(
                             if (s.showingAllLanguages) {
                                 stringResource(tv.own.owntv.R.string.player_subtitles_no_matches_all_languages)
@@ -137,7 +136,7 @@ private fun OpenSubtitlesAttribution() {
     Spacer(Modifier.height(8.mpx))
     Text(
         stringResource(tv.own.owntv.R.string.player_subtitles_api_notice),
-        style = stageText(15, 500),
+        style = stageText(20, 500),
         color = StageColors.Dim,
     )
 }
@@ -166,12 +165,12 @@ private fun ResultsList(
                 tv.own.owntv.ui.stage.StagePopupOption(
                     title = r.languageName ?: r.language ?: stringResource(tv.own.owntv.R.string.player_subtitles_subtitle),
                     subtitle = r.releaseName ?: stringResource(tv.own.owntv.R.string.player_subtitles_subtitle),
-                    onClick = { onSelect(r) },
-                    enabled = applyingFileId == null,
+                    // Not disabled while one is loading: a disabled row would drop the focus.
+                    onClick = { if (applyingFileId == null) onSelect(r) },
                     modifier = if (r == results.first()) Modifier.focusRequester(firstFocus) else Modifier,
-                    trailing = { focused ->
+                    trailing = {
                         if (tags.isNotEmpty()) {
-                            Text(tags.joinToString(separator), style = stageText(15, 700), color = if (focused) StageColors.Text else stageAccent.accent, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(tags.joinToString(separator), style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                         if (applyingFileId == r.fileId) OwnTVSpinner()
                     },
@@ -198,7 +197,7 @@ private fun EditSearchField(initial: String, onSubmit: (String) -> Unit, onCance
     val fieldFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { fieldFocus.requestFocus() } }
     Column {
-        tv.own.owntv.ui.stage.StagePopupLabel(stringResource(tv.own.owntv.R.string.player_subtitles_edit_search).uppercase())
+        tv.own.owntv.ui.stage.StagePopupLabel(stringResource(tv.own.owntv.R.string.player_subtitles_edit_search))
         tv.own.owntv.features.settings.StageFieldRow(
             icon = tv.own.owntv.ui.components.OwnTVIcon.SEARCH,
             label = stringResource(tv.own.owntv.R.string.player_subtitles_title_label),
@@ -226,7 +225,7 @@ internal fun Message(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Column {
-        Text(text, style = stageText(18, 400), color = StageColors.Muted)
+        Text(text, style = stageText(24, 500), color = StageColors.Muted)
         ButtonRow {
             secondary?.let { tv.own.owntv.ui.stage.StagePopupButton(it, onClick = { onSecondary?.invoke() }, primary = false) }
             tertiary?.let { tv.own.owntv.ui.stage.StagePopupButton(it, onClick = { onTertiary?.invoke() }, primary = false) }

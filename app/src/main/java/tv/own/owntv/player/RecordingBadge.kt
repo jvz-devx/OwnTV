@@ -1,7 +1,5 @@
 package tv.own.owntv.player
 
-import tv.own.owntv.ui.theme.hudShade
-import tv.own.owntv.ui.theme.hudInk
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -15,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -25,9 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import org.koin.compose.koinInject
@@ -35,6 +30,12 @@ import tv.own.owntv.R
 import tv.own.owntv.core.recording.RecordingActivityTracker
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.theme.AnimationLevel
+import tv.own.owntv.ui.stage.StageFrame
+import tv.own.owntv.ui.stage.stageGlass
+import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
+import tv.own.owntv.ui.theme.mpx
+import tv.own.owntv.ui.theme.stageText
 
 /**
  * "REC", over the picture, for as long as anything is being recorded.
@@ -82,25 +83,22 @@ fun RecordingBadge(modifier: Modifier = Modifier) {
 
     Row(
         modifier = modifier
-            .padding(top = 18.dp, end = 22.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(hudShade(0.55f))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(top = StageFrame.HeadTop, end = StageFrame.End)
+            .stageGlass(StageRadii.Pill, overContent = true)
+            .padding(horizontal = 16.mpx, vertical = 8.mpx),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.mpx),
     ) {
         Box(
             Modifier
-                .size(8.dp)
+                .size(14.mpx)
                 .graphicsLayer { alpha = pulse?.value ?: 1f }
                 .clip(CircleShape)
                 .background(RecordingRed),
         )
         Text(
             text = stringResource(R.string.recording_badge),
-            color = hudInk,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
+            style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }

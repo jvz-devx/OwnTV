@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import org.koin.androidx.compose.koinViewModel
@@ -73,7 +74,9 @@ fun FolderSubtitleScreen(
             )
             else -> Column {
                 val firstFocus = remember { FocusRequester() }
-                LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
+                val switchFocus = remember { FocusRequester() }
+                // A search left over from last time can match nothing: then the switch takes the focus.
+                LaunchedEffect(Unit) { runCatching { (if (files.isEmpty()) switchFocus else firstFocus).requestFocus() } }
                 tv.own.owntv.features.settings.StageFieldRow(
                     icon = OwnTVIcon.SEARCH,
                     label = stringResource(R.string.common_search),
@@ -87,13 +90,14 @@ fun FolderSubtitleScreen(
                     title = stringResource(R.string.player_subtitle_folder_auto),
                     subtitle = stringResource(R.string.player_subtitle_folder_auto_description),
                     onClick = { vm.setAutoLoad(!autoLoad) },
+                    modifier = Modifier.focusRequester(switchFocus),
                     leading = { focused -> StagePopupCheck(autoLoad, focused) },
                 )
                 Spacer(Modifier.height(8.mpx))
                 if (files.isEmpty()) {
                     Text(
                         stringResource(R.string.search_nothing_found, query.trim()),
-                        style = stageText(18, 400), color = StageColors.Muted,
+                        style = stageText(24, 500), color = StageColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(vertical = 16.mpx),
                     )
                 } else {
@@ -101,8 +105,8 @@ fun FolderSubtitleScreen(
                         items(files, key = { it.location }) { file ->
                             StagePopupOption(
                                 title = file.name,
-                                onClick = { vm.select(file) },
-                                enabled = applying == null,
+                                // Not disabled while one is loading: a disabled row would drop the focus.
+                                onClick = { if (applying == null) vm.select(file) },
                                 modifier = if (file == files.first()) Modifier.focusRequester(firstFocus) else Modifier,
                                 trailing = { if (applying == file.location) OwnTVSpinner() },
                             )

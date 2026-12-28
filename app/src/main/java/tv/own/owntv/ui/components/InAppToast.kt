@@ -3,6 +3,7 @@ package tv.own.owntv.ui.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import tv.own.owntv.ui.stage.stageGlass
@@ -71,10 +72,12 @@ fun InAppToast(state: InAppToastState) {
         Text(
             msg,
             modifier = Modifier
+                .widthIn(max = 1240.mpx)
                 .stageGlass(tv.own.owntv.ui.theme.StageRadii.Button, overContent = true)
                 .padding(horizontal = 26.mpx, vertical = 12.mpx),
             style = tv.own.owntv.ui.theme.stageText(28, 500),
             color = tv.own.owntv.ui.theme.StageColors.Text,
+            maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
     }
 }

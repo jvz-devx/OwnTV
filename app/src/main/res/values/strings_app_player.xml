@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Text of the player, the mini player and Multiview that only the TV app has. -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Player button: play the programme that is on now from its beginning. Short: it stands on a button. -->
+    <string name="player_bar_from_start">From the start</string>
+    <!-- Row in the player's More panel: keep watching in a small window. -->
+    <string name="player_bar_mini">Mini player</string>
+    <!-- Row in the player's More panel: shows the resolution, codec and bitrate over the picture. -->
+    <string name="player_bar_stream_info">Stream info</string>
+    <!-- Row in the player's More panel, shown while the stream info is open: saves that info in the playback log. -->
+    <string name="player_bar_report">Report this stream</string>
+    <!-- Title of the player's panel with every other control, and what a held OK does in the player. -->
+    <string name="player_bar_more_options">More options</string>
+    <!-- The left and right keys of the remote, as drawn in a line of key hints. -->
+    <string name="player_hint_arrows">◀ ▶</string>
+    <!-- Key hint while the player's timeline is in focus. -->
+    <string name="player_hint_seek">Back or forward in time</string>
+    <!-- Key hint: what OK does on the Subtitles button. -->
+    <string name="player_hint_subtitles">Choose subtitles</string>
+    <!-- Key hint: what OK does on the Audio button. -->
+    <string name="player_hint_audio">Choose the audio track</string>
+    <!-- Key hint: what OK does on the Channels button. -->
+    <string name="player_hint_channels">Open the channel list</string>
+    <!-- What is on after this programme, under the channel name in the player. -->
+    <string name="player_next_programme">Next, <xliff:g id="time" example="20:30">%1$s</xliff:g>: <xliff:g id="programme" example="Evening News">%2$s</xliff:g></string>
+    <!-- Mini player button: makes the small window one step larger -->
+    <string name="player_mini_size">Size</string>
+</resources>
