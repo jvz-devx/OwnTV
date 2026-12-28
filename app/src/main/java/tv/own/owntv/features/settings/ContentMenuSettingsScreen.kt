@@ -185,19 +185,21 @@ private fun ArrangeMenuOverlay(
         Column(
             // The rows scroll inside the panel; Save and Cancel stay under them, on screen.
             Modifier.weight(1f, fill = false).trapAllFocusExit().focusGroup()
-                // Only while an action is picked up: Up/Down carry it instead of moving focus.
+                // Only while an action is picked up: Up/Down carry it instead of moving focus, and Left/Right
+                // would leave it hanging between two places.
                 .onPreviewKeyEvent { event ->
                     if (picked < 0 || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (event.key) {
                         Key.DirectionUp -> { move(-1); true }
                         Key.DirectionDown -> { move(1); true }
+                        Key.DirectionLeft, Key.DirectionRight -> true
                         else -> false
                     }
                 },
             verticalArrangement = Arrangement.spacedBy(2.mpx),
         ) {
-            Text(stringResource(R.string.settings_content_menus_hint), style = tv.own.owntv.ui.theme.stageText(20, 500), color = tv.own.owntv.ui.theme.StageColors.Muted, modifier = Modifier.padding(bottom = 4.mpx))
-            Text(stringResource(R.string.settings_content_menus_note), style = tv.own.owntv.ui.theme.stageText(20, 500), color = tv.own.owntv.ui.theme.StageColors.Dim, modifier = Modifier.padding(bottom = 10.mpx))
+            Text(stringResource(R.string.settings_content_menus_hint), style = tv.own.owntv.ui.theme.stageText(22, 500), color = tv.own.owntv.ui.theme.StageColors.Muted, modifier = Modifier.padding(bottom = 4.mpx))
+            Text(stringResource(R.string.settings_content_menus_note), style = tv.own.owntv.ui.theme.stageText(22, 500), color = tv.own.owntv.ui.theme.StageColors.Dim, modifier = Modifier.padding(bottom = 10.mpx))
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.mpx)) {
             keys.forEachIndexed { index, key ->
                 val ref = refs.first { it.key == key }

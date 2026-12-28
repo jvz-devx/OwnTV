@@ -9,6 +9,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.rememberScrollState
+import tv.own.owntv.ui.components.rememberDialogFocusRestore
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -90,7 +93,6 @@ fun OpenSubtitlesAccountScreen(onBack: () -> Unit, modifier: Modifier = Modifier
     var showDeleteSubs by remember { mutableStateOf(false) }
     var showLangPicker by remember { mutableStateOf(false) }
     var showApiAccess by remember { mutableStateOf(false) }
-    var apiWasOpen by remember { mutableStateOf(false) }
     val apiRowFocus = remember { FocusRequester() }
     var showRemoteSetup by remember { mutableStateOf(false) }
     // Which door opened Remote: the sign-in chooser (credentials + advanced) or the standalone
@@ -148,6 +150,20 @@ fun OpenSubtitlesAccountScreen(onBack: () -> Unit, modifier: Modifier = Modifier
     }
     val firstFocus = remember { FocusRequester() }
     val deleteFocus = remember { FocusRequester() }
+    // The popups follow one another (chooser, form, phone), so the row gets the focus back after the last one.
+    val scroll = rememberScrollState()
+    val dialogFocus = rememberDialogFocusRestore(
+        showSetupChooser || showSignIn || showApiAccess || showRemoteSetup || pendingRemote != null, scroll,
+    )
+    // Signing in or out replaces the account's rows, the one in focus with them.
+    var accountChanging by remember { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        val busy = state is OpenSubtitlesViewModel.UiState.Busy
+        if (!busy && !accountChanging) return@LaunchedEffect
+        accountChanging = busy
+        withFrameNanos { }
+        runCatching { firstFocus.requestFocus() }
+    }
     // Entry focus once, on first composition (keying on `state` stole focus on every refresh).
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(60)
@@ -183,6 +199,7 @@ fun OpenSubtitlesAccountScreen(onBack: () -> Unit, modifier: Modifier = Modifier
         count = pluralStringResource(R.plurals.settings_setting_count, rowCount, rowCount),
         onBack = onBack,
         modifier = modifier,
+        scroll = scroll,
         rowsFocus = firstFocus,
     ) {
         val accountTitle = stringResource(R.string.player_subtitles_account)
@@ -240,7 +257,7 @@ fun OpenSubtitlesAccountScreen(onBack: () -> Unit, modifier: Modifier = Modifier
                     title = advTitle,
                     desc = stringResource(R.string.settings_line_os_advanced),
                     value = SettingValue.Opens(connection),
-                    onClick = { showApiAccess = true },
+                    onClick = { dialogFocus.value = apiRowFocus; showApiAccess = true },
                     modifier = Modifier.focusRequester(apiRowFocus),
                     help = SettingHelp(advTitle, stringResource(R.string.settings_open_subtitles_advanced_description), hints = listOf(ok to stringResource(R.string.settings_key_open), back to content)),
                 )
@@ -254,7 +271,7 @@ fun OpenSubtitlesAccountScreen(onBack: () -> Unit, modifier: Modifier = Modifier
                     title = signIn,
                     desc = stringResource(R.string.settings_signed_out),
                     value = SettingValue.Opens(null),
-                    onClick = { showSetupChooser = true },
+                    onClick = { dialogFocus.value = firstFocus; showSetupChooser = true },
                     modifier = Modifier.focusRequester(firstFocus),
                     help = SettingHelp(accountTitle, connect, hints = listOf(ok to signIn, back to content)),
                 )
@@ -310,7 +327,7 @@ fun OpenSubtitlesAccountScreen(onBack: () -> Unit, modifier: Modifier = Modifier
             )
             Text(
                 stringResource(R.string.player_subtitles_api_notice),
-                style = stageText(20, 500),
+                style = stageText(22, 500),
                 color = StageColors.Muted,
                 modifier = Modifier.padding(top = 8.mpx),
             )
@@ -363,14 +380,6 @@ fun OpenSubtitlesAccountScreen(onBack: () -> Unit, modifier: Modifier = Modifier
             },
             onDismiss = { showApiAccess = false },
         )
-    }
-    LaunchedEffect(showApiAccess) {
-        if (showApiAccess) apiWasOpen = true
-        else if (apiWasOpen && !showRemoteSetup) {
-            apiWasOpen = false
-            kotlinx.coroutines.delay(80)
-            runCatching { apiRowFocus.requestFocus() }
-        }
     }
 
     if (showRemoteSetup) {
@@ -519,7 +528,7 @@ private fun OpenSubtitlesApiPopup(
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = stringResource(R.string.settings_metadata_optional),
             )
-            Text(stringResource(R.string.settings_open_subtitles_access_priority), style = tv.own.owntv.ui.theme.stageText(20, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
+            Text(stringResource(R.string.settings_open_subtitles_access_priority), style = tv.own.owntv.ui.theme.stageText(22, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
         }
     }
 }
@@ -586,7 +595,7 @@ private fun OpenSubtitlesSignInDialog(
         // field right above Sign in reads like something is missing.
         tv.own.owntv.ui.stage.StagePopupDivider()
         tv.own.owntv.ui.stage.StagePopupLabel(stringResource(R.string.settings_open_subtitles_advanced).uppercase(androidx.compose.ui.platform.LocalConfiguration.current.locales[0]))
-        Text(stringResource(R.string.settings_open_subtitles_advanced_description), style = tv.own.owntv.ui.theme.stageText(20, 500), color = tv.own.owntv.ui.theme.StageColors.Muted, modifier = Modifier.padding(bottom = 12.mpx))
+        Text(stringResource(R.string.settings_open_subtitles_advanced_description), style = tv.own.owntv.ui.theme.stageText(22, 500), color = tv.own.owntv.ui.theme.StageColors.Muted, modifier = Modifier.padding(bottom = 12.mpx))
         Column(verticalArrangement = Arrangement.spacedBy(12.mpx)) {
             tv.own.owntv.features.settings.StageFieldRow(
                 icon = tv.own.owntv.ui.components.OwnTVIcon.PENCIL,
@@ -604,7 +613,7 @@ private fun OpenSubtitlesSignInDialog(
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = stringResource(R.string.settings_metadata_optional),
             )
-            Text(stringResource(R.string.settings_open_subtitles_access_priority), style = tv.own.owntv.ui.theme.stageText(20, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
+            Text(stringResource(R.string.settings_open_subtitles_access_priority), style = tv.own.owntv.ui.theme.stageText(22, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
         }
     }
 }

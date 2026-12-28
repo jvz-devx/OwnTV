@@ -51,6 +51,8 @@ fun ChNavSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val firstFocus = remember { FocusRequester() }
     val upSkipFocus = remember { FocusRequester() }
     val downSkipFocus = remember { FocusRequester() }
+    val addFocus = remember { FocusRequester() }
+    val resetFocus = remember { FocusRequester() }
     val bindingFocus = remember { mutableMapOf<Pair<Int, RemoteShortcutPress>, FocusRequester>() }
     var dialog by remember { mutableStateOf(ChNavDialog.NONE) }
     var pendingBinding by remember { mutableStateOf<RemoteShortcutBinding?>(null) }
@@ -94,7 +96,7 @@ fun ChNavSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             onClick = { vm.setChNavEnabled(!enabled) },
             help = settingHelp(null, onTitle, stringResource(R.string.settings_remote_shortcuts_enabled_description), onValue, pinnable = false).copy(
                 extra = {
-                    Text(howItWorks, style = stageText(20, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 14.mpx))
+                    Text(howItWorks, style = stageText(22, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 14.mpx))
                 },
             ),
         )
@@ -132,7 +134,8 @@ fun ChNavSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             title = addTitle,
             desc = addDesc,
             value = SettingValue.Opens(null),
-            onClick = { editingExisting = false; dialog = ChNavDialog.CAPTURE },
+            onClick = { dialogReturn = addFocus; editingExisting = false; dialog = ChNavDialog.CAPTURE },
+            modifier = Modifier.focusRequester(addFocus),
             help = SettingHelp(addTitle, addDesc, hints = settingHints(SettingValue.Opens(null), pinnable = false)),
         )
         val resetTitle = stringResource(R.string.settings_remote_shortcuts_reset)
@@ -142,7 +145,8 @@ fun ChNavSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             title = resetTitle,
             desc = resetDesc,
             value = null,
-            onClick = { dialog = ChNavDialog.RESET },
+            onClick = { dialogReturn = resetFocus; dialog = ChNavDialog.RESET },
+            modifier = Modifier.focusRequester(resetFocus),
             help = SettingHelp(resetTitle, resetDesc, hints = settingHints(null, pinnable = false)),
         )
 
@@ -226,8 +230,12 @@ fun ChNavSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     RemoteShortcutAction.entries.forEach { put(it.name, remoteActionIcon(it)) }
                 },
                 onSelect = { value ->
-                    if (value.isEmpty()) vm.removeRemoteShortcutBinding(binding.keyCode, binding.press)
-                    else vm.setRemoteShortcutBinding(binding.copy(action = RemoteShortcutAction.valueOf(value)))
+                    if (value.isEmpty()) {
+                        // The row that opened this goes away, so the focus returns to another one.
+                        dialogReturn = bindings.firstOrNull { it.keyCode != binding.keyCode || it.press != binding.press }
+                            ?.let { bindingFocus[it.keyCode to it.press] } ?: firstFocus
+                        vm.removeRemoteShortcutBinding(binding.keyCode, binding.press)
+                    } else vm.setRemoteShortcutBinding(binding.copy(action = RemoteShortcutAction.valueOf(value)))
                     pendingBinding = null
                     dialog = ChNavDialog.NONE
                 },

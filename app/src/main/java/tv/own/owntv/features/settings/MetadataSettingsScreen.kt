@@ -12,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.rememberScrollState
+import tv.own.owntv.ui.components.rememberDialogFocusRestore
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -141,7 +143,6 @@ fun MetadataSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     // Advanced options are hidden by default. Auto-expand if the user already has a key/URL saved, so the
     // fields aren't silently hidden when they're actually in use.
     var showAdvanced by remember { mutableStateOf(false) }
-    var advancedWasOpen by remember { mutableStateOf(false) }
     val advancedRowFocus = remember { FocusRequester() }
     var confirmClearAdvanced by remember { mutableStateOf(false) }
     var showModePicker by remember { mutableStateOf(false) }
@@ -168,6 +169,9 @@ fun MetadataSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
+    // The popup, the phone's page and the question to clear follow one another; the row gets the focus after the last.
+    val scroll = rememberScrollState()
+    val dialogFocus = rememberDialogFocusRestore(showAdvanced || showRemoteHandover || confirmClearAdvanced, scroll)
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
 
@@ -182,6 +186,7 @@ fun MetadataSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         count = pluralStringResource(R.plurals.settings_setting_count, rows, rows),
         onBack = onBack,
         modifier = modifier,
+        scroll = scroll,
         rowsFocus = firstFocus,
         panelTop = if (mode.enrich) {
             {
@@ -210,7 +215,7 @@ fun MetadataSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                             style = stageText(22, 600), color = StageColors.Text, modifier = Modifier.padding(top = 6.mpx),
                         )
                     }
-                    Text(stringResource(R.string.settings_metadata_fair_share), style = stageText(20, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
+                    Text(stringResource(R.string.settings_metadata_fair_share), style = stageText(22, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
                 }
                 Box(Modifier.padding(top = 18.mpx, bottom = 18.mpx).fillMaxWidth().height(1.mpx).background(StageColors.Ink.copy(alpha = 0.1f)))
             }
@@ -252,7 +257,7 @@ fun MetadataSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 title = advTitle,
                 desc = stringResource(R.string.settings_line_metadata_advanced),
                 value = advValue,
-                onClick = { showAdvanced = true },
+                onClick = { dialogFocus.value = advancedRowFocus; showAdvanced = true },
                 modifier = Modifier.focusRequester(advancedRowFocus),
                 help = SettingHelp(advTitle, stringResource(R.string.settings_metadata_remote_advanced_description), hints = listOf(stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open), back to content)),
             )
@@ -280,7 +285,7 @@ fun MetadataSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             )
             Text(
                 stringResource(R.string.settings_tmdb_attribution),
-                style = stageText(20, 500),
+                style = stageText(22, 500),
                 color = StageColors.Muted,
                 modifier = Modifier.padding(top = 8.mpx),
             )
@@ -304,14 +309,6 @@ fun MetadataSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             },
             onDismiss = { showAdvanced = false },
         )
-    }
-    LaunchedEffect(showAdvanced) {
-        if (showAdvanced) advancedWasOpen = true
-        else if (advancedWasOpen && !showRemoteHandover) {
-            advancedWasOpen = false
-            kotlinx.coroutines.delay(80)
-            runCatching { advancedRowFocus.requestFocus() }
-        }
     }
 
     if (confirmClearAdvanced) {
