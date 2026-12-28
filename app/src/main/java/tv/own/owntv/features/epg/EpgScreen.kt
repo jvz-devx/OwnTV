@@ -32,9 +32,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.Job
@@ -62,6 +66,7 @@ import tv.own.owntv.features.live.EpgOffsetDialog
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.LiveViewModel
 import tv.own.owntv.features.live.OkAction
+import tv.own.owntv.features.live.channelCount
 import tv.own.owntv.features.live.displayLabel
 import tv.own.owntv.features.live.liveEpgShiftLabel
 import tv.own.owntv.features.live.okAction
@@ -515,7 +520,7 @@ fun EpgScreen(
         if (besides) {
             StageHeader(
                 title = groupName,
-                count = state.channels.size.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.content_live_channel_count, it, it) },
+                count = state.channels.size.takeIf { it > 0 }?.let { LocalResources.current.channelCount(it) },
                 modifier = Modifier.padding(start = start),
             )
         } else {
@@ -526,6 +531,7 @@ fun EpgScreen(
                 onDay = { returnTo = tools.day; dayOpen = true },
                 onNow = { grid.showNow(liveNow); focusGrid() },
                 onGroup = ::openGroups, onSort = ::openSort, onListView = onListView,
+                width = (maxWidth - start) / 1.mpx,
                 modifier = Modifier.padding(start = start),
             )
         }
@@ -827,6 +833,9 @@ private const val TIMES_GAP = 13f
 /** How far two lines about Auto-match reach over and under the hint line. */
 private const val MATCH_OUT = 8f
 
+/** How wide those lines can be. */
+private const val MATCH_WIDTH = 620f
+
 /** How far "Earlier today" goes back. */
 private const val EARLIER_MS = 3L * 60 * 60 * 1000
 
@@ -847,10 +856,42 @@ private fun GuideMatchStatus(matching: Boolean, summary: EpgMatchSummary?, modif
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (matching) OwnTVSpinner(sizeDp = 18)
+        val style = stageText(24, 500).copy(lineHeight = 29.mpxSp)
         Text(
-            if (matching || summary == null) stringResource(R.string.content_epg_matching) else epgMatchSummaryText(summary),
-            style = stageText(24, 500).copy(lineHeight = 29.mpxSp), color = StageColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 620.mpx),
+            when {
+                matching || summary == null -> stringResource(R.string.content_epg_matching)
+                summary is EpgMatchSummary.NoMatch -> noMatchText(shownChannelName(summary.channelName), style)
+                else -> epgMatchSummaryText(summary)
+            },
+            style = style, color = StageColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = MATCH_WIDTH.mpx),
         )
     }
+}
+
+/**
+ * "No match found for “Channel”", with as much of the name as leaves room for the rest of the sentence: that says
+ * what to do now. Measured and not counted in letters, because the language and the font of the app differ.
+ */
+@Composable
+private fun noMatchText(channel: String, style: TextStyle): String {
+    val resources = LocalResources.current
+    val measurer = rememberTextMeasurer()
+    val width = with(LocalDensity.current) { MATCH_WIDTH.mpx.roundToPx() }
+    return remember(channel, style, resources, measurer, width) {
+        val text = { name: String -> resources.getString(R.string.content_epg_no_match, name) }
+        text(longestFit(channel) { measurer.measure(text(it), style, constraints = Constraints(maxWidth = width)).lineCount <= 2 })
+    }
+}
+
+/** [name] when it [fits], else as much of its start as does, with dots behind it. */
+internal fun longestFit(name: String, fits: (String) -> Boolean): String {
+    if (fits(name)) return name
+    for (length in name.length - 1 downTo 1) {
+        // Never half of a sign that takes two chars.
+        if (name[length - 1].isHighSurrogate()) continue
+        val cut = name.take(length).trimEnd() + "…"
+        if (fits(cut)) return cut
+    }
+    return "…"
 }

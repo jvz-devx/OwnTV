@@ -7,6 +7,28 @@ import org.junit.Test
 import tv.own.owntv.core.model.RecordingStatus
 
 class GuideRulesTest {
+
+    @Test
+    fun `a name is cut only where it does not fit`() {
+        assertEquals("Kanaal Een", longestFit("Kanaal Een") { it.length <= 10 })
+        assertEquals("Kanaal Ee…", longestFit("Kanaal Een HD") { it.length <= 10 })
+        // No space in front of the dots.
+        assertEquals("Kanaal…", longestFit("Kanaal Een HD") { it.length <= 8 })
+        assertEquals("a…", longestFit("a\uD83D\uDE00b") { it.length <= 3 })
+        assertEquals("…", longestFit("Kanaal") { false })
+    }
+
+    @Test
+    fun `the header writes out less when there is less room`() {
+        // What the line has at the default zoom.
+        assertEquals(GuideHeaderFit(360f, sortLabel = true, labels = true, title = true), GuideHeaderFit.of(1522f, searching = false))
+        assertEquals(GuideHeaderFit(280f, sortLabel = false, labels = true, title = true), GuideHeaderFit.of(1522f, searching = true))
+        assertEquals(GuideHeaderFit(280f, sortLabel = false, labels = true, title = true), GuideHeaderFit.of(1300f, searching = false))
+        assertEquals(GuideHeaderFit(280f, sortLabel = false, labels = false, title = true), GuideHeaderFit.of(984f, searching = false))
+        // The largest zoom: the name of the group gives way too, so the last tool stays on the line.
+        assertEquals(GuideHeaderFit(234f, sortLabel = false, labels = false, title = false), GuideHeaderFit.of(754f, searching = true))
+    }
+
     private val hour = 60 * 60 * 1000L
 
     @Test
