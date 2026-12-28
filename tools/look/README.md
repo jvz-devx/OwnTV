@@ -67,6 +67,11 @@ still picture.
 Every pixel takes three texture reads and twenty to twenty-five simple operations. Glow has a surface as fine as the screen,
 because its grain is; a rib is only fine across, so ribbed glass has a quarter of the lines.
 
+For the same reason the graphics chip gets only every other row of the ribbed files. Each of its patterns is as large as the
+screen, mostly bare page, and there are three: the page that moves, the same page for the way to other screens, and the
+whole screen. That is 3.1 MB of patterns together, at 1 MB each. One silk pattern is 0.5 MB, because it is half as fine
+across.
+
 Some text stands close to a bright part. `PINS` in `LookScene.kt` keeps the picture still there. When `LookColorsTest` fails
 on a moving picture after a recipe has changed, add the place it names, or give the waves a shorter reach. In the corner of
 ribbed glass, where lists go on over it, the bright ribs stand still like that, and only the light goes through them.

@@ -56,6 +56,28 @@ class LookSceneTest {
         }
     }
 
+    /** Ribs are read at every pixel across but only every eighth one down, and nobody may see that. */
+    @Test
+    fun `ribbed glass takes little memory and still looks like the still picture`() = everyScene { scene, screen, name ->
+        if (scene.request.choice.pattern != LookPattern.RIBBED) return@everyScene
+        val kit = LookKit.make(LookStyle(scene.request.choice, scene.request.tokens, LOOK_MENU, 596), scene.paint, ::asset) {}
+        val bytes = 4 * (scene.pattern.size + kit.textures.sumOf { it.values.size })
+        assertTrue("$name: $bytes bytes", bytes < 3_200_000)
+
+        val still = painted(scene.request.choice, scene.request.tokens, screen)
+        val used = usedCells(scene)
+        val off = ArrayList<Float>()
+        for (y in 0 until 1080 step 3) for (x in 0 until 1920 step 5) {
+            if (cellOf(x, y) !in used) continue
+            val there = still[y * 1920 + x]
+            val here = scene.colorAt(x + 0.5f, y + 0.5f)
+            off += intArrayOf(16, 8, 0).withIndex().maxOf { (i, shift) -> abs(here[i] - (there shr shift and 255)) }
+        }
+        off.sort()
+        assertTrue("$name: ${off.average()} on average", off.average() < 0.7)
+        assertTrue("$name: ${off[off.size * 99 / 100]} for one in a hundred", off[off.size * 99 / 100] < 2f)
+    }
+
     @Test
     fun `nothing of a pattern can move out of what is drawn`() = everyScene { scene, _, name ->
         val used = usedCells(scene)
@@ -92,7 +114,8 @@ class LookSceneTest {
                     val top = LookRecipes.ribbedFoot.top
                     val here = both.at(x + 0.5f, y.toFloat())
                     if (y > top + 4) here.zip(foot.at(x + 0.5f - LookRecipes.ribbedFoot.left, y - top.toFloat())) { one, other -> assertEquals("light=$isLight $x,$y", other, one, 1f) }
-                    if (y < top - 4) assertEquals("light=$isLight $x,$y", page, here[0], 0f)
+                    // Between the last row of page and the first of the corner a line is drawn.
+                    if (y <= top - both.pixelsDown) assertEquals("light=$isLight $x,$y", page, here[0], 0f)
                 }
                 for (x in menu + 1 until LookRecipes.ribbedFoot.left step 31) assertEquals("light=$isLight $x,$y", page, both.at(x + 0.5f, y.toFloat())[0], 0f)
             }

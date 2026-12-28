@@ -156,7 +156,7 @@ internal class LookScene(
             }
             val mesh = LookMesh.around(
                 picture.width, picture.height, look.reachX, look.reachY,
-                request.columnFrom, request.columnTo,
+                request.columnFrom, request.columnTo, line = pattern.pixelsDown,
             ) { mark ->
                 for (y in 0 until rows) for (x in 0 until columns) {
                     if (!isEmpty(values[y * columns + x])) mark(x * pattern.pixelsAcross, y * pattern.pixelsDown)
@@ -186,9 +186,12 @@ internal class LookScene(
             if (picture.pieces.size > 1) return together(picture, picture.pieces.map { pattern(it, isLight, read) }, menu, LookTable.pageAt(isLight) * 4)
             val shape = LookShape.read(read(if (isLight) picture.light else picture.dark))
             val across = shape.planes.minOf { it.across }
-            val down = shape.planes.minOf { it.down }
+            // Only ribs are stored at every pixel across. Down they are so smooth that every other row is enough, and half
+            // of the memory: the largest part of such a picture is bare page.
+            val thinner = if (across == 0) 1 else 0
+            val down = shape.planes.minOf { it.down } + thinner
             val columns = shape.planes.maxOf { it.columns }
-            val rows = shape.planes.maxOf { it.rows }
+            val rows = (shape.planes.maxOf { it.rows } - 1 shr thinner) + 1
             // Some pictures are stored at half size: a pixel of the picture is half a pixel of the file.
             val scale = picture.width / shape.width
             val values = packed(shape, columns, rows, across, down, if (isLight) picture.lightGrain else picture.darkGrain)
@@ -303,17 +306,19 @@ internal class LookMesh private constructor(
     companion object {
         private const val CELL = LookScene.CELL
 
-        /** [marks] calls back with every place that has something in it. [reachX] and [reachY]: how far that can move. */
+        /**
+         * [marks] calls back with every place that has something in it. [reachX] and [reachY]: how far that can move.
+         * [line]: how far the line that is drawn between a value and the one under it goes.
+         */
         fun around(
-            width: Int, height: Int, reachX: Float, reachY: Float, columnFrom: Int, columnTo: Int,
+            width: Int, height: Int, reachX: Float, reachY: Float, columnFrom: Int, columnTo: Int, line: Int,
             marks: (mark: (x: Int, y: Int) -> Unit) -> Unit,
         ): LookMesh? {
             val across = (width + CELL - 1) / CELL
             val down = (height + CELL - 1) / CELL
             val used = BooleanArray(across * down)
-            // One more for the line that is drawn between a value and the next.
             val aroundX = ceil(reachX).toInt() + 4
-            val aroundY = ceil(reachY).toInt() + 4
+            val aroundY = ceil(reachY).toInt() + line
             marks { x, y ->
                 val firstX = ((x - aroundX) / CELL).coerceAtLeast(0)
                 val lastX = ((x + aroundX) / CELL).coerceAtMost(across - 1)
