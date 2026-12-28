@@ -167,7 +167,8 @@ internal fun rememberIntroduction(gate: IntroGate, goals: IntroGoals, end: Intro
                 end = { lastEnd.value }, onSeen = { preferences.introductionSeen = LOOK_INTRODUCTION },
             ).also { intro -> gate.takeSaved()?.let(intro::beginStill) }
         }
-        val light = if (intro.hasKeys) rememberIntroLight(intro, behind) else null
+        // A channel lets show what lies behind the window, so the light goes while everything is black.
+        val light = if (intro.hasKeys && !intro.isCovered) rememberIntroLight(intro, behind) else null
         gate.open = intro
         LaunchedEffect(places) { intro.layOut(places) }
         val clock = remember { IntroRunner(intro) }
@@ -260,15 +261,17 @@ internal fun IntroductionScreen(show: IntroShow, goals: IntroGoals, launch: Intr
             if (intro.hasKeys) {
                 BackHandler { show.clock.press(LookKey.BACK, isHeld = false) }
                 val fill = LocalStagePalette.current.focusFill
-                Box(Modifier.fillMaxSize().drawBehind { introBox(fill, intro.goal(intro.page), intro.stage.landing.value) })
-                IntroExamples(show, art, goals)
-                ExampleMenu(
-                    intro.stage.open, Modifier.clearAndSetSemantics {}, show.sections, person, icon = Modifier.moves(intro.stage.menuIcon, isRtl),
-                ) { Modifier.moves(intro.stage.menu[it], isRtl) }
-                Box(Modifier.fillMaxSize().clearAndSetSemantics {}) {
-                    OnIntroStrip { IntroStripView(intro, show.texts, show.fit) }
-                    IntroName(intro)
-                    IntroIcon(intro)
+                if (!intro.isCovered) {
+                    Box(Modifier.fillMaxSize().drawBehind { introBox(fill, intro.goal(intro.page), intro.stage.landing.value) })
+                    IntroExamples(show, art, goals)
+                    ExampleMenu(
+                        intro.stage.open, Modifier.clearAndSetSemantics {}, show.sections, person, icon = Modifier.moves(intro.stage.menuIcon, isRtl),
+                    ) { Modifier.moves(intro.stage.menu[it], isRtl) }
+                    Box(Modifier.fillMaxSize().clearAndSetSemantics {}) {
+                        OnIntroStrip { IntroStripView(intro, show.texts, show.fit) }
+                        IntroName(intro)
+                        IntroIcon(intro)
+                    }
                 }
                 Box(
                     Modifier.fillMaxSize().drawBehind {

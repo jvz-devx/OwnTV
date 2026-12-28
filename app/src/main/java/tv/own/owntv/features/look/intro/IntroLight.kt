@@ -26,8 +26,8 @@ internal interface IntroLight {
     /** The first look comes out of a place, over the dark of the launch image. */
     fun open(x: Float, y: Float)
 
-    /** The picture goes to its place on another screen. */
-    fun travel(to: LookScreen, ms: Int)
+    /** The picture goes to its place on another screen, and the panel of the column with it, when that screen has one. */
+    fun travel(to: LookScreen, ms: Int, hasPanel: Boolean)
 
     /** Another look comes out of a place, or with None the one that is there goes back into it. */
     fun show(look: LookChoice, x: Float, y: Float)
@@ -46,7 +46,7 @@ internal class ScreenLight : IntroLight {
     private fun at(x: Float, y: Float) = Offset(if (isRtl) width - x * pixel else x * pixel, y * pixel)
 
     override fun open(x: Float, y: Float) = light?.open(at(x, y)) ?: Unit
-    override fun travel(to: LookScreen, ms: Int) = light?.travel(to, ms) ?: Unit
+    override fun travel(to: LookScreen, ms: Int, hasPanel: Boolean) = light?.travel(to, ms, hasPanel = hasPanel) ?: Unit
     override fun show(look: LookChoice, x: Float, y: Float) = light?.show(look, at(x, y)) ?: Unit
     override fun hurry(ms: Int) = light?.hurry(ms) ?: Unit
 }

@@ -218,11 +218,11 @@ private class LookLayer(
         panelFrom.set(panelFromOn(to))
     }
 
-    fun go(to: LookScreen, ms: Float, ease: Easing) {
+    fun go(to: LookScreen, ms: Float, ease: Easing, hasPanel: Boolean = true) {
         if (isHeld) return
         if (spots.isNotEmpty()) go(placeOf(to), ms, ease)
         if (isLeaving) return
-        panel.go(panelOn(to), ms, ease)
+        panel.go(if (hasPanel) panelOn(to) else 0f, ms, ease)
         // Without a panel nobody sees where it begins.
         if (panel.now == 0f) panelFrom.set(panelFromOn(to)) else panelFrom.go(panelFromOn(to), ms, ease)
     }
@@ -419,10 +419,10 @@ class LookLight internal constructor(private val colors: LookLightColors, choice
         }
     }
 
-    /** The picture goes to its place on another screen, in [ms]. */
-    fun travel(to: LookScreen, ms: Int = TRAVEL_MS, ease: Easing = PageMotion.Ease) = ask {
+    /** The picture goes to its place on another screen, in [ms]. The guide has no column, so no panel either: [hasPanel]. */
+    fun travel(to: LookScreen, ms: Int = TRAVEL_MS, ease: Easing = PageMotion.Ease, hasPanel: Boolean = true) = ask {
         screen = to
-        layers.forEach { it.go(to, ms.toFloat(), ease) }
+        layers.forEach { it.go(to, ms.toFloat(), ease, hasPanel) }
     }
 
     /**

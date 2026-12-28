@@ -17,9 +17,9 @@ internal class IntroTestLight : IntroLight {
         asked += "open at ${x.toInt()}, ${y.toInt()}"
     }
 
-    override fun travel(to: LookScreen, ms: Int) {
+    override fun travel(to: LookScreen, ms: Int, hasPanel: Boolean) {
         screen = to
-        asked += "travel to $to in $ms"
+        asked += "travel to $to in $ms" + if (hasPanel) "" else " without a panel"
     }
 
     override fun show(look: LookChoice, x: Float, y: Float) {

@@ -107,6 +107,10 @@ internal class Introduction(
 
     val endsInPlayer: Boolean get() = ending == IntroEnd.PLAYER
 
+    /** All of the screen is black, on its way to a channel: nothing of the introduction may come back when that goes. */
+    var isCovered by mutableStateOf(false)
+        private set
+
     /** Nothing of the introduction is on the screen any more. */
     var isGone by mutableStateOf(false)
         private set
@@ -304,7 +308,7 @@ internal class Introduction(
         light.open(from.first, from.second)
     }
 
-    private fun travel(to: LookScreen, ms: Int = CHANGE) = light.travel(to, (ms * clock.scale).toInt())
+    private fun travel(to: LookScreen, ms: Int = CHANGE, hasPanel: Boolean = true) = light.travel(to, (ms * clock.scale).toInt(), hasPanel)
 
     /** Everything that is on its way, in front and behind, arrives within [ms]. */
     private fun hurry(ms: Int) {
@@ -571,8 +575,8 @@ internal class Introduction(
                 iconUp()
                 menuComes(20, icon)
             }
-            travel(LookScreen.LISTS)
-            clock.later(440) { wantApp(0) }
+            // The guide looks up its channels first, and nobody has to see that.
+            clock.later(280) { wantApp(400) }
         } else {
             outlineFrom = { box }
             outlineTo = { goal(to) }
@@ -635,7 +639,8 @@ internal class Introduction(
             landIn(150)
         } else {
             clock.to(stage.landing, 1f, 130)
-            clock.later(50) { isItemOn = true }
+            // The text turns as the fill comes: a moment later and it stands light on light.
+            isItemOn = true
             wantApp(430)
         }
     }
@@ -666,14 +671,19 @@ internal class Introduction(
         clock.callOff(Wait.LATEST)
         if (ending == IntroEnd.PLAYER) {
             clock.put(stage.app, 1f)
-            clock.to(stage.black, 0f, 200)
-            return landIn(200)
+            // The surface of the video comes a little after its page, and the light goes a little after the introduction.
+            // Until then one looks right through it.
+            isCovered = true
+            clock.to(stage.black, 0f, 200, PLAYER_MS)
+            return landIn(PLAYER_MS + 200)
         }
-        // First what is only in the example goes, and then what is really there comes.
+        // First what is only in the example goes, and then what is really there comes: it has other text in the same places.
+        val wait = if (isEarly) 0 else 100
+        if (ending == IntroEnd.OTHER) travel(LookScreen.LISTS, wait + 220, hasPanel = false)
         stage.pages.getValue(page).every.forEach { clock.to(it.alpha, 0f, 110, 0, IntroEase.Even) }
-        clock.to(stage.app, 1f, if (isEarly) EARLY_MS else 220, if (isEarly) 0 else 60)
-        clock.to(stage.landing, 0f, if (isEarly) EARLY_MS else 220, if (isEarly) 0 else 60)
-        landIn(300)
+        clock.to(stage.app, 1f, if (isEarly) EARLY_MS else 220, wait)
+        clock.to(stage.landing, 0f, if (isEarly) EARLY_MS else 220, wait)
+        landIn(wait + 240)
     }
 
     /** A real wait, so a key does not make it come before the movements it waits for. */
@@ -782,6 +792,7 @@ internal class Introduction(
         private const val ICON_MS = 480
         private const val CUT_MS = 240
         private const val EARLY_MS = 120
+        private const val PLAYER_MS = 450
 
         /** So long OK does nothing after a new question: nobody has read it yet. */
         const val GUARD = 350
