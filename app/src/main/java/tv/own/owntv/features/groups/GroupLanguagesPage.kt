@@ -1,31 +1,44 @@
 package tv.own.owntv.features.groups
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,18 +46,32 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.R
+import tv.own.owntv.features.live.edgeScrollSpec
+import tv.own.owntv.features.setup.SetupBrand
+import tv.own.owntv.features.setup.SetupButton
+import tv.own.owntv.features.setup.SetupColumn
+import tv.own.owntv.features.setup.SetupRowHeight
+import tv.own.owntv.features.setup.SetupRowWidth
+import tv.own.owntv.features.setup.WizardAction
+import tv.own.owntv.features.setup.WizardStep
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVPopup
 import tv.own.owntv.ui.components.formatCount
 import tv.own.owntv.ui.components.longPressMenuGuard
 import tv.own.owntv.ui.components.trapAllFocusExit
-import tv.own.owntv.ui.stage.StageButton
+import tv.own.owntv.ui.stage.StageFocus
+import tv.own.owntv.ui.stage.StageFrame
+import tv.own.owntv.ui.stage.StageHintLine
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.stageBackground
+import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
+import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
+import java.util.Locale
 
 /** Asks once per profile, over whatever screen is open, as soon as the playlist's groups are in. */
 @Composable
@@ -54,84 +81,218 @@ internal fun GroupLanguagesQuestion(enabled: Boolean, onClosed: () -> Unit) {
     // Held open once shown: the answer itself makes [ask] false, and that must not close it half way.
     var open by remember { mutableStateOf(false) }
     LaunchedEffect(ask, enabled) { if (ask && enabled) open = true }
-    if (open) GroupLanguagesPage(onDismiss = { open = false; onClosed() })
+    if (open) GroupLanguagesPage(onDismiss = { open = false; onClosed() }, question = true)
 }
 
 /**
- * "Which languages do you watch?": the languages found in the playlist's own group names, most groups first.
- * OK picks one or takes it out; the order of picking is the order in the group lists. Back and Done both
- * keep what is picked, also when that is nothing: then the lists stay in the provider's order.
+ * "Which languages do you watch?": the languages found in the playlist's own group names, most groups first,
+ * and beside them what the group list becomes. OK picks one or takes it out; the number in its box is its
+ * place in the order. Back and the button both keep what is picked, also when that is nothing: then the
+ * lists stay in the provider's order. With something picked already the page opens on the button, so one
+ * press confirms it. [question] is the first time, as a step of setting up.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun GroupLanguagesPage(onDismiss: () -> Unit) {
+internal fun GroupLanguagesPage(onDismiss: () -> Unit, question: Boolean = false) {
     val vm: GroupLanguagesViewModel = koinViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
-    // Unanswered, the language the app is in is picked already when the playlist has it: one press to confirm.
-    var picked by rememberSaveable(state.profileId) {
-        mutableStateOf(if (state.answered) state.chosen else listOf(locale.language).filter { code -> state.found.any { it.first == code } })
-    }
+    var picked by rememberSaveable(state.profileId) { mutableStateOf(languagesPicked(state, locale.language)) }
     val close = { vm.save(state.profileId, picked); onDismiss() }
-    val done = remember { FocusRequester() }
-    val list = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { (if (state.answered || picked.isEmpty()) list else done).requestFocus() } }
+    val button = remember { FocusRequester() }
+    val firstRow = remember { FocusRequester() }
+    var hasFocus by remember { mutableStateOf(false) }
+    /** The language in focus, or null on the button. */
+    var focused by remember { mutableStateOf<String?>(null) }
     BackHandler { close() }
-    OwnTVPopup(onDismissRequest = close, stageLayout = true) {
-        Row(
-            Modifier.fillMaxSize().stageBackground().longPressMenuGuard().trapAllFocusExit()
-                .padding(start = 120.mpx, end = 120.mpx),
-            horizontalArrangement = Arrangement.spacedBy(96.mpx),
+    OwnTVPopup(onDismissRequest = close, stageLayout = true, stageScaled = false) {
+        LaunchedEffect(state.found.isNotEmpty()) {
+            withFrameNanos { }
+            runCatching { (if (state.found.isEmpty() || picked.isNotEmpty()) button else firstRow).requestFocus() }
+        }
+        // A sync can take the language in focus off the list; the button is always there.
+        LaunchedEffect(state.found) {
+            withFrameNanos { }
+            withFrameNanos { }
+            if (!hasFocus) runCatching { button.requestFocus() }
+        }
+        BoxWithConstraints(
+            Modifier.fillMaxSize().stageBackground().longPressMenuGuard().trapAllFocusExit().onFocusChanged { hasFocus = it.hasFocus },
         ) {
-            Column(Modifier.weight(1f).fillMaxHeight().padding(vertical = 120.mpx), verticalArrangement = Arrangement.Center) {
-                Text(stringResource(R.string.groups_languages_title), style = stageText(52, 800), color = StageColors.Text)
-                Text(
-                    stringResource(R.string.groups_languages_body), style = stageText(26, 500), color = StageColors.Muted,
-                    modifier = Modifier.padding(top = 20.mpx),
-                )
-                Text(
-                    if (picked.isEmpty()) stringResource(R.string.groups_languages_none)
-                    else stringResource(R.string.groups_languages_order, picked.joinToString(" › ") { GroupLanguage.label(it, locale) }),
-                    style = stageText(28, 700), color = if (picked.isEmpty()) StageColors.Muted else stageAccent.accent,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 44.mpx, bottom = 36.mpx),
-                )
-                StageButton(stringResource(R.string.common_done), onClick = close, height = 72.mpx, textSize = 26, modifier = Modifier.focusRequester(done))
-            }
-            LazyColumn(
-                Modifier.width(760.mpx).fillMaxHeight().focusRequester(list).focusGroup(),
-                contentPadding = PaddingValues(horizontal = 6.mpx, vertical = 120.mpx),
-                verticalArrangement = Arrangement.spacedBy(6.mpx),
-            ) {
-                itemsIndexed(state.found, key = { _, it -> it.first }) { _, (code, groups) ->
-                    LanguageRow(
-                        name = GroupLanguage.label(code, locale),
-                        groups = groups,
-                        place = picked.indexOf(code).takeIf { it >= 0 }?.plus(1),
-                        onClick = { picked = if (code in picked) picked - code else picked + code },
-                    )
+            val width = with(LocalDensity.current) { constraints.maxWidth.toDp() }
+            // With a large zoom there is not room for everything: the column goes first, then the preview.
+            val both = SetupRowWidth + PreviewGap + PreviewWidth + StageFrame.End
+            val withColumn = width >= StageFrame.Nav + StageFrame.Main + both - StageFrame.RowInset
+            val start = StageFrame.Nav + if (withColumn) StageFrame.Main else StageFrame.Start
+            val withPreview = width >= start + both - StageFrame.RowInset
+
+            SetupBrand(Modifier.offset(y = StageFrame.HeadTop))
+            if (withColumn) {
+                val languages = stringResource(R.string.setup_step_languages)
+                if (question) {
+                    val steps = WizardStep.entries.flatMap { step ->
+                        if (step == WizardStep.READY) listOf(languages, stringResource(step.label)) else listOf(stringResource(step.label))
+                    }
+                    SetupColumn(stringResource(R.string.setup_column_title), steps, steps.lastIndex - 1)
+                } else {
+                    SetupColumn(stringResource(R.string.content_live_groups), listOf(languages), 0)
                 }
             }
+            Column(
+                Modifier
+                    .padding(start = start - StageFrame.RowInset, end = StageFrame.End, top = StageFrame.HeadTop, bottom = 104.mpx)
+                    .fillMaxSize(),
+            ) {
+                Text(
+                    stringResource(R.string.groups_languages_title), style = stageText(44, 700, (-0.9).mpxSp), color = StageColors.Text,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = StageFrame.RowInset).heightIn(min = StageFrame.HeadHeight),
+                )
+                Text(
+                    stringResource(R.string.setup_languages_ask), style = stageText(27, 400), color = StageColors.Body,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = StageFrame.RowInset, top = 8.mpx),
+                )
+                Row(Modifier.padding(top = 32.mpx).fillMaxSize(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f, fill = false).widthIn(max = SetupRowWidth)) {
+                        CompositionLocalProvider(LocalBringIntoViewSpec provides edgeScrollSpec) {
+                            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.mpx)) {
+                                itemsIndexed(state.found, key = { _, it -> it.code }) { i, language ->
+                                    LanguageRow(
+                                        language, locale,
+                                        place = picked.indexOf(language.code) + 1,
+                                        onClick = { picked = if (language.code in picked) picked - language.code else picked + language.code },
+                                        modifier = Modifier
+                                            .then(if (i == 0) Modifier.focusRequester(firstRow) else Modifier)
+                                            .onFocusChanged { if (it.isFocused) focused = language.code },
+                                    )
+                                }
+                            }
+                        }
+                        val label = stringResource(
+                            when {
+                                !question -> R.string.common_save
+                                picked.isEmpty() -> R.string.setup_languages_continue_none
+                                else -> R.string.setup_continue
+                            },
+                        )
+                        Box(Modifier.padding(start = StageFrame.RowInset, top = 22.mpx).onFocusChanged { if (it.hasFocus) focused = null }) {
+                            SetupButton(WizardAction(label, close, button))
+                        }
+                    }
+                    if (withPreview) GroupListPreviewPanel(groupListPreview(picked, state.found), locale)
+                }
+            }
+            StageHintLine(
+                listOf(
+                    stringResource(R.string.common_ok) to stringResource(
+                        when {
+                            focused == null -> if (question) R.string.setup_continue else R.string.setup_languages_key_save
+                            focused in picked -> R.string.settings_customize_remove
+                            else -> R.string.setup_languages_key_pick
+                        },
+                    ),
+                    stringResource(R.string.common_back) to stringResource(R.string.setup_languages_key_back),
+                ),
+                Modifier.padding(start = start),
+            )
         }
     }
 }
 
+private val PreviewWidth = 400.mpx
+private val PreviewGap = 92.mpx
+
+/** One language: its place in the order in a box, its name, and how much of it there is. */
 @Composable
-private fun LanguageRow(name: String, groups: Int, place: Int?, onClick: () -> Unit) {
-    val a = stageAccent
-    StageSurface(onClick = onClick, radius = 18.mpx, modifier = Modifier.fillMaxWidth().height(80.mpx)) { focused ->
-        val on = if (focused) a.onAccent else null
+private fun LanguageRow(language: LanguageFound, locale: Locale, place: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    StageSurface(
+        onClick = onClick,
+        radius = StageRadii.Row,
+        focusStyle = StageFocus.FX,
+        modifier = modifier.fillMaxWidth().heightIn(min = SetupRowHeight),
+    ) { focused ->
+        val a = stageAccent
+        val on = place > 0
+        Row(Modifier.fillMaxWidth().padding(start = 12.mpx, end = 24.mpx), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(52.mpx)
+                    .then(
+                        if (on) Modifier.background(a.accent, RoundedCornerShape(StageRadii.Row))
+                        else Modifier.border(2.mpx, if (focused) LocalStagePalette.current.focusInk else StageColors.LineStrong, RoundedCornerShape(StageRadii.Row)),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (on) Text(formatCount(place), style = stageText(28, 700), color = a.onFill, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(
+                GroupLanguage.label(language.code, locale), style = stageText(32, 600), color = if (on) a.accent else StageColors.Text,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 22.mpx, end = 16.mpx).weight(1f),
+            )
+            Text(languageSize(language), style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** "44 groups, 1,234 channels"; only the groups for a language that has nothing but films and series. */
+@Composable
+private fun languageSize(language: LanguageFound): String {
+    val groups = pluralStringResource(R.plurals.groups_count, language.groups, formatCount(language.groups))
+    if (language.channels == 0) return groups
+    return stringResource(
+        R.string.setup_languages_size, groups,
+        pluralStringResource(R.plurals.setup_languages_channels, language.channels, formatCount(language.channels)),
+    )
+}
+
+/** What the group list becomes with the languages picked now. Only to look at. */
+@Composable
+private fun GroupListPreviewPanel(preview: GroupListPreview, locale: Locale) {
+    val line = StageColors.Line
+    Column(
+        Modifier
+            .width(PreviewWidth)
+            .background(StageColors.Panel, RoundedCornerShape(16.mpx))
+            .padding(start = 28.mpx, end = 28.mpx, top = 26.mpx, bottom = 30.mpx),
+    ) {
+        Text(stringResource(R.string.setup_languages_preview), style = stageText(30, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val small = stageText(23, 500).copy(lineHeight = 31.mpxSp)
+        if (preview.shown.isEmpty()) {
+            Text(stringResource(R.string.groups_languages_none), style = small, color = StageColors.Muted, modifier = Modifier.padding(top = 14.mpx))
+            return@Column
+        }
+        preview.shown.forEach { language ->
+            Text(
+                GroupLanguage.label(language.code, locale), style = stageText(26, 700).copy(lineHeight = 40.mpxSp), color = StageColors.Muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.mpx),
+            )
+            language.examples.forEach { name ->
+                Text(
+                    name, style = stageText(28, 600).copy(lineHeight = 46.mpxSp), color = StageColors.Text,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 24.mpx),
+                )
+            }
+        }
+        if (preview.rest.isNotEmpty()) {
+            Text(
+                stringResource(R.string.setup_languages_preview_then, preview.rest.joinToString(", ") { GroupLanguage.label(it, locale) }),
+                style = small, color = StageColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.mpx),
+            )
+        }
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 26.mpx),
-            horizontalArrangement = Arrangement.spacedBy(22.mpx),
+            Modifier
+                .padding(top = 22.mpx)
+                .fillMaxWidth()
+                .drawBehind { drawRect(line, size = Size(size.width, 2.mpx.toPx())) }
+                .padding(top = 16.mpx)
+                .height(44.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                place?.let { formatCount(it) }.orEmpty(), style = stageText(26, 800), color = on ?: a.accent,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(34.mpx),
+                stringResource(R.string.groups_others), style = stageText(26, 700), color = StageColors.Muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
-            Text(name, style = stageText(30, 700), color = on ?: StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(pluralStringResource(R.plurals.groups_count, groups, formatCount(groups)), style = stageText(22, 500), color = on ?: StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (place != null) OwnTVIcon(OwnTVIcon.CHECK, on ?: a.accent, Modifier.size(28.mpx))
+            OwnTVIcon(OwnTVIcon.CHEVRON, StageColors.Muted, Modifier.size(28.mpx))
         }
+        Text(stringResource(R.string.setup_languages_preview_others), style = small, color = StageColors.Muted, modifier = Modifier.padding(top = 4.mpx))
     }
 }

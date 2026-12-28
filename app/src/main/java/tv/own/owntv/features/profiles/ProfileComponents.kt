@@ -32,7 +32,7 @@ import androidx.tv.material3.Text
 import tv.own.owntv.R
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.core.database.entity.ProfileEntity
-import tv.own.owntv.ui.components.OwnTVAvatar
+import tv.own.owntv.features.setup.fieldArrowsLeave
 import tv.own.owntv.ui.components.OwnTVAvatars
 
 /** The profile dialogs' Stage popup: [title], [content], [buttons] bottom right. It scrolls, so small
@@ -96,11 +96,11 @@ private fun PinDialogBody(title: String, onSubmit: (String) -> Unit, onDismiss: 
         },
     ) {
         tv.own.owntv.features.settings.StageFieldRow(
-            icon = tv.own.owntv.ui.components.OwnTVIcon.PENCIL,
+            icon = tv.own.owntv.ui.components.OwnTVIcon.LOCK,
             label = stringResource(R.string.profiles_pin),
             value = pin,
             onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pin = it },
-            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).fieldArrowsLeave(),
             placeholder = stringResource(R.string.profiles_pin_placeholder),
             password = true,
             keyboardType = KeyboardType.NumberPassword,
@@ -162,13 +162,13 @@ internal fun ProfileEditorDialog(
             label = stringResource(R.string.profiles_name),
             value = name,
             onValueChange = { name = it },
-            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).fieldArrowsLeave(),
             placeholder = stringResource(R.string.profiles_name_hint),
         )
         if (nameTaken) {
             Text(
                 stringResource(R.string.profiles_name_taken),
-                style = stageText(17, 600), color = StageColors.Danger,
+                style = stageText(22, 600), color = StageColors.Danger,
                 modifier = Modifier.padding(top = 8.mpx),
             )
         }
@@ -184,7 +184,7 @@ internal fun ProfileEditorDialog(
                     idle = if (id == avatarId) Modifier.border(3.mpx, accent, CircleShape) else Modifier,
                     contentAlignment = Alignment.Center,
                 ) { _ ->
-                    OwnTVAvatar(avatarId = id, modifier = Modifier.size(70.mpx))
+                    ProfilePicture(id, "", name, 70)
                 }
             }
         }
@@ -192,7 +192,7 @@ internal fun ProfileEditorDialog(
             title = stringResource(R.string.profiles_avatar_own_picture),
             onClick = { choosingPicture = true },
             leading = {
-                if (picturePath.isNotBlank()) OwnTVAvatar(avatarId = avatarId, imagePath = picturePath, modifier = Modifier.size(44.mpx))
+                if (picturePath.isNotBlank()) ProfilePicture(avatarId, picturePath, name, 44)
                 else tv.own.owntv.ui.stage.StagePopupIcon(tv.own.owntv.ui.components.OwnTVIcon.IMAGE)
             },
         )
@@ -208,7 +208,7 @@ internal fun ProfileEditorDialog(
                 label = if (initial?.pinHash != null) stringResource(R.string.profiles_change_pin) else stringResource(R.string.profiles_optional_pin),
                 value = pin,
                 onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pin = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().fieldArrowsLeave(),
                 placeholder = stringResource(R.string.profiles_pin_digits),
                 password = true,
                 keyboardType = KeyboardType.NumberPassword,

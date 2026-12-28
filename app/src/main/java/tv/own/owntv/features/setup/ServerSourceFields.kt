@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.launch
@@ -53,20 +54,20 @@ internal fun ServerSourceFields(
         }
     }
     val nameTitle = stringResource(R.string.setup_source_name_optional)
-    StageFieldRow(OwnTVIcon.PENCIL, nameTitle, name, onName, help = SettingHelp(nameTitle, stringResource(R.string.settings_form_field_help)))
+    StageFieldRow(OwnTVIcon.PENCIL, nameTitle, name, onName, Modifier.fieldArrowsLeave(), help = SettingHelp(nameTitle, stringResource(R.string.settings_form_field_help)))
     val addressTitle = stringResource(R.string.setup_server_url)
     val addressHelp = listOfNotNull(
         stringResource(R.string.server_protocol_examples),
         stringResource(R.string.setup_smb_help).takeIf { smb },
     ).joinToString("\n\n")
     StageFieldRow(
-        OwnTVIcon.NETWORK, addressTitle, address, onAddress, help = SettingHelp(addressTitle, addressHelp),
+        OwnTVIcon.NETWORK, addressTitle, address, onAddress, Modifier.fieldArrowsLeave(), help = SettingHelp(addressTitle, addressHelp),
         placeholder = if (smb) SMB_EXAMPLE else WEBDAV_EXAMPLE, keyboardType = KeyboardType.Uri,
     )
     val userTitle = stringResource(R.string.setup_username)
-    StageFieldRow(OwnTVIcon.PERSON, userTitle, user, onUser, help = SettingHelp(userTitle, stringResource(R.string.settings_form_field_help)))
+    StageFieldRow(OwnTVIcon.PERSON, userTitle, user, onUser, Modifier.fieldArrowsLeave(), help = SettingHelp(userTitle, stringResource(R.string.settings_form_field_help)))
     val passwordTitle = stringResource(R.string.setup_password)
-    StageFieldRow(OwnTVIcon.LOCK, passwordTitle, password, onPassword, password = true,
+    StageFieldRow(OwnTVIcon.LOCK, passwordTitle, password, onPassword, Modifier.fieldArrowsLeave(), password = true,
         help = SettingHelp(passwordTitle, stringResource(R.string.settings_form_field_help)))
     val readOnlyTitle = stringResource(R.string.server_read_only)
     val readOnlyHelp = stringResource(R.string.server_read_only_help)

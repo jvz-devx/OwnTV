@@ -2,8 +2,6 @@ package tv.own.owntv.features.setup
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -12,36 +10,26 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -51,38 +39,47 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.em
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
 import tv.own.owntv.R
 import tv.own.owntv.core.theme.UiZoom
 import tv.own.owntv.features.live.edgeScrollSpec
+import tv.own.owntv.ui.components.BrandMark
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.rememberAppliedIcon
+import tv.own.owntv.ui.stage.StageColumn
 import tv.own.owntv.ui.stage.StageFocus
+import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageKeyHints
-import tv.own.owntv.ui.stage.StagePill
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.stageBackground
-import tv.own.owntv.ui.stage.stageGlass
+import tv.own.owntv.ui.stage.stageControl
+import tv.own.owntv.ui.stage.stageSelectedBar
 import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
+import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 
-/** One footer button of a wizard step: its label and what OK on it does. */
+/** One button of a setup page: its label and what OK on it does. */
 internal class WizardAction(val label: String, val onClick: () -> Unit, val focus: FocusRequester? = null, val enabled: Boolean = true)
 
-/** The five steps the dots show: which one a page belongs to. */
-internal enum class WizardStep { LANGUAGE, DISPLAY, PROFILE, PLAYLIST, READY }
+/** The steps the column lists, in order: which one a page belongs to. */
+internal enum class WizardStep(val label: Int) {
+    LANGUAGE(R.string.settings_language),
+    DISPLAY(R.string.setup_step_display),
+    PROFILE(R.string.settings_group_profile),
+    PLAYLIST(R.string.setup_step_playlist),
+    READY(R.string.setup_step_ready),
+}
 
 /**
- * Every setup step's frame: the Stage background, the OwnTV lockup top left, the step
- * dots top right, one glass panel (1040 wide, centred, from y 170) with a 42 px title, 19 px text and the
- * step's rows or cards, then [back] bottom-left and [next] bottom-right, and the key hints at the bottom.
- * Title, text and rows scroll when the screen is short and fade out where they go on; the buttons never
- * scroll, so they are always on screen. The gaps around the panel shrink with the screen (see [WizardFit]).
- * Back on the remote calls [back] (or [onBack] where the step has no Back button).
+ * Every setup page: the frame of the app without its menu. The brand mark stands where the menu is, the
+ * column lists the steps, and the main part has a large title, a line of text, the rows and the buttons
+ * under them, with [next] first, so Down from the last row lands on it. Title and buttons never scroll, so
+ * both are always on screen; the gaps shrink with the screen (see [WizardFit]). Back on the remote calls
+ * [back] (or [onBack] where the page has no Back button).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -93,13 +90,11 @@ internal fun WizardFrame(
     back: WizardAction?,
     next: WizardAction?,
     onBack: (() -> Unit)? = back?.onClick,
-    width: Dp = 1040.mpx,
     /** More buttons beside Back (the display step's Reset). */
     extraLeft: List<WizardAction> = emptyList(),
     body: @Composable ColumnScope.() -> Unit = {},
 ) {
     if (onBack != null) BackHandler { onBack() }
-    val a = stageAccent
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -110,30 +105,19 @@ internal fun WizardFrame(
         val screenWidth = with(density) { constraints.maxWidth.toDp() }
         val roomy = WizardFit.roominess(screenHeight / 1.mpx)
         fun gap(short: Int, full: Int) = (short + (full - short) * roomy).mpx
-        val panelTop = gap(96, 170)
-        val panelBottom = gap(64, 120)
-        val inset = gap(24, 44)
-        val hasButtons = back != null || next != null || extraLeft.isNotEmpty()
-        // The OwnTV lockup: the play mark on its cream tile, the name beside it.
-        Row(
-            Modifier.padding(start = 64.mpx, top = gap(28, 56)),
-            horizontalArrangement = Arrangement.spacedBy(14.mpx),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(44.mpx).background(LockupTile, RoundedCornerShape(12.mpx)), contentAlignment = Alignment.Center) {
-                OwnTVIcon(OwnTVIcon.PLAY, LockupMark, Modifier.size(22.mpx))
-            }
-            Text(stringResource(R.string.app_name), style = stageText(24, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        StepDots(step, Modifier.align(Alignment.TopEnd).padding(end = 64.mpx, top = gap(38, 66)))
+        val withColumn = WizardFit.showsColumn(screenWidth / 1.mpx)
+        SetupBrand(Modifier.offset(y = gap(20, 44)))
+        if (withColumn) SetupColumn(stringResource(R.string.setup_column_title), WizardStep.entries.map { stringResource(it.label) }, step.ordinal)
 
+        val hasButtons = back != null || next != null || extraLeft.isNotEmpty()
         Column(
             Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = panelTop, bottom = panelBottom)
-                .width(width.coerceAtMost(screenWidth - 128.mpx))
-                .heightIn(max = screenHeight - panelTop - panelBottom)
-                .stageGlass(32.mpx)
+                .padding(
+                    // The rows' fill starts a little outside the text they line up with.
+                    start = StageFrame.Nav + (if (withColumn) StageFrame.Main else StageFrame.Start) - StageFrame.RowInset,
+                    end = StageFrame.End, top = gap(20, 44), bottom = gap(64, 104),
+                )
+                .fillMaxSize()
                 // Up and Down move the focus; with nothing to focus that way (a page of text) they scroll.
                 .onKeyEvent { e ->
                     val up = e.key == Key.DirectionUp
@@ -145,47 +129,91 @@ internal fun WizardFrame(
                 }
                 .focusGroup(),
         ) {
+            Text(
+                title, style = stageText(44, 700, (-0.9).mpxSp), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = StageFrame.RowInset).heightIn(min = StageFrame.HeadHeight),
+            )
             CompositionLocalProvider(LocalBringIntoViewSpec provides edgeScrollSpec) {
-                Column(
-                    Modifier
-                        .weight(1f, fill = false)
-                        .fadeScrollEdges(scroll)
-                        .focusGroup()
-                        .verticalScroll(scroll)
-                        .padding(start = 48.mpx, end = 48.mpx, top = inset, bottom = if (hasButtons) 12.mpx else inset),
-                ) {
-                    Text(title, style = stageText(42, 800, (-1f / 46f).em), color = StageColors.Text)
+                Column(Modifier.weight(1f, fill = false).focusGroup().verticalScroll(scroll)) {
                     if (!sub.isNullOrBlank()) {
-                        Text(sub, style = stageText(19, 500).copy(lineHeight = 29.5f.mpxLine()), color = StageColors.Muted, modifier = Modifier.padding(top = 10.mpx))
+                        Text(
+                            sub, style = stageText(27, 400).copy(lineHeight = 38.mpxSp), color = StageColors.Body,
+                            modifier = Modifier.padding(start = StageFrame.RowInset, top = gap(4, 8)).widthIn(max = 1100.mpx),
+                        )
                     }
-                    Column(Modifier.padding(top = gap(18, 28)), verticalArrangement = Arrangement.spacedBy(6.mpx), content = body)
+                    Column(
+                        Modifier.padding(top = gap(14, 32)).widthIn(max = SetupRowWidth),
+                        verticalArrangement = Arrangement.spacedBy(6.mpx),
+                        content = body,
+                    )
                 }
             }
             if (hasButtons) {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 48.mpx, end = 48.mpx, top = gap(8, 18), bottom = inset),
-                    horizontalArrangement = Arrangement.spacedBy(12.mpx),
-                ) {
-                    (listOfNotNull(back) + extraLeft).forEach { b ->
-                        StagePill(b.label, onClick = b.onClick, enabled = b.enabled, modifier = b.focus?.let { Modifier.focusRequester(it) } ?: Modifier)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    if (next != null) {
-                        StagePill(
-                            next.label, onClick = next.onClick, trailingIcon = OwnTVIcon.CHEVRON, enabled = next.enabled,
-                            modifier = next.focus?.let { Modifier.focusRequester(it) } ?: Modifier,
-                        )
-                    }
-                }
+                    Modifier.padding(start = StageFrame.RowInset, top = gap(8, 22)),
+                    horizontalArrangement = Arrangement.spacedBy(14.mpx),
+                ) { (listOfNotNull(next, back) + extraLeft).forEach { SetupButton(it) } }
             }
         }
         StageKeyHints(
-            listOf(
+            listOfNotNull(
                 stringResource(R.string.common_ok) to stringResource(R.string.content_key_select),
-                stringResource(R.string.common_back) to stringResource(R.string.setup_key_previous_step),
+                if (onBack != null) stringResource(R.string.common_back) to stringResource(R.string.setup_key_previous_step) else null,
             ),
-            Modifier.align(Alignment.BottomCenter).padding(bottom = gap(18, 44)),
-            textSize = 15,
+            Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = StageFrame.Nav + if (withColumn) StageFrame.Main else StageFrame.Start, bottom = gap(12, 46)),
+        )
+    }
+}
+
+/** The brand mark in the space the menu has everywhere else. */
+@Composable
+internal fun SetupBrand(modifier: Modifier = Modifier) {
+    Box(modifier.width(StageFrame.Nav), contentAlignment = Alignment.TopCenter) { BrandMark(rememberAppliedIcon(), 60.mpx) }
+}
+
+/** The column of a setup page: the steps done with a check, the open one in the accent, later ones dim. Only to read. */
+@Composable
+internal fun SetupColumn(title: String, steps: List<String>, current: Int) {
+    val a = stageAccent
+    StageColumn(title, Modifier.padding(start = StageFrame.Nav)) {
+        Column {
+            steps.forEachIndexed { i, label ->
+                val color = if (i == current) a.accent else if (i > current) StageColors.Dim else StageColors.Text
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(52.mpx)
+                        .then(if (i == current) Modifier.stageSelectedBar(a.accent, 9.mpx) else Modifier)
+                        .padding(start = 26.mpx, end = 28.mpx),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.width(46.mpx)) {
+                        if (i < current) OwnTVIcon(OwnTVIcon.CHECK, StageColors.Muted, Modifier.size(30.mpx))
+                    }
+                    Text(label, style = stageText(28, 600), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/** A button under the rows of a setup page. */
+@Composable
+internal fun SetupButton(action: WizardAction) {
+    StageSurface(
+        onClick = action.onClick,
+        radius = StageRadii.Button,
+        focusStyle = StageFocus.PRIMARY,
+        idle = Modifier.stageControl(StageRadii.Button),
+        enabled = action.enabled,
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.height(62.mpx).then(action.focus?.let { Modifier.focusRequester(it) } ?: Modifier),
+    ) {
+        Text(
+            action.label, style = stageText(28, 600), color = if (action.enabled) StageColors.Text else StageColors.Dim,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 28.mpx),
         )
     }
 }
@@ -195,7 +223,7 @@ internal fun WizardFrame(
  * (1080 on a TV at the default zoom); a large zoom leaves fewer of them.
  */
 internal object WizardFit {
-    /** Below this height the panel would show little more than its buttons, so the zoom stops here. */
+    /** Below this height the page would show little more than its buttons, so the zoom stops here. */
     const val MIN_HEIGHT = 640f
     private const val FULL_HEIGHT = 1080f
 
@@ -209,95 +237,26 @@ internal object WizardFit {
         return UiZoom.clamp((percent / UiZoom.STEP).coerceAtMost(UiZoom.MAX.toFloat()).toInt() * UiZoom.STEP)
     }
 
+    /**
+     * Whether the step column fits beside a full row. On a narrow page (a large zoom, a car display) it is
+     * left out: the title says where the user is, and the rows need the width more.
+     */
+    fun showsColumn(width: Float): Boolean = width >= 1400f
+
     /** 0 on the shortest screen the wizard is drawn for .. 1 from the full TV height on. */
     fun roominess(height: Float): Float = ((height - MIN_HEIGHT) / (FULL_HEIGHT - MIN_HEIGHT)).coerceIn(0f, 1f)
 }
 
-/** Fades the content out at an edge it continues past: the sign that there is more to scroll to. */
-private fun Modifier.fadeScrollEdges(scroll: ScrollState): Modifier = this
-    // A layer of its own only while there is something to fade: it costs fill rate.
-    .graphicsLayer { compositingStrategy = if (scroll.maxValue > 0) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
-    .drawWithContent {
-        drawContent()
-        val fade = 44.mpx.toPx()
-        if (scroll.canScrollBackward) {
-            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, fade), size = Size(size.width, fade), blendMode = BlendMode.DstIn)
-        }
-        if (scroll.canScrollForward) {
-            val top = size.height - fade
-            drawRect(
-                Brush.verticalGradient(listOf(Color.Black, Color.Transparent), top, size.height),
-                topLeft = Offset(0f, top), size = Size(size.width, fade), blendMode = BlendMode.DstIn,
-            )
-        }
-    }
-
-/** The dots: past steps accent, the current one a 26 px accent bar with its name, later ones white 18%. */
-@Composable
-private fun StepDots(current: WizardStep, modifier: Modifier) {
-    val a = stageAccent
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(14.mpx), verticalAlignment = Alignment.CenterVertically) {
-        WizardStep.entries.forEach { s ->
-            val on = s == current
-            val reached = s.ordinal <= current.ordinal
-            Row(horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(width = if (on) 26.mpx else 10.mpx, height = 10.mpx)
-                        .background(if (reached) a.accent else StageColors.Ink.copy(alpha = 0.18f), RoundedCornerShape(5.mpx)),
-                )
-                if (on) Text(stringResource(s.labelRes), style = stageText(15, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-private val WizardStep.labelRes: Int get() = when (this) {
-    WizardStep.LANGUAGE -> R.string.settings_language
-    WizardStep.DISPLAY -> R.string.setup_step_display
-    WizardStep.PROFILE -> R.string.settings_group_profile
-    WizardStep.PLAYLIST -> R.string.setup_step_playlist
-    WizardStep.READY -> R.string.setup_step_ready
-}
-
-/** One choice card of a step (`.tile2`): icon, 23 px title, 16 px line; focused = FX. */
+/** One thing to choose on a page that only asks which way to go. */
 internal class WizardCard(val icon: OwnTVIcon, val title: String, val line: String, val onClick: () -> Unit)
 
-/**
- * The cards side by side, equal widths and heights, 16 apart; the first takes [firstFocus]. Each card is
- * as tall as the tallest and starts its icon at the top, so a one-line card lines up with a two-line one.
- */
+/** The choices as rows; the first takes [firstFocus]. */
 @Composable
 internal fun WizardCards(cards: List<WizardCard>, firstFocus: FocusRequester? = null) {
-    Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(16.mpx)) {
-        cards.forEachIndexed { i, card ->
-            StageSurface(
-                onClick = card.onClick,
-                radius = 22.mpx,
-                focusStyle = StageFocus.FX,
-                idle = Modifier.background(StageColors.Ink.copy(alpha = 0.05f), RoundedCornerShape(22.mpx)),
-                contentAlignment = Alignment.TopStart,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .heightIn(min = 170.mpx)
-                    .then(if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier),
-            ) { focused ->
-                Column(Modifier.fillMaxWidth().padding(24.mpx)) {
-                    OwnTVIcon(card.icon, if (focused) StageColors.Text else StageColors.Muted, Modifier.size(30.mpx))
-                    Text(card.title, style = stageText(23, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.mpx))
-                    Text(card.line, style = stageText(16, 500).copy(lineHeight = 23.mpxLine()), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
-                }
-            }
-        }
+    cards.forEachIndexed { i, card ->
+        SetupRow(
+            card.icon, card.title, card.line, card.onClick,
+            modifier = if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier,
+        ) { SetupChevron() }
     }
 }
-
-private val LockupTile = Color(0xFFEFE6D2)
-private val LockupMark = Color(0xFF14535C)
-
-@Composable
-private fun Float.mpxLine() = with(LocalDensity.current) { this@mpxLine.mpx.toSp() }
-
-@Composable
-private fun Int.mpxLine() = toFloat().mpxLine()

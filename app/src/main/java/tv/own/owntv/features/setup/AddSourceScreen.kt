@@ -523,7 +523,7 @@ fun AddSourceScreen(
         keyboardType = keyboardType,
         backLabel = parent,
         submitHint = submitHint,
-        modifier = modifier.then(toSubmit),
+        modifier = modifier.then(toSubmit).fieldArrowsLeave(),
     )
 
     Box(modifier.fillMaxSize()) {

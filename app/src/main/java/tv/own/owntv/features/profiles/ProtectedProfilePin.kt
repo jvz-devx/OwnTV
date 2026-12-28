@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,7 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import tv.own.owntv.R
 import tv.own.owntv.core.categorylock.PinAttempt
-import tv.own.owntv.core.database.entity.ProfileEntity
+import tv.own.owntv.features.setup.fieldArrowsLeave
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
@@ -66,20 +65,20 @@ internal fun ProtectedProfilePinDialog(
         body = body,
         width = 760.mpx,
         buttons = {
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 62.mpx)
             tv.own.owntv.ui.stage.StageButton(
                 stringResource(R.string.settings_backup_unlock),
                 onClick = { submit() },
-                height = 56.mpx, textSize = 19, tinted = true,
+                height = 62.mpx, tinted = true,
             )
         },
     ) {
         tv.own.owntv.features.settings.StageFieldRow(
-            icon = tv.own.owntv.ui.components.OwnTVIcon.PENCIL,
+            icon = tv.own.owntv.ui.components.OwnTVIcon.LOCK,
             label = stringResource(R.string.profiles_pin),
             value = pin,
             onValueChange = { pin = it; wrong = false },
-            modifier = Modifier.focusRequester(fieldFocus),
+            modifier = Modifier.focusRequester(fieldFocus).fieldArrowsLeave(),
             password = true,
         )
         val note = when {
@@ -87,6 +86,6 @@ internal fun ProtectedProfilePinDialog(
             wrong -> stringResource(R.string.settings_backup_pin_incorrect)
             else -> null
         }
-        if (note != null) Text(note, style = stageText(17, 600), color = StageColors.Danger, modifier = Modifier.padding(top = 10.mpx))
+        if (note != null) Text(note, style = stageText(22, 600), color = StageColors.Danger, modifier = Modifier.padding(top = 10.mpx))
     }
 }

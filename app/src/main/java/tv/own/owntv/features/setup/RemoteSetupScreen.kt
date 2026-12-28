@@ -1,6 +1,5 @@
 package tv.own.owntv.features.setup
 
-import tv.own.owntv.ui.theme.stageTone
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -39,7 +38,6 @@ import tv.own.owntv.ui.components.companionLockedText
 import tv.own.owntv.ui.components.displayText
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
-import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 
 /**
@@ -100,7 +98,7 @@ fun RemoteSetupScreen(
             title = stringResource(R.string.settings_remote_waiting),
             desc = line,
             value = if (problem) null else SettingValue.Custom {
-                Text("…", style = stageText(18, 700), color = StageColors.Dim)
+                Text("…", style = stageText(24, 700), color = StageColors.Dim)
             },
             onClick = {},
             help = help,
@@ -133,17 +131,15 @@ private fun RemotePanel(state: CompanionServerState) {
             }
         }
         Column {
-            Text(stringResource(R.string.settings_remote_or_open), style = stageText(17, 500), color = PanelText)
+            Text(stringResource(R.string.settings_remote_or_open), style = stageText(22, 500), color = StageColors.Body)
             listening.urls.forEach { url ->
-                Text(url, style = stageText(21, 800), color = StageColors.Text, modifier = Modifier.padding(top = 4.mpx))
+                Text(url, style = stageText(24, 700), color = StageColors.Text, modifier = Modifier.padding(top = 4.mpx))
             }
             Row(Modifier.padding(top = 6.mpx), horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.local_sync_pin_label), style = stageText(17, 500), color = PanelText)
-                Text(listening.pin, style = stageText(30, 800, 0.4.em), color = stageAccent.accent)
+                Text(stringResource(R.string.local_sync_pin_label), style = stageText(22, 500), color = StageColors.Body)
+                Text(listening.pin, style = stageText(34, 700, 0.3.em), color = StageColors.Text)
             }
         }
     }
     Box(Modifier.size(18.mpx))
 }
-
-private val PanelText: Color @Composable get() = stageTone(Color(0xFFD3DCD8), StageColors.Body)
