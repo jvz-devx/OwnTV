@@ -3,26 +3,12 @@ package tv.own.owntv.features.files
 import android.graphics.Bitmap
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -32,29 +18,27 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
+import tv.own.owntv.R
 import tv.own.owntv.core.files.FileListing
 import tv.own.owntv.core.files.FilePlaceKind
 import tv.own.owntv.core.files.FilePlacePicker
@@ -63,15 +47,17 @@ import tv.own.owntv.core.files.FileSort
 import tv.own.owntv.core.files.FileViewMode
 import tv.own.owntv.core.files.LocalFile
 import tv.own.owntv.core.files.LocalFileKind
-import tv.own.owntv.core.files.LocalFiles
 import tv.own.owntv.core.files.LocalFileProgressStore
-import tv.own.owntv.player.OwnTVPlayer
+import tv.own.owntv.core.files.LocalFiles
 import tv.own.owntv.core.files.labelRes
 import tv.own.owntv.core.player.ExternalPlayerLauncher
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.storage.StorageAccess
+import tv.own.owntv.features.more.LibraryMenu
+import tv.own.owntv.features.more.LibraryNote
+import tv.own.owntv.features.more.neighbourOf
+import tv.own.owntv.player.OwnTVPlayer
 import tv.own.owntv.ui.components.OwnTVIcon
-import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StageConfirm
 import tv.own.owntv.ui.stage.StagePopup
 import tv.own.owntv.ui.stage.StagePopupButton
@@ -79,13 +65,11 @@ import tv.own.owntv.ui.stage.StagePopupDivider
 import tv.own.owntv.ui.stage.StagePopupIcon
 import tv.own.owntv.ui.stage.StagePopupOption
 import tv.own.owntv.ui.stage.StagePopupRadio
-import tv.own.owntv.ui.stage.StageSegmented
 import tv.own.owntv.ui.stage.StageSearchField
+import tv.own.owntv.ui.stage.StageTool
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
-import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageText
-import tv.own.owntv.R
 
 private data class FolderContents(val listing: FileListing, val entries: List<LocalFile>)
 private data class SavedFolder(val path: String?)
@@ -93,13 +77,13 @@ private data class SavedFolder(val path: String?)
 /** A finished folder load: the folder it is for (null = the starting points) and its listing. */
 private data class DeviceLoaded(val folder: File?, val result: Result<FolderContents>?)
 
+/** The chosen tab. Files is dropped while a file plays, so it lives as long as the app, not the screen. */
+private val filesTab = mutableStateOf(FilePlaceKind.DEVICE.name)
+
 /**
  * Item counts of folders already counted, for the whole app session. Keyed by the folder entry itself, whose
  * modified time changes when something is added to or removed from it, so a changed folder is counted again.
  */
-/** The chosen tab. Files is dropped while a file plays, so it lives as long as the app, not the screen. */
-private val filesTab = mutableStateOf(FilePlaceKind.DEVICE.name)
-
 private val folderCounts = android.util.LruCache<LocalFile, Int>(512)
 
 @Composable
@@ -135,7 +119,8 @@ internal fun FilesScreen(
             onClose = { musicOpen = false; musicClosed = true },
             onPlay = onMusicPlay,
             onEntryHook = onEntryHook,
-            modifier = Modifier.padding(start = contentStart).onFocusChanged { if (it.hasFocus) onChildFocused() }.focusGroup(),
+            contentStart = contentStart,
+            modifier = Modifier.onFocusChanged { if (it.hasFocus) onChildFocused() },
         )
         return
     }
@@ -165,12 +150,14 @@ internal fun FilesScreen(
         }
         tabChosen = false
     }
-    val header: @Composable () -> Unit = { FilesTabs(tabs, tab, { tabName = it.name; tabChosen = true }, picker::open, tabFocus) }
+    val header: @Composable () -> Unit = { FilesTabs(tabs, tab, { tabName = it.name; tabChosen = true }, tabFocus) }
     if (tab != FilePlaceKind.DEVICE) {
         RemoteFilesPane(
             kind = tab,
             roots = remoteRoots(tab, places, jellyfinSources, webdavServers),
             header = header,
+            contentStart = contentStart,
+            onManage = picker::open,
             active = active,
             restoreFocus = restoreFocus,
             onRestored = onRestored,
@@ -179,8 +166,7 @@ internal fun FilesScreen(
             musicFocus = musicFocus,
             onPlayJellyfin = onPlayJellyfin,
             onPlayWebdav = onPlayWebdav,
-            modifier = Modifier.padding(start = contentStart + 20.mpx, end = 44.mpx, top = 52.mpx)
-                .onFocusChanged { if (it.hasFocus) onChildFocused() }.focusGroup(),
+            modifier = Modifier.onFocusChanged { if (it.hasFocus) onChildFocused() },
         )
         return
     }
@@ -247,7 +233,6 @@ internal fun FilesScreen(
     val fileFocus = remember { FocusRequester() }
     val previewOpenFocus = remember { FocusRequester() }
     val park = remember { FocusPark() }
-    val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     var pendingFolderFocus by remember { mutableStateOf<Pair<String?, String?>?>(null) }
     // A folder being opened is focused only once its own list is on screen.
     val folderFocus = pendingFolderFocus?.takeIf { it.first == shown?.path }
@@ -313,63 +298,67 @@ internal fun FilesScreen(
         if (file.kind == LocalFileKind.FOLDER) openFolder(file.location) else play(file)
     }
 
-    Column(
-        Modifier.fillMaxSize().padding(start = contentStart + 20.mpx, end = 44.mpx, top = 52.mpx)
-            .onFocusChanged { if (it.hasFocus) onChildFocused() }.focusGroup(),
-        verticalArrangement = Arrangement.spacedBy(14.mpx),
-    ) {
-        val title = when {
-            shown == null -> stringResource(R.string.files_title)
-            shownRoot != null && shown == shownRoot.file.normalize() -> shownRoot.label
-            else -> shown.name
-        }
-        Text(title, modifier = Modifier.widthIn(max = 920.mpx),
-            color = StageColors.Text, style = stageText(46, 800, (-1).mpxSp),
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        header()
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.mpx),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (shown == null && storage?.first == false) {
-                StageButton(stringResource(R.string.setup_grant_storage_access),
-                    { StorageAccess.openStoragePermissionSettings(context) }, Modifier.focusRequester(headerFocus))
-            }
-            // The storage volume, then every folder below it down to the one shown.
-            val pathSegments = if (shown == null || shownRoot == null) emptyList() else {
-                val top = shownRoot.file.normalize()
-                listOf(shownRoot.label) + generateSequence(shown) { it.parentFile }.takeWhile { it != top }.map { it.name }.toList().asReversed()
-            }
-            FolderPath(pathSegments, park, Modifier.weight(1f).height(50.mpx))
-            if (shown != null) {
+    val grid = view == FileViewMode.GRID
+    // The storage volume, then every folder below it down to the one shown.
+    val path = if (shown == null || shownRoot == null) emptyList() else {
+        val top = shownRoot.file.normalize()
+        listOf(shownRoot.label) + generateSequence(shown) { it.parentFile }.takeWhile { it != top }.map { it.name }.toList().asReversed()
+    }
+    FilesFrame(
+        title = path.lastOrNull() ?: stringResource(R.string.files_title),
+        path = path,
+        park = park,
+        contentStart = contentStart,
+        modifier = Modifier.onFocusChanged { if (it.hasFocus) onChildFocused() },
+        tools = {
+            header()
+            Spacer(Modifier.weight(1f))
+            if (shown == null) {
+                val locked = storage?.first == false
+                if (locked) {
+                    StageTool(
+                        stringResource(R.string.setup_grant_storage_access), { StorageAccess.openStoragePermissionSettings(context) },
+                        Modifier.focusRequester(headerFocus), icon = OwnTVIcon.LOCK, boxed = true,
+                    )
+                }
+                // Also while storage access is still being checked, so entering the page always has somewhere to land.
+                StageTool(stringResource(R.string.files_manage), picker::open, if (locked) Modifier else Modifier.focusRequester(headerFocus), icon = OwnTVIcon.GEAR)
+            } else {
                 // Inside a folder the remote's Back goes up; an empty folder's focus waits here.
                 StageSearchField(query, { query = it }, stringResource(R.string.common_search),
                     fieldModifier = Modifier.widthIn(max = 260.mpx).focusRequester(headerFocus))
-                StageButton(stringResource(R.string.content_epg_sort_button, stringResource(sort.first.labelRes)),
-                    { showSort = true }, height = 50.mpx, textSize = 19,
-                    trailingIcon = if (sort.second) OwnTVIcon.CHEVRON_DOWN else OwnTVIcon.CHEVRON_UP)
+                StageTool(
+                    stringResource(R.string.content_epg_sort_button, stringResource(sort.first.labelRes)), { showSort = true },
+                    trailingIcon = if (sort.second) OwnTVIcon.CHEVRON_DOWN else OwnTVIcon.CHEVRON_UP,
+                )
             }
-            StageSegmented(
-                options = listOf(stringResource(R.string.settings_view_list), stringResource(R.string.settings_view_grid)),
-                selected = view.ordinal,
-                onSelect = { option ->
-                    val nextView = FileViewMode.entries[option]
-                    if (nextView != view) scope.launch { settings.setFilesViewMode(nextView) }
-                },
-                // Also while storage access is still being checked, so entering the screen always has somewhere to land.
-                modifier = if (shown == null && storage?.first != false) Modifier.focusRequester(headerFocus) else Modifier,
-                icons = listOf(OwnTVIcon.LIST, OwnTVIcon.GRID),
+            val viewLabel = stringResource(if (grid) R.string.library_files_show_list else R.string.library_files_show_grid)
+            StageTool(
+                null, { scope.launch { settings.setFilesViewMode(if (grid) FileViewMode.LIST else FileViewMode.GRID) } },
+                Modifier.semantics { contentDescription = viewLabel }, icon = if (grid) OwnTVIcon.LIST else OwnTVIcon.GRID,
             )
-        }
-        if (contents?.result?.isFailure == true) {
-            Text(stringResource(R.string.files_folder_unavailable), color = StageColors.Muted, style = stageText(21, 500))
-            StageButton(stringResource(R.string.common_retry), { refresh++ })
-        } else if (listing != null && entries.isEmpty()) {
-            Text(if (query.isBlank()) stringResource(R.string.files_empty) else stringResource(R.string.search_nothing_found, query), color = StageColors.Muted, style = stageText(21, 500))
-        } else if (entries.isNotEmpty()) {
-            val grid = view == FileViewMode.GRID
-            val card: @Composable (Int, LocalFile) -> Unit = { index, file ->
+        },
+        panel = selected?.let { file ->
+            {
+                FilesDetails(
+                    file, media, sidecarSubtitles = listing?.listing?.subtitlesFor(file).orEmpty().isNotEmpty(),
+                    audioArtwork = selectedArtwork,
+                    onOpen = { open(file) },
+                    onActions = { menu = file },
+                    openFocus = previewOpenFocus,
+                    fileFocus = fileFocus,
+                )
+            }
+        },
+    ) {
+        when {
+            contents?.result?.isFailure == true -> FilesUnavailable { refresh++ }
+            listing != null && entries.isEmpty() ->
+                LibraryNote(if (query.isBlank()) stringResource(R.string.files_empty) else stringResource(R.string.search_nothing_found, query))
+            entries.isNotEmpty() -> FilesList(
+                entries, grid, listState, gridState, focusedIndex, fileFocus, previewOpenFocus,
+                onFocused = { focusedPath = it.location; if (folderFocus != null) pendingFolderFocus = null },
+            ) { index, file, focus ->
                 val folderCount by produceState(folderCounts.get(file), file) {
                     if (value == null && shown != null && file.kind == LocalFileKind.FOLDER) {
                         kotlinx.coroutines.delay(150)
@@ -378,75 +367,26 @@ internal fun FilesScreen(
                         } catch (_: IOException) { null } catch (_: SecurityException) { null }
                     }
                 }
-                val badge = if (progressStore.resumePosition(progress, file) != null) stringResource(R.string.common_resume)
-                    else folderCount?.let { java.text.NumberFormat.getIntegerInstance().format(it) }
                 FilesCard(
-                    file, media, grid, selected = index == focusedIndex, badge = badge,
+                    file, media, grid, selected = index == focusedIndex,
+                    badge = if (progressStore.resumePosition(progress, file) != null) stringResource(R.string.common_resume)
+                        else folderCount?.let { java.text.NumberFormat.getIntegerInstance().format(it) },
                     folderCover = folderCover, onlineCovers = onlineCovers,
                     onSelectedArtwork = { selectedArtwork = it },
                     onClick = { open(file) },
                     onLongClick = if (file.kind == LocalFileKind.FOLDER) null else { { menu = file } },
-                    modifier = (if (index == focusedIndex) Modifier.focusRequester(fileFocus) else Modifier)
-                        .focusProperties {
-                            val gridEdge = index % 3 == 2 || index == entries.lastIndex
-                            if (!grid || gridEdge) {
-                                if (isLtr) right = previewOpenFocus else left = previewOpenFocus
-                            }
-                        }
-                        .onFocusChanged {
-                            if (it.isFocused) {
-                                focusedPath = file.location
-                                if (folderFocus != null) pendingFolderFocus = null
-                            }
-                        },
+                    modifier = focus,
                 )
-            }
-            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.mpx)) {
-                val cards = Modifier.weight(2.35f)
-                    .focusProperties { onEnter = { runCatching { fileFocus.requestFocus() } } }
-                    .focusGroup()
-                val padding = PaddingValues(start = 4.mpx, end = 5.mpx, top = 7.mpx, bottom = 34.mpx)
-                if (grid) {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        state = gridState,
-                        modifier = cards,
-                        contentPadding = padding,
-                        horizontalArrangement = Arrangement.spacedBy(14.mpx),
-                        verticalArrangement = Arrangement.spacedBy(14.mpx),
-                    ) {
-                        itemsIndexed(entries, key = { _, it -> it.location }) { index, file -> card(index, file) }
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = cards, state = listState, contentPadding = padding,
-                        verticalArrangement = Arrangement.spacedBy(9.mpx),
-                    ) {
-                        itemsIndexed(entries, key = { _, it -> it.location }) { index, file -> card(index, file) }
-                    }
-                }
-                if (selected != null) {
-                    FilesDetails(
-                        selected, media, sidecarSubtitles = listing?.listing?.subtitlesFor(selected).orEmpty().isNotEmpty(),
-                        audioArtwork = selectedArtwork,
-                        onOpen = { open(selected) },
-                        onActions = { menu = selected },
-                        openFocus = previewOpenFocus,
-                        fileFocus = fileFocus,
-                        modifier = Modifier.weight(1f).padding(top = 7.mpx),
-                    )
-                }
             }
         }
     }
-    if (showSort) StagePopup(
-        onDismiss = { showSort = false },
-        title = stringResource(R.string.content_epg_sort_button, stringResource(sort.first.labelRes)),
-        width = 620.mpx,
-    ) {
+    if (showSort) LibraryMenu(
+        stringResource(R.string.content_epg_sort_button, stringResource(sort.first.labelRes)), onDismiss = { showSort = false },
+    ) { first ->
         FileSort.entries.forEach { option ->
             StagePopupOption(
                 title = stringResource(option.labelRes),
+                modifier = if (sort.first == option) first else Modifier,
                 onClick = {
                     scope.launch { settings.setFilesSort(option, sort.second) }
                     showSort = false
@@ -469,10 +409,11 @@ internal fun FilesScreen(
         }
     }
     menu?.let { file ->
-        StagePopup(onDismiss = { menu = null }, title = file.name, width = 720.mpx) {
+        LibraryMenu(file.name, onDismiss = { menu = null }) { first ->
             StagePopupOption(
                 title = stringResource(R.string.content_play),
                 onClick = { menu = null; play(file) },
+                modifier = first,
                 leading = { StagePopupIcon(OwnTVIcon.PLAY) },
             )
             StagePopupOption(
@@ -501,7 +442,7 @@ internal fun FilesScreen(
                 StagePopupButton(stringResource(R.string.common_resume), { resume = null; start(file, position) })
                 StagePopupButton(stringResource(R.string.common_start_over), { resume = null; start(file, 0) })
             },
-        ) { Text(file.name, color = StageColors.Text, style = stageText(20, 500)) }
+        ) { Text(file.name, color = StageColors.Text, style = stageText(24, 500)) }
     }
     pendingDelete?.let { file ->
         StageConfirm(
@@ -514,6 +455,10 @@ internal fun FilesScreen(
                     val deleted = player.deleteLocalFile(file) { LocalFiles.delete(context.contentResolver, file) }
                     if (deleted) {
                         profile?.let { progressStore.deleted(it, file) }
+                        // Its row goes, and the focus with it: wait on the row beside it until the list is read again.
+                        val next = neighbourOf(entries, entries.indexOf(file))
+                        park.park()
+                        pendingFolderFocus = shown?.path to next?.location
                         refresh++
                     } else deleteError = true
                 }
@@ -535,8 +480,8 @@ internal fun FilesScreen(
             width = 720.mpx,
             buttons = { StagePopupButton(stringResource(R.string.common_done), { info = null }) },
         ) {
-            Text(file.location, color = StageColors.Text, style = stageText(20, 500))
-            file.sizeBytes?.let { Text(Formatter.formatFileSize(context, it), color = StageColors.Muted, style = stageText(20, 500)) }
+            Text(file.location, color = StageColors.Text, style = stageText(24, 500))
+            file.sizeBytes?.let { Text(Formatter.formatFileSize(context, it), color = StageColors.Muted, style = stageText(24, 500)) }
         }
     }
 }

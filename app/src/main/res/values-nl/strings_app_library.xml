@@ -4,4 +4,7 @@
     <string name="library_locked_body">Druk op OK om de pincode in te voeren.</string>
     <string name="library_nothing_on">Geen programma-informatie</string>
     <string name="library_key_heart">Favoriet</string>
+    <string name="library_key_folder_up">Map omhoog</string>
+    <string name="library_files_show_grid">Als raster tonen</string>
+    <string name="library_files_show_list">Als lijst tonen</string>
 </resources>

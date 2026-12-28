@@ -3,29 +3,17 @@ package tv.own.owntv.features.files
 import android.graphics.Bitmap
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -45,11 +33,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
@@ -71,16 +62,19 @@ import tv.own.owntv.core.files.LocalFileKind
 import tv.own.owntv.core.files.LocalFileProgressStore
 import tv.own.owntv.core.files.RemoteFiles
 import tv.own.owntv.core.settings.SettingsRepository
+import tv.own.owntv.features.more.LibraryMenu
+import tv.own.owntv.features.more.LibraryNote
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.stage.StageButton
+import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StagePopup
 import tv.own.owntv.ui.stage.StagePopupButton
 import tv.own.owntv.ui.stage.StagePopupIcon
 import tv.own.owntv.ui.stage.StagePopupOption
 import tv.own.owntv.ui.stage.StageSearchField
+import tv.own.owntv.ui.stage.StageTool
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
-import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageText
 
 /** Where a server tab starts: an added folder, or a whole server when nothing was added for that kind. */
@@ -201,14 +195,22 @@ internal fun FolderPath(segments: List<String>, park: FocusPark, modifier: Modif
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.mpx), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(1.mpx).focusRequester(park.requester).focusProperties { canFocus = park.on }.focusable())
         if (segments.isEmpty()) return@Row
-        OwnTVIcon(OwnTVIcon.FOLDER, StageColors.Muted, Modifier.size(22.mpx))
-        val path = buildAnnotatedString {
+                val path = buildAnnotatedString {
             segments.forEachIndexed { index, name ->
                 if (index > 0) withStyle(SpanStyle(color = StageColors.Muted.copy(alpha = 0.6f))) { append(separator) }
-                withStyle(SpanStyle(color = if (index == segments.lastIndex) StageColors.Text else StageColors.Muted)) { append(name) }
+                withStyle(SpanStyle(color = StageColors.Muted)) { append(name) }
             }
         }
-        Text(path, style = stageText(19, 600), maxLines = 1, overflow = TextOverflow.StartEllipsis)
+        Text(path, style = stageText(24, 500), maxLines = 1, overflow = TextOverflow.StartEllipsis)
+    }
+}
+
+/** A folder that could not be read, and another try. */
+@Composable
+internal fun FilesUnavailable(onRetry: () -> Unit) {
+    Column {
+        LibraryNote(stringResource(R.string.files_folder_unavailable))
+        StageButton(stringResource(R.string.common_retry), onRetry, Modifier.padding(start = StageFrame.RowInset, top = 20.mpx))
     }
 }
 
@@ -222,6 +224,8 @@ internal fun RemoteFilesPane(
     kind: FilePlaceKind,
     roots: List<RemoteRoot>,
     header: @Composable () -> Unit,
+    contentStart: Dp,
+    onManage: () -> Unit,
     active: Boolean,
     restoreFocus: Boolean,
     onRestored: () -> Unit,
@@ -287,7 +291,6 @@ internal fun RemoteFilesPane(
     val fileFocus = remember { FocusRequester() }
     val previewOpenFocus = remember { FocusRequester() }
     val park = remember { FocusPark() }
-    val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     // A folder being opened is focused only once its own list is on screen.
     val wanted = pendingFocus?.takeIf { contentsFresh } ?: focusedPath
     // Leaving a folder focuses it in its parent; a remote folder is known there by its id, not its address.
@@ -362,93 +365,71 @@ internal fun RemoteFilesPane(
         }
     }
 
-    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.mpx)) {
-        Text(
-            when {
-                shownRoot == null -> stringResource(R.string.files_title)
-                shownTrail.isEmpty() -> shownRoot.name
-                else -> shownTrail.last().second
-            },
-            modifier = Modifier.widthIn(max = 920.mpx), color = StageColors.Text, style = stageText(46, 800, (-1).mpxSp),
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        header()
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
+    FilesFrame(
+        title = when {
+            shownRoot == null -> stringResource(R.string.files_title)
+            shownTrail.isEmpty() -> shownRoot.name
+            else -> shownTrail.last().second
+        },
+        path = if (shownRoot == null) emptyList() else listOf(shownRoot.name) + shownTrail.map { it.second },
+        park = park,
+        contentStart = contentStart,
+        modifier = modifier,
+        tools = {
+            header()
+            Spacer(Modifier.weight(1f))
             if (shownRoot == null) {
-                if (onOpenMusic != null) StageButton(stringResource(R.string.jellyfin_music), onOpenMusic, Modifier.focusRequester(headerFocus).focusRequester(musicFocus),
-                    icon = OwnTVIcon.EQ, height = 50.mpx, textSize = 19)
-            }
-            FolderPath(
-                if (shownRoot == null) emptyList() else listOf(shownRoot.name) + shownTrail.map { it.second },
-                park, Modifier.weight(1f).height(50.mpx),
-            )
-            if (shownRoot != null) StageSearchField(query, { query = it }, stringResource(R.string.common_search),
-                // Inside a server the remote's Back goes up; an empty folder's focus waits here.
-                fieldModifier = Modifier.widthIn(max = 260.mpx).focusRequester(headerFocus))
-        }
-        when {
-            contents?.result?.isFailure == true -> {
-                Text(stringResource(R.string.files_folder_unavailable), color = StageColors.Muted, style = stageText(21, 500))
-                StageButton(stringResource(R.string.common_retry), { refresh++ })
-            }
-            shownRoot != null && listing != null && entries.isEmpty() -> Text(
-                if (query.isBlank()) stringResource(R.string.files_empty) else stringResource(R.string.search_nothing_found, query),
-                color = StageColors.Muted, style = stageText(21, 500),
-            )
-            entries.isNotEmpty() -> {
-                val grid = view == FileViewMode.GRID
-                val card: @Composable (Int, LocalFile) -> Unit = { index, file ->
-                    val badge = when {
-                        file.kind == LocalFileKind.FOLDER -> null
-                        (file.resumeMs ?: progressStore.resumePosition(progress, file)) != null -> stringResource(R.string.common_resume)
-                        else -> null
-                    }
-                    FilesCard(
-                        file, media, grid, selected = index == focusedIndex, badge = badge,
-                        folderCover = null, onlineCovers = false,
-                        onSelectedArtwork = { selectedArtwork = it },
-                        onClick = { open(file) },
-                        onLongClick = if (file.kind == LocalFileKind.FOLDER) null else { { menu = file } },
-                        modifier = (if (index == focusedIndex) Modifier.focusRequester(fileFocus) else Modifier)
-                            .focusProperties {
-                                if (!grid || index % 3 == 2 || index == entries.lastIndex) {
-                                    if (isLtr) right = previewOpenFocus else left = previewOpenFocus
-                                }
-                            }
-                            .onFocusChanged { if (it.isFocused) focusedPath = file.location },
+                if (onOpenMusic != null) {
+                    StageTool(
+                        stringResource(R.string.jellyfin_music), onOpenMusic, Modifier.focusRequester(headerFocus).focusRequester(musicFocus),
+                        icon = OwnTVIcon.EQ, boxed = true,
                     )
                 }
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.mpx)) {
-                    val cards = Modifier.weight(2.35f).focusProperties { onEnter = { runCatching { fileFocus.requestFocus() } } }.focusGroup()
-                    val padding = PaddingValues(start = 4.mpx, end = 5.mpx, top = 7.mpx, bottom = 34.mpx)
-                    if (grid) {
-                        LazyVerticalGrid(GridCells.Fixed(3), cards, gridState, padding,
-                            horizontalArrangement = Arrangement.spacedBy(14.mpx), verticalArrangement = Arrangement.spacedBy(14.mpx)) {
-                            itemsIndexed(entries, key = { _, it -> it.location }) { index, file -> card(index, file) }
-                        }
-                    } else {
-                        LazyColumn(cards, listState, padding, verticalArrangement = Arrangement.spacedBy(9.mpx)) {
-                            itemsIndexed(entries, key = { _, it -> it.location }) { index, file -> card(index, file) }
-                        }
-                    }
-                    if (selected != null) {
-                        FilesDetails(
-                            selected, media, sidecarSubtitles = listing?.first?.subtitlesFor(selected).orEmpty().isNotEmpty(),
-                            audioArtwork = selectedArtwork,
-                            onOpen = { open(selected) },
-                            onActions = { menu = selected },
-                            openFocus = previewOpenFocus,
-                            fileFocus = fileFocus,
-                            modifier = Modifier.weight(1f).padding(top = 7.mpx),
-                        )
-                    }
-                }
+                // Without music there still has to be something to land on when no server folder is there.
+                StageTool(stringResource(R.string.files_manage), onManage, if (onOpenMusic == null) Modifier.focusRequester(headerFocus) else Modifier, icon = OwnTVIcon.GEAR)
+            } else {
+                // Inside a server the remote's Back goes up; an empty folder's focus waits here.
+                StageSearchField(query, { query = it }, stringResource(R.string.common_search),
+                    fieldModifier = Modifier.widthIn(max = 260.mpx).focusRequester(headerFocus))
+            }
+        },
+        panel = selected?.let { file ->
+            {
+                FilesDetails(
+                    file, media, sidecarSubtitles = listing?.first?.subtitlesFor(file).orEmpty().isNotEmpty(),
+                    audioArtwork = selectedArtwork,
+                    onOpen = { open(file) },
+                    onActions = { menu = file },
+                    openFocus = previewOpenFocus,
+                    fileFocus = fileFocus,
+                )
+            }
+        },
+    ) {
+        when {
+            contents?.result?.isFailure == true -> FilesUnavailable { refresh++ }
+            shownRoot != null && listing != null && entries.isEmpty() ->
+                LibraryNote(if (query.isBlank()) stringResource(R.string.files_empty) else stringResource(R.string.search_nothing_found, query))
+            entries.isNotEmpty() -> FilesList(
+                entries, view == FileViewMode.GRID, listState, gridState, focusedIndex, fileFocus, previewOpenFocus,
+                onFocused = { focusedPath = it.location },
+            ) { index, file, focus ->
+                val resumes = file.kind != LocalFileKind.FOLDER && (file.resumeMs ?: progressStore.resumePosition(progress, file)) != null
+                FilesCard(
+                    file, media, view == FileViewMode.GRID, selected = index == focusedIndex,
+                    badge = if (resumes) stringResource(R.string.common_resume) else null,
+                    folderCover = null, onlineCovers = false,
+                    onSelectedArtwork = { selectedArtwork = it },
+                    onClick = { open(file) },
+                    onLongClick = if (file.kind == LocalFileKind.FOLDER) null else { { menu = file } },
+                    modifier = focus,
+                )
             }
         }
     }
     menu?.let { file ->
-        StagePopup(onDismiss = { menu = null }, title = file.title, width = 720.mpx) {
-            StagePopupOption(stringResource(R.string.content_play), { menu = null; play(file) }, leading = { StagePopupIcon(OwnTVIcon.PLAY) })
+        LibraryMenu(file.title, onDismiss = { menu = null }) { first ->
+            StagePopupOption(stringResource(R.string.content_play), { menu = null; play(file) }, modifier = first, leading = { StagePopupIcon(OwnTVIcon.PLAY) })
             if (downloadsAllowed) StagePopupOption(stringResource(R.string.content_download), {
                 menu = null
                 val at = root
@@ -469,7 +450,7 @@ internal fun RemoteFilesPane(
                 StagePopupButton(stringResource(R.string.common_resume), { resume = null; start(file, position) })
                 StagePopupButton(stringResource(R.string.common_start_over), { resume = null; start(file, 0) })
             },
-        ) { Text(file.title, color = StageColors.Text, style = stageText(20, 500)) }
+        ) { Text(file.title, color = StageColors.Text, style = stageText(24, 500)) }
     }
     info?.let { file ->
         StagePopup(
@@ -479,8 +460,8 @@ internal fun RemoteFilesPane(
             buttons = { StagePopupButton(stringResource(R.string.common_done), { info = null }) },
         ) {
             // A Jellyfin entry has no address worth showing; a WebDAV file's has no sign-in in it.
-            if (!file.isJellyfin) Text(file.location, color = StageColors.Text, style = stageText(20, 500))
-            file.sizeBytes?.let { Text(Formatter.formatFileSize(context, it), color = StageColors.Muted, style = stageText(20, 500)) }
+            if (!file.isJellyfin) Text(file.location, color = StageColors.Text, style = stageText(24, 500))
+            file.sizeBytes?.let { Text(Formatter.formatFileSize(context, it), color = StageColors.Muted, style = stageText(24, 500)) }
         }
     }
 }
