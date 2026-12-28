@@ -61,6 +61,7 @@ import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.chNavPaging
+import tv.own.owntv.ui.format.forOneLine
 import tv.own.owntv.ui.format.rememberBestDateFormatter
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.stage.StageProgress
@@ -463,7 +464,7 @@ private fun ProgrammeLine(p: EpgProgrammeEntity, now: Long, highlighted: Boolean
         Column(Modifier.weight(1f)) {
             Text(p.title, style = stageText(28, 600).copy(textDirection = TextDirection.Content), color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
             p.description?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = stageText(22, 400).copy(textDirection = TextDirection.Content), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.mpx))
+                Text(it.forOneLine(), style = stageText(22, 400).copy(textDirection = TextDirection.Content), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.mpx))
             }
             if (time == ProgrammeTime.NOW) StageProgress(progressOf(p, now), Modifier.width(340.mpx).padding(top = 8.mpx))
         }

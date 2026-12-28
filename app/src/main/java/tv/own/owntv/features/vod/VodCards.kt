@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +34,7 @@ import tv.own.owntv.features.shell.components.vodRating
 import tv.own.owntv.features.shell.components.vodRuntime
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberShownTitles
+import tv.own.owntv.ui.format.forOneLine
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.StageHeart
@@ -104,7 +106,7 @@ internal fun jsonStrings(json: String?): List<String> {
 @Composable
 internal fun VodTitleLine(info: VodTitleInfo, modifier: Modifier = Modifier) {
     val facts = (factParts(info.year, info.runtimeSecs, info.rating) + info.genres.take(2)).joinToString(" · ")
-    val plot = info.plot?.trim()?.replace('\n', ' ').orEmpty()
+    val plot = remember(info.plot) { info.plot?.trim()?.forOneLine()?.replace('\n', ' ').orEmpty() }
     val factInk = StageColors.ItemText
     val text: AnnotatedString = buildAnnotatedString {
         withStyle(SpanStyle(color = factInk)) { append(facts) }
