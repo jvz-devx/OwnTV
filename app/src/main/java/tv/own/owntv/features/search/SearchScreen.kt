@@ -6,6 +6,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -50,6 +51,7 @@ import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.R
 import tv.own.owntv.core.content.SearchKind
 import tv.own.owntv.core.database.entity.ChannelEntity
+import tv.own.owntv.core.database.entity.MetadataCacheEntity
 import tv.own.owntv.core.database.entity.MovieEntity
 import tv.own.owntv.core.database.entity.SeriesEntity
 import tv.own.owntv.core.epg.displayLogoUrl
@@ -57,6 +59,7 @@ import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.core.live.EpgNowNext
 import tv.own.owntv.core.live.ProviderTags
+import tv.own.owntv.core.parser.XtEpgEntry
 import tv.own.owntv.features.live.LiveViewModel
 import tv.own.owntv.features.live.edgeScrollSpec
 import tv.own.owntv.features.live.minutesLeft
@@ -65,6 +68,7 @@ import tv.own.owntv.features.live.rememberMinuteClock
 import tv.own.owntv.features.movies.movieTitleInfo
 import tv.own.owntv.features.series.seriesTitleInfo
 import tv.own.owntv.features.settings.dotSeparator
+import tv.own.owntv.player.LivePreviewEngine
 import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -72,6 +76,7 @@ import tv.own.owntv.ui.components.formatCount
 import tv.own.owntv.ui.components.rememberFavouriteToast
 import tv.own.owntv.ui.components.rememberInAppToast
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
+import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHintLine
 import tv.own.owntv.ui.stage.StageTab
@@ -160,35 +165,17 @@ fun SearchScreen(
 
         // The item in focus is the one shown in the details; nothing focused yet = the first result.
         var focusedKey by remember { mutableStateOf<String?>(null) }
-        val active = focusedKey?.let { key -> entries.placeOf(key)?.let { (line, at) -> entries[line].items[at] } }
-            ?: entries.firstNotNullOfOrNull { it.items.firstOrNull() }
+        // Read only by what follows the focus, so a step does not draw the whole page again.
+        val active = { focusedKey?.let { key -> entries.placeOf(key)?.let { (line, at) -> entries[line].items[at] } } ?: entries.firstNotNullOfOrNull { it.items.firstOrNull() } }
         // The preview plays only while the user is on a channel, never just because a channel is the first
         // result under the field.
         var listHasFocus by remember { mutableStateOf(false) }
-        val activeChannel = active?.channel()?.takeIf { showingResults && listHasFocus }
+        val activeChannel = { active()?.channel()?.takeIf { showingResults && listHasFocus } }
         val previewOn = previewEnabled && livePreviewSetting && fit.showsDetails
 
-        // The same guide lookup as Live TV, and the same 700 ms before playing.
-        LaunchedEffect(activeChannel?.id, previewOn) {
-            val ch = activeChannel
-            if (ch == null) { liveVm.stopPreview(); return@LaunchedEffect }
-            liveVm.onChannelFocused(ch)
-            if (!previewOn) return@LaunchedEffect
-            delay(700)
-            liveVm.playPreview(ch)
-        }
-        LaunchedEffect(active?.key, showingResults) {
-            vm.focusVod(
-                when {
-                    !showingResults -> null
-                    active is SearchItem.Movie -> active.movie
-                    active is SearchItem.Series -> active.series
-                    else -> null
-                },
-            )
-        }
-        val channelRows = shown.channels.map { it.channel }
-        LaunchedEffect(channelRows.map { it.id }) { liveVm.ensureNowPlaying(channelRows) }
+        SearchFollowsFocus(vm, liveVm, showingResults, previewOn, active, activeChannel)
+        val channelRows = remember(shown) { shown.channels.map { it.channel } }
+        LaunchedEffect(remember(channelRows) { channelRows.map { it.id } }) { liveVm.ensureNowPlaying(channelRows) }
 
         // A list picked on the first page takes that page's place: land on its first result once it is there.
         var landOnFirst by remember { mutableStateOf(false) }
@@ -406,58 +393,147 @@ fun SearchScreen(
 
         if (fit.showsDetails) {
             Box(Modifier.align(Alignment.TopEnd).padding(top = listTop, end = StageFrame.End, bottom = StageFrame.BodyBottom).width(SearchFit.DETAILS_WIDTH.mpx)) {
-                when {
-                    !showingResults -> SearchAbout()
-                    active is SearchItem.Channel || active is SearchItem.Programme -> active.channel()?.let { ch ->
-                        SearchChannelDetails(
-                            channel = ch,
-                            category = (active as? SearchItem.Channel)?.row?.categoryName,
-                            // The guide of the channel in focus; the first result, before that, has only what is on now.
-                            nowNext = if (activeChannel?.id == ch.id) nowNext else nowProgrammes[ch.id]?.let { EpgNowNext(it, null) },
-                            engine = liveVm.previewEngine,
-                            showVideo = previewOn && activeChannel != null,
-                            singleSessionBlocked = singleSessionBlocked && activeChannel != null,
-                            nowMs = nowMs,
-                        )
-                    }
-                    active is SearchItem.Movie -> SearchTitleDetails(
-                        movieTitleInfo(active.movie, focusedMeta?.takeIf { it.first == active.key }?.second, metadataMode.tmdbWins),
-                        category = active.movie.categoryId?.let { categoryNames[it] }, mark = marks[active.movie.sourceId], series = false,
-                    )
-                    active is SearchItem.Series -> SearchTitleDetails(
-                        seriesTitleInfo(active.series, focusedMeta?.takeIf { it.first == active.key }?.second, metadataMode.tmdbWins),
-                        category = active.series.categoryId?.let { categoryNames[it] }, mark = marks[active.series.sourceId], series = true,
-                    )
-                }
+                SearchFocusDetails(
+                    active = active,
+                    activeChannel = activeChannel,
+                    showingResults = showingResults,
+                    nowNext = { nowNext },
+                    nowProgrammes = { nowProgrammes },
+                    focusedMeta = { focusedMeta },
+                    tmdbWins = metadataMode.tmdbWins,
+                    categoryNames = categoryNames,
+                    marks = marks,
+                    engine = liveVm.previewEngine,
+                    previewOn = previewOn,
+                    singleSessionBlocked = singleSessionBlocked,
+                    nowMs = nowMs,
+                )
             }
         }
 
-        val ok = stringResource(R.string.common_ok)
-        val favoriteAction = (active as? SearchItem.Channel)?.let {
-            stringResource(if (it.row.channel.id in favorites) R.string.content_remove_favourite else R.string.content_add_favourite)
-        }
-        val filter = filterFocused
-        val hints = buildList {
-            when {
-                filter != null -> add(ok to stringResource(if (filter in kinds) R.string.content_key_unselect else R.string.content_key_select))
-                listHasFocus && onHeart && favoriteAction != null -> add(ok to favoriteAction)
-                listHasFocus -> {
-                    add(
-                        ok to stringResource(
-                            when (active) {
-                                is SearchItem.Movie -> R.string.search_go_to_movie
-                                is SearchItem.Series -> R.string.search_open_series
-                                else -> R.string.search_go_to_channel
-                            },
-                        ),
-                    )
-                    if (favoriteAction != null) add(HorizontalDirection.END.arrow(LocalLayoutDirection.current) to favoriteAction)
-                }
-                else -> add(ok to stringResource(R.string.content_key_select))
-            }
-            add(stringResource(R.string.common_back) to stringResource(if (showingResults) R.string.common_clear else R.string.content_key_menu))
-        }
-        StageHintLine(hints, Modifier.padding(start = StageFrame.Start))
+        SearchHints(
+            active = active, favorites = favorites, kinds = kinds, showingResults = showingResults,
+            filterFocused = { filterFocused }, listHasFocus = { listHasFocus }, onHeart = { onHeart },
+            modifier = Modifier.padding(start = StageFrame.Start),
+        )
         InAppToast(toast)
     }
+}
+
+/** The preview and the details of TMDB for the item in focus. Apart from the page, because it changes with every step. */
+@Composable
+private fun SearchFollowsFocus(
+    vm: SearchViewModel,
+    liveVm: LiveViewModel,
+    showingResults: Boolean,
+    previewOn: Boolean,
+    active: () -> SearchItem?,
+    activeChannel: () -> ChannelEntity?,
+) {
+    val channel = activeChannel()
+    // The same guide lookup as Live TV, and the same 700 ms before playing.
+    LaunchedEffect(channel?.id, previewOn) {
+        if (channel == null) { liveVm.stopPreview(); return@LaunchedEffect }
+        liveVm.onChannelFocused(channel)
+        if (!previewOn) return@LaunchedEffect
+        delay(700)
+        liveVm.playPreview(channel)
+    }
+    val item = active()
+    LaunchedEffect(item?.key, showingResults) {
+        vm.focusVod(
+            when {
+                !showingResults -> null
+                item is SearchItem.Movie -> item.movie
+                item is SearchItem.Series -> item.series
+                else -> null
+            },
+        )
+    }
+}
+
+/** More about the item in focus. Reads that item itself, like [SearchHints]. */
+@Composable
+private fun SearchFocusDetails(
+    active: () -> SearchItem?,
+    activeChannel: () -> ChannelEntity?,
+    showingResults: Boolean,
+    nowNext: () -> EpgNowNext?,
+    nowProgrammes: () -> Map<Long, XtEpgEntry>,
+    focusedMeta: () -> Pair<String, MetadataCacheEntity?>?,
+    tmdbWins: Boolean,
+    categoryNames: Map<Long, String>,
+    marks: Map<Long, PlaylistMark>,
+    engine: LivePreviewEngine,
+    previewOn: Boolean,
+    singleSessionBlocked: Boolean,
+    nowMs: Long,
+) {
+    val item = active()
+    val focused = activeChannel()
+    val known = focusedMeta()?.takeIf { it.first == item?.key }?.second
+    when {
+        !showingResults -> SearchAbout()
+        item is SearchItem.Channel || item is SearchItem.Programme -> item.channel()?.let { ch ->
+            SearchChannelDetails(
+                channel = ch,
+                category = (item as? SearchItem.Channel)?.row?.categoryName,
+                // The guide of the channel in focus; the first result, before that, has only what is on now.
+                nowNext = if (focused?.id == ch.id) nowNext() else nowProgrammes()[ch.id]?.let { EpgNowNext(it, null) },
+                engine = engine,
+                showVideo = previewOn && focused != null,
+                singleSessionBlocked = singleSessionBlocked && focused != null,
+                nowMs = nowMs,
+            )
+        }
+        item is SearchItem.Movie -> SearchTitleDetails(
+            remember(item.movie, known, tmdbWins) { movieTitleInfo(item.movie, known, tmdbWins) },
+            category = item.movie.categoryId?.let { categoryNames[it] }, mark = marks[item.movie.sourceId], series = false,
+        )
+        item is SearchItem.Series -> SearchTitleDetails(
+            remember(item.series, known, tmdbWins) { seriesTitleInfo(item.series, known, tmdbWins) },
+            category = item.series.categoryId?.let { categoryNames[it] }, mark = marks[item.series.sourceId], series = true,
+        )
+    }
+}
+
+/** The keys that do something now. */
+@Composable
+private fun BoxScope.SearchHints(
+    active: () -> SearchItem?,
+    favorites: Set<Long>,
+    kinds: Set<SearchKind>,
+    showingResults: Boolean,
+    filterFocused: () -> SearchKind?,
+    listHasFocus: () -> Boolean,
+    onHeart: () -> Boolean,
+    modifier: Modifier,
+) {
+    val item = active()
+    val ok = stringResource(R.string.common_ok)
+    val favoriteAction = (item as? SearchItem.Channel)?.let {
+        stringResource(if (it.row.channel.id in favorites) R.string.content_remove_favourite else R.string.content_add_favourite)
+    }
+    val filter = filterFocused()
+    val hints = buildList {
+        when {
+            filter != null -> add(ok to stringResource(if (filter in kinds) R.string.content_key_unselect else R.string.content_key_select))
+            listHasFocus() && onHeart() && favoriteAction != null -> add(ok to favoriteAction)
+            listHasFocus() -> {
+                add(
+                    ok to stringResource(
+                        when (item) {
+                            is SearchItem.Movie -> R.string.search_go_to_movie
+                            is SearchItem.Series -> R.string.search_open_series
+                            else -> R.string.search_go_to_channel
+                        },
+                    ),
+                )
+                if (favoriteAction != null) add(HorizontalDirection.END.arrow(LocalLayoutDirection.current) to favoriteAction)
+            }
+            else -> add(ok to stringResource(R.string.content_key_select))
+        }
+        add(stringResource(R.string.common_back) to stringResource(if (showingResults) R.string.common_clear else R.string.content_key_menu))
+    }
+    StageHintLine(hints, modifier)
 }
