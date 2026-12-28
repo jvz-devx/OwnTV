@@ -182,7 +182,7 @@ class HomeViewModel(
         // A lock closing or opening (the relock on leaving the app, a PIN entry) changes which titles
         // the rows may show. drop(1): the shell asks for the first load.
         viewModelScope.launch {
-            customize.sealedCategoryKeys(settings.activeProfileId).drop(1).collect { reloadRequests.emit(null) }
+            customize.sealedCategoryKeys(settings.activeProfileId).flowOn(Dispatchers.Default).drop(1).collect { reloadRequests.emit(null) }
         }
         // A film or show gaining or losing a resume point — one watched on another device and brought
         // over by a local sync above all — changes Continue Watching while Home may be on screen. Keyed
@@ -234,7 +234,7 @@ class HomeViewModel(
         .flatMapLatest { pid ->
             if (pid < 0) flowOf(null)
             // Looked at again when a lock closes or opens, because a locked title is not continued.
-            else combine(historyDao.observeMostRecent(pid), customize.sealedCategoryKeys(flowOf(pid))) { h, _ -> h }
+            else combine(historyDao.observeMostRecent(pid), customize.sealedCategoryKeys(flowOf(pid)).flowOn(Dispatchers.Default)) { h, _ -> h }
                 .mapLatest { h -> h?.let { resolveContinue(pid, it) } }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -285,7 +285,7 @@ class HomeViewModel(
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
         viewModelScope.launch {
             settings.activeProfileId
-                .flatMapLatest { pid -> if (pid < 0) flowOf(emptySet()) else customize.sealedCategoryIds(pid, MediaType.LIVE) }
+                .flatMapLatest { pid -> if (pid < 0) flowOf(emptySet()) else customize.sealedCategoryIds(pid, MediaType.LIVE).flowOn(Dispatchers.Default) }
                 .collect { sealed -> _groupChannels.value = _groupChannels.value?.without(sealed) }
         }
     }

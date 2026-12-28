@@ -153,7 +153,7 @@ class MoreCountsViewModel(
     /** Each type's browse view; items in a category a lock still keeps shut stay off both pages. */
     private val visible: Flow<Map<MediaType, SectionCustomizations>> = ctx.flatMapLatest { c ->
         if (c.profileId < 0) flowOf(emptyMap())
-        else combine(LISTED.map { t -> customize.observeVisible(c.profileId, t).map { t to it } }) { it.toMap() }
+        else combine(LISTED.map { t -> customize.observeVisible(c.profileId, t).map { t to it } }) { it.toMap() }.flowOn(Dispatchers.Default)
     }
 
     /** Rebuilt whenever the favourite counts change, so starring or removing shows at once. */
