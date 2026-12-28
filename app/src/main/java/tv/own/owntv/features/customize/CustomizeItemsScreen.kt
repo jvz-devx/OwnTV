@@ -47,7 +47,7 @@ import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.theme.mpx
 
 /**
- * Category items screen — shows every item (channel/movie/series) in a category, including hidden
+ * Category items screen, shows every item (channel/movie/series) in a category, including hidden
  * ones (marked "Hidden"), with hide/show, rename (Live only), reorder controls and span selection.
  *
  * Reached from [CustomizeScreen] by pressing OK on a category name.
@@ -105,7 +105,7 @@ fun CustomizeItemsScreen(
     var pageFocused by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<CustomizeItemRow?>(null) }
     var showFilterPicker by remember { mutableStateOf(false) }
-    // The item whose Hide button was clicked to close a range — opens the Show/Hide/Cancel prompt.
+    // The item whose Hide button was clicked to close a range, opens the Show/Hide/Cancel prompt.
     var rangeEnd by remember { mutableStateOf<CustomizeItemRow?>(null) }
     // The item the "Move to…" dialog is moving; creatingCategory swaps the dialog for the
     // new-category name prompt.
@@ -165,7 +165,7 @@ fun CustomizeItemsScreen(
         ),
         panel = if (items.itemCount == 0) null else ({ panel.shown?.let { CustomizePanel(it, panel) } }),
         tools = {
-            // Bulk rename — Movies/Series only: rename the WHOLE category, optionally with the ✨ Auto
+            // Bulk rename, Movies/Series only: rename the WHOLE category, optionally with the ✨ Auto
             // cleanup preset applied immediately. Live renames go per row or via span.
             if (!isLive) {
                 tv.own.owntv.ui.stage.StageTool(
@@ -254,7 +254,7 @@ fun CustomizeItemsScreen(
                                     vm.cancelRange()
                                 } else {
                                     dialogReturn = rowFocusers[row.key]
-                                    // No active span (anchor vanished?) — fall back to the single rename.
+                                    // No active span (anchor vanished?), fall back to the single rename.
                                     if (vm.finishRenameRange(row) == null) renaming = row
                                 }
                             },

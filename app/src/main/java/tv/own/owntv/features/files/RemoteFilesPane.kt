@@ -217,7 +217,7 @@ internal fun FilesUnavailable(onRetry: () -> Unit) {
 
 /**
  * Files' Jellyfin and WebDAV tabs: the starting points, then a server's folders laid out exactly like
- * a device folder — the same cards, details, sort and view. Jellyfin items play and report like films
+ * a device folder, the same cards, details, sort and view. Jellyfin items play and report like films
  * from Movies; WebDAV files play with the server's sign-in and keep their place like device files.
  */
 @Composable

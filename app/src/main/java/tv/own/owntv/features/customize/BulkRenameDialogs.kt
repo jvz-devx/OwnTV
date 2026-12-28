@@ -1,7 +1,6 @@
 package tv.own.owntv.features.customize
 
 import tv.own.owntv.ui.theme.StageColors
-import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 import tv.own.owntv.ui.components.OwnTVIcon
 import androidx.activity.compose.BackHandler
@@ -59,7 +58,7 @@ private enum class RuleField { TYPE, PLACEMENT, VALUE }
 fun BulkRenameFlow(session: BulkRenameSession, returnFocus: FocusRequester? = null) {
     val screen by session.screen.collectAsStateWithLifecycle()
     var wasOpen by remember { mutableStateOf(false) }
-    // The opener row can change while the flow is idle (a second span started) — always restore to
+    // The opener row can change while the flow is idle (a second span started). Always restore to
     // the LATEST row, not the one from the composition that saw the flow open.
     val currentReturnFocus by rememberUpdatedState(returnFocus)
     LaunchedEffect(screen) {
@@ -337,7 +336,7 @@ private fun BulkReviewDialog(session: BulkRenameSession) {
     val firstApplyFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { firstApplyFocus.requestFocus() } }
 
-    // Popup(focusable=true) creates a hard focus boundary — applying/declining removes rows from the
+    // Popup(focusable=true) creates a hard focus boundary: applying/declining removes rows from the
     // LazyColumn, but focus stays inside instead of escaping to the screen behind (same pattern and
     // reason as EpgMatchReviewDialog).
     tv.own.owntv.ui.stage.StagePopup(
@@ -375,7 +374,7 @@ private fun BulkReviewDialog(session: BulkRenameSession) {
                                        Text(
                                            stringResource(R.string.settings_bulk_rename_result, r.newName),
                                            style = tv.own.owntv.ui.theme.stageText(22, 500),
-                                           color = if (r.duplicate) StageColors.Danger else stageAccent.accent,
+                                           color = if (r.duplicate) StageColors.Danger else StageColors.Body,
                                            maxLines = 1,
                                            overflow = TextOverflow.Ellipsis,
                                        )
@@ -470,7 +469,7 @@ private fun BulkReviewDialog(session: BulkRenameSession) {
     } // Popup
 }
 
-/** Confirm before ↺ Restore original names — the only undo for a bulk apply, so it's not optional. */
+/** Confirm before ↺ Restore original names, the only undo for a bulk apply, so it's not optional. */
 @Composable
 private fun BulkRestoreConfirmDialog(session: BulkRenameSession) {
     tv.own.owntv.ui.stage.StageConfirm(

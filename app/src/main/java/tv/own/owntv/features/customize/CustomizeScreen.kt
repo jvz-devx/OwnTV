@@ -108,11 +108,11 @@ fun CustomizeScreen(
     val moreFocus = remember { FocusRequester() }
     val panel = remember { CustomizePanelState() }
     var pageFocused by remember { mutableStateOf(false) }
-    // The category whose Hide button was clicked to close a range — opens the Show/Hide/Cancel prompt.
+    // The category whose Hide button was clicked to close a range, opens the Show/Hide/Cancel prompt.
     var rangeEnd by remember { mutableStateOf<CustomizeCatRow?>(null) }
     // ＋ New category: name prompt, then the empty combined category appears in the list.
     var creatingCategory by remember { mutableStateOf(false) }
-    // Custom category pending deletion — confirmed in a scrim before anything is removed.
+    // Custom category pending deletion, confirmed in a scrim before anything is removed.
     var deletingCategory by remember { mutableStateOf<CustomizeCatRow?>(null) }
     var linkingFolders by remember { mutableStateOf<CustomizeCatRow?>(null) }
     // Set/Change/Remove the category lock PIN. Change and Remove first ask for the current one
@@ -125,9 +125,9 @@ fun CustomizeScreen(
     val firstFocus = remember { FocusRequester() }
     val sortFocus = remember { FocusRequester() }
     val filterFocus = remember { FocusRequester() }
-    val newCatPillFocus = remember { FocusRequester() } // "＋ New category" pill — restore target after its name prompt
+    val newCatPillFocus = remember { FocusRequester() } // "＋ New category" pill, restore target after its name prompt
     var itemsReturnKey by remember { mutableStateOf<String?>(null) }
-    // Opener row for whichever dialog (new-category picker, rename) is open — restored on close so
+    // Opener row for whichever dialog (new-category picker, rename) is open, restored on close so
     // focus doesn't always jump back to the Live TV section chip.
     var dialogReturn by tv.own.owntv.ui.components.rememberDialogFocusRestore(
         anyDialogOpen = showNewCatPicker || showSortPicker || showFilterPicker || showMoreMenu || restoringDefaults || renaming != null || creatingCategory ||
@@ -154,7 +154,7 @@ fun CustomizeScreen(
     val heartFocusers = remember { mutableMapOf<String, FocusRequester>() }
     val rowFocusers = remember { mutableMapOf<String, FocusRequester>() }
     // LazyColumn items before the category rows (hidden-items header + hidden rows + "Categories"
-    // header) — the offset that maps a category index to its LazyColumn item index.
+    // header), the offset that maps a category index to its LazyColumn item index.
     val headerOffset = if (hiddenChannels.isNotEmpty()) hiddenChannels.size + 2 else 1
     val hiddenEntries = remember(hiddenChannels) { hiddenChannels.entries.sortedBy { it.value.lowercase() } }
     val hiddenKeys = hiddenEntries.map { it.key }
@@ -191,7 +191,7 @@ fun CustomizeScreen(
         }
     }
     // Restore focus to the row that opened a dialog (new-category picker / rename / new-category
-    // prompt / delete confirm) when it closes — previously closing either always landed on the Live
+    // prompt / delete confirm) when it closes, previously closing either always landed on the Live
     // TV section chip (firstFocus).
     // The category list is disposed while its item screen is open. Back recreates the row, so
     // explicitly return to the same category name instead of letting focus escape to Settings.
@@ -214,7 +214,7 @@ fun CustomizeScreen(
     // In the Library's column Back belongs to the Library.
     BackHandler(enabled = pageFocused || setEntry == null) { if (rangeAnchorKey != null) vm.cancelRange() else if (selectedCategory != null) vm.closeItems() else onBack() }
 
-    // Items screen — shown when the user presses OK on a category name. The items screen covers the
+    // Items screen, shown when the user presses OK on a category name. The items screen covers the
     // full panel including the dialogs, so when it's up, render nothing else.
     if (selectedCategory != null) {
         CustomizeItemsScreen(onBack = { vm.closeItems() }, modifier = modifier.onFocusChanged { pageFocused = it.hasFocus }, contentStart = contentStart, setEntry = setEntry)
@@ -308,7 +308,7 @@ fun CustomizeScreen(
                             },
                         ),
                 ) {
-                    // Hidden items of this section first (hidden via each section's long-press menu) — kept on
+                    // Hidden items of this section first (hidden via each section's long-press menu), kept on
                     // top so they're findable even when a provider has hundreds of categories below.
                     if (hiddenChannels.isNotEmpty()) {
                         item {
@@ -388,7 +388,7 @@ fun CustomizeScreen(
                                     vm.cancelRange()
                                 } else {
                                     dialogReturn = rowFocusers[row.key]
-                                    // No active span (anchor vanished?) — fall back to the single rename.
+                                    // No active span (anchor vanished?), fall back to the single rename.
                                     if (vm.finishRenameRange(row) == null) renaming = row
                                 }
                             },
@@ -487,7 +487,7 @@ fun CustomizeScreen(
         )
     }
 
-    // Custom category pending deletion (opened from the rename dialog's Delete) — confirmed first.
+    // Custom category pending deletion (opened from the rename dialog's Delete), confirmed first.
     // It must never touch content.
     if (restoringDefaults) {
         PinConfirmDialog(

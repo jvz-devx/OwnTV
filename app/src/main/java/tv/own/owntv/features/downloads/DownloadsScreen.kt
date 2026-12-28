@@ -107,7 +107,7 @@ import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageText
 
-/** Movies and Series hold downloads; Recordings is live TV saved by the recorder — a file of the user's all the same. */
+/** Movies and Series hold downloads; Recordings is live TV saved by the recorder, a file of the user's all the same. */
 private enum class DownloadsTab(val labelRes: Int) {
     RECORDINGS(R.string.recording_title),
     MOVIES(R.string.common_nav_movies),
@@ -220,7 +220,7 @@ fun DownloadsScreen(
     var confirmDelete by remember { mutableStateOf<PendingDelete?>(null) }
 
     // A row that changes group (a download finishes, a recording ends) is laid out anew and drops focus, which
-    // then falls to the tabs. Put it back on that row — only when focus left the list at that very moment.
+    // then falls to the tabs. Put it back on that row, only when focus left the list at that very moment.
     var lastFocusedId by remember { mutableStateOf<Long?>(null) }
     var listFocused by remember { mutableStateOf(false) }
     var listFocusLostAt by remember { mutableLongStateOf(0L) }
@@ -387,7 +387,7 @@ fun DownloadsScreen(
         }
     }
 
-    // The volume picker Settings used to open, unchanged — only its door moved. Closing it returns to the tool.
+    // The volume picker Settings used to open, unchanged, only its door moved. Closing it returns to the tool.
     if (showFolderPicker) {
         StorageBrowser(
             title = stringResource(R.string.settings_download_folder_title),
@@ -666,7 +666,7 @@ private fun DownloadPanel(row: DownloadPanelRow, recording: RecordingEntity?, st
     }
 }
 
-/** "Today 21:10", "Tomorrow 06:00", "Thu 2 Oct 20:15" — the guide's own day words. */
+/** "Today 21:10", "Tomorrow 06:00", "Thu 2 Oct 20:15", the guide's own day words. */
 @Composable
 internal fun recordingWhen(atMs: Long): String =
     guideDayLabel(localMidnight(atMs)) + " " + tv.own.owntv.ui.format.rememberBestDateFormatter("jm")(atMs)
@@ -690,7 +690,7 @@ private fun decimal(value: Double): String = NumberFormat.getNumberInstance().ap
 }.format(value)
 
 /**
- * The volume's own name as Android words it, in the user's language — "USB drive", "Internal shared
+ * The volume's own name as Android words it, in the user's language, "USB drive", "Internal shared
  * storage", a stick's label. [root] is the download folder (a path or a document-tree URI); blank or null = the
  * app's own folder. Null when the system cannot say, and the crumb then shows the free space alone.
  */

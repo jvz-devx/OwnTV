@@ -80,7 +80,7 @@ internal fun FilesTabs(
  * Files' Manage panel, drawn from core's [FilePlacePicker]: the added folders with Remove, then Add →
  * kind → server → folders, "Add this folder" as often as the user likes. Back always goes one step back.
  * A new Jellyfin server is added in Settings ([onAddJellyfin]); a new WebDAV server in the shell's own
- * server form, opened on its own with this panel closed — a popup over a popup keeps the first one's focus trap.
+ * server form, opened on its own with this panel closed, a popup over a popup keeps the first one's focus trap.
  */
 @Composable
 internal fun FilePlacesPanel(onAddJellyfin: () -> Unit, picker: FilePlacePicker = koinInject()) {

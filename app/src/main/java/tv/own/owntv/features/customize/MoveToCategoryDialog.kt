@@ -96,7 +96,7 @@ fun MoveToCategoryDialog(
         }
         if (!linksFolder) {
             tv.own.owntv.ui.stage.StagePopupDivider()
-            // "Keep in origin" — ticked = copy (item stays in its provider folder / favorites).
+            // "Keep in origin", ticked = copy (item stays in its provider folder / favorites).
             tv.own.owntv.ui.stage.StagePopupOption(
                 title = stringResource(R.string.settings_move_category_keep, originName),
                 onClick = { keepInOrigin = !keepInOrigin },

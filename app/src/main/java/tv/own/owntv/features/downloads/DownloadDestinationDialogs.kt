@@ -42,7 +42,7 @@ import tv.own.owntv.ui.theme.stageText
 
 /**
  * The "Download to" panel, drawn from core's [DownloadDestination]: one popup whose content follows
- * the step — choose a destination, browse a server's folders, add or edit a server, or the offline
+ * the step: choose a destination, browse a server's folders, add or edit a server, or the offline
  * question. Back always goes one step back. Hosted once by the shell; Downloads opens the server
  * list through [DownloadDestination.manage].
  */
@@ -96,7 +96,7 @@ private fun ChooseStep(destination: DownloadDestination) {
             modifier = if (onDevice) Modifier.focusRequester(first) else Modifier,
             leading = { StagePopupIcon(OwnTVIcon.DOWNLOADS, if (onDevice) stageAccent.accent else StageColors.Text) },
         )
-        StagePopupLabel(stringResource(R.string.download_servers).uppercase(), Modifier.padding(top = 18.mpx))
+        StagePopupLabel(stringResource(R.string.download_servers), Modifier.padding(top = 18.mpx))
         if (servers.isEmpty()) {
             Text(stringResource(R.string.download_server_none), style = stageText(22, 500), color = StageColors.Muted,
                 modifier = Modifier.padding(bottom = 8.mpx))
