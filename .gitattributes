@@ -12,3 +12,5 @@ gradlew text eol=lf
 *.jar binary
 *.keystore binary
 *.so binary
+*.look binary
+*.tile binary
