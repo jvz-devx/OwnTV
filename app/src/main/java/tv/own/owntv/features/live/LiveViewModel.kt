@@ -38,8 +38,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.withIndex
@@ -60,7 +62,6 @@ import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.customize.sealsItemIn
 import tv.own.owntv.core.categorylock.lockAwareCatchupCount
 import tv.own.owntv.core.categorylock.lockAwareCountsByContexts
-import tv.own.owntv.core.categorylock.visibleOnceRead
 import tv.own.owntv.core.categorylock.whileSealed
 import tv.own.owntv.core.customize.CategoryMove
 import tv.own.owntv.features.groups.GroupPreferencesStore
@@ -580,13 +581,17 @@ class LiveViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** This profile's customizations for Live TV, null until read: the item lists wait for them. */
-    private val customOnceRead: StateFlow<SectionCustomizations?> = ctx
-        .flatMapLatest { c -> customize.visibleOnceRead(c.profileId, MediaType.LIVE) }
+    /** This profile's customizations for Live TV with the [ctx] they were read for, null until read. Read once here for
+     *  all of Live TV, because reading them means going through the whole stored text. */
+    private val customRead: StateFlow<Pair<Ctx, SectionCustomizations?>?> = ctx
+        .flatMapLatest { c -> customize.visibleOffMain(c.profileId, MediaType.LIVE).map { c to it } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** The customizations of [c] itself, never those of the profile before a switch. */
+    private fun customOf(c: Ctx): Flow<SectionCustomizations> = customRead.mapNotNull { read -> read?.takeIf { it.first == c }?.second }
+
     /** This profile's hide/rename/reorder customizations for Live TV. */
-    private val custom: StateFlow<SectionCustomizations> = customOnceRead.filterNotNull()
+    private val custom: StateFlow<SectionCustomizations> = customRead.mapNotNull { it?.second }
         .stateIn(viewModelScope, SharingStarted.Eagerly, SectionCustomizations())
 
     /** Global guide shift (minutes); a per-channel override in [custom] wins over it. Changing it
@@ -663,27 +668,30 @@ class LiveViewModel(
         }
     }
 
+    /** The customizations and the ids of the groups they hide, with the [ctx] they are for. Null until read. */
+    private val rulesRead: StateFlow<Pair<Ctx, ListRules?>?> = ctx
+        .flatMapLatest { c ->
+            val rules = if (c.profileId < 0) flowOf(ListRules(SectionCustomizations(), emptySet()))
+            else listRules(
+                observeGroups(c.sourceIds), customOf(c),
+                profileDao.observeById(c.profileId).map { it?.isKids == true }.distinctUntilChanged(),
+            )
+            rules.map { c to it }
+        }
+        // Eagerly, because the player and its lists read the value itself, also when no screen collects it.
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** [rulesRead] for the readers that take the rules in use now. The item lists wait while it is null. */
+    private val custResolved: StateFlow<ListRules?> = rulesRead.map { it?.second }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     /**
      * Category DB ids of the profile's hidden categories. Hiding a category used to only drop its rail
      * folder — its channels still showed in "All Channels", search and recently-watched (so hiding the
      * adult groups left them all visible under ALL). Resolving the hidden category keys to ids here lets
      * those lists filter the channels out, so hiding a group hides its channels everywhere.
      */
-    private val hiddenCategoryIds: StateFlow<Set<Long>> = ctx
-        .flatMapLatest { c ->
-            if (c.profileId < 0) {
-                flowOf(emptySet())
-            } else {
-                combine(observeGroups(c.sourceIds), custom, profileDao.observeById(c.profileId)) { cats, cust, profile ->
-                    tv.own.owntv.core.content.AdultCategoryClassifier.hiddenCategoryIds(
-                        cats,
-                        cust.hiddenCategories,
-                        profile?.isKids == true,
-                    )
-                }
-            }
-        }
-        // Eagerly, because the player and its lists read the value itself, also when no screen collects it.
+    private val hiddenCategoryIds: StateFlow<Set<Long>> = custResolved.mapNotNull { it?.hiddenCats }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** The hidden folders no custom category follows. A channel of a followed one is still the user's to play,
@@ -695,11 +703,6 @@ class LiveViewModel(
 
     /** The provider folders each custom category follows: a link added or opened changes its count. */
     private val linkedFolderIds: Flow<Map<String, List<Long>>> = custom.map { it.linkedFolderIds }.distinctUntilChanged()
-
-    /** Customizations + resolved hidden-category ids, bundled so the list pipeline takes one flow. */
-    private data class CustState(val cust: SectionCustomizations, val hiddenCats: Set<Long>)
-    private val custResolved: StateFlow<CustState?> = combine(customOnceRead, hiddenCategoryIds) { c, h -> c?.let { CustState(it, h) } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** The locked provider folders not open this session, for a screen that reads channels again when a lock opens
      *  or closes. Taken from what [ownCategoryChannels] reads with, so that already knows of the change. Null until read. */
@@ -717,7 +720,7 @@ class LiveViewModel(
     /**
      * The rail with the context it was built for, so the category restore can tell a rail complete for
      * this profile and these playlists from the one still on screen from before a switch. Built from that
-     * profile's own category edits, read here rather than through [custom]: that one starts empty and
+     * profile's own category edits ([customOf]) rather than through [custom]: that one starts empty and
      * keeps the previous profile's edits for a moment after a switch, and a rail built from either
      * lacks the profile's custom categories and shows its hidden ones.
      */
@@ -726,7 +729,7 @@ class LiveViewModel(
             if (c.profileId < 0) flowOf(RailBuild(null, LiveBuiltIns(), defaultRail))
             else combine(
                 observeGroups(c.sourceIds),
-                customize.visibleOnceRead(c.profileId, MediaType.LIVE).filterNotNull(),
+                customOf(c),
                 combine(
                     sortMode,
                     shownLiveBuiltIns(settings.liveBuiltIns, channelDao, c.sourceIds),
@@ -759,7 +762,7 @@ class LiveViewModel(
                             ?.let(multiSourceNames::get),
                     )
                 }, groups.languages)
-            }
+            }.flowOn(Dispatchers.Default) // sorts and names every group, and there can be thousands
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RailBuild(null, LiveBuiltIns(), defaultRail))
 
@@ -787,8 +790,12 @@ class LiveViewModel(
         // first show what the old search finds in it.
         _search.map { it.trim() }.debounce { if (it.isEmpty()) 0L else 300L }.distinctUntilChanged(),
         sortMode,
-        custResolved.filterNotNull(),
-    ) { key, c, query, sort, cs -> Args(key, c, query, sort, cs) }
+        rulesRead,
+    ) { key, c, query, sort, read ->
+        // After a switch the list waits for its own rules: with those of before, it could show what is hidden or locked.
+        read?.takeIf { it.first == c }?.second?.let { Args(key, c, query, sort, it) }
+    }
+        .filterNotNull()
         // Rebuild the pager when a folder gains/loses manual order: the fast-path plain
         // PagingSource doesn't observe content_order, so the switch must recreate it.
         .combine(orderedContexts) { args, _ -> args }
@@ -823,7 +830,7 @@ class LiveViewModel(
         }
         .cachedIn(viewModelScope)
 
-    private data class Args(val key: LiveKey, val ctx: Ctx, val query: String, val sort: SettingsRepository.SortMode, val cs: CustState) {
+    private data class Args(val key: LiveKey, val ctx: Ctx, val query: String, val sort: SettingsRepository.SortMode, val cs: ListRules) {
         fun sameListAs(other: Args) = key == other.key && query == other.query && sort == other.sort &&
             ctx.profileId == other.ctx.profileId && ctx.sourceIds == other.ctx.sourceIds
     }
@@ -991,9 +998,10 @@ class LiveViewModel(
             // A sealed folder shows no count: how many channels it holds is the lock's business.
             val folders = channelDao.observeCountsByCategory(c.sourceIds.ifEmpty { listOf(-1L) })
                 .map { rows -> rows.filter { it.categoryId !in sealed }.associate { LiveKey.Folder(it.categoryId) as LiveKey to it.itemCount } }
-            combine(single + folders) { parts -> parts.fold(emptyMap<LiveKey, Int>()) { acc, m -> acc + m } }.throttleLatest()
+            combine(single + folders) { parts -> buildMap { parts.forEach(::putAll) } }.throttleLatest()
         }
         .flatMapLatest { it }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val count: StateFlow<Int> = combine(_selected, ctx, hiddenCategoryIds, sealedCategoryIds, linkedFolderIds, ::countFlow)
