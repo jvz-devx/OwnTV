@@ -136,7 +136,7 @@ class EpgViewModel(
         followed = profileId
         if (before == null || before == profileId) return
         val reading = loadJob?.isActive == true
-        loadJob?.cancel()
+        cancelLoad()
         prefetchJob?.cancel()
         categoryMemory.placed()
         _categoryFilter.value = null
@@ -312,11 +312,10 @@ class EpgViewModel(
     }
 
     /**
-     * Puts the Guide's remembered category back, checked against the rail [rail] builds — the complete
+     * The Guide's remembered category to put back, checked against the rail [rail] builds — the complete
      * list for this profile, not the placeholder one, or a folder that still exists would look gone.
-     * Returns the list it placed, or null when there was nothing to restore (or the rail did not
-     * arrive, in which case the Guide keeps All rather than wait on its first load for ever). Not a
-     * pick, so nothing is saved.
+     * Null when there was nothing to restore (or the rail did not arrive, in which case the Guide keeps
+     * All rather than wait on its first load for ever). Not a pick, so nothing is saved.
      *
      * A category already on screen is never replaced: this view model outlives the screen, so a value
      * here is the user's own last choice on a later mount, and the read is repeated after the wait for
@@ -324,7 +323,7 @@ class EpgViewModel(
      *
      * With no remembered category [opening] chooses one from the list, or null for All.
      */
-    suspend fun restoreOwnCategory(
+    private suspend fun ownCategory(
         rail: suspend () -> List<LiveRailItem>,
         opening: suspend (List<LiveRailItem>) -> tv.own.owntv.core.live.LiveKey?,
     ): tv.own.owntv.core.live.LiveKey? {
@@ -332,10 +331,7 @@ class EpgViewModel(
         val stored = settings.lastGuideCategory.first()
         val list = withTimeoutOrNull(GUIDE_RAIL_WAIT_MS) { rail() } ?: return null
         val chosen = LiveCategoryMemory.restoreKey(stored, list) ?: opening(list)
-        if (_categoryFilter.value != null) return null
-        val key = chosen ?: return null
-        placeCategoryFilter(key)
-        return key
+        return chosen.takeIf { _categoryFilter.value == null }
     }
 
     /**
@@ -353,12 +349,20 @@ class EpgViewModel(
         rail: suspend () -> List<LiveRailItem>,
         opening: suspend (List<LiveRailItem>) -> tv.own.owntv.core.live.LiveKey?,
     ): Boolean {
-        // Before a category is placed for this profile, or following it later would take that away again.
-        follow(settings.activeProfileId.first())
-        if (!settings.guideFollowsLiveCategory.first()) return restoreOwnCategory(rail, opening) != null
-        val key = liveOpening() ?: return false
+        val key = openingCategory(liveOpening, rail, opening) ?: return false
         placeCategoryFilter(key)
         return true
+    }
+
+    /** The category [placeOpeningCategory] would place, or null when it would leave the one there is. */
+    suspend fun openingCategory(
+        liveOpening: suspend () -> tv.own.owntv.core.live.LiveKey?,
+        rail: suspend () -> List<LiveRailItem>,
+        opening: suspend (List<LiveRailItem>) -> tv.own.owntv.core.live.LiveKey?,
+    ): tv.own.owntv.core.live.LiveKey? {
+        // Before a category is placed for this profile, or following it later would take that away again.
+        follow(settings.activeProfileId.first())
+        return if (settings.guideFollowsLiveCategory.first()) liveOpening() else ownCategory(rail, opening)
     }
 
     /** The guide is on screen. Only then is its list read again when something changes; it reads it when it opens. */
@@ -430,6 +434,18 @@ class EpgViewModel(
     /** The load in flight, so the next one can cancel it instead of racing it. */
     private var loadJob: kotlinx.coroutines.Job? = null
     private val loadMutex = kotlinx.coroutines.sync.Mutex()
+
+    private fun cancelLoad() {
+        loadJob?.cancel()
+        readAhead = null
+    }
+
+    /** What the load in flight, or the last one, read before the guide was opened. */
+    private var readAhead: GuideReadAhead? = null
+    private var aheadJob: kotlinx.coroutines.Job? = null
+
+    /** Something changed off screen that the list does not show yet. */
+    private var outdated = false
 
     @Volatile private var loadedSourceIds: List<Long> = emptyList()
     // The window the cached rows belong to. A sort / filter / category change keeps the same window,
@@ -556,6 +572,9 @@ class EpgViewModel(
         )
             .onEach { load() }
             .launchIn(viewModelScope)
+        epgActivity.active
+            .onEach { if (it.isNotEmpty()) outdated = true }
+            .launchIn(viewModelScope)
         // Re-read a row when its channel's past days arrive from the provider's archive (asked for by the
         // rows on screen, see requestArchiveGuide). They are stored apart from every feed, so the stored
         // count load() compares does not move: that channel's cached rows are dropped instead, and the
@@ -583,8 +602,13 @@ class EpgViewModel(
         _state.value = _state.value.withoutLocked(cust)
         if (onScreen.value) return load()
         // A list that is being read can still have been read with the old locks.
-        loadJob?.cancel()
+        cancelLoad()
+        outdated = true
         if (_state.value.channels.isEmpty()) _state.value = EpgUiState()
+    }
+
+    private fun matchesChanged() {
+        if (onScreen.value) load() else outdated = true
     }
 
     /** Another list from here on. Off screen the old one goes, or the guide would open on it for a moment. */
@@ -593,7 +617,7 @@ class EpgViewModel(
     }
 
     private fun letGo() {
-        loadJob?.cancel()
+        cancelLoad()
         prefetchJob?.cancel()
         _state.value = EpgUiState()
         clearRows()
@@ -754,7 +778,7 @@ class EpgViewModel(
                 customize.setEpgMatch(pid, MediaType.LIVE, CustomizeKeys.channel(channel), null)
                 // The rows read the match from `custom`, so it has to be gone there before they are read again.
                 withTimeoutOrNull(1_000) { custom.first { it.epgMatchResolver.epgIdFor(channel) == null } }
-                if (onScreen.value) load()
+                matchesChanged()
             }
         }
     }
@@ -769,7 +793,7 @@ class EpgViewModel(
             val ids = matches.values.map { it.trim().lowercase() }.filterTo(HashSet()) { it.isNotBlank() }
             if (ids.isEmpty()) return@launch
             val fetching = runCatching { guideMatches.match(profileId, matches) }.getOrDefault(false)
-            if (onScreen.value) load()
+            matchesChanged()
             // Single-channel match (manual pick / review Accept / single auto-match): if the feed has no
             // current-or-upcoming programmes for it, its guide row will be empty even though the match
             // succeeded — say so, instead of leaving the user staring at a blank row (the provider simply
@@ -972,18 +996,49 @@ class EpgViewModel(
      * an OutOfMemoryError. Cancelling the one in progress makes the answer the latest one rather than
      * a race between six stale ones, and the mutex closes the gap while a cancelled load unwinds.
      */
-    fun load() {
+    private fun load(ahead: GuideReadAhead? = null) {
+        readAhead = ahead
+        outdated = false
         val previous = loadJob
         loadJob = viewModelScope.launch {
             previous?.cancelAndJoin()
-            loadMutex.withLock { runLoad() }
+            loadMutex.withLock { runLoad(ahead) }
+            ahead?.readAt = android.os.SystemClock.elapsedRealtime()
         }
     }
 
-    /** The guide comes on screen: its list may take up the favourites that changed since. */
+    /**
+     * The user is about to open the guide: reads the list of [category] for it, unless it has that already. The
+     * category is only read here. It is placed when the guide opens, as the user can still go elsewhere.
+     */
+    fun readAhead(category: suspend () -> tv.own.owntv.core.live.LiveKey?) {
+        if (onScreen.value) return
+        aheadJob?.cancel()
+        aheadJob = viewModelScope.launch {
+            val profile = followed
+            val key = category().takeUnless { it == tv.own.owntv.core.live.LiveKey.All }
+            if (onScreen.value || (profile != null && profile != followed)) return@launch
+            val there = _state.value.let { it.channels.isNotEmpty() && it.category == key && it.query == _query.value.trim() }
+            if (!outdated && (there || isReadAhead(key))) return@launch
+            visit = null
+            load(GuideReadAhead(_query.value, key))
+        }
+    }
+
+    private fun isReadAhead(category: tv.own.owntv.core.live.LiveKey?): Boolean =
+        !outdated && readAhead?.serves(category, _query.value, android.os.SystemClock.elapsedRealtime()) == true
+
+    /**
+     * The guide comes on screen: its list may take up the favourites that changed since. A list that was read for
+     * this a moment ago, or still is, is that list: starting over would only make the user wait longer.
+     */
     fun open() {
-        visit = null
+        aheadJob?.cancel()
         onScreen.value = true
+        val ready = isReadAhead(_categoryFilter.value)
+        readAhead = null
+        if (ready) return
+        visit = null
         load()
     }
 
@@ -994,7 +1049,7 @@ class EpgViewModel(
 
     private var visit: GuideVisit? = null
 
-    private suspend fun runLoad() = coroutineScope {
+    private suspend fun runLoad(ahead: GuideReadAhead?) = coroutineScope {
         val loadStartedAt = android.os.SystemClock.elapsedRealtime()
         // Show the spinner only on the FIRST load. The EpgViewModel is shared, so on re-entry the guide
         // is already populated — keep the existing list on screen and refresh it silently, so opening the
@@ -1056,7 +1111,7 @@ class EpgViewModel(
             isKidsProfile,
         )
     }
-        val filter = _categoryFilter.value
+        val filter = if (ahead != null) ahead.category else _categoryFilter.value
         val visit = listOf(pid, playlistIds, filter, sortGuideMode).let { list ->
             this@EpgViewModel.visit?.takeIf { it.list == list } ?: GuideVisit(list, favoriteIds).also { this@EpgViewModel.visit = it }
         }

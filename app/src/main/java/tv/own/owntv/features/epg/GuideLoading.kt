@@ -18,6 +18,7 @@ import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.customize.seals
 import tv.own.owntv.core.customize.sealsItemIn
 import tv.own.owntv.core.database.entity.ChannelEntity
+import tv.own.owntv.core.live.LiveKey
 import java.util.IdentityHashMap
 
 /**
@@ -51,6 +52,20 @@ internal fun guideDataChanges(
         // Before the pause and not after it: a change soon after the opening would be taken for the first count.
         .filter { (!first || wasReading).also { first = false } }
         .debounce(settleMs)
+}
+
+/** The list of [category] and [query], read before the guide opened on it. */
+internal class GuideReadAhead(private val query: String, val category: LiveKey?) {
+    /** When it was there; null while it is being read. */
+    var readAt: Long? = null
+
+    fun serves(category: LiveKey?, query: String, now: Long): Boolean =
+        category == this.category && query == this.query && readAt.let { it == null || now - it < FRESH_MS }
+
+    private companion object {
+        /** From the menu to the guide. After that the guide reads its list again behind the one that is there. */
+        const val FRESH_MS = 5_000L
+    }
 }
 
 /** A–Z for [channels]. Each name is made lower case once: the sort compares it some fourteen times in a long list. */

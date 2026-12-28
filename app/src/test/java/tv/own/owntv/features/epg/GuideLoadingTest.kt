@@ -48,6 +48,18 @@ class GuideLoadingTest {
         assertEquals(ids(expected), ids(channels.sortedWith(byNameIgnoringCase(emptyList()))))
     }
 
+    @Test
+    fun `a list read ahead serves the guide that opens on it, while it is read and shortly after`() {
+        val ahead = GuideReadAhead("", LiveKey.Folder(20))
+        assertTrue(ahead.serves(LiveKey.Folder(20), "", now = 1_000))
+        assertFalse(ahead.serves(LiveKey.Folder(30), "", now = 1_000))
+        assertFalse(ahead.serves(null, "", now = 1_000))
+        assertFalse(ahead.serves(LiveKey.Folder(20), "news", now = 1_000))
+        ahead.readAt = 2_000
+        assertTrue(ahead.serves(LiveKey.Folder(20), "", now = 6_999))
+        assertFalse(ahead.serves(LiveKey.Folder(20), "", now = 7_000))
+    }
+
     // --- What changes under the guide ---
 
     private val onScreen = MutableStateFlow(true)
