@@ -135,7 +135,9 @@ class LiveZapListTest {
         val h = Harness(category = own)
         h.zap.armFromBrowse(list, title = "Favorites", key = LiveKey.Favorites, categoryId = null)
         h.zap.keepOrArmFor(channel(70))
-        h.await("its own category") { h.zap.channels.value == own }
+        h.await("its own category") { h.zap.key.value == LiveKey.Folder(10) }
+        assertEquals(own, h.zap.channels.value)
+        assertEquals("Sports", h.zap.title.value)
         h.playing = 70
         assertEquals(71L, h.zap.next(1)?.id)
         h.stop()
@@ -176,6 +178,33 @@ class LiveZapListTest {
         h.await("the rebuilt window") { h.zap.channels.value == rebuilt }
         assertEquals(1, h.windowBuilds)
         assertEquals(100L, h.zap.next(1)?.id) // stepping from the rebuilt list now
+        h.stop()
+    }
+
+    @Test
+    fun `the window after a numeric tune has the name of the group it is from`() {
+        val far = channel(99)
+        val rebuilt = listOf(channel(98), far)
+        val h = Harness(window = rebuilt)
+        h.zap.armFromBrowse(list, title = null, key = LiveKey.Favorites, categoryId = null)
+        h.playing = 1
+        h.releaseWindow = true
+        runBlocking { h.zap.directTune(currentChannelId = 1, tuned = far) { h.playing = it.id } }
+        assertEquals(LiveKey.Favorites, h.zap.key.value) // the favorites are still the list here
+        h.releaseWindow = false
+        h.await("the rebuilt window") { h.zap.channels.value == rebuilt }
+        assertEquals(LiveKey.Folder(10), h.zap.key.value)
+        assertEquals("Sports", h.zap.title.value)
+        h.stop()
+    }
+
+    @Test
+    fun `a channel without a group is in all channels`() {
+        val all = listOf(channel(70), channel(71))
+        val h = Harness(category = all)
+        h.zap.armFor(channel(70).copy(categoryId = null))
+        h.await("all channels") { h.zap.key.value == LiveKey.All }
+        assertNull(h.zap.title.value)
         h.stop()
     }
 
