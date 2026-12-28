@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,10 +39,15 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
@@ -530,7 +536,7 @@ private fun RowScope.VodTools(
 ) {
     val direction = LocalLayoutDirection.current
     Row(modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
-        list(Modifier.focusRequester(listTool).onDpadLeft({ true }, onLeft))
+        list(Modifier.leaveRoom((SEARCH_ICON_WIDTH + 8).mpx).focusRequester(listTool).onDpadLeft({ true }, onLeft))
         if (searching) {
             StageSearchField(
                 query = query,
@@ -545,9 +551,7 @@ private fun RowScope.VodTools(
                 onEnd = {},
             )
         } else {
-            StageTool(
-                text = stringResource(R.string.common_search),
-                icon = OwnTVIcon.SEARCH,
+            VodSearchTool(
                 onClick = onSearch,
                 modifier = Modifier.focusRequester(searchTool).onPreviewKeyEvent {
                     it.type == KeyEventType.KeyDown && it.key.horizontalDirection(direction) == HorizontalDirection.END
@@ -555,6 +559,46 @@ private fun RowScope.VodTools(
             )
         }
     }
+}
+
+/** Measures at most so wide that [room] is left for what comes after it in the row. */
+private fun Modifier.leaveRoom(room: Dp) = layout { measurable, constraints ->
+    val width = if (constraints.hasBoundedWidth) (constraints.maxWidth - room.roundToPx()).coerceAtLeast(constraints.minWidth) else constraints.maxWidth
+    val placeable = measurable.measure(constraints.copy(maxWidth = width))
+    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+}
+
+/** What [StageTool] is wide with an icon alone, and what a label adds next to its own width, in design pixels. */
+private const val SEARCH_ICON_WIDTH = 56
+private const val SEARCH_LABEL_GAP = 9
+
+/** The search, with its word where that fits whole, else the icon alone. Half a word says less than the icon. */
+@Composable
+private fun VodSearchTool(onClick: () -> Unit, modifier: Modifier) {
+    val label = stringResource(R.string.common_search)
+    val style = stageText(24, 500)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val needed = remember(label, style, density, measurer) {
+        // One pixel more for the rounding of the parts.
+        measurer.measure(label, style, softWrap = false, maxLines = 1).size.width + with(density) { (SEARCH_ICON_WIDTH + SEARCH_LABEL_GAP).mpx.roundToPx() } + 1
+    }
+    // Kept from the layout and not asked with BoxWithConstraints: that draws its content a moment later, and closing
+    // the search gives the focus to this tool in the very frame it comes back.
+    var room by remember { mutableIntStateOf(0) }
+    StageTool(
+        text = label.takeIf { room >= needed },
+        icon = OwnTVIcon.SEARCH,
+        onClick = onClick,
+        modifier = Modifier
+            .layout { measurable, constraints ->
+                room = constraints.maxWidth
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+            }
+            .then(modifier)
+            .semantics { contentDescription = label },
+    )
 }
 
 /** The one line about the title in focus. Apart from the screen, because it changes with every step. */
