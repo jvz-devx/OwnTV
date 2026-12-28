@@ -2051,6 +2051,10 @@ fun OwnTVShell(
                     } else if (zapChannels.isNotEmpty()) {
                         // First Left — the channels of the current category. A browsed-to category may
                         // hold a single channel, so this renders for any non-empty list.
+                        // Counted while the list is open, for the same reason as the groups above.
+                        val listCounts by liveVm.railCounts.collectAsStateWithLifecycle()
+                        val isWindow by liveVm.zapListIsWindow.collectAsStateWithLifecycle()
+                        val isPart = isWindow || zapChannels.size >= LiveViewModel.ZAP_LIST_LIMIT
                         tv.own.owntv.features.shell.components.ChannelListOverlay(
                             channels = zapChannels,
                             currentId = previewChannel?.id,
@@ -2061,6 +2065,7 @@ fun OwnTVShell(
                             onToggleFavorite = favoriteInList,
                             playlistMarks = overlayPlaylistMarks,
                             title = zapOverlayTitle,
+                            total = zapListKey?.let(listCounts::get)?.takeIf { isPart },
                             showNumbers = directTuneEnabled,
                             onSelect = { liveVm.ensurePlaying(it); showChannelList = false },
                             guide = tv.own.owntv.features.shell.components.ChannelListGuide(epgVm) { ch, p -> showChannelList = false; playCatchup(ch, p) },

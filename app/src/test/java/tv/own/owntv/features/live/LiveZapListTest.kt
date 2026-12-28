@@ -183,6 +183,9 @@ class LiveZapListTest {
         h.await("the rebuilt window") { h.zap.channels.value == rebuilt }
         assertEquals(LiveKey.Folder(10), h.zap.key.value)
         assertEquals("Sports", h.zap.title.value)
+        assertTrue(h.zap.isWindow.value) // so its size is not shown as the size of the group
+        h.zap.armFromBrowse(list, title = null, key = LiveKey.Favorites, categoryId = null)
+        assertFalse(h.zap.isWindow.value)
         h.stop()
     }
 

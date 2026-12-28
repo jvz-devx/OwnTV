@@ -1392,6 +1392,7 @@ class LiveViewModel(
     val zapChannels: StateFlow<List<ChannelEntity>> = zapList.channels
     val zapListTitle: StateFlow<String?> = zapList.title
     val zapListKey: StateFlow<LiveKey?> = zapList.key
+    val zapListIsWindow: StateFlow<Boolean> = zapList.isWindow
 
     // --- Category browser (second Left press shows all categories) ---
     /** The categories' search text. Here, not in the list, so it survives the player: the browse UI

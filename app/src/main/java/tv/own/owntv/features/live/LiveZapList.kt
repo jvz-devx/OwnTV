@@ -60,6 +60,10 @@ class LiveZapList(
     private val _key = MutableStateFlow<LiveKey?>(null)
     val key: StateFlow<LiveKey?> = _key.asStateFlow()
 
+    /** Whether [channels] is only the window around a channel tuned by number, not the whole list of [key]. */
+    private val _isWindow = MutableStateFlow(false)
+    val isWindow: StateFlow<Boolean> = _isWindow.asStateFlow()
+
     /** Provider category the list came from, or null for a synthetic/caller-owned rail. */
     private var categoryId: Long? = null
     private var armed = false
@@ -158,6 +162,7 @@ class LiveZapList(
         cancelPendingRebuild()
         this.categoryId = categoryId
         armed = true
+        _isWindow.value = false
         replace(loaded)
         _title.value = title
         _key.value = key
@@ -269,6 +274,7 @@ class LiveZapList(
                 _key.value = keyOfListOf(tuned)
                 // It is only a part of the group, so a channel picked from the group later still loads all of it.
                 categoryId = null
+                _isWindow.value = true
                 replace(rebuilt)
                 pending = null
             } finally {

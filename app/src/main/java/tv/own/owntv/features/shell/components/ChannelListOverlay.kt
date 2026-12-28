@@ -108,6 +108,8 @@ fun ChannelListOverlay(
     favoriteIds: Set<Long> = emptySet(),
     playlistMarks: Map<Long, PlaylistMark> = emptyMap(),
     title: String? = null,
+    /** How many channels the group has, where [channels] is only a part of them. */
+    total: Int? = null,
     alignEnd: Boolean = false,
     showNumbers: Boolean = true,
     /** Recently watched only: channel id → when it was last watched, shown at the row's end. */
@@ -136,6 +138,7 @@ fun ChannelListOverlay(
             favoriteIds = favoriteIds,
             playlistMarks = playlistMarks,
             title = title,
+            total = total,
             showNumbers = showNumbers,
             watchedAt = watchedAt,
             onMinute = onMinute,
