@@ -26,6 +26,9 @@ out vec2 inPattern3;
 out vec2 inNoise;
 out float shown;
 out float light;
+#ifdef FRONT
+out vec2 on;
+#endif
 
 vec2 read(vec4 corner, vec4 picture, vec4 toPattern) {
     vec2 place = corner.xy - picture.xy;
@@ -47,6 +50,9 @@ void main() {
     float halfway = 1.0 - pow(dot(shares, shares), 5.0);
     shown = mix(dot(shares, vec4(corner0.z, corner1.z, corner2.z, corner3.z)), smoothstep(edge.x, edge.y, place.x), halfway);
     light = 1.0 - gleam.w * (0.5 + 0.5 * sin(dot(place, gleam.xy) + gleam.z));
+#ifdef FRONT
+    on = place;
+#endif
     vec2 at = (place - area.xy) / area.zw * 2.0 - 1.0;
     gl_Position = vec4(at.x * side, -at.y, 0.0, 1.0);
 }

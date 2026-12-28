@@ -19,8 +19,12 @@ out vec2 inWhole;
 out float whole;
 out float light;
 flat out float hasMenu;
+#ifdef FRONT
+uniform float lift;         // how much higher the light stands at the top of the screen; at the foot it stays where it is
+out vec2 on;
+#endif
 
-const float FRONT = 1.1;    // how much later the last rib is than the first
+const float LATER = 1.1;    // how much later the last rib is than the first
 const float RISE = 420.0;   // how far the light comes up
 
 vec2 read(vec2 place, vec4 picture) {
@@ -31,10 +35,14 @@ vec2 read(vec2 place, vec4 picture) {
 
 void main() {
     vec2 place = corner.xy;
-    whole = smoothstep(0.0, 1.0, share * (1.0 + FRONT) - FRONT * place.x / 1920.0);
+    whole = smoothstep(0.0, 1.0, share * (1.0 + LATER) - LATER * place.x / 1920.0);
     vec2 inOne = vec2(place.x * across, place.y);
     inMenu = (place + read(inOne, pictures[0]) + vec2(0.0, -RISE * whole)) * toPatterns[0].xy + toPatterns[0].zw;
     inWhole = (place + read(place, pictures[1]) + vec2(0.0, -RISE * (1.0 - whole))) * toPatterns[1].xy + toPatterns[1].zw;
+#ifdef FRONT
+    inWhole.y += lift * (1.0 - place.y / 1080.0) * toPatterns[1].y;
+    on = place;
+#endif
     hasMenu = corner.z;
     light = 1.0 - gleam.w * (0.5 + 0.5 * sin(dot(place, gleam.xy) + gleam.z));
     vec2 at = (place - area.xy) / area.zw * 2.0 - 1.0;

@@ -1,24 +1,12 @@
 package tv.own.owntv.ui.look
 
 import android.content.Context
-import android.opengl.EGL14
-import android.opengl.EGLConfig
-import android.opengl.EGLContext
-import android.opengl.EGLDisplay
-import android.opengl.EGLSurface
 import android.opengl.GLES30
-import android.os.Handler
-import android.os.HandlerThread
-import android.os.Looper
-import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
-import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import tv.own.owntv.R
 
@@ -33,18 +21,15 @@ import tv.own.owntv.R
  * pattern reads is worked out per corner of a cell, not per pixel, and only cells with something in them are drawn: see
  * README.md in tools/look for the numbers per picture.
  *
- * Any failure ends in [onFailed], once, and the still picture stays. All functions are for the main thread.
+ * After a failure the still picture stays. All functions are for the main thread.
  */
 internal class LookRenderer(
     context: Context,
     private val onShown: (LookShow) -> Unit,
     private val onGlided: (LookSpot) -> Unit,
-    private val onFailed: () -> Unit,
-) {
+    onFailed: () -> Unit,
+) : LookThread("look", hasMask = false, onFailed) {
     private val app = context.applicationContext
-    private val main = Handler(Looper.getMainLooper())
-    private val thread = HandlerThread("look", Process.THREAD_PRIORITY_DEFAULT + 5).apply { start() }
-    private val handler = Handler(thread.looper)
 
     /** How long one picture of the movement takes until the graphics chip has it done, in ms; 0 when it is not known. */
     @Volatile
@@ -54,18 +39,7 @@ internal class LookRenderer(
     /** Between which pictures it can go: only once everything for that is on the graphics chip, so no change waits for it. */
     private var glides: Pair<LookStyle, List<LookSpot>>? = null
 
-    private val turns = LookTurns()
-
-    /** The surface there is now, for work that comes after it. */
-    private var turn = 0
-
     // From here on only used by the thread.
-    private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
-    private var glConfig: EGLConfig? = null
-    private var glContext: EGLContext = EGL14.EGL_NO_CONTEXT
-    private var idle: EGLSurface = EGL14.EGL_NO_SURFACE
-    private var window: EGLSurface = EGL14.EGL_NO_SURFACE
-    private var windowTurn = 0
     private val chip by lazy { LookChip(app) }
     private var kit: DrawnKit? = null
     private var scene: DrawnScene? = null
@@ -75,11 +49,8 @@ internal class LookRenderer(
     private var style: LookStyle? = null
     private var isRtl = false
     private var isShown = false
-    private var width = 0
-    private var height = 0
     private var tempo = LookTempo()
     private var go = false
-    private var isEnded = false
     private var lastMs = 0L
     private var glideMs = 0f
     private val next = Runnable { guarded { move(SystemClock.uptimeMillis()) } }
@@ -102,7 +73,7 @@ internal class LookRenderer(
     fun load(kit: LookKit, onLoaded: (Boolean) -> Unit) {
         glides = null
         post {
-            if (glContext == EGL14.EGL_NO_CONTEXT) open()
+            egl.open()
             this.kit?.release()
             this.kit = null
             val drawn = try {
@@ -131,36 +102,13 @@ internal class LookRenderer(
 
     fun canGlide(style: LookStyle, from: LookSpot, to: LookSpot) = glides?.let { it.first == style && from in it.second && to in it.second } == true
 
-    fun attach(surface: Surface) {
-        val turn = turns.next()
-        this.turn = turn
-        post {
-            if (!turns.use(turn)) return@post
-            leave()
-            windowTurn = turn
-            if (glContext == EGL14.EGL_NO_CONTEXT) open()
-            width = 0
-            height = 0
-            window = EGL14.eglCreateWindowSurface(display, glConfig, surface, intArrayOf(EGL14.EGL_NONE), 0)
-            if (window == EGL14.EGL_NO_SURFACE) throw LookGraphicsException("surface", EGL14.eglGetError())
-            if (!EGL14.eglMakeCurrent(display, window, window, glContext)) throw LookGraphicsException("current", EGL14.eglGetError())
-        }
-    }
-
-    fun resized(width: Int, height: Int) = onSurface {
-        if (this.width == width && this.height == height) return@onSurface
-        this.width = width
-        this.height = height
-        begin()
-    }
-
     /**
      * Shows [show]. A new picture begins at its start, which is the still one, and [onShown] hears when it is on the
      * screen. With [goesOn] the shape is there already and this only brings its scene: nobody sees that.
      */
     fun show(show: LookShow, isRtl: Boolean, goesOn: Boolean) {
         onSurface {
-            if (glContext == EGL14.EGL_NO_CONTEXT) open()
+            egl.open()
             if (show.scene != null) {
                 scene?.release()
                 scene = DrawnScene(chip, show.scene, show.claim.fit)
@@ -213,77 +161,19 @@ internal class LookRenderer(
         if (!shares.isGliding) plan()
     }
 
-    /** Lets go of the surface and waits for that: afterwards it may go. The textures stay for the next one. */
-    fun detach() {
-        // Not used yet, then there is nothing to let go of: the thread will find out that it is gone.
-        if (turns.end()) first(quit = false, wait = true) { leave() }
-    }
-
-    /** Lets go of everything. */
-    fun release() = first(quit = true, wait = turns.end()) { close() }
-
-    /** Does [work] before everything that waits. Only a surface that is in use has to be waited for. */
-    private fun first(quit: Boolean, wait: Boolean, work: () -> Unit) {
-        val done = CountDownLatch(1)
-        val isPosted = handler.postAtFrontOfQueue {
-            work()
-            done.countDown()
-        }
-        if (quit) thread.quitSafely()
-        if (wait && isPosted && !done.await(RELEASE_MS, TimeUnit.MILLISECONDS)) Log.w(LOOK_TAG, "the moving picture did not stop in time")
-    }
-
-    private fun post(work: () -> Unit) {
-        handler.post { guarded(work) }
-    }
-
-    /** For the surface there is now; left out when that is gone before its turn comes. */
-    private fun onSurface(work: () -> Unit) {
-        val turn = turn
-        post { if (!turns.isGone(turn)) work() }
-    }
-
-    private fun guarded(work: () -> Unit) {
-        if (isEnded) return
-        try {
-            work()
-        } catch (e: Exception) {
-            fail(e)
-        } catch (e: OutOfMemoryError) {
-            fail(e)
-        }
-    }
-
-    private fun fail(e: Throwable) {
-        // The surface went away under it. That says nothing about this device.
-        if (windowTurn != 0 && turns.isGone(windowTurn)) {
-            Log.i(LOOK_TAG, "the surface was gone: ${e.message}")
-            leave()
-            return
-        }
-        Log.w(LOOK_TAG, "no moving picture", e)
-        close()
-        main.post(onFailed)
-    }
-
-    /** The first picture, as soon as there is one and the surface has its size. */
-    private fun begin() {
+    override fun begin() {
         val show = show ?: return
         val pattern = show.claim.style.choice.pattern
         isShown = false
-        if (window == EGL14.EGL_NO_SURFACE || width != pattern.bufferWidth(show.isSmall) || height != pattern.bufferHeight(show.isSmall)) return
+        if (!egl.hasSurface || width != pattern.bufferWidth(show.isSmall) || height != pattern.bufferHeight(show.isSmall)) return
         rest()
         tempo = LookTempo()
         go = false
         pictureMs = 0f
-        // Two at least, because a surface only takes its new size after a picture; then the time to show them.
-        repeat(2) { draw() }
-        repeat(3) { if (size(EGL14.EGL_WIDTH) != width || size(EGL14.EGL_HEIGHT) != height) draw() }
+        first { draw() }
         isShown = true
         handler.postDelayed({ if (!isEnded && isShown && this.show === show) main.post { onShown(show) } }, SHOWN_MS)
     }
-
-    private fun size(of: Int) = IntArray(1).also { EGL14.eglQuerySurface(display, window, of, it, 0) }[0]
 
     private fun plan() {
         handler.removeCallbacks(next)
@@ -310,124 +200,35 @@ internal class LookRenderer(
     }
 
     private fun draw() {
-        val start = System.nanoTime()
         val glides = shares.isGliding
         val kit = kit?.takeIf { it.style == style }
         val still = scene?.takeIf { !glides && it.style == style && it.spot === spot }
-        val frame = LookFrame(show!!, tempo, if (isRtl) -1f else 1f, width, height)
-        when {
-            still != null -> still.draw(frame, spot!!.columnShare)
-            kit != null && kit.indexOf(spot) >= 0 -> kit.draw(frame, shares)
-            else -> throw LookGraphicsException("nothing to draw", 0)
-        }
-        val fence = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
-        // Only this thread waits. How long says what the movement asks of the graphics chip. During a change handing over
-        // a picture can wait for the screen, and that does not count.
-        if (!glides) swap()
-        val end = GLES30.glClientWaitSync(fence, GLES30.GL_SYNC_FLUSH_COMMANDS_BIT, FENCE_NS)
-        val ms = (System.nanoTime() - start) / 1_000_000f
-        if (glides) swap()
-        GLES30.glDeleteSync(fence)
-        chip.check("draw")
-        if (end == GLES30.GL_WAIT_FAILED) return
+        val frame = LookFrame(show!!.claim.style, tempo, if (isRtl) -1f else 1f, width, height)
+        val ms = present(isFast = glides) {
+            when {
+                still != null -> still.draw(frame, spot!!.columnShare)
+                kit != null && kit.indexOf(spot) >= 0 -> kit.draw(frame, shares)
+                else -> throw LookGraphicsException("nothing to draw", 0)
+            }
+        } ?: return
         if (glides) glideMs = if (glideMs == 0f) ms else glideMs + (ms - glideMs) * 0.3f
         else pictureMs = if (pictureMs == 0f) ms else pictureMs + (ms - pictureMs) * 0.1f
     }
 
-    private fun swap() {
-        if (!EGL14.eglSwapBuffers(display, window)) throw LookGraphicsException("swap", EGL14.eglGetError())
-    }
-
-    private fun open() {
-        display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
-        val version = IntArray(2)
-        if (display == EGL14.EGL_NO_DISPLAY || !EGL14.eglInitialize(display, version, 0, version, 1)) throw LookGraphicsException("display", EGL14.eglGetError())
-        val config = config()
-        glConfig = config
-        // The interface goes first, when the graphics chip knows about that.
-        val canYield = EGL14.eglQueryString(display, EGL14.EGL_EXTENSIONS).orEmpty().contains("EGL_IMG_context_priority")
-        val wishes = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3) +
-            (if (canYield) intArrayOf(CONTEXT_PRIORITY, CONTEXT_PRIORITY_LOW) else IntArray(0)) + EGL14.EGL_NONE
-        glContext = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, wishes, 0)
-        if (glContext == EGL14.EGL_NO_CONTEXT) throw LookGraphicsException("context", EGL14.eglGetError())
-        // One pixel that nobody sees: textures can be made before there is a surface, and stay when it goes.
-        idle = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
-        if (idle == EGL14.EGL_NO_SURFACE) throw LookGraphicsException("idle surface", EGL14.eglGetError())
-        if (!EGL14.eglMakeCurrent(display, idle, idle, glContext)) throw LookGraphicsException("current", EGL14.eglGetError())
-        GLES30.glDisable(GLES30.GL_DITHER)
-    }
-
-    private fun config(): EGLConfig {
-        val found = arrayOfNulls<EGLConfig>(64)
-        val count = IntArray(1)
-        val wishes = intArrayOf(
-            EGL14.EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
-            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_NONE,
-        )
-        if (!EGL14.eglChooseConfig(display, wishes, 0, found, 0, found.size, count, 0)) throw LookGraphicsException("config", EGL14.eglGetError())
-        fun EGLConfig.size(of: Int) = IntArray(1).also { EGL14.eglGetConfigAttrib(display, this, of, it, 0) }[0]
-        // Eight bits a color and nothing else: no transparency, no depth, no smoothing.
-        return found.take(count[0]).filterNotNull().filter { it.size(EGL14.EGL_RED_SIZE) == 8 }
-            .minByOrNull { it.size(EGL14.EGL_ALPHA_SIZE) + it.size(EGL14.EGL_DEPTH_SIZE) + it.size(EGL14.EGL_STENCIL_SIZE) + 100 * it.size(EGL14.EGL_SAMPLES) }
-            ?: throw LookGraphicsException("config", 0)
-    }
-
-    /** The surface is going away. */
-    private fun leave() {
-        rest()
-        isShown = false
+    override fun left() {
         show = null
         shares.stand(shares.target, shares.column)
-        windowTurn = 0
         // A scene is made for one screen, the kit is for all.
-        if (isEnded || window == EGL14.EGL_NO_SURFACE) return
         scene?.release()
         scene = null
-        EGL14.eglMakeCurrent(display, idle, idle, glContext)
-        EGL14.eglDestroySurface(display, window)
-        window = EGL14.EGL_NO_SURFACE
     }
 
-    private fun rest() {
+    override fun rest() {
         handler.removeCallbacks(next)
         screen.removeFrameCallback(nextOfScreen)
-    }
-
-    private fun close() {
-        if (isEnded) return
-        isEnded = true
-        rest()
-        scene = null
-        kit = null
-        if (display == EGL14.EGL_NO_DISPLAY) return
-        // The textures and programs go with the context.
-        EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-        for (surface in listOf(window, idle)) if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface)
-        if (glContext != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, glContext)
-        // Not eglTerminate: Android's own drawing uses the same display.
-        EGL14.eglReleaseThread()
-    }
-
-    private companion object {
-        /** Fifteen pictures a second. The waves move about one pixel in that time. */
-        const val PICTURE_MS = 1000L / 15
-
-        /** From here on a picture of a change takes too long to make one for every picture of the screen. */
-        const val SLOW_MS = 11f
-
-        /** Free time after a picture, also when it took too long. */
-        const val REST_MS = 15L
-        const val SHOWN_MS = 60L
-        const val RELEASE_MS = 1000L
-        const val FENCE_NS = 100_000_000L
-
-        const val EGL_OPENGL_ES3_BIT = 0x40
-        const val CONTEXT_PRIORITY = 0x3100
-        const val CONTEXT_PRIORITY_LOW = 0x3103
+        isShown = false
     }
 }
-
-internal class LookGraphicsException(what: String, code: Int) : Exception("$what 0x${Integer.toHexString(code)}")
 
 /**
  * The size of the surface in pixels. It always covers the whole screen, also under a small picture: with another size for
@@ -436,12 +237,11 @@ internal class LookGraphicsException(what: String, code: Int) : Exception("$what
 internal fun LookPattern.bufferWidth(isSmall: Boolean) = SCREEN_WIDTH / steps(isSmall).first
 internal fun LookPattern.bufferHeight(isSmall: Boolean) = SCREEN_HEIGHT / steps(isSmall).second
 
-private const val SCREEN_WIDTH = 1920
-private const val SCREEN_HEIGHT = 1080
+internal const val SCREEN_WIDTH = 1920
+internal const val SCREEN_HEIGHT = 1080
 
-/** One picture to draw: for which screen, how far the waves are, and on what. */
-private class LookFrame(show: LookShow, val tempo: LookTempo, val side: Float, val width: Int, val height: Int) {
-    val style = show.claim.style
+/** One picture to draw: in which look, how far the waves are, and on what. */
+internal class LookFrame(val style: LookStyle, val tempo: LookTempo, val side: Float, val width: Int, val height: Int) {
     val pattern = style.choice.pattern
     val skip = if (pattern == LookPattern.GLOW) (SCREEN_WIDTH / width - 1) / 2f else 0f
 
@@ -461,14 +261,16 @@ private class LookFrame(show: LookShow, val tempo: LookTempo, val side: Float, v
 }
 
 /** What the scene and the kit share on the graphics chip: programs, the colors, the noise and the waves. */
-private class LookChip(private val context: Context) {
-    private val programs = HashMap<Int, LookProgram>()
+internal class LookChip(private val context: Context) {
+    private val programs = HashMap<List<Any>, LookProgram>()
     private var paint: LookPaint? = null
     private val shared = IntArray(2)
     private val waveValues = FloatArray(WAVES * 3)
     private val reachValues = FloatArray(WAVES * 2)
 
-    fun program(vertex: Int, fragment: Int) = programs.getOrPut(fragment * 31 + vertex) { LookProgram(context, vertex, fragment) }
+    /** [hasFront]: one for a look that comes in or goes, see look_front.frag. */
+    fun program(vertex: Int, fragment: Int, hasFront: Boolean = false) =
+        programs.getOrPut(listOf(vertex, fragment, hasFront)) { LookProgram(context, vertex, fragment, hasFront) }
 
     /** The colors of [paint] at unit [unit] and the noise at the next. */
     fun colors(program: LookProgram, paint: LookPaint, unit: Int) {
@@ -478,8 +280,7 @@ private class LookChip(private val context: Context) {
             select(shared[0], unit, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
             tenBits(paint.colors, LookScene.COLOR_WIDTH, 256 * paint.tables)
             paint.noise?.let {
-                select(shared[1], unit + 1, GLES30.GL_NEAREST, GLES30.GL_REPEAT)
-                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RG8, 256, 256, 0, GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, room(it.size).put(it).rewind())
+                noise(shared[1], unit + 1, it)
             }
         }
         select(shared[0], unit)
@@ -554,6 +355,11 @@ private class LookChip(private val context: Context) {
             GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGB10_A2, width, height, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_INT_2_10_10_10_REV, bytes)
         }
 
+        fun noise(texture: Int, unit: Int, values: ByteArray) {
+            select(texture, unit, GLES30.GL_NEAREST, GLES30.GL_REPEAT)
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RG8, 256, 256, 0, GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, room(values.size).put(values).rewind())
+        }
+
         fun corners(buffer: Int, values: FloatArray) {
             val bytes = room(values.size * 4).also { it.asFloatBuffer().put(values) }
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, buffer)
@@ -567,19 +373,23 @@ private class LookChip(private val context: Context) {
         }
 
         /** In a table of 256 or 512 rows the first color is in the middle of the first row: times, then plus. */
-        fun rows(paint: LookPaint, isGlow: Boolean, table: Int) =
-            (if (isGlow) 255f else 255.75f) / (256 * paint.tables) to (0.5f + 256 * table) / (256 * paint.tables)
+        fun rows(tables: Int, isGlow: Boolean, table: Int) =
+            (if (isGlow) 255f else 255.75f) / (256 * tables) to (0.5f + 256 * table) / (256 * tables)
     }
 }
 
-private class LookProgram(context: Context, vertex: Int, fragment: Int) {
+internal class LookProgram(context: Context, vertex: Int, fragment: Int, hasFront: Boolean) {
     private val id = GLES30.glCreateProgram()
     private val places = HashMap<String, Int>()
 
     init {
+        fun textOf(file: Int) = context.resources.openRawResource(file).use { it.readBytes().decodeToString() }
         for ((type, file) in listOf(GLES30.GL_VERTEX_SHADER to vertex, GLES30.GL_FRAGMENT_SHADER to fragment)) {
             val shader = GLES30.glCreateShader(type)
-            GLES30.glShaderSource(shader, context.resources.openRawResource(file).use { it.readBytes().decodeToString() })
+            val text = textOf(file)
+            // The first line has to stay the first.
+            val front = if (!hasFront) "" else if (type == GLES30.GL_VERTEX_SHADER) "#define FRONT\n" else textOf(R.raw.look_front)
+            GLES30.glShaderSource(shader, text.replaceFirst("\n", "\n$front"))
             GLES30.glCompileShader(shader)
             GLES30.glAttachShader(id, shader)
             // It goes when the program goes.
@@ -645,7 +455,7 @@ private class DrawnScene(private val chip: LookChip, private val scene: LookScen
 
     private fun cells(table: Int, from: Int, count: Int) {
         if (count == 0) return
-        val (times, plus) = LookChip.rows(scene.paint, scene.isGlow, table)
+        val (times, plus) = LookChip.rows(scene.paint.tables, scene.isGlow, table)
         GLES30.glUniform2f(program["rows"], times, plus)
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, count, GLES30.GL_UNSIGNED_SHORT, from * 2)
     }
@@ -745,8 +555,8 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
         chip.waves(program, frame)
         GLES30.glUniform4f(program["area"], 0f, 0f, SCREEN_WIDTH.toFloat(), SCREEN_HEIGHT.toFloat())
         GLES30.glUniform1f(program["page"], page)
-        val (times, plus) = LookChip.rows(paint, isGlow, 0)
-        val (columnTimes, columnPlus) = LookChip.rows(paint, isGlow, paint.tables - 1)
+        val (times, plus) = LookChip.rows(paint.tables, isGlow, 0)
+        val (columnTimes, columnPlus) = LookChip.rows(paint.tables, isGlow, paint.tables - 1)
         GLES30.glUniform4f(program["rows"], times, plus, columnTimes, columnPlus)
         if (isRibbed) ribbed(shares) else glides(shares)
         GLES30.glBindVertexArray(list[0])
@@ -793,25 +603,23 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
         GLES30.glDeleteBuffers(buffers.size, buffers, 0)
         GLES30.glDeleteVertexArrays(1, list, 0)
     }
+}
 
-    private companion object {
-        /** Cells over the whole screen, with the edge of the menu between two of them. Three numbers per corner: see look_glide_ribs.vert. */
-        fun wholeScreen(menu: Int): Pair<FloatArray, ShortArray> {
-            val cell = LookScene.CELL
-            val points = ArrayList<Float>()
-            val triangles = ArrayList<Short>()
-            fun part(from: Int, to: Int, isMenu: Boolean) {
-                val across = (from until to step cell).toList() + to
-                val first = points.size / 3
-                for (y in 0..SCREEN_HEIGHT step cell) for (x in across) points += listOf(x.toFloat(), y.toFloat(), if (isMenu) 1f else 0f)
-                for (row in 0 until SCREEN_HEIGHT / cell) for (column in 0 until across.size - 1) {
-                    val at = first + row * across.size + column
-                    for (corner in intArrayOf(at, at + across.size, at + 1, at + 1, at + across.size, at + across.size + 1)) triangles += corner.toShort()
-                }
-            }
-            part(0, menu, isMenu = true)
-            part(menu, SCREEN_WIDTH, isMenu = false)
-            return points.toFloatArray() to triangles.toShortArray()
+/** Cells over the whole screen, with the edge of the menu between two of them. Three numbers per corner: see look_glide_ribs.vert. */
+internal fun wholeScreen(menu: Int): Pair<FloatArray, ShortArray> {
+    val cell = LookScene.CELL
+    val points = ArrayList<Float>()
+    val triangles = ArrayList<Short>()
+    fun part(from: Int, to: Int, isMenu: Boolean) {
+        val across = (from until to step cell).toList() + to
+        val first = points.size / 3
+        for (y in 0..SCREEN_HEIGHT step cell) for (x in across) points += listOf(x.toFloat(), y.toFloat(), if (isMenu) 1f else 0f)
+        for (row in 0 until SCREEN_HEIGHT / cell) for (column in 0 until across.size - 1) {
+            val at = first + row * across.size + column
+            for (corner in intArrayOf(at, at + across.size, at + 1, at + 1, at + across.size, at + across.size + 1)) triangles += corner.toShort()
         }
     }
+    part(0, menu, isMenu = true)
+    part(menu, SCREEN_WIDTH, isMenu = false)
+    return points.toFloatArray() to triangles.toShortArray()
 }
