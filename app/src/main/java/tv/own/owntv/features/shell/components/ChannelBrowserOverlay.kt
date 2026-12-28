@@ -34,6 +34,7 @@ import tv.own.owntv.features.groups.GroupColumnState
 import tv.own.owntv.features.groups.groupColumnPaging
 import tv.own.owntv.features.groups.rememberGroupColumnState
 import tv.own.owntv.features.live.LiveRailItem
+import tv.own.owntv.features.live.LiveViewModel
 import tv.own.owntv.features.live.NoFavorites
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.ui.stage.PlaylistMark
@@ -126,6 +127,7 @@ fun ChannelBrowserOverlay(
             favoriteIds = favoriteIds,
             playlistMarks = playlistMarks,
             title = channelsTitle,
+            total = shownKey?.let(railCounts::get)?.takeIf { it > LiveViewModel.ZAP_LIST_LIMIT },
             showNumbers = showNumbers,
             focusTarget = channelFocus,
             autoFocus = false,

@@ -60,6 +60,7 @@ import tv.own.owntv.features.live.edgeScrollSpec
 import tv.own.owntv.features.live.rememberMinuteClock
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.ui.components.chNavPaging
+import tv.own.owntv.ui.components.formatCount
 import tv.own.owntv.ui.components.jumpLazyListTo
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.StageFrame
@@ -170,6 +171,8 @@ internal fun ChannelListPanel(
     favoriteIds: Set<Long> = emptySet(),
     playlistMarks: Map<Long, PlaylistMark> = emptyMap(),
     title: String? = null,
+    /** How many channels the group has, where [channels] is only a part of them. */
+    total: Int? = null,
     showNumbers: Boolean = true,
     watchedAt: Map<Long, Long>? = null,
     focusTarget: FocusRequester = remember { FocusRequester() },
@@ -249,7 +252,8 @@ internal fun ChannelListPanel(
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
             )
             Text(
-                pluralStringResource(R.plurals.content_live_channel_count, channels.size, channels.size),
+                if (total != null && total > channels.size) stringResource(R.string.live_part_of_channels, formatCount(channels.size), formatCount(total))
+                else pluralStringResource(R.plurals.content_live_channel_count, channels.size, channels.size),
                 style = stageText(26, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

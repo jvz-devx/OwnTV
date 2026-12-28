@@ -679,7 +679,8 @@ class LiveViewModel(
                 }
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+        // Eagerly, because the player and its lists read the value itself, also when no screen collects it.
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** The hidden folders no custom category follows. A channel of a followed one is still the user's to play,
      *  from that category or a search, so the player and its lists leave out only these. */
@@ -694,7 +695,7 @@ class LiveViewModel(
     /** Customizations + resolved hidden-category ids, bundled so the list pipeline takes one flow. */
     private data class CustState(val cust: SectionCustomizations, val hiddenCats: Set<Long>)
     private val custResolved: StateFlow<CustState?> = combine(customOnceRead, hiddenCategoryIds) { c, h -> c?.let { CustState(it, h) } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** A rail with the context and the built-in lists it was built for. */
     private data class RailBuild(
@@ -765,12 +766,12 @@ class LiveViewModel(
     private val currentRail: Flow<Pair<LiveBuiltIns, List<LiveRailItem>>?> =
         combine(railSnapshot, ctx) { r, c -> (r.builtIns to r.items).takeIf { r.ctx == c } }
 
-    val channels: Flow<PagingData<ChannelEntity>> = combine(
     private val channelPlaces = ChannelPlaces()
     /** The channel whose row had the focus last, and the list as it was built last. */
     private var focusedChannelId: Long? = null
     private var builtFor: Args? = null
 
+    val channels: Flow<PagingData<ChannelEntity>> = combine(
         _selected,
         ctx,
         // The wait is for typing. A search that is cleared is gone at once, or a group opened from elsewhere would
@@ -1131,6 +1132,8 @@ class LiveViewModel(
         }
         // Another playlist or profile can leave the selection on a folder the new playlists do not have:
         // its channels stayed listed under a wrong name. Such a folder falls back to All channels, or with All hidden to the new list's first category.
+        // A category of the user's own belongs to one profile, and only the new profile's list can say whether it has it.
+        // The latest switch only: the list of a profile that is left again before it was built never comes.
         viewModelScope.launch {
             ctx.filter { it.profileId >= 0 }.distinctUntilChanged { a, b -> a.profileId == b.profileId && a.sourceIds == b.sourceIds }.drop(1).collectLatest { c ->
                 suspend fun gone(key: LiveKey?) = when (key) {
@@ -1152,8 +1155,6 @@ class LiveViewModel(
         // The restore is gated by the "Remember last item — Live TV" setting so users who want each category
         // to start at the top don't also get yanked to a saved channel on re-entry. The category restore
         // above is a separate toggle ("Remember last category — Live TV").
-        // A category of the user's own belongs to one profile, and only the new profile's list can say whether it has it.
-        // The latest switch only: the list of a profile that is left again before it was built never comes.
         viewModelScope.launch {
             // A browse behind the mini player is not a channel watched: the playing one stays saved.
             _previewChannel.drop(1).filterNotNull().map { it.id }.debounce(800).filter { miniPlaying == null }.distinctUntilChanged()
@@ -1188,8 +1189,8 @@ class LiveViewModel(
 
     fun onChannelFocused(channel: ChannelEntity) {
         _previewArmed.value = true // a real user focus — the in-pane preview may now play
-        browseTo(channel)
         focusedChannelId = channel.id
+        browseTo(channel)
     }
 
     /** Search's "Go to channel": the list scrolls to [reveal] and focuses it, then calls [revealDone]. */
@@ -1395,6 +1396,18 @@ class LiveViewModel(
     val categoryQuery: StateFlow<String> = _categoryQuery.asStateFlow()
     fun setCategoryQuery(query: String) { _categoryQuery.value = query }
 
+    init {
+        // What one profile searched for and folded open says nothing about the lists of the next one.
+        viewModelScope.launch {
+            ctx.map { it.profileId }.filter { it >= 0 }.distinctUntilChanged().withIndex().collect { (i, profileId) ->
+                keepGroupFoldsFor(profileId)
+                if (i == 0) return@collect
+                _categoryQuery.value = ""
+                _search.value = ""
+            }
+        }
+    }
+
     private val _showCategoryBrowser = MutableStateFlow(false)
     val showCategoryBrowser: StateFlow<Boolean> = _showCategoryBrowser.asStateFlow()
 
@@ -1413,18 +1426,6 @@ class LiveViewModel(
     val peekKey: StateFlow<LiveKey?> = peek.key
 
     init {
-    init {
-        // What one profile searched for and folded open says nothing about the lists of the next one.
-        viewModelScope.launch {
-            ctx.map { it.profileId }.filter { it >= 0 }.distinctUntilChanged().withIndex().collect { (i, profileId) ->
-                keepGroupFoldsFor(profileId)
-                if (i == 0) return@collect
-                _categoryQuery.value = ""
-                _search.value = ""
-            }
-        }
-    }
-
         viewModelScope.launch { sealedCategoryIds.collect { peek.dropCategories(it) } }
     }
 
@@ -1479,7 +1480,8 @@ class LiveViewModel(
     }
 
     /** A built-in rail for the in-player category sheet, bounded like every zap list and with the hide /
-     *  rename treatment the browsing lists get. */
+     *  rename treatment the browsing lists get. The long ones are in the order of Live TV and around the channel
+     *  that plays: from the top, a channel far down a large playlist was not in its own list. */
     private suspend fun channelsInRail(key: LiveKey): List<ChannelEntity> {
         val c = ctx.value
         if (c.profileId < 0) return emptyList()
@@ -1488,15 +1490,10 @@ class LiveViewModel(
         val raw = withContext(Dispatchers.IO) {
             when (key) {
                 LiveKey.Favorites -> channelDao.snapshotFavoritesManual(c.profileId, ContentOrderEntity.FAV_CONTEXT, sources, ZAP_LIST_LIMIT)
-                LiveKey.Catchup -> channelDao.snapshotCatchup(sources, ZAP_LIST_LIMIT)
-                else -> channelDao.snapshotAll(sources, ZAP_LIST_LIMIT)
+                else -> playingChannel?.id.let { playing -> pagingSource(key, c, "", sortMode.value).windowAround(ZAP_LIST_LIMIT) { it.id == playing } }
             }
         }
-        val cust = custom.value
-        val hiddenCats = hiddenCategoryIds.value
-        return raw
-            .filter { CustomizeKeys.channel(it) !in cust.hiddenItems && (it.categoryId == null || it.categoryId !in hiddenCats) }
-            .map { ch -> cust.itemNames[CustomizeKeys.channel(ch)]?.let { ch.copy(name = it) } ?: ch }
+        return raw.asListed(key, custom.value, hiddenCategoryIds.value)
     }
 
     /** One custom category in its rail order, with the hide/rename treatment the Live list gives it. */
@@ -1507,15 +1504,15 @@ class LiveViewModel(
         return withContext(Dispatchers.IO) {
             customCategoryDao.listChannels(c.profileId, key.id, c.sourceIds.ifEmpty { listOf(-1L) }, cs.cust.foldersOf(key.id), sortMode.value, ZAP_LIST_LIMIT)
         }
-            .filter { isChannelVisible(it, cs.cust, cs.hiddenCats, key) }
-            .map { ch -> cs.cust.itemNames[CustomizeKeys.channel(ch)]?.let { ch.copy(name = it) } ?: ch }
+            .asListed(key, cs.cust, cs.hiddenCats)
     }
 
-    /** One provider category, in its manual order — the in-player category browser's pick. */
+    /** One provider category, in its manual order and as Live TV lists it — the in-player category browser's pick. */
     private suspend fun channelsInCategory(categoryId: Long): List<ChannelEntity> {
         val pid = currentProfileId()?.takeIf { !customize.sealsCategory(it, categoryId) } ?: return emptyList()
         val ctxKey = folderContextKeys.value[categoryId] ?: ""
         return channelDao.snapshotByCategoryManual(categoryId, pid, ctxKey, sortMode.value == SettingsRepository.SortMode.ALPHA, ZAP_LIST_LIMIT)
+            .asListed(LiveKey.Folder(categoryId), custom.value, hiddenCategoryIds.value, folderKey = ctxKey)
     }
 
     /** [channel]'s own provider category, with the same hide/rename treatment the browsing lists get,
@@ -1543,9 +1540,10 @@ class LiveViewModel(
     suspend fun historyChannels(limit: Int = HISTORY_LIST_LIMIT): List<tv.own.owntv.core.database.dao.ChannelWithWatchedAt> {
         val pid = currentProfileId() ?: return emptyList()
         val cust = custom.value
-        val hiddenCats = unreachableCategoryIds
+        val hiddenCats = hiddenCategoryIds.value
         return channelDao.recentlyWatchedWithTimestamp(pid, limit).first()
-            .filter { (ch) -> CustomizeKeys.channel(ch) !in cust.hiddenItems && (ch.categoryId == null || ch.categoryId !in hiddenCats) }
+            // Live TV's own rule for this list: what was watched stays in it when its folder is hidden, not when it is locked.
+            .filter { (ch) -> isChannelVisible(ch, cust, hiddenCats, LiveKey.History) }
             .map { e -> cust.itemNames[CustomizeKeys.channel(e.channel)]?.let { e.copy(channel = e.channel.copy(name = it)) } ?: e }
     }
 
@@ -1907,6 +1905,10 @@ class LiveViewModel(
     val externalPlayerOn: StateFlow<Boolean> = settings.externalPlayerLive
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    /** Whether [channel] plays in the app itself. A protected channel does whatever the setting says: no standard
+     *  intent extra carries a licence URL, so the external player would open it and fail immediately. */
+    fun playsInApp(channel: ChannelEntity): Boolean = !externalPlayerOn.value || channel.drmConfig != null
+
     /** Hand [channel] to an external app (VLC, MX Player). Used by the Live TV long-press menu, and by
      *  [playChannel] when Live TV's external-player default is on. Stalker channels store a portal
      *  cmd rather than a URL, so it's resolved first — an external app can't mint one. */
@@ -1922,10 +1924,6 @@ class LiveViewModel(
                         .getOrNull()
                 } ?: return@launch
             } else {
-    /** Whether [channel] plays in the app itself. A protected channel does whatever the setting says: no standard
-     *  intent extra carries a licence URL, so the external player would open it and fail immediately. */
-    fun playsInApp(channel: ChannelEntity): Boolean = !externalPlayerOn.value || channel.drmConfig != null
-
                 channel.streamUrl
             }
             externalPlayerLauncher.launch(
@@ -2606,10 +2604,10 @@ class LiveViewModel(
         // The CH+/- timing constants (ZAP_TUNE_DELAY_MS, ZAP_ISOLATED_PRESS_MS) live in ZapTuneDelay.kt.
         const val HISTORY_LIST_LIMIT = 30
         /** How long a remembered category may wait for the complete rail before the channel's own
-        /** Half of what a list reads first, so the row in focus is in the middle of it. */
-        private const val ROWS_BEFORE_FOCUS = 60
          *  folder is used instead — a startup must not hold the list on a slow, large playlist. */
         private const val RAIL_WAIT_MS = 2_000L
+        /** Half of what a list reads first, so the row in focus is in the middle of it. */
+        private const val ROWS_BEFORE_FOCUS = 60
         val defaultRail = listOf(
             LiveRailItem(LiveKey.Favorites, icon = OwnTVIcon.FAVORITE),
             LiveRailItem(LiveKey.History, icon = OwnTVIcon.HISTORY),

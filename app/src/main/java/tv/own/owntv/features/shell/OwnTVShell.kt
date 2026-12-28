@@ -388,7 +388,6 @@ fun OwnTVShell(
     val peekKey by liveVm.peekKey.collectAsStateWithLifecycle()
     val peekTitle = browserRailItems.firstOrNull { it.key == peekKey }?.title?.takeIf { it.isNotBlank() }
         ?: if (peekChannels == zapChannels) zapOverlayTitle else builtInListTitle(peekKey)
-    val browserRailCounts by liveVm.railCounts.collectAsStateWithLifecycle()
     val previewChannel by liveVm.previewChannel.collectAsStateWithLifecycle()
     val playerRecording by liveVm.playerRecording.collectAsStateWithLifecycle()
     val overlayProgrammes by liveVm.nowProgrammes.collectAsStateWithLifecycle()
@@ -1991,6 +1990,9 @@ fun OwnTVShell(
                         // closes both panes and the list with them.
                         tv.own.owntv.features.shell.components.ChannelBrowserOverlay(
                             railItems = browserRailItems,
+                        // Collected only while they are on screen: they are counted again on every change of the
+                        // channels, which is a lot of work next to a film or a playlist being synced.
+                        val browserRailCounts by liveVm.railCounts.collectAsStateWithLifecycle()
                             railCounts = browserRailCounts,
                             shownKey = peekKey,
                             channels = peekChannels,
