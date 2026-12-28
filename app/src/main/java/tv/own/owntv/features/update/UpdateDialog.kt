@@ -41,10 +41,7 @@ import tv.own.owntv.ui.theme.stageText
 import tv.own.owntv.core.update.UpdateManager
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.launch
 
 /**
