@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -313,12 +314,23 @@ private fun OnboardingSteps(firstRun: Boolean, onDone: (Long?) -> Unit, onCancel
     }
 }
 
+/** How many pictures long a step asks for the focus. */
+private const val FOCUS_FRAMES = 60
+
 /** A focus requester that takes focus once the step is on screen (the step's first control). */
 @Composable
 private fun rememberFirstFocus(): FocusRequester {
     val fr = remember { FocusRequester() }
     val focusHeld = LocalFocusHeld.current
-    LaunchedEffect(focusHeld) { if (!focusHeld) { kotlinx.coroutines.delay(60); runCatching { fr.requestFocus() } } }
+    LaunchedEffect(focusHeld) {
+        if (focusHeld) return@LaunchedEffect
+        kotlinx.coroutines.delay(60)
+        // At a start on a slow television the window may have no size yet, and then it refuses the focus.
+        repeat(FOCUS_FRAMES) {
+            if (runCatching { fr.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            withFrameNanos { }
+        }
+    }
     return fr
 }
 

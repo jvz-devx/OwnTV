@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -60,7 +61,12 @@ fun ProfileGate(onEnter: (Long) -> Unit, onAddProfile: () -> Unit, modifier: Mod
 
     val focusHeld = LocalFocusHeld.current
     LaunchedEffect(profiles.isNotEmpty(), focusHeld) {
-        if (profiles.isNotEmpty() && !focusHeld) runCatching { firstFocus.requestFocus() }
+        if (profiles.isEmpty() || focusHeld) return@LaunchedEffect
+        // At a start the window has no size yet and refuses it, so ask again until it is given.
+        repeat(FOCUS_FRAMES) {
+            if (runCatching { firstFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            withFrameNanos { }
+        }
     }
 
     fun choose(p: ProfileEntity) {
@@ -146,6 +152,7 @@ private fun LockBadge(modifier: Modifier) {
     }
 }
 
+private const val FOCUS_FRAMES = 60
 private const val TILE_SIZE = 236
 private const val TILE_CORNER = 28
 private const val AVATAR_SIZE = 180
