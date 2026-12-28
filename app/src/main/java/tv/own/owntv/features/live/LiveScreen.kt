@@ -145,7 +145,6 @@ fun LiveScreen(
     val count by vm.count.collectAsStateWithLifecycle()
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
     val showChannelNumbers by vm.showChannelNumbers.collectAsStateWithLifecycle()
-    val externalPlayerOn by vm.externalPlayerOn.collectAsStateWithLifecycle()
     val previewChannel by vm.previewChannel.collectAsStateWithLifecycle()
     val previewArmed by vm.previewArmed.collectAsStateWithLifecycle()
     val previewBlockedSingleSession by vm.previewBlockedSingleSession.collectAsStateWithLifecycle()
@@ -784,7 +783,7 @@ fun LiveScreen(
                                         OkAction.PREVIEW -> vm.playPreview(channel)
                                         OkAction.WATCH -> {
                                             vm.watchFullscreen(channel, channels.itemSnapshotList.items.filterNotNull())
-                                            if (!externalPlayerOn) onFullscreen()
+                                            if (vm.playsInApp(channel)) onFullscreen()
                                         }
                                     }
                                 },
@@ -833,7 +832,7 @@ fun LiveScreen(
             showNumber = showChannelNumbers,
             focusStartMs = null,
             startDay = programmeDay,
-            onWatch = { vm.watchFullscreen(ch, emptyList()); if (!externalPlayerOn) onFullscreen() },
+            onWatch = { vm.watchFullscreen(ch, emptyList()); if (vm.playsInApp(ch)) onFullscreen() },
             onPlayFromStart = { p -> onPlayCatchup(ch, p) },
             onDismiss = { programmeDetails = null; scope.launch { restoreToContextRow() } },
         )
@@ -865,7 +864,7 @@ fun LiveScreen(
             canCatchup = true, // only reachable from the catch-up picker, which already gated on this
             isFavorite = favoriteIds.contains(ch.id),
             onToggleFavorite = { vm.toggleFavorite(ch) },
-            onWatch = { catchupDetail = null; vm.watchFullscreen(ch, emptyList()); if (!externalPlayerOn) onFullscreen() },
+            onWatch = { catchupDetail = null; vm.watchFullscreen(ch, emptyList()); if (vm.playsInApp(ch)) onFullscreen() },
             onPlayCatchup = { catchupDetail = null; onPlayCatchup(ch, prog) },
             onDismiss = { catchupDetail = null },
             compact = true,

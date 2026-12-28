@@ -1905,6 +1905,10 @@ class LiveViewModel(
                         .getOrNull()
                 } ?: return@launch
             } else {
+    /** Whether [channel] plays in the app itself. A protected channel does whatever the setting says: no standard
+     *  intent extra carries a licence URL, so the external player would open it and fail immediately. */
+    fun playsInApp(channel: ChannelEntity): Boolean = !externalPlayerOn.value || channel.drmConfig != null
+
                 channel.streamUrl
             }
             externalPlayerLauncher.launch(
@@ -1962,9 +1966,7 @@ class LiveViewModel(
         if (!tv.own.owntv.core.content.AdultCategoryClassifier.allows(pid, channel.categoryId, profileDao, categoryDao) || customize.sealsCategory(pid, channel.categoryId)) return
         // Live TV set to play externally: hand the channel over instead of tuning an in-app engine.
         // History is still recorded, so the channel shows up in History/Recently watched either way.
-        // A protected channel stays in-app whatever this setting says: no standard intent extra
-        // carries a licence URL, so the external player would open it and fail immediately.
-        if (externalPlayerOn.value && channel.drmConfig == null) { playExternal(channel); return }
+        if (!playsInApp(channel)) { playExternal(channel); return }
         tuned(channel)
         clearTimeshift() // normal live = not timeshifted
         _catchupActive.value = false // tuning live ends any archive playback the HUD was showing
@@ -2006,8 +2008,9 @@ class LiveViewModel(
     }
 
     /** Open a channel from a caller-owned rail (for example Home favorites), preserving that rail as the
-     *  playback browse/zap context instead of replacing it with provider-category metadata. A channel in
-     *  a locked category, or one that is gone, does not open: false. */
+     *  playback browse/zap context instead of replacing it with provider-category metadata. True when the app
+     *  plays it, so the caller opens the player: not for a channel in a locked category or one that is gone,
+     *  which do not open, and not for one that went to an external player. */
     suspend fun ensurePlayingByIdAsync(channelId: Long, zapChannels: List<ChannelEntity> = emptyList()): Boolean {
         val channel = channelDao.getById(channelId)?.takeUnless { customize.sealsCategory(settings.activeProfileId.first(), it.categoryId) } ?: return false
         if (zapChannels.isEmpty()) {
@@ -2017,7 +2020,7 @@ class LiveViewModel(
             zapList.armFromBrowse(zapChannels, title = null, key = null, categoryId = null)
         }
         ensurePlaying(channel)
-        return true
+        return playsInApp(channel)
     }
 
     private var historyJob: Job? = null

@@ -484,7 +484,7 @@ fun OwnTVShell(
                     // There is no caller-owned browse rail here. Let LiveViewModel build the channel's
                     // provider context instead of permanently arming a one-item list that disables CH+/CH-.
                     liveVm.watchFullscreen(ch, emptyList())
-                    playerMode = PlayerMode.FULLSCREEN
+                    if (liveVm.playsInApp(ch)) playerMode = PlayerMode.FULLSCREEN
                 }
             }
             // The TV Guide or Live TV on the last channel's category, the channel focused and in the preview,
@@ -610,6 +610,10 @@ fun OwnTVShell(
     var askCatchupPlayer by remember { mutableStateOf<Pair<ChannelEntity, EpgProgrammeEntity>?>(null) }
     val playCatchupInApp: (ChannelEntity, EpgProgrammeEntity) -> Unit = { ch, prog ->
         liveVm.playCatchupProgramme(ch, prog)
+    // Every way to a channel by its id. A channel that goes to an external player has no player to open here.
+    val playChannelById: (Long, List<ChannelEntity>) -> Unit = { id, zap ->
+        scope.launch { if (liveVm.ensurePlayingByIdAsync(id, zap)) openFullscreen(MainSection.LIVE_TV) }
+    }
         openFullscreen(MainSection.LIVE_TV)
     }
     val playCatchup: (ChannelEntity, EpgProgrammeEntity) -> Unit = { ch, prog ->
@@ -808,7 +812,7 @@ fun OwnTVShell(
             scope.launch {
                 when (target.kind) {
                     tv.own.owntv.features.home.ContinueKind.LIVE ->
-                        if (liveVm.ensurePlayingByIdAsync(target.channelId)) openFullscreen(MainSection.LIVE_TV)
+                        playChannelById(target.channelId, emptyList())
                     tv.own.owntv.features.home.ContinueKind.MOVIE ->
                         movieVm.playByIdAsync(target.movieId, target.positionMs) { openFullscreen(MainSection.MOVIES) }
                     tv.own.owntv.features.home.ContinueKind.EPISODE ->
@@ -990,7 +994,7 @@ fun OwnTVShell(
                     // A launcher tile has no browse rail, so arm the channel's provider context before
                     // opening the player. A bare ensurePlaying() leaves CH+/CH- with no list to step through.
                     liveVm.watchFullscreen(launch.channel, emptyList())
-                    openFullscreen(MainSection.LIVE_TV)
+                    if (liveVm.playsInApp(launch.channel)) openFullscreen(MainSection.LIVE_TV)
                     onDeepLinkConsumed()
                 }
                 is LauncherLaunch.Series -> {
@@ -1242,7 +1246,7 @@ fun OwnTVShell(
                     homeVm.stopPreview()
                     // Live TV set to play externally → the channel went to another app;
                     // don't mount the fullscreen player over it.
-                    if (playerMode != PlayerMode.MINI && !liveVm.externalPlayerOn.value) playerMode = PlayerMode.FULLSCREEN
+                    if (playerMode != PlayerMode.MINI && liveVm.playsInApp(ch)) playerMode = PlayerMode.FULLSCREEN
                 }
                 Box(
                     modifier = Modifier.weight(1f).fillMaxWidth()
@@ -1276,7 +1280,7 @@ fun OwnTVShell(
                             onSection = onSelectSection,
                             visibleSections = visibleSections,
                             // The same paths Home uses, so the engine ladder, resume and Continue all apply.
-                            onPlayChannel = { id -> scope.launch { if (liveVm.ensurePlayingByIdAsync(id)) openFullscreen(MainSection.LIVE_TV) } },
+                            onPlayChannel = { id -> playChannelById(id, emptyList()) },
                             onPlayMovie = { id, pos -> scope.launch { movieVm.playByIdAsync(id, pos) { openFullscreen(MainSection.MOVIES) } } },
                             onPlayEpisode = { seriesId, epId, pos -> scope.launch { seriesVm.playFromHomeAsync(seriesId, epId, pos) { openFullscreen(MainSection.SERIES) } } },
                             onOpenSeries = { id -> seriesVm.openSeriesById(id); restoreFocus = true; onSelectSection(MainSection.SERIES) },
@@ -1379,7 +1383,7 @@ fun OwnTVShell(
                             // (mounting it spins up mpv even though playback went to the external app).
                             onPlayMovie = { id, pos -> scope.launch { movieVm.playByIdAsync(id, pos) { openFullscreen(MainSection.MOVIES) } } },
                             onPlayEpisode = { seriesId, epId, pos -> scope.launch { seriesVm.playFromHomeAsync(seriesId, epId, pos) { openFullscreen(MainSection.SERIES) } } },
-                            onPlayChannel = { id, zap -> scope.launch { if (liveVm.ensurePlayingByIdAsync(id, zap)) openFullscreen(MainSection.LIVE_TV) } },
+                            onPlayChannel = playChannelById,
                             onActivateTrending = { selected, onUnavailable ->
                                 scope.launch {
                                     when (val current = homeVm.revalidateTrendingItem(selected)) {
@@ -1527,7 +1531,7 @@ fun OwnTVShell(
                         )
 
                         selectedSection == MainSection.SPORTS -> tv.own.owntv.features.sports.SportsScreen(
-                            onPlayChannel = { ch, zap -> scope.launch { if (liveVm.ensurePlayingByIdAsync(ch.id, zap)) openFullscreen(MainSection.LIVE_TV) } },
+                            onPlayChannel = { ch, zap -> playChannelById(ch.id, zap) },
                             onAddPlaylist = { onSelectSection(MainSection.SETTINGS) },
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
                             onEntryHook = { sportsEntry = it },
@@ -2160,10 +2164,7 @@ fun OwnTVShell(
         activeProfileId = activeProfileId,
         inPip = inPip,
         onWatch = { channelId ->
-            scope.launch {
-                // Live TV set to play externally: the channel went to another app, no player to open.
-                if (liveVm.ensurePlayingByIdAsync(channelId) && !liveVm.externalPlayerOn.value) openFullscreen(MainSection.LIVE_TV)
-            }
+            playChannelById(channelId, emptyList())
         },
         say = localSubToast::show,
         // The screen behind kept its focus in most cases; when its control went away meanwhile, enter it again.
