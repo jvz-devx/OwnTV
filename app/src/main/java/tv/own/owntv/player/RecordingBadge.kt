@@ -1,11 +1,5 @@
 package tv.own.owntv.player
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import org.koin.compose.koinInject
@@ -30,6 +24,9 @@ import tv.own.owntv.R
 import tv.own.owntv.core.recording.RecordingActivityTracker
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.theme.AnimationLevel
+import tv.own.owntv.ui.components.MARK_STEP_MS
+import tv.own.owntv.ui.components.rememberSteppedMillis
+import tv.own.owntv.ui.components.swing
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.stageGlass
 import tv.own.owntv.ui.theme.StageColors
@@ -58,28 +55,11 @@ fun RecordingBadge(modifier: Modifier = Modifier) {
     val animation by settings.animationLevel.collectAsStateWithLifecycle(initialValue = AnimationLevel.FULL)
 
     // The pulse is what makes a red dot read as "recording" rather than as an error marker — but with
-    // Animations off there is NO transition started at all, rather than one scaled to zero.
+    // Animations off nothing runs at all.
     //
-    // That distinction is the whole reason this is written as a branch: an infinite animation whose
-    // duration had been scaled to 0 ms is what crashed the app in 4.2.3, from the LIVE badge in this
-    // very HUD. `AnimationLevel.scale(...)` returning 0 must never reach `infiniteRepeatable`.
-    //
-    // The value is read only while drawing the dot's own layer. Read during composition, it rebuilt the
-    // badge on every frame, over playing video, for as long as something was recording.
-    val pulse: State<Float>? = if (animation == AnimationLevel.OFF) {
-        null
-    } else {
-        val transition = rememberInfiniteTransition(label = "rec")
-        transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0.25f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = PULSE_MS, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "recPulse",
-        )
-    }
+    // The time is read only while drawing the dot's own layer, and moves in steps. Read during composition, it
+    // rebuilt the badge on every frame, over playing video, for as long as something was recording.
+    val elapsed = if (animation == AnimationLevel.OFF) null else rememberSteppedMillis(MARK_STEP_MS)
 
     Row(
         modifier = modifier
@@ -92,7 +72,7 @@ fun RecordingBadge(modifier: Modifier = Modifier) {
         Box(
             Modifier
                 .size(14.mpx)
-                .graphicsLayer { alpha = pulse?.value ?: 1f }
+                .graphicsLayer { alpha = elapsed?.let { lerp(1f, 0.25f, swing(it.longValue, PULSE_MS)) } ?: 1f }
                 .clip(CircleShape)
                 .background(RecordingRed),
         )

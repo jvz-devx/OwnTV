@@ -1,11 +1,7 @@
 package tv.own.owntv.player
 
 import android.graphics.Bitmap
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -34,17 +30,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.loop
+import tv.own.owntv.ui.components.rememberSteppedMillis
 import tv.own.owntv.ui.theme.StagePalette
 import tv.own.owntv.ui.theme.animationsOn
 
 /** A record on its deck beside the cover. It turns while music plays; both the disc and the arm are flat. */
 @Composable
 internal fun AudioHudDeck(artwork: Bitmap?, playing: Boolean, modifier: Modifier = Modifier) {
-    val motion = if (playing && animationsOn) {
-        rememberInfiniteTransition().animateFloat(0f, 360f, infiniteRepeatable(tween(6000, easing = LinearEasing)))
-    } else null
     val armAngle by animateFloatAsState(if (playing) 24f else -9f, tween(800))
     val art = remember(artwork) { artwork?.asImageBitmap() }
+    // Every other frame: a picture that turns shows larger steps, and at half the redraws it still turns smoothly.
+    val elapsed = if (playing && animationsOn && art != null) rememberSteppedMillis(33) else null
     Box(modifier.size(268.dp)) {
         if (art != null) Image(
             art, null, Modifier.offset(x = (-26).dp, y = 14.dp).size(240.dp).clip(RoundedCornerShape(10.dp)),
@@ -66,7 +63,7 @@ internal fun AudioHudDeck(artwork: Bitmap?, playing: Boolean, modifier: Modifier
                 contentAlignment = Alignment.Center,
             ) {
                 if (art != null) {
-                    Image(art, null, Modifier.fillMaxSize().graphicsLayer { rotationZ = motion?.value ?: 0f }, contentScale = ContentScale.Crop)
+                    Image(art, null, Modifier.fillMaxSize().graphicsLayer { rotationZ = elapsed?.let { 360f * loop(it.longValue, 6000) } ?: 0f }, contentScale = ContentScale.Crop)
                     Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFF0B0B0B)))
                 } else {
                     OwnTVIcon(OwnTVIcon.AUDIO, StagePalette.Dark.muted, Modifier.size(35.dp))
