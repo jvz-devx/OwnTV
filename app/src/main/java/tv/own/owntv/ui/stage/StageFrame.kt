@@ -151,12 +151,16 @@ fun StageHeader(
  */
 val LocalHintLineTaken = staticCompositionLocalOf { mutableIntStateOf(0) }
 
+/** True while something else stands in the place of the hint line for a moment. */
+val LocalHintLineHidden = compositionLocalOf { false }
+
 /** The keys of the menu while it has the focus, for the hint line of the page beside it. Null while it does not. */
 val LocalMenuHints = compositionLocalOf<List<Pair<String, String>>?> { null }
 
 /** The one line of key hints at the bottom of the main part. The first hint is the most useful one, the last goes first. */
 @Composable
 fun BoxScope.StageHintLine(hints: List<Pair<String, String>>, modifier: Modifier = Modifier) {
+    if (LocalHintLineHidden.current) return
     val taken = with(LocalDensity.current) { LocalHintLineTaken.current.intValue.toDp() }
     Box(
         modifier

@@ -132,11 +132,46 @@ internal fun ExampleItem(
     modifier: Modifier = Modifier,
     idle: Modifier = Modifier,
     alignment: Alignment = Alignment.CenterStart,
+    /** False when something else draws the fill of the focus under it. */
+    hasFill: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val palette = LocalStagePalette.current
-    Box(modifier.then(if (on) Modifier.background(palette.focusFill, RoundedCornerShape(radius)) else idle), contentAlignment = alignment) {
+    Box(modifier.then(if (on && hasFill) Modifier.background(palette.focusFill, RoundedCornerShape(radius)) else idle), contentAlignment = alignment) {
         CompositionLocalProvider(LocalStagePalette provides if (on) palette.onFocus else palette) { content() }
+    }
+}
+
+/** The parts of the film page that can come in one by one. */
+internal enum class FilmPart { POSTER, TITLE, YEAR, GENRE, BUTTON_1, BUTTON_2, BUTTON_3, PLOT, CAST, CAST_1, CAST_2, CAST_3, CAST_4, CAST_5 }
+
+/**
+ * Lets the parts of an example move by themselves: each of these goes on one part and can make it a layer. This one adds
+ * nothing, so the example simply stands there.
+ */
+internal open class ExampleLayers {
+    /** False when the menu is drawn by who shows the example, because it stays when the page changes. */
+    open val hasMenu: Boolean get() = true
+
+    /** False for Home of somebody who has no favorites: the next row is the first one then. */
+    open val hasFavorites: Boolean get() = true
+
+    /** The text of the first item is that of the focus; the fill under it is drawn by who shows the example. */
+    open val isFirstOn: Boolean get() = false
+
+    /** On the item that gets the focus first in the app. */
+    open val first: Modifier get() = Modifier
+    open val column: Modifier get() = Modifier
+
+    /** The heading of the page is 0, and the rest follows from the top. */
+    open fun row(place: Int): Modifier = Modifier
+    open fun film(part: FilmPart): Modifier = Modifier
+
+    /** On the panel under the poster. Null draws it as the app does: only where it is not in the picture. */
+    open val filmPanel: Modifier? get() = null
+
+    companion object {
+        val None = ExampleLayers()
     }
 }
 
@@ -158,21 +193,32 @@ internal fun ExampleClockText() = Text(
     exampleTime(20, 41), style = stageText(32, 600).copy(fontFeatureSettings = "tnum"), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
 )
 
-/** The menu, with [open] marked. */
+/** Who has the profile at the bottom of the menu. */
+internal class ExamplePerson(val name: String = EXAMPLE_PROFILE, val avatarId: Int = -1, val avatarPath: String = "")
+
+private val EVERY_SECTION = railSections(MainSection.entries.toSet())
+
+/** The menu, with [open] marked. [icon] goes on the icon at the top and [layer] on each item, with its place. */
 @Composable
-internal fun ExampleMenu(open: MainSection, modifier: Modifier = Modifier) {
+internal fun ExampleMenu(
+    open: MainSection,
+    modifier: Modifier = Modifier,
+    sections: List<MainSection> = EVERY_SECTION,
+    person: ExamplePerson = remember { ExamplePerson() },
+    icon: Modifier = Modifier,
+    layer: (Int) -> Modifier = { Modifier },
+) {
     BoxWithConstraints(modifier.width(StageFrame.Nav).fillMaxHeight()) {
-        val sections = remember { railSections(MainSection.entries.toSet()) }
         val item = Modifier.size(RailItemWidth, railItemHeight(maxHeight, sections.size + 1))
-        BrandMark(rememberAppliedIcon(), 60.mpx, Modifier.align(Alignment.TopCenter).offset(y = 44.mpx))
+        BrandMark(rememberAppliedIcon(), 60.mpx, Modifier.align(Alignment.TopCenter).offset(y = 44.mpx).then(icon))
         Column(Modifier.fillMaxSize().padding(top = RailTop, bottom = RailBottom), horizontalAlignment = Alignment.CenterHorizontally) {
-            sections.forEach { section ->
-                Box(if (section == open) item.railOpenMark() else item, contentAlignment = Alignment.Center) {
+            sections.forEachIndexed { i, section ->
+                Box(layer(i).then(if (section == open) item.railOpenMark() else item), contentAlignment = Alignment.Center) {
                     RailItemFace(section.stageIcon, stringResource(section.railLabelRes), if (section == open) stageAccent.accent else StageColors.NavText)
                 }
             }
             Spacer(Modifier.weight(1f))
-            Box(item, contentAlignment = Alignment.Center) { RailProfileFace(EXAMPLE_PROFILE, avatarId = -1, avatarPath = "", StageColors.NavText) }
+            Box(layer(sections.size).then(item), contentAlignment = Alignment.Center) { RailProfileFace(person.name, person.avatarId, person.avatarPath, StageColors.NavText) }
         }
     }
 }

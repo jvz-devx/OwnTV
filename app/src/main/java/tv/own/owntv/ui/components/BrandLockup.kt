@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
@@ -39,7 +40,7 @@ fun rememberAppliedIcon(): AppIcon {
 
 /** Settings › Accent-colored logo: the play triangle of every in-app logo in the accent (default on). */
 @Composable
-private fun accentTriangle(): Color? {
+internal fun accentTriangle(): Color? {
     val settings: SettingsRepository = koinInject()
     val on by settings.brandAccentTriangle.collectAsStateWithLifecycle(initialValue = true)
     return if (on) stageAccent.accent else null
@@ -68,6 +69,28 @@ fun BrandMark(icon: AppIcon, size: Dp, modifier: Modifier = Modifier, followAcce
                 modifier = Modifier.fillMaxSize(),
                 colorFilter = ColorFilter.tint(accent),
             )
+        }
+    }
+}
+
+/**
+ * [BrandMark] as the launcher shows it, whose play triangle becomes [accent] while [lit] goes from 0 to 1; that is only read
+ * when it is drawn. Null leaves the triangle as it is.
+ */
+@Composable
+internal fun LitBrandMark(icon: AppIcon, size: Dp, accent: Color?, lit: () -> Float, modifier: Modifier = Modifier) {
+    val small = size <= 32.dp
+    Box(modifier.size(size)) {
+        BrandMark(icon, size, followAccent = false)
+        if (accent == null) return@Box
+        val layer = Modifier.fillMaxSize().graphicsLayer { alpha = lit() }
+        if (icon.isCard(small)) {
+            Image(
+                painterResource(if (small) R.drawable.owntv_mark_play_small else R.drawable.owntv_mark_play),
+                contentDescription = null, modifier = layer, colorFilter = ColorFilter.tint(accent),
+            )
+        } else {
+            PixelMark(layer, triangle = accent)
         }
     }
 }

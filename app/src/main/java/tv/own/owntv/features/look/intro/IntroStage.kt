@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import tv.own.owntv.core.nav.MainSection
+import tv.own.owntv.features.look.FilmPart
 
 /** Why the introduction is open. */
 enum class IntroSituation { UPDATE, FIRST, SETTINGS }
@@ -39,10 +40,17 @@ internal enum class IntroPage(val place: IntroPlace, val menu: MainSection? = nu
     REAL_SETTINGS(IntroPlace.LISTS, isReal = true),
 }
 
-/** The parts of the film page, each with how far to the right its middle is: they come in along the way of the light. */
-internal enum class FilmPart(val at: Float) {
-    POSTER(372f), TITLE(900f), YEAR(700f), GENRE(700f), BUTTON_1(790f), BUTTON_2(1120f), BUTTON_3(1480f), PLOT(1200f), CAST(760f),
-    CAST_1(718f), CAST_2(896f), CAST_3(1074f), CAST_4(1252f), CAST_5(1430f),
+/** How far to the right each part of the film page is: they come in along the way of the light. */
+internal val FilmPart.at: Float get() = when (this) {
+    FilmPart.POSTER -> 372f
+    FilmPart.TITLE -> 900f
+    FilmPart.YEAR, FilmPart.GENRE -> 700f
+    FilmPart.BUTTON_1 -> 790f
+    FilmPart.BUTTON_2 -> 1120f
+    FilmPart.BUTTON_3 -> 1480f
+    FilmPart.PLOT -> 1200f
+    FilmPart.CAST -> 760f
+    else -> 718f + (ordinal - FilmPart.CAST_1.ordinal) * 178f
 }
 
 /** The parts of a page in the order they come in. */
