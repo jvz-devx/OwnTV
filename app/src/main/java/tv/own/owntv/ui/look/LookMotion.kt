@@ -80,12 +80,19 @@ internal class LookClaim(val request: LookRequest, val fit: LookFit, private val
     /** 0: the screen draws its still picture. 1: it leaves its place empty and the surface shows through. */
     var open by mutableFloatStateOf(0f)
 
+    /** The moving picture of the screen before this one. It stays until the picture of this one has come up over it. */
+    var before by mutableStateOf<LookShow?>(null)
+
     init {
-        // From one list to the next the picture is the same: it just goes on.
         Snapshot.withoutReadObservation {
-            motion.claim?.takeIf { it.open == 1f && it.isLike(this) }?.let {
-                scene = it.scene
-                open = 1f
+            motion.claim?.takeIf { it.open == 1f }?.let { last ->
+                if (last.isLike(this)) {
+                    // From one list to the next the picture is the same: it just goes on.
+                    scene = last.scene
+                    open = 1f
+                } else {
+                    before = last.scene?.let { LookShow(it, last) }
+                }
             }
         }
     }
@@ -98,7 +105,7 @@ internal class LookClaim(val request: LookRequest, val fit: LookFit, private val
     override fun onAbandoned() = Unit
 }
 
-/** A scene that has to come on the surface for a screen. */
+/** A scene on the surface, or on its way there, and the screen it is for. */
 internal class LookShow(val scene: LookScene, val claim: LookClaim)
 
 /** Everything about the movement that outlives a screen. For the main thread. */
@@ -190,7 +197,10 @@ internal class LookMotion(private val preferences: LookPreferences) {
     }
 
     fun shut() {
-        claims.forEach { it.open = 0f }
+        claims.forEach {
+            it.open = 0f
+            it.before = null
+        }
         show = null
     }
 
@@ -278,6 +288,11 @@ internal class LookMotion(private val preferences: LookPreferences) {
     fun answer(movement: LookMovement) {
         isAsking = false
         preferences.answer(movement)
+    }
+
+    /** Nothing moves for now, so there is nothing to measure either; unless that is what is being compared. */
+    fun stopWatching() {
+        if (!isComparing) watch.end()
     }
 
     /** No screen with a moving picture is left. */
@@ -392,11 +407,16 @@ private fun mayMove(motion: LookMotion): Boolean {
 private fun MotionSurface(motion: LookMotion) {
     val context = LocalContext.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val may = mayMove(motion)
+    val may = mayMove(motion) && LocalLook.current.moves
     val fadeMs by rememberUpdatedState(LocalAnimationLevel.current.scale(LOOK_FADE_MS))
     var isPresent by remember { mutableStateOf(false) }
     LaunchedEffect(may) {
-        if (!may) motion.close(fadeMs) else if (isPresent) motion.again()
+        if (!may) {
+            motion.stopWatching()
+            motion.close(fadeMs)
+        } else if (isPresent) {
+            motion.again()
+        }
         isPresent = may
     }
     DisposableEffect(motion) { onDispose { motion.allGone() } }

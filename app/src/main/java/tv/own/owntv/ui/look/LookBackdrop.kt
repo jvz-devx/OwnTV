@@ -70,14 +70,18 @@ fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.cur
             columnTo = if (inColumn) (side * DESIGN_WIDTH / screenWidth).roundToInt() else 0,
         )
     }
-    val moves = choice.moves && screen.canMove && LocalLookOnSurface.current
-    val claim = if (moves) lookClaim(request, LookFit(spot, menu)) else null
+    val claim = if (screen.canMove && LocalLookOnSurface.current) lookClaim(choice, request, LookFit(spot, menu)) else null
     val first = remember(request) { pictures.ready(request) }
-    val shown = remember { ShownLook(first?.let { ShownPicture(it, spot) }) }
+    val shown = remember {
+        // Nothing fades when the picture is there at once.
+        if (first != null) claim?.before = null
+        ShownLook(first?.let { ShownPicture(it, spot) })
+    }
     val fadeMs by rememberUpdatedState(LocalAnimationLevel.current.scale(LOOK_FADE_MS))
     LaunchedEffect(request, spot, claim) {
         pictures.use(request, first) { image ->
             shown.show(image?.let { ShownPicture(it, spot) }, fadeMs)
+            claim?.before = null
             // From here on the moving picture may take over: it starts as exactly this one.
             claim?.isReady = image != null
         }
@@ -94,6 +98,15 @@ fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.cur
         }
         val now = shown.now
         val fade = shown.fade
+        val before = claim?.before
+        if (before != null) {
+            // The last screen left its picture somewhere in its movement. From there to the new one, without a jump.
+            mirrored {
+                ground(ground, before.claim.fit.boxOf(before.scene, size.width, size.height))
+                if (shown.isFading) page(now, ground, menu, alpha = fade)
+            }
+            return@drawBehind
+        }
         mirrored {
             page(if (fade >= 1f) now else shown.before, ground, menu)
             // Where the new picture leaves the page free, the old one goes as well.
@@ -114,6 +127,8 @@ private class ShownLook(first: ShownPicture?) {
         private set
     var fade by mutableFloatStateOf(1f)
         private set
+    var isFading by mutableStateOf(false)
+        private set
 
     suspend fun show(next: ShownPicture?, ms: Int) {
         if (next == null && now == null || next?.isSame(now) == true) return
@@ -123,11 +138,13 @@ private class ShownLook(first: ShownPicture?) {
         }
         try {
             fade = 0f
+            isFading = true
             before = now
             now = next
             animate(0f, 1f, animationSpec = tween(ms)) { value, _ -> fade = value }
         } finally {
             fade = 1f
+            isFading = false
             before = null
         }
     }
@@ -210,9 +227,11 @@ internal data class LookFit(val spot: LookSpot, val menu: Float) {
     }
 }
 
+/** Null when the picture stands still. When that was only just chosen, the moving one first fades out. */
 @Composable
-private fun lookClaim(request: LookRequest, fit: LookFit): LookClaim {
+private fun lookClaim(choice: LookChoice, request: LookRequest, fit: LookFit): LookClaim? {
     val motion = koinInject<LookMotion>()
+    if (!choice.moves && motion.show == null) return null
     return remember(motion, request, fit) { LookClaim(request, fit, motion) }
 }
 
