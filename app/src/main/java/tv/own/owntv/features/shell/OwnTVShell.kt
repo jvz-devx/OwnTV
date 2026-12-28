@@ -47,12 +47,14 @@ import tv.own.owntv.core.epg.displayLogoUrl
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.i18n.HorizontalDirection
@@ -319,7 +321,8 @@ fun OwnTVShell(
     val customizeForLogos = koinInject<tv.own.owntv.core.customize.CustomizationStore>()
     val logoScope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
-        tv.own.owntv.core.epg.EpgLogoStore.start(logoScope, settingsRepo, epgDaoForLogos, customizeForLogos)
+        // Off the main thread: with a feed's logos on, each write of a guide sync builds the whole map again.
+        tv.own.owntv.core.epg.EpgLogoStore.start(logoScope + Dispatchers.Default, settingsRepo, epgDaoForLogos, customizeForLogos)
     }
     // Live rewind / timeshift: whether the live channel supports catch-up, and how far behind live we are.
     val canRewindLive by liveVm.canRewindLive.collectAsStateWithLifecycle()
