@@ -1,6 +1,10 @@
 # Where the drawn screens have text on the picture itself: pattern, theme, screen, token, goal, left, top, right, bottom.
 # The programmes have dim text in the light theme too: 4.3 on the flat page, and hardly less on a picture.
 # Text on a panel, a focus fill or artwork is not in it: the picture does not change that.
+# Ribbed glass has a corner that lists and grids go on over. For that corner there are no single texts but the whole place
+# where the text of a page can come: down to 980, and at home down to 976 and to the end of the screen, where a title can
+# be cut. Dim text stops at 960 there, the last line that is whole. The key hints, and what the guide says beside them,
+# count up to 1640: what goes on after that has a piece of the page behind it (clearOfRibs).
 SILK dark PROFILES text 4.5 1192 701 1280 728
 SILK dark PROFILES text 4.5 1161 736 1311 763
 SILK dark PROFILES text 4.5 932 701 988 728
@@ -994,3 +998,47 @@ GLOW dark PROGRAMMES dim 4.5 609 930 1785 955
 GLOW dark PROGRAMMES dim 4.5 609 967 1785 992
 GLOW light PROGRAMMES dim 4.2 609 930 1785 955
 GLOW light PROGRAMMES dim 4.2 609 967 1785 992
+RIBBED dark HOME text 4.5 636 840 1920 976
+RIBBED dark HOME muted 4.5 636 840 1920 976
+RIBBED dark LIVE text 4.5 1492 840 1856 980
+RIBBED dark LIVE body 4.5 1492 840 1856 980
+RIBBED dark LIVE muted 4.5 1492 840 1856 980
+RIBBED dark LISTS text 4.5 636 840 1856 980
+RIBBED dark LISTS body 4.5 636 840 1856 980
+RIBBED dark LISTS itemText 4.5 636 840 1856 980
+RIBBED dark LISTS muted 4.5 636 840 1856 980
+RIBBED dark SETTINGS text 4.5 636 840 1856 980
+RIBBED dark SETTINGS body 4.5 636 840 1856 980
+RIBBED dark SETTINGS itemText 4.5 636 840 1856 980
+RIBBED dark SETTINGS muted 4.5 636 840 1856 980
+RIBBED dark LISTS dim 4.5 636 840 1856 960
+RIBBED dark SETTINGS dim 4.5 636 840 1856 960
+RIBBED dark HOME text 4.5 636 1001 1640 1023
+RIBBED dark HOME muted 4.5 636 1001 1640 1023
+RIBBED dark LIVE text 4.5 636 1001 1640 1023
+RIBBED dark LIVE muted 4.5 636 1001 1640 1023
+RIBBED dark LISTS text 4.5 636 1001 1640 1023
+RIBBED dark LISTS muted 4.5 636 1001 1640 1023
+RIBBED dark SETTINGS text 4.5 636 1001 1640 1023
+RIBBED dark SETTINGS muted 4.5 636 1001 1640 1023
+RIBBED light HOME text 4.5 636 840 1920 976
+RIBBED light HOME muted 4.5 636 840 1920 976
+RIBBED light LIVE text 4.5 1492 840 1856 980
+RIBBED light LIVE body 4.5 1492 840 1856 980
+RIBBED light LIVE muted 4.5 1492 840 1856 980
+RIBBED light LISTS text 4.5 636 840 1856 980
+RIBBED light LISTS body 4.5 636 840 1856 980
+RIBBED light LISTS itemText 4.5 636 840 1856 980
+RIBBED light LISTS muted 4.5 636 840 1856 980
+RIBBED light SETTINGS text 4.5 636 840 1856 980
+RIBBED light SETTINGS body 4.5 636 840 1856 980
+RIBBED light SETTINGS itemText 4.5 636 840 1856 980
+RIBBED light SETTINGS muted 4.5 636 840 1856 980
+RIBBED light HOME text 4.5 636 1001 1640 1023
+RIBBED light HOME muted 4.5 636 1001 1640 1023
+RIBBED light LIVE text 4.5 636 1001 1640 1023
+RIBBED light LIVE muted 4.5 636 1001 1640 1023
+RIBBED light LISTS text 4.5 636 1001 1640 1023
+RIBBED light LISTS muted 4.5 636 1001 1640 1023
+RIBBED light SETTINGS text 4.5 636 1001 1640 1023
+RIBBED light SETTINGS muted 4.5 636 1001 1640 1023

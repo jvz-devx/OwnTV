@@ -39,18 +39,24 @@ internal data class LookRequest(
     val columnTo: Int,
     /** [LookSpot.lower]: the grain is that of the place on the screen. */
     val lower: Int = 0,
+    /** How wide the menu is, also in 1920ths. */
+    val menu: Int = LOOK_MENU,
 )
+
+/** A finished picture: a bitmap for each of [LookPicture.pieces]. */
+internal class LookImage(val pieces: List<ImageBitmap>)
 
 /**
  * The pictures behind the screens. Each is made once, off the main thread, one at a time, and is then a plain bitmap
- * in graphics memory. Kept are the ones on screen and the one that was left last, so Back has it at once.
+ * in graphics memory, or two small ones where the screen between them is empty. Kept are the ones on screen and the one
+ * that was left last, so Back has it at once.
  *
  * There is no copy on disk: that would be eight megabytes for every picture and color, to win a moment once.
  */
 internal class LookPictures(context: Context, private val scope: CoroutineScope) : ComponentCallbacks2 {
 
     private val app = context.applicationContext
-    private val ready = HashMap<LookRequest, ImageBitmap>()
+    private val ready = HashMap<LookRequest, LookImage>()
     private val users = HashMap<LookRequest, Int>()
     private var left: LookRequest? = null
 
@@ -65,13 +71,13 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
     }
 
     /** The picture when it is there already. */
-    fun ready(request: LookRequest): ImageBitmap? = synchronized(ready) { ready[request] }
+    fun ready(request: LookRequest): LookImage? = synchronized(ready) { ready[request] }
 
     /**
      * Hands the picture to [show] and keeps it until this is cancelled. It is null when it cannot be made. [have] is
      * what [ready] gave: the screen before this one may have pushed it out in the meantime.
      */
-    suspend fun use(request: LookRequest, have: ImageBitmap?, show: suspend (ImageBitmap?) -> Unit) {
+    suspend fun use(request: LookRequest, have: LookImage?, show: suspend (LookImage?) -> Unit) {
         synchronized(ready) {
             users[request] = (users[request] ?: 0) + 1
             if (have != null && request !in ready) ready[request] = have
@@ -93,7 +99,7 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
         ready.keys.retainAll { it in users || it == left }
     }
 
-    private suspend fun make(request: LookRequest): ImageBitmap? = withContext(Dispatchers.Default) {
+    private suspend fun make(request: LookRequest): LookImage? = withContext(Dispatchers.Default) {
         closing?.cancel()
         // The screen goes first: it is opening at this very moment. Not the background group of Android, which gets
         // next to nothing while the app starts.
@@ -102,7 +108,7 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
         Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 5)
         try {
             val shop = workshop ?: Workshop(app, small).also { workshop = it }
-            shop.make(request) { ensureActive() }.asImageBitmap().also { synchronized(ready) { ready[request] = it } }
+            LookImage(shop.make(request) { ensureActive() }.map { it.asImageBitmap() }).also { synchronized(ready) { ready[request] = it } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -140,19 +146,26 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
     /** The pattern and the buffers of the last picture, for the next one: someone going through the colors makes many. */
     private class Workshop(private val app: Context, private val small: Boolean) {
         private val painter = LookPainter()
-        private var file: String? = null
-        private var pattern: LookShape? = null
+        private var patterns = emptyMap<String, LookShape>()
         private var noise: ByteArray? = null
 
-        fun make(request: LookRequest, check: () -> Unit): Bitmap {
-            val picture = request.picture
+        fun make(request: LookRequest, check: () -> Unit): List<Bitmap> {
+            val plain = LookTable.of(request.choice, request.tokens, request.picture, column = false)
+            val names = request.picture.pieces.associateWith { if (request.tokens.isLight) it.light else it.dark }
+            patterns = patterns.filterKeys { it in names.values }
+            return names.map { (picture, name) ->
+                check()
+                val pattern = patterns[name] ?: LookShape.read(asset(name)).also { patterns += name to it }
+                make(request, picture, pattern, plain, check)
+            }
+        }
+
+        private fun make(request: LookRequest, picture: LookPicture, pattern: LookShape, plain: LookTable, check: () -> Unit): Bitmap {
             val isLight = request.tokens.isLight
-            val name = if (isLight) picture.light else picture.dark
-            val pattern = pattern.takeIf { file == name } ?: LookShape.read(asset(name)).also { pattern = it; file = name }
             val grain = if (isLight) picture.lightGrain else picture.darkGrain
             val tile = grain?.let { noise ?: asset(LOOK_NOISE).also { if (it.size != LOOK_NOISE_BYTES) throw java.io.IOException("damaged noise"); noise = it } }
             check()
-            val parts = lookParts(request, pattern.width)
+            val parts = lookParts(request, pattern.width, plain)
             check()
             val half = small && pattern.width == picture.width && picture.width > SMALL_PICTURE
             val shift = if (half) 1 else 0
@@ -188,8 +201,10 @@ internal fun isSmallDevice(context: Context): Boolean {
 }
 
 /** The tables of a picture that is [width] pixels wide: one, or three parts when the column has its panel in it. */
-internal fun lookParts(request: LookRequest, width: Int): List<LookPainter.Part> {
-    val plain = LookTable.of(request.choice, request.tokens, request.picture, column = false)
+internal fun lookParts(
+    request: LookRequest, width: Int,
+    plain: LookTable = LookTable.of(request.choice, request.tokens, request.picture, column = false),
+): List<LookPainter.Part> {
     if (request.picture.column == 0f || request.columnTo <= request.columnFrom) return listOf(LookPainter.Part(0, width, plain))
     val from = (request.columnFrom * width / request.picture.width).coerceIn(0, width)
     val to = (request.columnTo * width / request.picture.width).coerceIn(from, width)

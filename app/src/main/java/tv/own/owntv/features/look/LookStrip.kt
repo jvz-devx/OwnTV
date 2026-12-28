@@ -26,7 +26,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -69,8 +68,7 @@ private const val FADED = 0.45f
  * has the focus and the keys, for example with [LookChooser]; [lookOptionName] and [lookOptionValue] are for the screen
  * reader there.
  *
- * [hints] stand at the end of the last row, [still] says after its values why nothing moves now. [second] says in the room
- * under the second color where to see it, while the keys are on that row; see [lookStillLine] and [lookSecondLine]. The
+ * [hints] stand at the end of the last row, [still] says after its values why nothing moves now: see [lookStillLine]. The
  * text does not grow with the text size of the user: the row with the colors has no room left.
  */
 @Composable
@@ -80,12 +78,11 @@ fun LookStrip(
     hints: List<Pair<String, String>>,
     modifier: Modifier = Modifier,
     still: String? = null,
-    second: String? = null,
     options: List<LookOption> = LookOption.entries,
 ) = OverExample(modifier) {
     Box(Modifier.width(STRIP_WIDTH.mpx).lies().padding(start = 28.mpx, end = 26.mpx, top = STRIP_EDGE.mpx, bottom = STRIP_EDGE.mpx)) {
         Column {
-            options.forEachIndexed { i, row ->
+            options.forEach { row ->
                 val isOpen = row.isOpen(look)
                 Row(
                     Modifier.fillMaxWidth().height(ROW.mpx).then(if (isOpen) Modifier else Modifier.alpha(FADED)),
@@ -98,10 +95,6 @@ fun LookStrip(
                     )
                     Values(row, row.placeIn(look), row == option)
                     if (row == LookOption.MOVEMENT && still != null && isOpen) Note(still, Modifier.padding(start = 30.mpx))
-                    // The row of the second color itself has no room left.
-                    if (second != null && option == LookOption.SECOND && options.getOrNull(i - 1) == option) {
-                        Note(second, Modifier.weight(1f).padding(start = 30.mpx), TextAlign.End)
-                    }
                 }
             }
         }
@@ -189,8 +182,8 @@ private fun Name(text: String) =
 
 /** What is no choice, but says something about one. */
 @Composable
-private fun Note(text: String, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start) =
-    Text(text, style = stageText(24, 500), color = StageColors.Muted, textAlign = align, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
+private fun Note(text: String, modifier: Modifier = Modifier) =
+    Text(text, style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
 
 /** One value in words. With [dot] the accent of the app stands before it. */
 @Composable

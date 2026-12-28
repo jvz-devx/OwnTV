@@ -23,7 +23,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
@@ -80,6 +79,7 @@ fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.cur
             columnFrom = if (inColumn) (menu * DESIGN_WIDTH / screenWidth).roundToInt() else 0,
             columnTo = if (inColumn) (side * DESIGN_WIDTH / screenWidth).roundToInt() else 0,
             lower = spot.lower,
+            menu = (menu * DESIGN_WIDTH / screenWidth).roundToInt(),
         )
     }
     val ground = LookGround(palette.page, columnColor, request.columnFrom, request.columnTo)
@@ -111,7 +111,7 @@ fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.cur
         val open = claim?.open ?: 0f
         if (open > 0f) {
             // The surface behind the window shows here: nothing is drawn over it.
-            mirrored { ground(ground, lookSurface(size.width, size.height)) }
+            mirrored { ground(ground, listOf(lookSurface(size.width, size.height))) }
             if (open < 1f) shown.now?.let { mirrored { picture(it, menu, alpha = 1f - open) } }
             return@drawBehind
         }
@@ -125,7 +125,7 @@ fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.cur
     }
 }
 
-internal class ShownPicture(val image: ImageBitmap, val spot: LookSpot, val ground: LookGround) {
+internal class ShownPicture(val image: LookImage, val spot: LookSpot, val ground: LookGround) {
     fun isSame(other: ShownPicture?) = other != null && image === other.image && spot === other.spot
 }
 
@@ -169,7 +169,7 @@ private inline fun DrawScope.mirrored(draw: DrawScope.() -> Unit) {
 
 /** A whole page: the picture, and the ground only where that is not, so no pixel is painted twice. */
 private fun DrawScope.page(shown: ShownPicture?, ground: LookGround, panel: LastPanel, menu: Float, alpha: Float = 1f) {
-    ground(shown?.ground ?: ground, shown?.placeOn(size, menu) ?: IntRect.Zero, alpha)
+    ground(shown?.ground ?: ground, shown?.placesOn(size, menu).orEmpty(), alpha)
     if (shown == null) return
     picture(shown, menu, alpha)
     if (panel.color.alpha == 0f || shown.spot === panel.next) return
@@ -177,31 +177,30 @@ private fun DrawScope.page(shown: ShownPicture?, ground: LookGround, panel: Last
     drawRect(panel.color, Offset(panel.fit.columnFrom * toScreen, 0f), Size((panel.fit.columnTo - panel.fit.columnFrom) * toScreen, size.height), alpha = alpha)
 }
 
-/** Where the picture lies. The bottom of the screen is the bottom of what this is drawn on, also for a lower panel. */
-private fun ShownPicture.placeOn(size: Size, menu: Float): IntRect {
-    val picture = spot.picture
+/** Where the pieces of the picture lie. The bottom of the screen is the bottom of what this is drawn on, also for a lower panel. */
+private fun ShownPicture.placesOn(size: Size, menu: Float): List<IntRect> = spot.picture.pieces.map { picture ->
     val toScreen = size.width / DESIGN_WIDTH
     val left = picture.left * toScreen
-    val top = size.height - (DESIGN_HEIGHT - spot.top) * toScreen
-    val width = if (spot.area == LookArea.MENU) menu else picture.width * toScreen
-    return IntRect(IntOffset(left.roundToInt(), top.roundToInt()), IntSize(width.roundToInt(), (picture.height * toScreen).roundToInt()))
+    val top = size.height - (DESIGN_HEIGHT - picture.top - spot.lower) * toScreen
+    val width = if (picture.fillsMenu) menu else picture.width * toScreen
+    IntRect(IntOffset(left.roundToInt(), top.roundToInt()), IntSize(width.roundToInt(), (picture.height * toScreen).roundToInt()))
 }
 
 private fun DrawScope.picture(shown: ShownPicture, menu: Float, alpha: Float) {
-    val image = shown.image
-    val place = shown.placeOn(size, menu)
-    val exact = image.width == place.width && image.height == place.height
     // The panel of the player shows only the bottom of a picture that is higher: over it is the video.
     clipRect {
-        drawImage(
-            image, IntOffset.Zero, IntSize(image.width, image.height), place.topLeft, place.size, alpha = alpha,
-            filterQuality = if (exact) FilterQuality.None else FilterQuality.Low,
-        )
+        shown.image.pieces.zip(shown.placesOn(size, menu)) { image, place ->
+            val exact = image.width == place.width && image.height == place.height
+            drawImage(
+                image, IntOffset.Zero, IntSize(image.width, image.height), place.topLeft, place.size, alpha = alpha,
+                filterQuality = if (exact) FilterQuality.None else FilterQuality.Low,
+            )
+        }
     }
 }
 
-/** Everything around [hole]: the page, and the column in its own color where it is part of the picture. */
-private fun DrawScope.ground(ground: LookGround, hole: IntRect, alpha: Float = 1f) {
+/** Everything around [holes]: the page, and the column in its own color where it is part of the picture. */
+private fun DrawScope.ground(ground: LookGround, holes: List<IntRect>, alpha: Float = 1f) {
     val toScreen = size.width / DESIGN_WIDTH
     val from = (ground.columnFrom * toScreen).roundToInt().toFloat()
     val to = (ground.columnTo * toScreen).roundToInt().toFloat()
@@ -217,13 +216,18 @@ private fun DrawScope.ground(ground: LookGround, hole: IntRect, alpha: Float = 1
         fill(ground.page, maxOf(left, to), top, right, bottom)
     }
 
-    if (hole.isEmpty) return band(0f, 0f, size.width, size.height)
-    val top = hole.top.toFloat().coerceIn(0f, size.height)
-    val bottom = hole.bottom.toFloat().coerceIn(top, size.height)
-    band(0f, 0f, size.width, top)
-    band(0f, top, hole.left.toFloat(), bottom)
-    band(hole.right.toFloat(), top, size.width, bottom)
-    band(0f, bottom, size.width, size.height)
+    // The first hole leaves up to four parts, and the others are cut out of those.
+    fun around(next: Int, left: Float, top: Float, right: Float, bottom: Float) {
+        if (right <= left || bottom <= top) return
+        val hole = holes.getOrNull(next) ?: return band(left, top, right, bottom)
+        val from = hole.top.toFloat().coerceIn(top, bottom)
+        val to = hole.bottom.toFloat().coerceIn(from, bottom)
+        around(next + 1, left, top, right, from)
+        around(next + 1, left, from, hole.left.toFloat().coerceIn(left, right), to)
+        around(next + 1, hole.right.toFloat().coerceIn(left, right), from, right, to)
+        around(next + 1, left, to, right, bottom)
+    }
+    around(0, 0f, 0f, size.width, size.height)
 }
 
 /** Where a picture lies on the screen, with the menu [menu] pixels wide as it is now; the column in 1920ths. */

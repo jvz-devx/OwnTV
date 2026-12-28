@@ -1,13 +1,10 @@
 package tv.own.owntv.features.look
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.R
-import tv.own.owntv.ui.look.LookPattern
-import tv.own.owntv.ui.look.showsSecond
 import java.io.File
 
 class LookExampleTest {
@@ -29,14 +26,5 @@ class LookExampleTest {
         assertNull(LookExample.HOME.next(-1))
         assertEquals(LookExample.LIVE, LookExample.HOME.next(1))
         assertNull(LookExample.PROFILES.next(1))
-    }
-
-    /** Only the menu has ribs on a page with a list, and those do not have the second color. */
-    @Test
-    fun theSecondColorOfRibbedGlassIsNotOnEveryExample() {
-        val without = LookExample.entries.filter { !LookPattern.RIBBED.showsSecond(it.screen) }
-        assertEquals(listOf(LookExample.HOME, LookExample.LIVE), without)
-        for (pattern in listOf(LookPattern.SILK, LookPattern.GLOW)) assertTrue("$pattern", LookExample.entries.all { pattern.showsSecond(it.screen) })
-        assertFalse(LookPattern.NONE.showsSecond(LookExample.HOME.screen))
     }
 }

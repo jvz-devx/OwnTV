@@ -75,6 +75,31 @@ class LookSceneTest {
     }
 
     @Test
+    fun `the menu and the corner are at their own places with bare page between them`() {
+        for (isLight in listOf(false, true)) for (menu in listOf(LOOK_MENU, 99, 240)) {
+            val both = LookScene.pattern(RIBBED_BOTH, isLight, ::asset, menu)
+            val (strip, foot) = RIBBED_BOTH.pieces.map { LookScene.pattern(it, isLight, ::asset) }
+            fun LookScene.Companion.Pattern.at(x: Float, y: Float) =
+                readTexture(texture.values, texture.width, texture.height, x * toPattern[0] + toPattern[2], y * toPattern[1] + toPattern[3])
+            val page = LookTable.pageAt(isLight) * 4f
+            for (y in 2 until 1078 step 9) {
+                // In the middle of a pixel of the menu, so also when that is wider or smaller than its picture.
+                for (x in 0 until menu step 5) {
+                    val there = strip.at((x + 0.5f) * LOOK_MENU / menu, y.toFloat())
+                    both.at(x + 0.5f, y.toFloat()).zip(there) { one, other -> assertEquals("light=$isLight menu=$menu $x,$y", other, one, 1f) }
+                }
+                for (x in LookRecipes.ribbedFoot.left until 1920 step 7) {
+                    val top = LookRecipes.ribbedFoot.top
+                    val here = both.at(x + 0.5f, y.toFloat())
+                    if (y > top + 4) here.zip(foot.at(x + 0.5f - LookRecipes.ribbedFoot.left, y - top.toFloat())) { one, other -> assertEquals("light=$isLight $x,$y", other, one, 1f) }
+                    if (y < top - 4) assertEquals("light=$isLight $x,$y", page, here[0], 0f)
+                }
+                for (x in menu + 1 until LookRecipes.ribbedFoot.left step 31) assertEquals("light=$isLight $x,$y", page, both.at(x + 0.5f, y.toFloat())[0], 0f)
+            }
+        }
+    }
+
+    @Test
     fun `the surface is small and only filled where there is a pattern`() = everyScene { scene, screen, name ->
         assertEquals("$name width", 0, scene.width % scene.stepX)
         assertEquals("$name height", 0, scene.height % scene.stepY)

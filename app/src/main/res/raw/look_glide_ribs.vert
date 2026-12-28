@@ -13,7 +13,7 @@ uniform vec2 reaches[3];
 uniform vec4 gleam;      // across, down, where the light is now, and how much darker it is without it
 uniform float side;
 
-layout(location = 0) in vec3 corner;  // where on the screen, and 1 in the menu
+layout(location = 0) in vec3 corner;  // where on the screen, and where the menu or the corner is: 1 and how free it is to move
 out vec2 inMenu;
 out vec2 inWhole;
 out float whole;
@@ -33,7 +33,7 @@ void main() {
     vec2 place = corner.xy;
     whole = smoothstep(0.0, 1.0, share * (1.0 + FRONT) - FRONT * place.x / 1920.0);
     vec2 inOne = vec2(place.x * across, place.y);
-    inMenu = (place + read(inOne, pictures[0]) + vec2(0.0, -RISE * whole)) * toPatterns[0].xy + toPatterns[0].zw;
+    inMenu = (place + read(inOne, pictures[0]) * max(corner.z - 1.0, 0.0) + vec2(0.0, -RISE * whole)) * toPatterns[0].xy + toPatterns[0].zw;
     inWhole = (place + read(place, pictures[1]) + vec2(0.0, -RISE * (1.0 - whole))) * toPatterns[1].xy + toPatterns[1].zw;
     hasMenu = corner.z;
     light = 1.0 - gleam.w * (0.5 + 0.5 * sin(dot(place, gleam.xy) + gleam.z));

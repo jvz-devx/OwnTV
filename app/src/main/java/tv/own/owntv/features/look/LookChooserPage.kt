@@ -51,10 +51,8 @@ import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.player.HUD_SHEET_HEIGHT
 import tv.own.owntv.ui.look.LookChoice
 import tv.own.owntv.ui.look.LookNotMeasured
-import tv.own.owntv.ui.look.LookPattern
 import tv.own.owntv.ui.look.LookStillness
 import tv.own.owntv.ui.look.lookStillness
-import tv.own.owntv.ui.look.showsSecond
 import tv.own.owntv.ui.stage.PageMotion
 import tv.own.owntv.ui.stage.glide
 import tv.own.owntv.ui.stage.pageMotionMs
@@ -140,12 +138,7 @@ fun LookChooserPage(chooser: LookChooser, onClose: () -> Unit, modifier: Modifie
     DisposableEffect(chooser) { onDispose { chooser.settle() } }
 
     val still = lookStillLine(chooser.look, chooser.example)
-    val second = lookSecondLine(chooser.look, chooser.example)
-    val note = when (chooser.option) {
-        LookOption.SECOND -> second
-        LookOption.MOVEMENT -> still
-        else -> null
-    }
+    val note = still.takeIf { chooser.option == LookOption.MOVEMENT }
     val name = if (chooser.isFull) lookExamplePlace(chooser.example) else lookOptionName(chooser.option)
     val value = if (chooser.isFull) "" else listOfNotNull(lookOptionValue(chooser.option, chooser.look), note).joinToString(". ")
     Box(
@@ -171,7 +164,7 @@ fun LookChooserPage(chooser: LookChooser, onClose: () -> Unit, modifier: Modifie
         }.overLookExample(lookStripBottom(chooser.example)).clearAndSetSemantics {}
         when {
             !chooser.isFull -> LookStrip(
-                chooser.look, chooser.option, still = still, second = second, modifier = place,
+                chooser.look, chooser.option, still = still, modifier = place,
                 hints = listOf(
                     stringResource(R.string.common_ok) to stringResource(R.string.settings_look_full),
                     stringResource(R.string.common_back) to stringResource(R.string.settings_look_close),
@@ -195,11 +188,6 @@ fun lookStillLine(look: LookChoice, example: LookExample): String? {
         else -> null
     }
 }
-
-/** Where the second color of [look] can be seen, when it is not on the screen of [example]; else null. */
-@Composable
-fun lookSecondLine(look: LookChoice, example: LookExample): String? =
-    if (look.pattern == LookPattern.NONE || look.pattern.showsSecond(example.screen)) null else stringResource(R.string.settings_look_second_elsewhere)
 
 /** What stays free under the strip: in the player the picture is in the panel at the bottom, so it goes over that. */
 fun lookStripBottom(example: LookExample): Dp = STRIP_BOTTOM.mpx + if (example == LookExample.PLAYER) HUD_SHEET_HEIGHT else 0.dp

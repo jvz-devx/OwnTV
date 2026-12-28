@@ -21,7 +21,7 @@ class LookPainterTest {
 
     @Test
     fun `where the pattern is empty the page is exactly the page`() {
-        // The menu of ribbed glass has no empty part.
+        // The pieces of ribbed glass lie where it is not empty.
         for (pattern in listOf(LookPattern.SILK, LookPattern.GLOW)) for (isLight in listOf(false, true)) {
             val tokens = tokensOf(isLight)
             for (strength in LookStrength.entries) {
@@ -85,9 +85,9 @@ class LookPainterTest {
             val picture = pattern.spotOn(LookScreen.HOME)!!.picture
             repeat(4) { round ->
                 val start = System.nanoTime()
-                val shape = LookShape.read(asset(picture.dark))
+                val shapes = picture.pieces.map { LookShape.read(asset(it.dark)) }
                 val read = System.nanoTime()
-                lookParts(LookRequest(picture, LookChoice(pattern), DARK, 148, 596), shape.width)
+                lookParts(LookRequest(picture, LookChoice(pattern), DARK, 148, 596), shapes.first().width)
                 val tables = System.nanoTime()
                 painted(LookChoice(pattern), DARK, LookScreen.HOME)
                 val all = System.nanoTime()
@@ -97,5 +97,5 @@ class LookPainterTest {
         }
     }
 
-    private fun pictures() = PATTERNS.flatMap { pattern -> LookScreen.entries.mapNotNull { pattern.spotOn(it)?.picture } }.distinct()
+    private fun pictures() = PATTERNS.flatMap { pattern -> LookScreen.entries.mapNotNull { pattern.spotOn(it)?.picture } }.flatMap { it.pieces }.distinct()
 }

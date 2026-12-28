@@ -116,12 +116,10 @@ internal class LookKit(
             val spots = pattern.glideSpots
             val pictures = spots.map { it.picture }.distinct()
             if (pattern == LookPattern.RIBBED) {
-                val scenes = pictures.map { picture -> check(); LookScene.pattern(picture, isLight, read) }
+                val scenes = pictures.map { picture -> check(); LookScene.pattern(picture, isLight, read, menu = style.columnFrom) }
                 val places = spots.map { spot ->
                     val at = pictures.indexOf(spot.picture)
-                    val times = if (spot.area == LookArea.MENU) spot.picture.width.toFloat() / style.columnFrom else 1f
-                    val toPattern = scenes[at].toPattern
-                    LookPlace(spot, at, floatArrayOf(toPattern[0] * times, toPattern[1], toPattern[2], toPattern[3]), FloatArray(0), BooleanArray(0))
+                    LookPlace(spot, at, scenes[at].toPattern, FloatArray(0), BooleanArray(0))
                 }
                 return LookKit(style, paint, scenes.map { it.texture }, places, LookNet(0, 0))
             }

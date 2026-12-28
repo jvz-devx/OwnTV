@@ -20,6 +20,9 @@ internal class LookList(
 /** The grain of a picture: how far it moves a pixel in the list (in the dark, and from [full] on) and its hue. */
 internal class LookGrain(val amount: Float, val dark: Float, val full: Float, val hue: Float)
 
+/** How wide the menu is at the size of the interface the pictures are drawn for. */
+internal const val LOOK_MENU = 148
+
 /** One uncolored picture in the assets, and the part of a 1920 x 1080 screen it covers. */
 internal class LookPicture(
     val dark: String,
@@ -32,7 +35,22 @@ internal class LookPicture(
     val column: Float,
     val darkGrain: LookGrain? = null,
     val lightGrain: LookGrain? = null,
-)
+    pieces: List<LookPicture> = emptyList(),
+) {
+    /** What is in the assets: this picture, or the ones it is put together from. Those do not touch each other. */
+    val pieces: List<LookPicture> = pieces.ifEmpty { listOf(this) }
+
+    /** Lies behind the menu and is as wide as that, also when the interface is larger or smaller. */
+    val fillsMenu get() = left == 0 && width == LOOK_MENU
+
+    companion object {
+        /** The whole screen, with [pieces] at their own places and bare page between them. */
+        fun of(vararg pieces: LookPicture) = LookPicture(
+            dark = pieces.joinToString("+") { it.dark }, light = pieces.joinToString("+") { it.light },
+            left = 0, top = 0, width = 1920, height = 1080, column = 0f, pieces = pieces.toList(),
+        )
+    }
+}
 
 /** The kinds of screen a pattern has a picture for. */
 enum class LookScreen {
@@ -56,19 +74,11 @@ enum class LookScreen {
     internal val canGlide: Boolean get() = canMove || this == DETAILS
 }
 
-internal enum class LookArea {
-    /** At its own place on the screen. */
-    SCREEN,
-
-    /** As wide as the menu. */
-    MENU,
-}
-
 /**
  * Where a pattern draws which picture. [column]: the column beside the menu lies in it and has no fill of its own.
  * [lower]: so many pixels lower than its own place, for text that would lie on it; its foot is then off the screen.
  */
-internal class LookSpot(val picture: LookPicture, val area: LookArea = LookArea.SCREEN, val column: Boolean = false, val lower: Int = 0) {
+internal class LookSpot(val picture: LookPicture, val column: Boolean = false, val lower: Int = 0) {
     val top get() = picture.top + lower
 }
 
@@ -83,7 +93,9 @@ private val GLOW_LOW = LookSpot(LookRecipes.grainLow)
 private val GLOW_PLAYER = LookSpot(LookRecipes.grainLow, lower = 84)
 private val GLOW_PROGRAMMES = LookSpot(LookRecipes.grainLow, lower = 120)
 private val RIBBED_WIDE = LookSpot(LookRecipes.ribbedWide, column = true)
-private val RIBBED_MENU = LookSpot(LookRecipes.ribbedStrip, LookArea.MENU)
+/** The ribs in the menu and those in the corner at the bottom. The column between them keeps its panel. */
+internal val RIBBED_BOTH = LookPicture.of(LookRecipes.ribbedStrip, LookRecipes.ribbedFoot)
+private val RIBBED_PAGE = LookSpot(RIBBED_BOTH)
 private val RIBBED_FOOT = LookSpot(LookRecipes.ribbedFoot)
 
 internal fun LookPattern.spotOn(screen: LookScreen): LookSpot? = when (this) {
@@ -105,17 +117,14 @@ internal fun LookPattern.spotOn(screen: LookScreen): LookSpot? = when (this) {
     LookPattern.RIBBED -> when (screen) {
         LookScreen.PROFILES, LookScreen.DETAILS -> RIBBED_WIDE
         LookScreen.PLAYER -> RIBBED_FOOT
-        // The ribs are in the menu, and there is none.
+        // There is no menu, and the list goes on where the corner would be.
         LookScreen.PROGRAMMES -> null
-        else -> RIBBED_MENU
+        else -> RIBBED_PAGE
     }
 }
 
 /** True when the column of this screen is in the picture: it then draws no panel color of its own. */
 fun LookPattern.coversColumn(screen: LookScreen): Boolean = spotOn(screen)?.column == true
-
-/** False where only the menu has the pattern: the second color of Ribbed glass does not come that far. */
-internal fun LookPattern.showsSecond(screen: LookScreen): Boolean = spotOn(screen)?.let { it.area != LookArea.MENU } == true
 
 internal fun LookPattern.list(isLight: Boolean): LookList = when (this) {
     LookPattern.NONE, LookPattern.SILK -> if (isLight) LookRecipes.silkLight else LookRecipes.silkDark
