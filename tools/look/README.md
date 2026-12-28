@@ -12,7 +12,7 @@ node tools/look/make.mjs
 
 Needs Node 22 or later and no packages. It takes about ten seconds and writes
 
-- `app/src/main/assets/look/`: the patterns, about 1.2 MB together
+- `app/src/main/assets/look/`: the patterns, about 1.5 MB together
 - `app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt`: the numbers that belong to them
 
 The same recipes give the same files. Commit both. Then run the tests of `tv.own.owntv.ui.look`: they check that text
@@ -90,6 +90,31 @@ graphics chip needs more than 11 ms.
 
 At its start and its end the change is the picture that stands there. `LookNetTest` checks that. After a change to a recipe,
 look at the way as well: a net is laid along the crest of the glow and the upper fold of the silk.
+
+## The light of the introduction
+
+In the introduction a pattern comes out of a place on the screen and spreads, or goes back into it (`LookLight.kt`). For the
+opening every look has one more shape, `open`, that lies over the whole screen. `glide.mjs` makes it from the same recipe,
+with only a net and a far pattern: no screen stands still in it, so there is no `open` still picture. Ribbed glass has no
+files for it either, there the light behind the glass rises.
+
+`LookLight.kt` says what there is in every picture and has no graphics in it. `LookLightDrawing.kt` draws that from back to
+front: what lies at the back as always, and over it each look in the circle of its front (`look_front.frag`), first its
+pattern and then its page where the pattern was not. A stencil sees to it that a pixel is mixed only once. Another color of
+the same pattern is one drawing with two color lists.
+
+Before its first picture the app draws the heaviest one a few times where nobody sees it, two looks over the whole screen,
+and takes the time (`LookLightRenderer.kt`):
+
+| Time on the graphics chip | What the device gets |
+| --- | --- |
+| up to 8 ms at 1920 x 1080 | everything, and up to three patterns at once when keys come quickly |
+| up to 8 ms at 960 x 540 | the same on a surface of that size, with at most two patterns at once |
+| up to 20 ms at 960 x 540 | every second picture, no bright edge, and in the light theme no evening first |
+| more | no light: the still pictures with a short fade |
+
+A device with little memory begins at the second row. The light has its own thread and its own surface, which are gone a
+moment after the introduction is.
 
 ## What is where
 

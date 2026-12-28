@@ -31,6 +31,7 @@ import tv.own.owntv.ui.look.LocalLookOnSurface
 import tv.own.owntv.ui.look.LocalLookScreen
 import tv.own.owntv.ui.look.LookColumnFill
 import tv.own.owntv.ui.look.LookColumnLeaves
+import tv.own.owntv.ui.look.lookPanelIsInLight
 import tv.own.owntv.ui.look.LookPattern
 import tv.own.owntv.ui.look.coversColumn
 import tv.own.owntv.ui.theme.StageColors
@@ -95,12 +96,13 @@ fun StageColumn(
     // Beside the menu the panel is there already, and stays when another page with a column comes.
     val panel = LocalPageColumn.current
     // Elsewhere its fill comes up when the picture under it changes.
-    val fills = panel == null && !inPicture && screen != null && pattern != LookPattern.NONE && LocalLookOnSurface.current
+    val inLight = lookPanelIsInLight()
+    val fills = panel == null && !inPicture && !inLight && screen != null && pattern != LookPattern.NONE && LocalLookOnSurface.current
     Box(
         modifier.width(StageFrame.Column).fillMaxHeight().movesWithPanel(panel, inPicture)
-            .then(if (inPicture || panel != null || fills) Modifier else Modifier.background(StageColors.Panel)),
+            .then(if (inPicture || inLight || panel != null || fills) Modifier else Modifier.background(StageColors.Panel)),
     ) {
-        if (fills) LookColumnFill() else if (panel == null && inPicture && LocalLookOnSurface.current) LookColumnLeaves()
+        if (fills) LookColumnFill() else if (panel == null && inPicture && !inLight && LocalLookOnSurface.current) LookColumnLeaves()
         Row(
             Modifier.padding(start = 28.mpx, end = 16.mpx, top = StageFrame.HeadTop).fillMaxWidth().height(StageFrame.HeadHeight),
             horizontalArrangement = Arrangement.spacedBy(12.mpx),

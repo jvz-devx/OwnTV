@@ -66,6 +66,8 @@ internal class LookGlides(private val motion: LookMotion) {
      * new one. A picture that stands still and is about to cover the surface is the same as what is on it.
      */
     fun takesOver(new: LookClaim): Boolean {
+        // The light of the introduction goes on in the same way.
+        motion.light?.let { return it.light.state == LookLightState.ON && it.light.canGoOn(new.style, new.fit.spot) }
         val old = motion.claim ?: return false
         if (old.open < 1f && (old.stays || old.open == 0f)) return false
         return old.isLike(new) || old.style == new.style && can(new.style, old.fit.spot, new.fit.spot)
@@ -80,6 +82,12 @@ internal class LookGlides(private val motion: LookMotion) {
     /** From what is on the surface, with [panel] of the panel color over its column, to the picture of [claim]. */
     fun go(claim: LookClaim, panel: Float) {
         val spot = claim.fit.spot
+        val light = motion.light
+        if (light != null) {
+            // Until the introduction has gone, that says where it goes.
+            if (light.isLeft) isGliding = light.light.goOn(claim.style, spot)
+            return
+        }
         if (!can(claim.style, spot, spot)) return
         isGliding = true
         motion.renderer?.glide(spot, panel) ?: stop()
@@ -87,6 +95,11 @@ internal class LookGlides(private val motion: LookMotion) {
 
     fun stop() {
         isGliding = false
+    }
+
+    /** The light is where it had to go. */
+    fun lightArrived() {
+        if (motion.light?.isLeft == true) isGliding = false
     }
 
     private fun arrived(at: LookSpot) {
@@ -115,10 +128,16 @@ internal class LookGlides(private val motion: LookMotion) {
      * moves gets a scene of its own, which costs less to draw. And the way to other screens is prepared.
      */
     suspend fun settle(context: Context, claim: LookClaim, fadeMs: Int) {
-        if (!claim.stays) cover(claim, if (motion.hasMoved) fadeMs else 0)
+        val isLight = motion.light != null
+        if (!claim.stays && !isLight) cover(claim, if (motion.hasMoved) fadeMs else 0)
         // The screen goes first: it is opening at this very moment.
         delay(SETTLE_MS)
         motion.awaitQuiet()
+        if (isLight) {
+            cover(claim, if (motion.hasMoved) fadeMs else 0)
+            delay(SETTLE_MS)
+            motion.awaitQuiet()
+        }
         if (claim.stays && (claim.open < 1f || claim.scene == null)) {
             val scene = motion.show?.takeIf { it.claim.isLike(claim) }?.scene ?: prepared { check ->
                 LookScene.make(claim.request, isSmallDevice(context), { lookFile(context, it) }, paintOf(context, claim.style), check)
@@ -153,7 +172,7 @@ internal class LookGlides(private val motion: LookMotion) {
 
     /** The screen draws its picture again and then the surface goes. */
     private suspend fun cover(claim: LookClaim, fadeMs: Int) {
-        if (motion.show == null) return
+        if (motion.show == null && motion.light == null) return
         if (claim.open > 0f && fadeMs > 0) animate(claim.open, 0f, animationSpec = tween(fadeMs)) { value, _ -> claim.open = value }
         claim.open = 0f
         // The window has to be on the screen like that before there is nothing under it.
@@ -164,6 +183,5 @@ internal class LookGlides(private val motion: LookMotion) {
     private companion object {
         const val OPEN_MS = 500L
         const val SETTLE_MS = 1000L
-        const val COVER_FRAMES = 3
     }
 }

@@ -62,6 +62,7 @@ import tv.own.owntv.ui.look.LookColumnLeaves
 import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.coversColumn
 import tv.own.owntv.ui.look.lookBackdrop
+import tv.own.owntv.ui.look.lookPanelIsInLight
 import tv.own.owntv.ui.stage.LocalHintLineTaken
 import tv.own.owntv.ui.stage.LocalMenuHints
 import tv.own.owntv.ui.stage.LocalPageArrival
@@ -388,11 +389,12 @@ private fun Preview(channel: Channel, art: LookExampleArt, modifier: Modifier) {
 @Composable
 private fun BoxScope.Details(focus: Boolean, keys: Boolean, art: LookExampleArt, arrive: () -> Float) {
     val inPicture = LocalLook.current.pattern.coversColumn(LookScreen.DETAILS)
+    val inLight = lookPanelIsInLight()
     Box(
         Modifier.width(StageFrame.Nav + StageFrame.Column).fillMaxHeight().arrives(ExamplePart.COLUMN, arrive)
-            .then(if (inPicture) Modifier else Modifier.background(StageColors.Panel)),
+            .then(if (inPicture || inLight) Modifier else Modifier.background(StageColors.Panel)),
     ) {
-        if (inPicture && LocalLookOnSurface.current) LookColumnLeaves()
+        if (inPicture && !inLight && LocalLookOnSurface.current) LookColumnLeaves()
         ExamplePicture(
             art, ExampleDrawings.poster,
             Modifier.padding(start = StageFrame.Nav + 28.mpx, top = StageFrame.HeadTop).width(392.mpx).aspectRatio(2f / 3f).clip(RoundedCornerShape(StageRadii.Poster)),

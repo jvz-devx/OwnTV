@@ -59,31 +59,10 @@ import tv.own.owntv.ui.theme.StageColors
 @Composable
 fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.current): Modifier {
     val palette = LocalStagePalette.current
-    val spot = choice.pattern.spotOn(screen) ?: return background(palette.page)
-
+    val still = lookStillOf(screen, choice) ?: return background(palette.page)
     val pictures = koinInject<LookPictures>()
-    val density = LocalDensity.current
-    val menu = with(density) { StageFrame.Nav.toPx() }
-    val side = with(density) { (StageFrame.Nav + StageFrame.Column).toPx() }
-    val accent = OwnTVTheme.colors.primary
-    val screenWidth = LocalWindowInfo.current.containerSize.width.takeIf { it > 0 } ?: DESIGN_WIDTH
-    val inColumn = spot.picture.column > 0f
-    // Where the picture ends and the column goes on: the column draws no panel of its own then.
-    val columnColor = if (inColumn) lerp(palette.page, palette.panel, spot.picture.column) else null
-    val request = remember(spot, choice, palette, accent, menu, side, screenWidth) {
-        LookRequest(
-            picture = spot.picture,
-            // The colors are the same whether it moves or not.
-            choice = choice.copy(movement = LookMovement.MOVING),
-            // The accent only counts when it is used: another one must not make the same picture again.
-            tokens = LookTokens(palette, if (choice.hue == null) accent else Color.Black),
-            columnFrom = if (inColumn) (menu * DESIGN_WIDTH / screenWidth).roundToInt() else 0,
-            columnTo = if (inColumn) (side * DESIGN_WIDTH / screenWidth).roundToInt() else 0,
-            lower = spot.lower,
-        )
-    }
-    val ground = LookGround(palette.page, columnColor, request.columnFrom, request.columnTo)
-    val fit = LookFit(spot, menu, (menu * DESIGN_WIDTH / screenWidth).roundToInt(), (side * DESIGN_WIDTH / screenWidth).roundToInt())
+    val (request, spot, ground, fit) = still
+    val menu = fit.menu
     // A device with little memory gets no surface for the way to a picture that then stands still.
     val stays = screen.canMove && choice.moves
     val claim = if (screen.canGlide && LocalLookOnSurface.current && (stays || !pictures.small)) lookClaim(request, fit, stays) else null
@@ -125,6 +104,37 @@ fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.cur
     }
 }
 
+/** The still picture of [choice] on [screen], and everything around it. Null when there is only the flat page. */
+@Composable
+internal fun lookStillOf(screen: LookScreen, choice: LookChoice): LookStill? {
+    val palette = LocalStagePalette.current
+    val spot = choice.pattern.spotOn(screen) ?: return null
+    val density = LocalDensity.current
+    val menu = with(density) { StageFrame.Nav.toPx() }
+    val side = with(density) { (StageFrame.Nav + StageFrame.Column).toPx() }
+    val accent = OwnTVTheme.colors.primary
+    val screenWidth = LocalWindowInfo.current.containerSize.width.takeIf { it > 0 } ?: DESIGN_WIDTH
+    val inColumn = spot.picture.column > 0f
+    // Where the picture ends and the column goes on: the column draws no panel of its own then.
+    val columnColor = if (inColumn) lerp(palette.page, palette.panel, spot.picture.column) else null
+    val request = remember(spot, choice, palette, accent, menu, side, screenWidth) {
+        LookRequest(
+            picture = spot.picture,
+            // The colors are the same whether it moves or not.
+            choice = choice.copy(movement = LookMovement.MOVING),
+            // The accent only counts when it is used: another one must not make the same picture again.
+            tokens = LookTokens(palette, if (choice.hue == null) accent else Color.Black),
+            columnFrom = if (inColumn) (menu * DESIGN_WIDTH / screenWidth).roundToInt() else 0,
+            columnTo = if (inColumn) (side * DESIGN_WIDTH / screenWidth).roundToInt() else 0,
+            lower = spot.lower,
+        )
+    }
+    val ground = LookGround(palette.page, columnColor, request.columnFrom, request.columnTo)
+    return LookStill(request, spot, ground, LookFit(spot, menu, (menu * DESIGN_WIDTH / screenWidth).roundToInt(), (side * DESIGN_WIDTH / screenWidth).roundToInt()))
+}
+
+internal data class LookStill(val request: LookRequest, val spot: LookSpot, val ground: LookGround, val fit: LookFit)
+
 internal class ShownPicture(val image: ImageBitmap, val spot: LookSpot, val ground: LookGround) {
     fun isSame(other: ShownPicture?) = other != null && image === other.image && spot === other.spot
 }
@@ -160,19 +170,19 @@ internal class ShownLook(first: ShownPicture?) {
 internal class LookGround(val page: Color, val column: Color?, val columnFrom: Int, val columnTo: Int)
 
 /** What the screen before the one with [next] had over the column of its picture. */
-private class LastPanel(val next: LookSpot, val color: Color, val fit: LookFit)
+internal class LastPanel(val next: LookSpot, val color: Color, val fit: LookFit)
 
 /** In a right-to-left language the menu is at the other side, and the picture goes with it. */
-private inline fun DrawScope.mirrored(draw: DrawScope.() -> Unit) {
+internal inline fun DrawScope.mirrored(draw: DrawScope.() -> Unit) {
     if (layoutDirection == LayoutDirection.Rtl) scale(-1f, 1f) { draw() } else draw()
 }
 
 /** A whole page: the picture, and the ground only where that is not, so no pixel is painted twice. */
-private fun DrawScope.page(shown: ShownPicture?, ground: LookGround, panel: LastPanel, menu: Float, alpha: Float = 1f) {
+internal fun DrawScope.page(shown: ShownPicture?, ground: LookGround, panel: LastPanel?, menu: Float, alpha: Float = 1f) {
     ground(shown?.ground ?: ground, shown?.placeOn(size, menu) ?: IntRect.Zero, alpha)
     if (shown == null) return
     picture(shown, menu, alpha)
-    if (panel.color.alpha == 0f || shown.spot === panel.next) return
+    if (panel == null || panel.color.alpha == 0f || shown.spot === panel.next) return
     val toScreen = size.width / DESIGN_WIDTH
     drawRect(panel.color, Offset(panel.fit.columnFrom * toScreen, 0f), Size((panel.fit.columnTo - panel.fit.columnFrom) * toScreen, size.height), alpha = alpha)
 }

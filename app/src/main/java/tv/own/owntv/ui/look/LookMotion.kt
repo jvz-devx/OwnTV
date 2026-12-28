@@ -23,6 +23,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -139,8 +140,36 @@ internal class LookMotion(private val preferences: LookPreferences) {
 
     fun panelNow(): Float = Snapshot.withoutReadObservation { panels.maxOfOrNull { it() } ?: 0f }
 
+    // -- the light of the introduction ----------------------------------------------------------------------------
+
+    var light by mutableStateOf<LookLightHost?>(null)
+
+    /** The introduction has gone. Whatever comes after it is there in the next turn of this thread. */
+    fun lightLeft(host: LookLightHost) {
+        main.post {
+            if (light !== host) return@post
+            claim?.takeIf { it.open == 1f }?.let { glides.go(it, 0f) }
+            pace()
+        }
+    }
+
+    /** Its surface went away under the page after it. */
+    fun lightLost() {
+        if (light == null) return
+        shut()
+        lost++
+    }
+
+    fun endLight() {
+        val old = light ?: return
+        light = null
+        old.end()
+    }
+
+    fun paceLight() = pace()
+
     fun enter(new: LookClaim) {
-        if (show == null) new.open = 0f
+        if (show == null && light == null) new.open = 0f
         // While the picture changes the old screen leaves its place empty as well, for as long as it is there.
         claims.forEach { it.open = new.open }
         claims += new
@@ -185,6 +214,10 @@ internal class LookMotion(private val preferences: LookPreferences) {
         val go = (!keys.value || flows) && hasFocus && rests == 0 && claim?.open == 1f && claim?.stays == true
         if (go) hasMoved = true
         renderer?.move(go)
+        val light = light ?: return
+        val goes = if (light.isLeft) go else !keys.value && hasFocus && rests == 0 && light.light.choice.moves
+        if (goes) hasMoved = true
+        light.renderer?.move(goes)
     }
 
     fun shown(show: LookShow) {
@@ -223,6 +256,7 @@ internal class LookMotion(private val preferences: LookPreferences) {
         claims.forEach { it.open = 0f }
         show = null
         glides.stop()
+        if (light?.isLeft == true) endLight()
     }
 
     fun surfaceLost() {
@@ -340,14 +374,16 @@ internal class LookMotion(private val preferences: LookPreferences) {
 @Composable
 fun LookMotionSurface() {
     val motion = koinInject<LookMotion>()
-    if (motion.claim != null) MotionSurface(motion)
+    val light = motion.light
+    if (light != null) key(light) { LookLightSurface(motion, light) }
+    if (motion.claim != null && light?.isLeft != false) MotionSurface(motion)
 }
 
 /** Tells the movement that keys are pressed: it comes to rest until a second after the last one. Goes on the root. */
 @Composable
 fun Modifier.lookKeys(): Modifier {
     val motion = koinInject<LookMotion>()
-    if (motion.claim == null) return this
+    if (motion.claim == null && motion.light == null) return this
     val context = LocalContext.current
     val window = remember(context) { context.findActivity()?.window }
     return onPreviewKeyEvent {
@@ -447,7 +483,7 @@ fun lookStillness(): LookStillness? {
 
 /** Whether a picture may move now: the user's animations, those of the system, battery saver, and somebody watching. */
 @Composable
-private fun mayMove(motion: LookMotion): Boolean {
+internal fun lookMayMove(motion: LookMotion): Boolean {
     val can = lookStillness() == null
     // A television that is switched off while the app keeps running.
     val visibility = koinInject<PlaybackVisibilityWatch>()
@@ -465,7 +501,7 @@ private fun mayMove(motion: LookMotion): Boolean {
 private fun MotionSurface(motion: LookMotion) {
     val context = LocalContext.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val may = mayMove(motion)
+    val may = lookMayMove(motion)
     val watches = may && LocalLook.current.moves
     val fadeMs by rememberUpdatedState(LocalAnimationLevel.current.scale(LOOK_FADE_MS))
     var isPresent by remember { mutableStateOf(false) }
@@ -491,16 +527,19 @@ private fun MotionSurface(motion: LookMotion) {
         factory = { LookSurfaceView(it, motion) },
         update = { it.show(show, isRtl) },
         onRelease = { it.release() },
-        modifier = Modifier.fillMaxSize().layout { measurable, constraints ->
-            val width = constraints.maxWidth
-            val height = constraints.maxHeight
-            val box = lookSurface(width.toFloat(), height.toFloat())
-            val surface = measurable.measure(Constraints.fixed(box.width, box.height))
-            layout(width, height) {
-                surface.place(if (isRtl) width - box.right else box.left, box.top)
-            }
-        },
+        modifier = Modifier.fillMaxSize().onLookSurface(isRtl),
     )
+}
+
+/** The place of a surface on something as wide as the screen that ends at the bottom of it. */
+internal fun Modifier.onLookSurface(isRtl: Boolean): Modifier = layout { measurable, constraints ->
+    val width = constraints.maxWidth
+    val height = constraints.maxHeight
+    val box = lookSurface(width.toFloat(), height.toFloat())
+    val surface = measurable.measure(Constraints.fixed(box.width, box.height))
+    layout(width, height) {
+        surface.place(if (isRtl) width - box.right else box.left, box.top)
+    }
 }
 
 /** What [make] gives, away from the main thread and after the interface. Null when it cannot be made. */
