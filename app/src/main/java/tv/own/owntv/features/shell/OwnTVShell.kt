@@ -461,8 +461,11 @@ fun OwnTVShell(
     // Only resolved while the overlay is actually open. Keyed on the channel set so a zap-list change re-resolves.
     // Shares the Live list's resolved titles, so opening the overlay over a list already on screen
     // asks for nothing, and only genuinely new channels cost a query.
+    // A list armed from the Guide can hold 20,000 channels, many times what is remembered. That one asks for the
+    // rows near the screen instead.
+    val longZapList = zapChannels.size > LiveViewModel.ZAP_LIST_LIMIT
     LaunchedEffect(showChannelList, zapChannels) {
-        if (showChannelList && zapChannels.size > 1) liveVm.ensureNowPlaying(zapChannels)
+        if (showChannelList && zapChannels.size > 1 && !longZapList) liveVm.ensureNowPlaying(zapChannels)
     }
     LaunchedEffect(showChannelList, showCategoryBrowser, peekChannels) {
         if (showChannelList && showCategoryBrowser && peekChannels.isNotEmpty()) liveVm.ensureNowPlaying(peekChannels)
@@ -2057,6 +2060,7 @@ fun OwnTVShell(
                             currentId = previewChannel?.id,
                             nowProgrammes = overlayProgrammes,
                             onMinute = liveVm::refreshNowPlaying,
+                            onNearRows = if (longZapList) liveVm::ensureNowPlaying else null,
                             favoriteIds = overlayFavoriteIds,
                             onToggleFavorite = favoriteInList,
                             playlistMarks = overlayPlaylistMarks,

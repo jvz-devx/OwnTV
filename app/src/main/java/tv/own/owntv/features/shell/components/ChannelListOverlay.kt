@@ -23,7 +23,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -115,6 +117,7 @@ fun ChannelListOverlay(
     watchedAt: Map<Long, Long>? = null,
     onOpenCategories: (() -> Unit)? = null,
     onMinute: (List<ChannelEntity>) -> Unit = {},
+    onNearRows: ((List<ChannelEntity>) -> Unit)? = null,
     guide: ChannelListGuide? = null,
     onToggleFavorite: ((ChannelEntity) -> Unit)? = null,
 ) {
@@ -140,6 +143,7 @@ fun ChannelListOverlay(
             showNumbers = showNumbers,
             watchedAt = watchedAt,
             onMinute = onMinute,
+            onNearRows = onNearRows,
             guide = guide,
             onToggleFavorite = onToggleFavorite,
             outward = if (atEnd) HorizontalDirection.END else HorizontalDirection.START,
@@ -184,6 +188,8 @@ internal fun ChannelListPanel(
     onFocusChannel: (ChannelEntity) -> Unit = {},
     /** Each minute, the channels whose rows are on screen, so their programmes can be read again. */
     onMinute: (List<ChannelEntity>) -> Unit = {},
+    /** The channels around the rows on screen, as the list moves. For a list too long to read all its programmes. */
+    onNearRows: ((List<ChannelEntity>) -> Unit)? = null,
     guide: ChannelListGuide? = null,
     onToggleFavorite: ((ChannelEntity) -> Unit)? = null,
     /** Whether Back closes the list, for the hints. Not where it goes back to the groups, as Left does. */
@@ -209,6 +215,19 @@ internal fun ChannelListPanel(
         if (nowMs == openedAt) return@LaunchedEffect
         val onScreen = listState.layoutInfo.visibleItemsInfo.mapNotNull { channels.getOrNull(it.index) }
         if (onScreen.isNotEmpty()) onMinute(onScreen)
+    }
+    if (onNearRows != null) {
+        val latestNearRows by rememberUpdatedState(onNearRows)
+        LaunchedEffect(channels, entryIndex) {
+            if (channels.isEmpty()) return@LaunchedEffect
+            var asked = rowsNear(entryIndex, channels.size)
+            latestNearRows(channels.slice(asked))
+            // By then the list has gone to its entry row.
+            repeat(2) { withFrameNanos { } }
+            snapshotFlow { rowsNear(listState.firstVisibleItemIndex, channels.size) }.collect { near ->
+                if (near != asked) { asked = near; latestNearRows(channels.slice(near)) }
+            }
+        }
     }
     val settingsVm: SettingsViewModel = koinViewModel()
     val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
@@ -336,6 +355,19 @@ internal fun ChannelListPanel(
         )
         StageHintLine(hints, Modifier.padding(start = PanelSide + StageFrame.RowInset))
     }
+}
+
+/** How many rows [rowsNear] goes on at a time. */
+private const val NEAR_BLOCK = 100
+
+/**
+ * The rows to read the programmes of while row [first] of [size] is at the top. At least 200 rows on both
+ * sides, so they are there before the rows are, and the same for all rows of a block, so most steps through the
+ * list ask nothing.
+ */
+internal fun rowsNear(first: Int, size: Int): IntRange {
+    val block = first / NEAR_BLOCK * NEAR_BLOCK
+    return (block - 2 * NEAR_BLOCK).coerceAtLeast(0)..(block + 3 * NEAR_BLOCK - 1).coerceAtMost(size - 1)
 }
 
 /** One channel's programmes over the list, while [channel] is set. "Watch" and "Watch from start" leave the
