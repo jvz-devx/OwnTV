@@ -334,14 +334,15 @@ internal fun languagesValue(chosen: List<String>, locale: java.util.Locale): Str
 @Composable
 private fun SettingsGroupPage(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState, panel: SettingsPanelState) {
     val group = ui.group
-    val pinned by vm.quickPinnedKeys.collectAsStateWithLifecycle()
-    val extras = rowExtras(vm, look)
-    val results = if (ui.searching) settingsSearchResults(vm, ui, look, app, extras) else emptyList()
+    val pins by vm.quickPinnedKeys.collectAsStateWithLifecycle()
+    val pinned = pins.orEmpty()
+    val results = if (ui.searching) settingsSearchResults(vm, ui, look, app, rowExtras(vm, look, rows = null)) else emptyList()
     val rows = when {
         ui.searching -> emptyList()
         group == SettingsGroup.QUICK -> quickRows(pinned, vm, ui, look, app)
         else -> settingsRows(group, vm, ui, look, app)
     }
+    val extras = if (ui.searching) emptyMap() else rowExtras(vm, look, rows.mapTo(HashSet()) { it.key })
     var menuRow by remember { mutableStateOf<RootRow?>(null) }
     CompositionLocalProvider(
         // Subtitle appearance is a page of its own, opened from a row of Sound & subtitles.
@@ -350,14 +351,15 @@ private fun SettingsGroupPage(vm: SettingsViewModel, ui: SettingsUi, look: Setti
     ) {
         StageSettingsPage(
             title = stringResource(if (ui.searching) R.string.common_search else group.titleRes),
-            count = if (ui.searching) pluralStringResource(R.plurals.settings_match_count, results.size, results.size) else groupCount(group, rows.size, vm),
+            count = if (ui.searching) pluralStringResource(R.plurals.settings_match_count, results.size, results.size) else if (group == SettingsGroup.QUICK && pins == null) "" else groupCount(group, rows.size, vm),
             scroll = ui.scroll,
             rowsFocus = ui.rows,
             panel = panel,
         ) {
             if (ui.searching) SearchResults(ui, results)
             // Keyed, so the focus and scroll memory of one group's rows never ends up on another's.
-            else androidx.compose.runtime.key(group) { GroupRows(group, rows, pinned, extras, ui) { menuRow = it } }
+            // The pins come a moment after the page: until then Quick is not empty, it is not known.
+            else if (group != SettingsGroup.QUICK || pins != null) androidx.compose.runtime.key(group) { GroupRows(group, rows, pinned, extras, ui) { menuRow = it } }
         }
     }
     menuRow?.let { row -> PinMenu(row, group, pinned, vm, ui) { menuRow = null } }

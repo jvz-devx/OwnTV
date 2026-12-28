@@ -94,76 +94,113 @@ internal class RootRow(
 /** What the rows of App need beside the view model, shared with search and the popups. */
 internal class SettingsAppState(val autoStart: AutoStartSettingsState, val lock: SettingsLockState, val lockVm: SettingsPinViewModel)
 
+/**
+ * Which rows are asked for. Quick shows a few out of every group, and a row nobody sees must not read its setting and
+ * its texts: with all of them, opening Settings took longer than any other page. [only] null: every row.
+ */
+internal class RowFilter(private val only: Collection<String>? = null) {
+    private val seen = HashSet<String>()
+
+    /** The keys of every row there is in the groups that were gone through, asked for or not. */
+    val known: Set<String> get() = seen
+
+    fun wants(vararg keys: String): Boolean {
+        seen += keys
+        return only == null || keys.any { it in only }
+    }
+
+    fun of(rows: List<RootRow>): List<RootRow> = if (only == null) rows else rows.filter { it.key in only }
+}
+
+/** Adds the row with this [key], unless nobody asks for it. */
+@Composable
+private inline fun MutableList<RootRow>.row(key: String, filter: RowFilter, build: @Composable (key: String) -> RootRow?) {
+    if (filter.wants(key)) build(key)?.let { add(it) }
+}
+
 /** The rows of [group]. Quick, Profile and the Video player's groups have none here: their pages build their own. */
 @Composable
-internal fun settingsRows(group: SettingsGroup, vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState): List<RootRow> = when (group) {
-    SettingsGroup.SOURCES -> sourceRows(vm, ui)
-    SettingsGroup.APPEARANCE -> appearanceRows(vm, ui, look)
-    SettingsGroup.LAYOUT -> layoutRows(vm, ui)
-    SettingsGroup.CONTENT -> contentRows(ui)
-    SettingsGroup.APP -> appRows(vm, ui, app)
+internal fun settingsRows(
+    group: SettingsGroup, vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState,
+    filter: RowFilter = RowFilter(),
+): List<RootRow> = when (group) {
+    SettingsGroup.SOURCES -> sourceRows(vm, ui, filter)
+    SettingsGroup.APPEARANCE -> appearanceRows(vm, ui, look, filter)
+    SettingsGroup.LAYOUT -> layoutRows(vm, ui, filter)
+    SettingsGroup.CONTENT -> contentRows(ui, filter)
+    SettingsGroup.APP -> appRows(vm, ui, app, filter)
     else -> emptyList()
 }
 
 @Composable
-private fun sourceRows(vm: SettingsViewModel, ui: SettingsUi): List<RootRow> {
-    val epgOffset by vm.epgOffsetMinutes.collectAsStateWithLifecycle()
-    val reminderMode by vm.reminderMode.collectAsStateWithLifecycle()
-    val reminderLead by vm.reminderLeadMinutes.collectAsStateWithLifecycle()
-    val guideDays by vm.guideDaysToKeep.collectAsStateWithLifecycle()
-    val catchupChannels by vm.catchupChannelCount.collectAsStateWithLifecycle()
-    val catchupTz by vm.catchupTimezone.collectAsStateWithLifecycle()
-    val catchupOffset by vm.catchupOffsetMinutes.collectAsStateWithLifecycle()
-    val playlistSources by vm.sources.collectAsStateWithLifecycle()
-    val catchupOverrides = playlistSources.count { it.catchupTimezone != null }
-    return listOfNotNull(
+private fun sourceRows(vm: SettingsViewModel, ui: SettingsUi, filter: RowFilter): List<RootRow> = buildList {
+    row(SettingsTab.SOURCES.rowKey, filter) { key ->
         RootRow(
-            SettingsTab.SOURCES.rowKey, OwnTVIcon.PLAYLIST,
+            key, OwnTVIcon.PLAYLIST,
             heading = stringResource(R.string.settings_sources_title),
             title = stringResource(R.string.settings_playlists), desc = stringResource(R.string.settings_playlists_description),
             onClick = { ui.open(SettingsTab.SOURCES) },
-        ),
+        )
+    }
+    row(SettingsTab.EPG.rowKey, filter) { key ->
         RootRow(
-            SettingsTab.EPG.rowKey, OwnTVIcon.EPG,
+            key, OwnTVIcon.EPG,
             title = stringResource(R.string.settings_epg_sources), desc = stringResource(R.string.settings_epg_sources_nav_description),
             onClick = { ui.open(SettingsTab.EPG) },
-        ),
-        // The guide's own settings, under a divider of their own: they tune the guide, they are not
-        // sources, and sitting straight under the two source lists they read as if they were.
+        )
+    }
+    // The guide's own settings, under a divider of their own: they tune the guide, they are not
+    // sources, and sitting straight under the two source lists they read as if they were.
+    row("epg_offset", filter) { key ->
+        val epgOffset by vm.epgOffsetMinutes.collectAsStateWithLifecycle()
         RootRow(
-            "epg_offset", OwnTVIcon.EPG,
+            key, OwnTVIcon.EPG,
             heading = stringResource(R.string.settings_part_guide_catchup),
             title = stringResource(R.string.content_epg_time_offset),
             desc = stringResource(R.string.settings_epg_offset_root_description),
             chip = epgShiftLabel(epgOffset),
             onClick = { ui.open(SettingsDialog.EPG_OFFSET, "epg_offset") },
-        ),
+        )
+    }
+    row("reminders", filter) { key ->
+        val reminderMode by vm.reminderMode.collectAsStateWithLifecycle()
         RootRow(
-            "reminders", OwnTVIcon.BELL,
+            key, OwnTVIcon.BELL,
             title = stringResource(R.string.settings_reminders),
             desc = stringResource(R.string.settings_reminders_description),
             chip = stringResource(reminderModeLabelRes(reminderMode)),
             onClick = { ui.open(SettingsDialog.REMINDERS, "reminders") },
-        ),
+        )
+    }
+    row("reminder_lead", filter) { key ->
+        val reminderLead by vm.reminderLeadMinutes.collectAsStateWithLifecycle()
         RootRow(
-            "reminder_lead", OwnTVIcon.CLOCK,
+            key, OwnTVIcon.CLOCK,
             title = stringResource(R.string.settings_reminder_lead),
             desc = stringResource(R.string.settings_reminder_lead_description),
             chip = tv.own.owntv.features.live.reminderLeadText(reminderLead),
             onClick = { ui.open(SettingsDialog.REMINDER_LEAD, "reminder_lead") },
-        ),
-        // How far ahead the guide is stored. Global rather than per-source: it is one horizon that
-        // every feed is trimmed to, so it sits beside the other guide-wide setting, not inside a feed.
+        )
+    }
+    // How far ahead the guide is stored. Global rather than per-source: it is one horizon that
+    // every feed is trimmed to, so it sits beside the other guide-wide setting, not inside a feed.
+    row("guide_days", filter) { key ->
+        val guideDays by vm.guideDaysToKeep.collectAsStateWithLifecycle()
         RootRow(
-            "guide_days", OwnTVIcon.EPG,
+            key, OwnTVIcon.EPG,
             title = stringResource(R.string.settings_epg_guide_days),
             chip = pluralStringResource(R.plurals.settings_epg_guide_days_value, guideDays, guideDays),
             onClick = { ui.open(SettingsDialog.GUIDE_DAYS, "guide_days") },
-        ),
-        // Sits with the EPG offset, not with Playback: both answer "the guide/archive clock is wrong",
-        // and a user fixing one almost always looks at the other next.
+        )
+    }
+    // Sits with the EPG offset, not with Playback: both answer "the guide/archive clock is wrong",
+    // and a user fixing one almost always looks at the other next.
+    row("catchup", filter) { key ->
+        val catchupChannels by vm.catchupChannelCount.collectAsStateWithLifecycle()
+        val catchupTz by vm.catchupTimezone.collectAsStateWithLifecycle()
+        val catchupOffset by vm.catchupOffsetMinutes.collectAsStateWithLifecycle()
         RootRow(
-            "catchup", OwnTVIcon.CATCHUP,
+            key, OwnTVIcon.CATCHUP,
             title = stringResource(R.string.settings_catchup),
             desc = if (catchupChannels > 0) pluralStringResource(R.plurals.settings_catchup_supported, catchupChannels, catchupChannels)
                 else stringResource(R.string.settings_catchup_unavailable),
@@ -173,306 +210,377 @@ private fun sourceRows(vm: SettingsViewModel, ui: SettingsUi): List<RootRow> {
                 SettingsRepository.CatchupTimezone.MANUAL -> utcOffsetLabel(catchupOffset)
             },
             onClick = { ui.open(SettingsDialog.CATCHUP, "catchup") },
-        ),
+        )
+    }
+    row("catchup_sources", filter) { key ->
+        val playlistSources by vm.sources.collectAsStateWithLifecycle()
+        val catchupOverrides = playlistSources.count { it.catchupTimezone != null }
         if (playlistSources.isNotEmpty()) RootRow(
-            "catchup_sources", OwnTVIcon.CATCHUP,
+            key, OwnTVIcon.CATCHUP,
             title = stringResource(R.string.settings_catchup_timezone_per_playlist),
             desc = stringResource(R.string.settings_catchup_timezone_per_playlist_description),
             chip = if (catchupOverrides == 0) stringResource(R.string.common_off)
                 else pluralStringResource(R.plurals.settings_live_preroll_overrides, catchupOverrides, catchupOverrides),
             onClick = { ui.open(SettingsDialog.CATCHUP_SOURCES, "catchup_sources") },
-        ) else null,
-    )
+        ) else null
+    }
 }
 
 @Composable
-private fun appearanceRows(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook): List<RootRow> {
-    val accent by vm.accent.collectAsStateWithLifecycle()
-    val customAccent by vm.customAccent.collectAsStateWithLifecycle()
-    val animationLevel by vm.animationLevel.collectAsStateWithLifecycle()
-    val weatherEnabled by vm.weatherEnabled.collectAsStateWithLifecycle()
-    return listOf(
+private fun appearanceRows(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, filter: RowFilter): List<RootRow> = buildList {
+    row("theme", filter) { key ->
         RootRow(
-            "theme", OwnTVIcon.THEME,
+            key, OwnTVIcon.THEME,
             title = stringResource(R.string.settings_theme), desc = stringResource(R.string.settings_theme_description),
             chip = themeLabel(look.themeMode),
             onClick = { ui.open(SettingsDialog.THEME, "theme") },
-        ),
+        )
+    }
+    row("accent", filter) { key ->
+        val accent by vm.accent.collectAsStateWithLifecycle()
+        val customAccent by vm.customAccent.collectAsStateWithLifecycle()
         RootRow(
-            "accent", OwnTVIcon.PALETTE,
+            key, OwnTVIcon.PALETTE,
             title = stringResource(R.string.settings_accent), desc = stringResource(R.string.settings_accent_description),
             chip = if (customAccent.isNotBlank()) customAccent.uppercase() else stringResource(accent.labelRes),
             onClick = { ui.open(SettingsDialog.ACCENT, "accent") },
-        ),
+        )
+    }
+    row("look_pattern", filter) { key ->
         RootRow(
-            "look_pattern", OwnTVIcon.IMAGE,
+            key, OwnTVIcon.IMAGE,
             title = stringResource(R.string.settings_look_pattern), desc = stringResource(R.string.settings_look_pattern_line),
             chip = stringResource(LocalLook.current.pattern.labelRes),
             chevron = true,
             searchWords = LOOK_SEARCH_NAMES.map { stringResource(it) } + stringResource(R.string.settings_look_search_words).split(',').map(String::trim),
             onFocus = look.onNearBackground,
             onClick = { look.onChooseBackground(ui.placeOf("look_pattern")) },
-        ),
+        )
+    }
+    row(INTRODUCTION_ROW, filter) { key ->
         RootRow(
-            INTRODUCTION_ROW, OwnTVIcon.PLAY,
+            key, OwnTVIcon.PLAY,
             title = stringResource(R.string.settings_look_intro), desc = stringResource(R.string.settings_look_intro_line),
             chevron = true,
             onClick = look.onOpenIntroduction,
-        ),
+        )
+    }
+    row("fonts", filter) { key ->
         RootRow(
-            "fonts", OwnTVIcon.TEXT_SIZE,
+            key, OwnTVIcon.TEXT_SIZE,
             title = stringResource(R.string.settings_font_customization),
             desc = stringResource(R.string.settings_font_customization_description),
             chip = stringResource(R.string.common_percent, look.font.sizePercent),
             onClick = { ui.open(SettingsTab.FONTS) },
-        ),
+        )
+    }
+    row("popup_size", filter) { key ->
         RootRow(
-            "popup_size", OwnTVIcon.ZOOM,
+            key, OwnTVIcon.ZOOM,
             title = stringResource(R.string.settings_popup_size),
             desc = stringResource(R.string.settings_popup_size_description),
             chip = stringResource(R.string.common_percent, look.font.popupSizePercent),
             onClick = { ui.open(SettingsDialog.POPUP_SIZE, "popup_size") },
-        ),
+        )
+    }
+    row("ui_zoom", filter) { key ->
         RootRow(
-            "ui_zoom", OwnTVIcon.ZOOM,
+            key, OwnTVIcon.ZOOM,
             title = stringResource(R.string.settings_ui_zoom), desc = stringResource(R.string.settings_ui_zoom_description),
             chip = stringResource(R.string.common_percent, look.zoomPercent),
             onClick = { ui.open(SettingsDialog.ZOOM, "ui_zoom") },
-        ),
+        )
+    }
+    row("animations", filter) { key ->
+        val animationLevel by vm.animationLevel.collectAsStateWithLifecycle()
         RootRow(
-            "animations", OwnTVIcon.MOTION,
+            key, OwnTVIcon.MOTION,
             title = stringResource(R.string.settings_animations), desc = stringResource(R.string.settings_animations_description),
             chip = stringResource(animationLevel.labelRes),
             onClick = { ui.open(SettingsDialog.ANIMATIONS, "animations") },
-        ),
+        )
+    }
+    row(SettingsTab.WEATHER.rowKey, filter) { key ->
+        val weatherEnabled by vm.weatherEnabled.collectAsStateWithLifecycle()
         RootRow(
-            SettingsTab.WEATHER.rowKey, OwnTVIcon.WEATHER,
+            key, OwnTVIcon.WEATHER,
             title = stringResource(R.string.settings_weather),
             desc = stringResource(R.string.settings_weather_description_root),
             chip = if (weatherEnabled) stringResource(R.string.common_on) else stringResource(R.string.common_off),
             onClick = { ui.open(SettingsTab.WEATHER) },
-        ),
-    )
+        )
+    }
 }
 
 @Composable
-private fun layoutRows(vm: SettingsViewModel, ui: SettingsUi): List<RootRow> {
-    val liveView by vm.liveView.collectAsStateWithLifecycle()
-    val chNavEnabled by vm.chNavEnabled.collectAsStateWithLifecycle()
-    return listOf(
+private fun layoutRows(vm: SettingsViewModel, ui: SettingsUi, filter: RowFilter): List<RootRow> = buildList {
+    row("live_opens_in", filter) { key ->
+        val liveView by vm.liveView.collectAsStateWithLifecycle()
         RootRow(
-            "live_opens_in", OwnTVIcon.LIVE_TV,
+            key, OwnTVIcon.LIVE_TV,
             title = stringResource(R.string.settings_live_opens_in),
             desc = stringResource(R.string.settings_live_opens_in_description),
             chip = stringResource(liveViewLabelRes(liveView)),
             onClick = { ui.open(SettingsDialog.LIVE_OPENS_IN, "live_opens_in") },
-        ),
+        )
+    }
+    row("browsing_lists", filter) { key ->
         RootRow(
-            "browsing_lists", OwnTVIcon.LIST_GRID,
+            key, OwnTVIcon.LIST_GRID,
             title = stringResource(R.string.settings_browsing_lists), desc = stringResource(R.string.settings_browsing_description),
             chevron = true,
             onClick = { ui.open(SettingsTab.BROWSING) },
-        ),
+        )
+    }
+    row(SettingsTab.HOME.rowKey, filter) { key ->
         RootRow(
-            SettingsTab.HOME.rowKey, OwnTVIcon.HOME,
+            key, OwnTVIcon.HOME,
             title = stringResource(R.string.settings_home_root), desc = stringResource(R.string.settings_home_root_description),
             onClick = { ui.open(SettingsTab.HOME) },
-        ),
+        )
+    }
+    row(SettingsTab.CONTENT_MENUS.rowKey, filter) { key ->
         RootRow(
-            SettingsTab.CONTENT_MENUS.rowKey, OwnTVIcon.MENU,
+            key, OwnTVIcon.MENU,
             title = stringResource(R.string.settings_content_menus_title),
             desc = stringResource(R.string.settings_content_menus_description),
             onClick = { ui.open(SettingsTab.CONTENT_MENUS) },
-        ),
+        )
+    }
+    row(SettingsTab.CH_NAV.rowKey, filter) { key ->
+        val chNavEnabled by vm.chNavEnabled.collectAsStateWithLifecycle()
         RootRow(
-            SettingsTab.CH_NAV.rowKey, OwnTVIcon.CH_NAV,
+            key, OwnTVIcon.CH_NAV,
             title = stringResource(R.string.settings_ch_paging), desc = stringResource(R.string.settings_ch_paging_description),
             chip = if (chNavEnabled) stringResource(R.string.common_on) else stringResource(R.string.common_off),
             onClick = { ui.open(SettingsTab.CH_NAV) },
-        ),
-    )
+        )
+    }
 }
 
 @Composable
-private fun contentRows(ui: SettingsUi): List<RootRow> {
+private fun contentRows(ui: SettingsUi, filter: RowFilter): List<RootRow> {
     val settings = koinInject<SettingsRepository>()
     val scope = rememberCoroutineScope()
-    val onlineLyrics by settings.onlineLyrics.collectAsStateWithLifecycle(true)
-    val onlineCovers by settings.onlineCovers.collectAsStateWithLifecycle(true)
-    val audioBackKeepsPlaying by settings.audioBackKeepsPlaying.collectAsStateWithLifecycle(true)
-    return listOf(
-        RootRow(
-            SettingsTab.CUSTOMIZE.rowKey, OwnTVIcon.SORT,
-            title = stringResource(R.string.settings_customize), desc = stringResource(R.string.settings_customize_nav_description),
-            onClick = { ui.open(SettingsTab.CUSTOMIZE) },
-        ),
-        RootRow(
-            SettingsTab.METADATA.rowKey, OwnTVIcon.IMAGE,
-            title = stringResource(R.string.settings_tmdb), desc = stringResource(R.string.settings_metadata_root_description),
-            onClick = { ui.open(SettingsTab.METADATA) },
-            // Two services feed the library's details: TMDB (posters, plots, cast) and TheIntroDB (skip
-            // times). Each has its own screen under one heading.
-            heading = stringResource(R.string.settings_heading_metadata),
-        ),
-        RootRow(
-            SettingsTab.THEINTRODB.rowKey, OwnTVIcon.SKIP_NEXT,
-            title = stringResource(R.string.settings_theintrodb), desc = stringResource(R.string.settings_theintrodb_root_description),
-            onClick = { ui.open(SettingsTab.THEINTRODB) },
-        ),
-        RootRow(
-            "online_lyrics", OwnTVIcon.AUDIO,
-            title = stringResource(R.string.audio_online_lyrics), value = SettingValue.Switch(onlineLyrics),
-            onClick = { scope.launch { settings.setOnlineLyrics(!onlineLyrics) } },
-        ),
-        RootRow(
-            "online_covers", OwnTVIcon.IMAGE,
-            title = stringResource(R.string.audio_online_covers), value = SettingValue.Switch(onlineCovers),
-            onClick = { scope.launch { settings.setOnlineCovers(!onlineCovers) } },
-        ),
-        RootRow(
-            "audio_back_keeps_playing", OwnTVIcon.AUDIO,
-            title = stringResource(R.string.audio_back_keeps_playing),
-            desc = stringResource(R.string.audio_back_keeps_playing_description),
-            value = SettingValue.Switch(audioBackKeepsPlaying),
-            onClick = { scope.launch { settings.setAudioBackKeepsPlaying(!audioBackKeepsPlaying) } },
-        ),
-        RootRow(
-            SettingsTab.OPEN_SUBTITLES.rowKey, OwnTVIcon.SUBTITLE,
-            title = stringResource(R.string.settings_open_subtitles), desc = stringResource(R.string.settings_open_subtitles_description),
-            heading = stringResource(R.string.player_subtitles),
-            onClick = { ui.open(SettingsTab.OPEN_SUBTITLES) },
-        ),
-    )
+    return buildList {
+        row(SettingsTab.CUSTOMIZE.rowKey, filter) { key ->
+            RootRow(
+                key, OwnTVIcon.SORT,
+                title = stringResource(R.string.settings_customize), desc = stringResource(R.string.settings_customize_nav_description),
+                onClick = { ui.open(SettingsTab.CUSTOMIZE) },
+            )
+        }
+        row(SettingsTab.METADATA.rowKey, filter) { key ->
+            RootRow(
+                key, OwnTVIcon.IMAGE,
+                title = stringResource(R.string.settings_tmdb), desc = stringResource(R.string.settings_metadata_root_description),
+                onClick = { ui.open(SettingsTab.METADATA) },
+                // Two services feed the library's details: TMDB (posters, plots, cast) and TheIntroDB (skip
+                // times). Each has its own screen under one heading.
+                heading = stringResource(R.string.settings_heading_metadata),
+            )
+        }
+        row(SettingsTab.THEINTRODB.rowKey, filter) { key ->
+            RootRow(
+                key, OwnTVIcon.SKIP_NEXT,
+                title = stringResource(R.string.settings_theintrodb), desc = stringResource(R.string.settings_theintrodb_root_description),
+                onClick = { ui.open(SettingsTab.THEINTRODB) },
+            )
+        }
+        row("online_lyrics", filter) { key ->
+            val onlineLyrics by settings.onlineLyrics.collectAsStateWithLifecycle(true)
+            RootRow(
+                key, OwnTVIcon.AUDIO,
+                title = stringResource(R.string.audio_online_lyrics), value = SettingValue.Switch(onlineLyrics),
+                onClick = { scope.launch { settings.setOnlineLyrics(!onlineLyrics) } },
+            )
+        }
+        row("online_covers", filter) { key ->
+            val onlineCovers by settings.onlineCovers.collectAsStateWithLifecycle(true)
+            RootRow(
+                key, OwnTVIcon.IMAGE,
+                title = stringResource(R.string.audio_online_covers), value = SettingValue.Switch(onlineCovers),
+                onClick = { scope.launch { settings.setOnlineCovers(!onlineCovers) } },
+            )
+        }
+        row("audio_back_keeps_playing", filter) { key ->
+            val audioBackKeepsPlaying by settings.audioBackKeepsPlaying.collectAsStateWithLifecycle(true)
+            RootRow(
+                key, OwnTVIcon.AUDIO,
+                title = stringResource(R.string.audio_back_keeps_playing),
+                desc = stringResource(R.string.audio_back_keeps_playing_description),
+                value = SettingValue.Switch(audioBackKeepsPlaying),
+                onClick = { scope.launch { settings.setAudioBackKeepsPlaying(!audioBackKeepsPlaying) } },
+            )
+        }
+        row(SettingsTab.OPEN_SUBTITLES.rowKey, filter) { key ->
+            RootRow(
+                key, OwnTVIcon.SUBTITLE,
+                title = stringResource(R.string.settings_open_subtitles), desc = stringResource(R.string.settings_open_subtitles_description),
+                heading = stringResource(R.string.player_subtitles),
+                onClick = { ui.open(SettingsTab.OPEN_SUBTITLES) },
+            )
+        }
+    }
 }
 
 @Composable
-private fun appRows(vm: SettingsViewModel, ui: SettingsUi, app: SettingsAppState): List<RootRow> {
-    val languageVm: LanguageSettingsViewModel = koinViewModel()
-    val languageTag by languageVm.currentTag.collectAsStateWithLifecycle()
-    val appIcon by vm.appIcon.collectAsStateWithLifecycle()
-    val brandAccent by vm.brandAccentTriangle.collectAsStateWithLifecycle()
-    val startupMode by vm.startupMode.collectAsStateWithLifecycle()
-    val startupChannel by vm.startupChannel.collectAsStateWithLifecycle()
-    val updateCheckOnStart by vm.updateCheckOnStart.collectAsStateWithLifecycle()
-    val verifyMpv by vm.verifyMpvCertificates.collectAsStateWithLifecycle()
-    return listOf(
-        // One row for everything about Sports, the switch that hides it from the menu included.
+private fun appRows(vm: SettingsViewModel, ui: SettingsUi, app: SettingsAppState, filter: RowFilter): List<RootRow> = buildList {
+    // One row for everything about Sports, the switch that hides it from the menu included.
+    row(SettingsTab.SPORTS.rowKey, filter) { key ->
         RootRow(
-            SettingsTab.SPORTS.rowKey, OwnTVIcon.SPORTS,
+            key, OwnTVIcon.SPORTS,
             title = stringResource(R.string.sports_title), desc = stringResource(R.string.sports_leagues),
             onClick = { ui.open(SettingsTab.SPORTS) },
-        ),
+        )
+    }
+    row(SettingsTab.LANGUAGE.rowKey, filter) { key ->
+        val languageTag by koinViewModel<LanguageSettingsViewModel>().currentTag.collectAsStateWithLifecycle()
         RootRow(
-            SettingsTab.LANGUAGE.rowKey, OwnTVIcon.LANGUAGE,
+            key, OwnTVIcon.LANGUAGE,
             heading = stringResource(R.string.settings_group_app),
             title = stringResource(R.string.settings_language),
             desc = stringResource(R.string.settings_language_description),
             chip = languageChipText(languageTag),
             onClick = { ui.open(SettingsTab.LANGUAGE) },
-        ),
+        )
+    }
+    row("app_icon", filter) { key ->
+        val appIcon by vm.appIcon.collectAsStateWithLifecycle()
         RootRow(
-            "app_icon", OwnTVIcon.PALETTE,
+            key, OwnTVIcon.PALETTE,
             title = stringResource(R.string.settings_app_icon), desc = stringResource(R.string.settings_app_icon_summary),
             chip = stringResource(appIcon.label),
             onClick = { ui.open(SettingsDialog.APP_ICON, "app_icon") },
-        ),
+        )
+    }
+    row("brand_accent", filter) { key ->
+        val brandAccent by vm.brandAccentTriangle.collectAsStateWithLifecycle()
         RootRow(
-            "brand_accent", OwnTVIcon.PALETTE,
+            key, OwnTVIcon.PALETTE,
             title = stringResource(R.string.settings_brand_accent), desc = stringResource(R.string.settings_line_brand_accent),
             chip = stringResource(if (brandAccent) R.string.common_on else R.string.common_off),
             onClick = { vm.setBrandAccentTriangle(!brandAccent) },
-        ),
+        )
+    }
+    row("app_startup", filter) { key ->
+        val startupMode by vm.startupMode.collectAsStateWithLifecycle()
+        val startupChannel by vm.startupChannel.collectAsStateWithLifecycle()
         RootRow(
-            "app_startup", OwnTVIcon.POWER,
+            key, OwnTVIcon.POWER,
             title = stringResource(R.string.settings_app_startup), desc = stringResource(R.string.settings_app_startup_description),
             chip = if (startupMode == tv.own.owntv.core.settings.StartupMode.SPECIFIC_CHANNEL) {
                 startupChannel?.name ?: startupLabel(startupMode)
             } else startupLabel(startupMode),
             onClick = { ui.open(SettingsDialog.STARTUP, "app_startup") },
-        ),
-        *autoStartRootRows(app.autoStart).toTypedArray(),
-        *tv.own.owntv.features.settings.lock.settingsLockRootRows(app.lock, app.lockVm) { ui.remember("settings_lock") }.toTypedArray(),
+        )
+    }
+    if (filter.wants("auto_start_boot", "auto_start_wake")) addAll(filter.of(autoStartRootRows(app.autoStart)))
+    if (filter.wants("settings_lock", "settings_lock_menus")) {
+        addAll(filter.of(tv.own.owntv.features.settings.lock.settingsLockRootRows(app.lock, app.lockVm) { ui.remember("settings_lock") }))
+    }
+    row("check_updates", filter) { key ->
         RootRow(
-            "check_updates", OwnTVIcon.REFRESH,
+            key, OwnTVIcon.REFRESH,
             title = stringResource(R.string.settings_check_updates), desc = stringResource(R.string.settings_check_updates_description),
             chip = "v${tv.own.owntv.BuildConfig.VERSION_NAME}",
             onClick = { ui.open(SettingsDialog.UPDATE, "check_updates") },
-        ),
+        )
+    }
+    row("update_startup", filter) { key ->
+        val updateCheckOnStart by vm.updateCheckOnStart.collectAsStateWithLifecycle()
         RootRow(
-            "update_startup", OwnTVIcon.REFRESH,
+            key, OwnTVIcon.REFRESH,
             title = stringResource(R.string.settings_update_startup), desc = stringResource(R.string.settings_update_startup_description),
             chip = if (updateCheckOnStart) stringResource(R.string.common_on) else stringResource(R.string.common_off),
             onClick = { vm.setUpdateCheckOnStart(!updateCheckOnStart) },
-        ),
+        )
+    }
+    row(SettingsTab.NETWORK.rowKey, filter) { key ->
         RootRow(
-            SettingsTab.NETWORK.rowKey, OwnTVIcon.NETWORK,
+            key, OwnTVIcon.NETWORK,
             heading = stringResource(R.string.settings_group_network),
             title = stringResource(R.string.common_proxy), desc = stringResource(R.string.settings_proxy_description),
             onClick = { ui.open(SettingsTab.NETWORK) },
-        ),
+        )
+    }
+    row(SettingsTab.DNS.rowKey, filter) { key ->
         RootRow(
-            SettingsTab.DNS.rowKey, OwnTVIcon.DNS,
+            key, OwnTVIcon.DNS,
             title = stringResource(R.string.settings_dns),
             desc = stringResource(R.string.settings_dns_description),
             onClick = { ui.open(SettingsTab.DNS) },
-        ),
+        )
+    }
+    row("verify_mpv_certificates", filter) { key ->
+        val verifyMpv by vm.verifyMpvCertificates.collectAsStateWithLifecycle()
         RootRow(
-            "verify_mpv_certificates", OwnTVIcon.NETWORK,
+            key, OwnTVIcon.NETWORK,
             title = stringResource(R.string.settings_verify_mpv_certificates),
             desc = stringResource(R.string.settings_verify_mpv_certificates_description),
             chip = stringResource(if (verifyMpv) R.string.common_on else R.string.common_off),
             onClick = { vm.setVerifyMpvCertificates(!verifyMpv) },
-        ),
-    )
+        )
+    }
 }
 
 /** Rows that only exist as pins on Quick, from before a setting could be pinned from its own group. */
 @Composable
-private fun quickOnlyRows(vm: SettingsViewModel): List<RootRow> {
-    val livePreview by vm.livePreviewEnabled.collectAsStateWithLifecycle()
-    val previewAudio by vm.livePreviewAudio.collectAsStateWithLifecycle()
-    val channelNumbers by vm.directTune.collectAsStateWithLifecycle()
-    val hdr by vm.preferSdr.collectAsStateWithLifecycle()
-    val autoPlayNext by vm.autoPlayNext.collectAsStateWithLifecycle()
-    val updateCheckOnStart by vm.updateCheckOnStart.collectAsStateWithLifecycle()
-    return listOf(
+private fun quickOnlyRows(vm: SettingsViewModel, filter: RowFilter): List<RootRow> = buildList {
+    row("quick_live_preview", filter) { key ->
+        val livePreview by vm.livePreviewEnabled.collectAsStateWithLifecycle()
         RootRow(
-            "quick_live_preview", OwnTVIcon.LIVE_TV,
+            key, OwnTVIcon.LIVE_TV,
             title = stringResource(R.string.settings_quick_live_preview),
             chip = stringResource(if (livePreview) R.string.common_on else R.string.common_off),
             onClick = { vm.setLivePreviewEnabled(!livePreview) },
-        ),
+        )
+    }
+    row("quick_preview_sound", filter) { key ->
+        val previewAudio by vm.livePreviewAudio.collectAsStateWithLifecycle()
         RootRow(
-            "quick_preview_sound", OwnTVIcon.AUDIO,
+            key, OwnTVIcon.AUDIO,
             title = stringResource(R.string.settings_quick_preview_sound),
             chip = stringResource(if (previewAudio) R.string.common_on else R.string.common_off),
             onClick = { vm.setLivePreviewAudio(!previewAudio) },
-        ),
+        )
+    }
+    row("quick_channel_numbers", filter) { key ->
+        val channelNumbers by vm.directTune.collectAsStateWithLifecycle()
         RootRow(
-            "quick_channel_numbers", OwnTVIcon.LIVE_TV,
+            key, OwnTVIcon.LIVE_TV,
             title = stringResource(R.string.settings_quick_channel_numbers),
             chip = stringResource(if (channelNumbers) R.string.common_on else R.string.common_off),
             onClick = { vm.setDirectTune(!channelNumbers) },
-        ),
+        )
+    }
+    row("quick_hdr", filter) { key ->
+        val hdr by vm.preferSdr.collectAsStateWithLifecycle()
         RootRow(
-            "quick_hdr", OwnTVIcon.VIDEO,
+            key, OwnTVIcon.VIDEO,
             title = stringResource(R.string.settings_quick_prefer_sdr),
             chip = stringResource(if (hdr) R.string.common_on else R.string.common_off),
             onClick = { vm.setPreferSdr(!hdr) },
-        ),
+        )
+    }
+    row("quick_autoplay", filter) { key ->
+        val autoPlayNext by vm.autoPlayNext.collectAsStateWithLifecycle()
         RootRow(
-            "quick_autoplay", OwnTVIcon.AUTOPLAY_NEXT,
+            key, OwnTVIcon.AUTOPLAY_NEXT,
             title = stringResource(R.string.settings_quick_autoplay),
             chip = stringResource(if (autoPlayNext) R.string.common_on else R.string.common_off),
             onClick = { vm.setAutoPlayNext(!autoPlayNext) },
-        ),
+        )
+    }
+    row("quick_check_update", filter) { key ->
+        val updateCheckOnStart by vm.updateCheckOnStart.collectAsStateWithLifecycle()
         RootRow(
-            "quick_check_update", OwnTVIcon.DOWNLOADS,
+            key, OwnTVIcon.DOWNLOADS,
             title = stringResource(R.string.settings_quick_check_update),
             chip = stringResource(if (updateCheckOnStart) R.string.common_on else R.string.common_off),
             onClick = { vm.setUpdateCheckOnStart(!updateCheckOnStart) },
-        ),
-    )
+        )
+    }
 }
 
 /**
@@ -481,13 +589,15 @@ private fun quickOnlyRows(vm: SettingsViewModel): List<RootRow> {
  */
 @Composable
 internal fun quickRows(pinned: List<String>, vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState): List<RootRow> {
-    val all = quickOnlyRows(vm) + SettingsGroup.entries.flatMap { settingsRows(it, vm, ui, look, app) }
+    val filter = RowFilter(pinned)
+    val videoRows = if (pinned.any { it.startsWith("vp_") }) VIDEO_QUICK_ROWS else emptyList()
+    val all = quickOnlyRows(vm, filter) + SettingsGroup.entries.flatMap { settingsRows(it, vm, ui, look, app, filter) }
     // A pin that matches no setting at all (one that was removed) is dropped.
-    LaunchedEffect(pinned, all.size) {
-        val kept = keptPins(pinned, all.map { it.key }.toSet() + VIDEO_QUICK_ROWS.map { it.key })
+    LaunchedEffect(pinned) {
+        val kept = keptPins(pinned, filter.known + videoRows.map { it.key })
         if (kept.size < pinned.size) vm.setQuickPinnedKeys(kept)
     }
-    val rows = all.associateBy { it.key } + VIDEO_QUICK_ROWS.filter { it.key in pinned }.associate { ref ->
+    val rows = all.associateBy { it.key } + videoRows.filter { it.key in pinned }.associate { ref ->
         val binding = androidx.compose.runtime.key(ref.key) { videoQuickBinding(ref.key, vm) }
         val home = SettingsGroup.of(videoGroupOf(ref.section))
         ref.key to RootRow(
@@ -622,34 +732,38 @@ internal class RowExtra(
     val hints: List<Pair<String, String>>? = null,
 )
 
-/** The values that say more than a chip, by row key: switches, segmented choices, the accent swatches. */
+/** Adds what the row with this [key] shows and does, if it is one of [rows]. */
 @Composable
-internal fun rowExtras(vm: SettingsViewModel, look: SettingsLook): Map<String, RowExtra> {
-    val playlists by vm.loadedSources.collectAsStateWithLifecycle()
-    val customAccent by vm.customAccent.collectAsStateWithLifecycle()
-    val animation by vm.animationLevel.collectAsStateWithLifecycle()
-    val weatherOn by vm.weatherEnabled.collectAsStateWithLifecycle()
-    val weatherPlace by vm.weatherLocation.collectAsStateWithLifecycle()
-    val fahrenheit by vm.weatherFahrenheit.collectAsStateWithLifecycle()
-    val liveView by vm.liveView.collectAsStateWithLifecycle()
-    val appIcon by vm.appIcon.collectAsStateWithLifecycle()
-    val brandAccent by vm.brandAccentTriangle.collectAsStateWithLifecycle()
-    val sep = stringResource(R.string.content_epg_bits_separator)
-    fun <T> next(all: List<T>, now: T): T = all[(all.indexOf(now) + 1).mod(all.size)]
+private inline fun MutableMap<String, RowExtra>.extra(key: String, rows: Set<String>?, build: @Composable () -> RowExtra) {
+    if (rows == null || key in rows) put(key, build())
+}
 
-    val themes = ThemeMode.entries
-    val liveViews = SettingsRepository.LiveView.entries
-    val presetColors = AccentColor.entries.map { it.primary(true) }
-    val current = stageAccent.accent
-    val hex = if (customAccent.isNotBlank()) customAccent.uppercase() else String.format(Locale.ROOT, "#%06X", 0xFFFFFF and current.toArgb())
-    val languages = SupportedLocales.all.count { it.packaged }
-    return mapOf(
-        "tab_SOURCES" to RowExtra(SettingValue.Opens(playlists?.let { pluralStringResource(R.plurals.more_playlist_count, it.size, it.size) })),
-        "theme" to RowExtra(
+private fun <T> List<T>.after(now: T): T = this[(indexOf(now) + 1).mod(size)]
+
+/**
+ * The values that say more than a chip, by row key: switches, segmented choices, the accent swatches. Only for [rows],
+ * the keys of what is on the page (see [RowFilter]); null is for every row.
+ */
+@Composable
+internal fun rowExtras(vm: SettingsViewModel, look: SettingsLook, rows: Set<String>?): Map<String, RowExtra> = buildMap {
+    val sep = stringResource(R.string.content_epg_bits_separator)
+    extra("tab_SOURCES", rows) {
+        val playlists by vm.loadedSources.collectAsStateWithLifecycle()
+        RowExtra(SettingValue.Opens(playlists?.let { pluralStringResource(R.plurals.more_playlist_count, it.size, it.size) }))
+    }
+    extra("theme", rows) {
+        val themes = ThemeMode.entries
+        RowExtra(
             SettingValue.Segmented(themes.map { themeLabel(it) }, themes.indexOf(look.themeMode)),
-            onClick = { vm.setThemeMode(next(themes, look.themeMode)) },
-        ),
-        "accent" to RowExtra(
+            onClick = { vm.setThemeMode(themes.after(look.themeMode)) },
+        )
+    }
+    extra("accent", rows) {
+        val customAccent by vm.customAccent.collectAsStateWithLifecycle()
+        val presetColors = AccentColor.entries.map { it.primary(true) }
+        val current = stageAccent.accent
+        val hex = if (customAccent.isNotBlank()) customAccent.uppercase() else String.format(Locale.ROOT, "#%06X", 0xFFFFFF and current.toArgb())
+        RowExtra(
             SettingValue.Custom {
                 AccentSwatches(presetColors, current)
                 Text(hex, style = stageText(26, 500), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.mpx))
@@ -659,57 +773,87 @@ internal fun rowExtras(vm: SettingsViewModel, look: SettingsLook): Map<String, R
                 stringResource(R.string.content_key_hold_ok) to stringResource(R.string.settings_row_menu_pin),
                 stringResource(R.string.common_back) to stringResource(R.string.common_nav_settings),
             ),
-        ),
-        "fonts" to RowExtra(SettingValue.Opens(fontFamilyLabel(look.font.mainFamily) + sep + stringResource(R.string.common_percent, look.font.sizePercent))),
-        "popup_size" to RowExtra(SettingValue.Stepper(stringResource(R.string.common_percent, look.font.popupSizePercent))),
-        "ui_zoom" to RowExtra(SettingValue.Stepper(stringResource(R.string.common_percent, look.zoomPercent))),
-        "animations" to RowExtra(
+        )
+    }
+    extra("fonts", rows) { RowExtra(SettingValue.Opens(fontFamilyLabel(look.font.mainFamily) + sep + stringResource(R.string.common_percent, look.font.sizePercent))) }
+    extra("popup_size", rows) { RowExtra(SettingValue.Stepper(stringResource(R.string.common_percent, look.font.popupSizePercent))) }
+    extra("ui_zoom", rows) { RowExtra(SettingValue.Stepper(stringResource(R.string.common_percent, look.zoomPercent))) }
+    extra("animations", rows) {
+        val animation by vm.animationLevel.collectAsStateWithLifecycle()
+        RowExtra(
             SettingValue.Switch(animation == AnimationLevel.FULL),
             onClick = { vm.setAnimationLevel(if (animation == AnimationLevel.FULL) AnimationLevel.OFF else AnimationLevel.FULL) },
-        ),
-        "tab_WEATHER" to RowExtra(SettingValue.Opens(
+        )
+    }
+    extra("tab_WEATHER", rows) {
+        val weatherOn by vm.weatherEnabled.collectAsStateWithLifecycle()
+        val weatherPlace by vm.weatherLocation.collectAsStateWithLifecycle()
+        val fahrenheit by vm.weatherFahrenheit.collectAsStateWithLifecycle()
+        RowExtra(SettingValue.Opens(
             if (!weatherOn) stringResource(R.string.common_off)
             else listOfNotNull(weatherPlace.ifBlank { null }, stringResource(if (fahrenheit) R.string.settings_degree_fahrenheit else R.string.settings_degree_celsius)).joinToString(sep),
-        )),
-        "live_opens_in" to RowExtra(
+        ))
+    }
+    extra("live_opens_in", rows) {
+        val liveViews = SettingsRepository.LiveView.entries
+        val liveView by vm.liveView.collectAsStateWithLifecycle()
+        RowExtra(
             SettingValue.Segmented(liveViews.map { stringResource(if (it == SettingsRepository.LiveView.LIST) R.string.settings_view_list else R.string.settings_seg_guide) }, liveViews.indexOf(liveView)),
-            onClick = { vm.setLiveView(next(liveViews, liveView)) },
-        ),
-        "app_icon" to RowExtra(SettingValue.Opens(stringResource(appIcon.label))),
-        "brand_accent" to RowExtra(SettingValue.Switch(brandAccent), onClick = { vm.setBrandAccentTriangle(!brandAccent) }),
-        "check_updates" to RowExtra(SettingValue.Action(stringResource(R.string.settings_check_now))),
-        "tab_LANGUAGE" to RowExtra(help = pluralStringResource(R.plurals.settings_help_language, languages, languages)),
-    ) + serviceExtras(vm)
+            onClick = { vm.setLiveView(liveViews.after(liveView)) },
+        )
+    }
+    extra("app_icon", rows) {
+        val appIcon by vm.appIcon.collectAsStateWithLifecycle()
+        RowExtra(SettingValue.Opens(stringResource(appIcon.label)))
+    }
+    extra("brand_accent", rows) {
+        val brandAccent by vm.brandAccentTriangle.collectAsStateWithLifecycle()
+        RowExtra(SettingValue.Switch(brandAccent), onClick = { vm.setBrandAccentTriangle(!brandAccent) })
+    }
+    extra("check_updates", rows) { RowExtra(SettingValue.Action(stringResource(R.string.settings_check_now))) }
+    extra("tab_LANGUAGE", rows) {
+        val languages = SupportedLocales.all.count { it.packaged }
+        RowExtra(help = pluralStringResource(R.plurals.settings_help_language, languages, languages))
+    }
+    putAll(serviceExtras(vm, rows))
 }
 
 /** What EPG sources, the metadata services, proxy and DNS are set to. */
 @Composable
-private fun serviceExtras(vm: SettingsViewModel): Map<String, RowExtra> {
-    val epgVm: tv.own.owntv.features.settings.EpgSourcesViewModel = koinViewModel()
-    val feeds by epgVm.sources.collectAsStateWithLifecycle()
-    val osVm: tv.own.owntv.features.settings.OpenSubtitlesViewModel = koinViewModel()
-    val os by osVm.state.collectAsStateWithLifecycle()
-    val mode by vm.metadataMode.collectAsStateWithLifecycle()
-    val tier by vm.metadataTier.collectAsStateWithLifecycle()
-    val introKey by vm.theIntroDbApiKey.collectAsStateWithLifecycle()
-    val proxy by vm.proxyConfig.collectAsStateWithLifecycle()
-    val dns by vm.dnsConfig.collectAsStateWithLifecycle()
+private fun serviceExtras(vm: SettingsViewModel, rows: Set<String>?): Map<String, RowExtra> = buildMap {
     val on = stringResource(R.string.common_on)
     val off = stringResource(R.string.common_off)
-    val signedIn = os is tv.own.owntv.features.settings.OpenSubtitlesViewModel.UiState.SignedIn
-    val dnsHost = dns.dohUrl.ifBlank { dns.host }.removePrefix("https://").substringBefore('/')
-    return mapOf(
-        "tab_EPG" to RowExtra(SettingValue.Opens(pluralStringResource(R.plurals.settings_epg_feed_count, feeds.size, feeds.size))),
-        "tab_METADATA" to RowExtra(SettingValue.Opens(if (!mode.enrich) off else when (tier) {
+    extra("tab_EPG", rows) {
+        val feeds by koinViewModel<tv.own.owntv.features.settings.EpgSourcesViewModel>().sources.collectAsStateWithLifecycle()
+        RowExtra(SettingValue.Opens(pluralStringResource(R.plurals.settings_epg_feed_count, feeds.size, feeds.size)))
+    }
+    extra("tab_METADATA", rows) {
+        val mode by vm.metadataMode.collectAsStateWithLifecycle()
+        val tier by vm.metadataTier.collectAsStateWithLifecycle()
+        RowExtra(SettingValue.Opens(if (!mode.enrich) off else when (tier) {
             tv.own.owntv.core.metadata.MetadataConfig.Tier.BUILT_IN -> stringResource(R.string.settings_metadata_built_in)
             tv.own.owntv.core.metadata.MetadataConfig.Tier.OWN_KEY -> stringResource(R.string.settings_tier_key)
             tv.own.owntv.core.metadata.MetadataConfig.Tier.SELF_HOST -> stringResource(R.string.settings_tier_self_host)
-        })),
-        "tab_THEINTRODB" to RowExtra(SettingValue.Opens(if (introKey.isBlank()) stringResource(R.string.settings_shared) else tv.own.owntv.features.settings.maskSecret(introKey))),
-        "tab_OPEN_SUBTITLES" to RowExtra(SettingValue.Opens(stringResource(if (signedIn) R.string.settings_open_subtitles_connected else R.string.settings_signed_out))),
-        "tab_NETWORK" to RowExtra(SettingValue.Opens(if (proxy.usable) "${proxy.host}:${proxy.port}" else off)),
-        "tab_DNS" to RowExtra(SettingValue.Opens(if (dns.enabled && dnsHost.isNotBlank()) dnsHost else if (dns.enabled) on else off)),
-    )
+        }))
+    }
+    extra("tab_THEINTRODB", rows) {
+        val introKey by vm.theIntroDbApiKey.collectAsStateWithLifecycle()
+        RowExtra(SettingValue.Opens(if (introKey.isBlank()) stringResource(R.string.settings_shared) else tv.own.owntv.features.settings.maskSecret(introKey)))
+    }
+    extra("tab_OPEN_SUBTITLES", rows) {
+        val account by koinViewModel<tv.own.owntv.features.settings.OpenSubtitlesViewModel>().state.collectAsStateWithLifecycle()
+        val signedIn = account is tv.own.owntv.features.settings.OpenSubtitlesViewModel.UiState.SignedIn
+        RowExtra(SettingValue.Opens(stringResource(if (signedIn) R.string.settings_open_subtitles_connected else R.string.settings_signed_out)))
+    }
+    extra("tab_NETWORK", rows) {
+        val proxy by vm.proxyConfig.collectAsStateWithLifecycle()
+        RowExtra(SettingValue.Opens(if (proxy.usable) "${proxy.host}:${proxy.port}" else off))
+    }
+    extra("tab_DNS", rows) {
+        val dns by vm.dnsConfig.collectAsStateWithLifecycle()
+        val dnsHost = dns.dohUrl.ifBlank { dns.host }.removePrefix("https://").substringBefore('/')
+        RowExtra(SettingValue.Opens(if (dns.enabled && dnsHost.isNotBlank()) dnsHost else if (dns.enabled) on else off))
+    }
 }
 
 /** Rows a Video player group's page shows right now — for the count in its header. */
