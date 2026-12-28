@@ -54,6 +54,7 @@ import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.metadata.MetadataImages
 import tv.own.owntv.core.metadata.MetadataRepository
 import tv.own.owntv.core.settings.SettingsRepository
+import tv.own.owntv.core.categorylock.sealedCategoryIds
 import tv.own.owntv.core.categorylock.sealedCategoryKeys
 import tv.own.owntv.core.sync.LibraryLoading
 import tv.own.owntv.player.HeroPreviewEngine
@@ -63,7 +64,12 @@ import tv.own.owntv.player.HeroPreviewEngine
  * a programme on now first, and [all] in the order of the group, to zap through.
  */
 @Immutable
-data class HomeGroupChannels(val group: LiveKey, val channels: List<ChannelEntity>, val all: List<ChannelEntity>)
+data class HomeGroupChannels(val group: LiveKey, val channels: List<ChannelEntity>, val all: List<ChannelEntity>) {
+    /** Without the channels of the provider folders [sealed], which are behind a PIN again. */
+    fun without(sealed: Set<Long>): HomeGroupChannels =
+        if (all.none { it.categoryId in sealed }) this
+        else HomeGroupChannels(group, channels.filterNot { it.categoryId in sealed }, all.filterNot { it.categoryId in sealed })
+}
 
 @Immutable
 data class TrendingDetailsMetadata(
@@ -279,6 +285,17 @@ class HomeViewModel(
     private val _groupChannels = MutableStateFlow<HomeGroupChannels?>(null)
     val groupChannels: StateFlow<HomeGroupChannels?> = _groupChannels.asStateFlow()
 
+    init {
+        // The app closes the locks when it leaves the screen, and Home is not drawn then. So a locked channel goes
+        // here and not when Home reads the group again, or it would be seen for a moment on coming back.
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        viewModelScope.launch {
+            settings.activeProfileId
+                .flatMapLatest { pid -> if (pid < 0) flowOf(emptySet()) else customize.sealedCategoryIds(pid, MediaType.LIVE) }
+                .collect { sealed -> _groupChannels.value = _groupChannels.value?.without(sealed) }
+        }
+    }
+
     /**
      * Reads the channels of [group] for Home, as Live TV lists them: in the user's order, without the hidden
      * ones and under the names the user gave them. [contextKey] is what that order is stored under. [own] reads a
@@ -302,7 +319,9 @@ class HomeViewModel(
             return
         }
         val on = onNow(all)
-        _groupChannels.value = HomeGroupChannels(group, onNowFirst(all) { it.id in on }, all)
+        // A lock can close while the channels are read.
+        val sealed = pid?.let { customize.sealedCategoryIds(it, MediaType.LIVE).first() }.orEmpty()
+        _groupChannels.value = HomeGroupChannels(group, onNowFirst(all) { it.id in on }, all).without(sealed)
     }
 
     private suspend fun folderChannels(pid: Long, group: LiveKey.Folder, contextKey: String): List<ChannelEntity> = withContext(Dispatchers.IO) {
