@@ -3,6 +3,8 @@
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <!-- Item near the top of Settings that opens "Which languages do you watch?". Not the language of the app itself. -->
     <string name="settings_languages_item">Languages</string>
+    <!-- Words that find "Languages" in the search of Settings, besides its name. Separate them with commas; keep the Dutch ones. -->
+    <string name="settings_languages_search_words">language, languages, taal, talen, Dutch, Nederlands, English, German, French, group, groups, country</string>
     <!-- After the explanation of a setting: the choice that suits most people. -->
     <string name="settings_recommended_value">Recommended: <xliff:g id="choice" example="Automatic">%1$s</xliff:g>.</string>
 </resources>

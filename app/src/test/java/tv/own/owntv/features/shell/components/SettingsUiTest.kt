@@ -90,6 +90,13 @@ class SettingsUiTest {
         ui.returnToOpener()
         assertEquals(resultKey(0), (ui.focus as SettingsFocus.Row).key)
 
+        // The same list opened from the row on Live TV.
+        val live = SettingsUi()
+        live.openGroup(SettingsGroup.LIVE)
+        live.open(SettingsDialog.LANGUAGES, LANGUAGES_ROW)
+        live.returnToOpener()
+        assertEquals(LANGUAGES_ROW, (live.focus as SettingsFocus.Row).key)
+
         // Languages stands in the column, also while the main part shows results.
         ui.open(SettingsDialog.LANGUAGES, LANGUAGES_ITEM)
         ui.returnToOpener()
@@ -130,6 +137,19 @@ class SettingsUiTest {
         assertEquals(listOf("DNS"), matchSettings(all, " dns ").map { it.title })
         assertEquals(listOf("Languages"), matchSettings(all, "watch").map { it.title })
         assertEquals(emptyList<String>(), matchSettings(all, "app").map { it.title })
+    }
+
+    @Test
+    fun `a setting with other words is found from the start of one`() {
+        val languages = SettingsSearchEntry("Live TV", "Languages", OwnTVIcon.LANGUAGE, words = listOf("taal", "talen", "Dutch")) {}
+        for (typed in listOf("taal", "tal", "dutch")) assertEquals(typed, 1, matchSettings(listOf(languages), typed).size)
+        assertEquals("only from the start", 0, matchSettings(listOf(languages), "utch").size)
+    }
+
+    @Test
+    fun `a language goes by its name here, in English and in itself, a country by the first two`() {
+        assertEquals(listOf("Niederländisch", "Dutch", "Nederlands"), languageNames(listOf("nl"), Locale.GERMAN))
+        assertEquals(listOf("Belgien", "Belgium"), languageNames(listOf("BE"), Locale.GERMAN))
     }
 
     @Test
