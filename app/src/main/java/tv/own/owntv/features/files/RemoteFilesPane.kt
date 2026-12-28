@@ -87,7 +87,13 @@ internal data class RemoteRoot(
     val jellyfinFolder: String? = null,
     /** The WebDAV folder's path inside its server. */
     val webdavPath: List<String> = emptyList(),
-)
+) {
+    /** Which one it is, wherever it stands in the list and whatever it is called. */
+    val key: String get() = when {
+        jellyfin != null -> "jellyfin:${jellyfin.id}:${jellyfinFolder.orEmpty()}"
+        else -> "webdav:${webdav?.id}:${webdavPath.joinToString("/")}"
+    }
+}
 
 /** The starting points of a server tab, from the profile's added folders on servers that are still there. */
 internal fun remoteRoots(kind: FilePlaceKind, places: FilePlaces, jellyfin: List<SourceEntity>, webdav: List<DownloadServerProfile>): List<RemoteRoot> =
@@ -105,20 +111,12 @@ internal fun remoteRoots(kind: FilePlaceKind, places: FilePlaces, jellyfin: List
         added.ifEmpty { webdav.map { RemoteRoot(it.title, webdav = it) } }
     }
 
-/** Where a remote tab is. Files is dropped while a file plays, so this lives as long as the app, not the screen. */
-private class RemoteSpot {
-    var rootIndex by mutableIntStateOf(-1)
-    var trail by mutableStateOf(listOf<Pair<String, String>>())
-    var focusedPath by mutableStateOf<String?>(null)
-}
-
-private val remoteSpots = FilePlaceKind.entries.associateWith { RemoteSpot() }
-
 private const val UP = "up:"
+private const val ROOT = "root:"
 
 /** A finished folder load: which starting point and folders it is for, and the listing (null for the starting points). */
 private data class RemoteLoaded(
-    val rootIndex: Int,
+    val rootKey: String?,
     val trail: List<Pair<String, String>>,
     val result: Result<Pair<FileListing, List<LocalFile>>>?,
 )
@@ -208,10 +206,10 @@ internal fun FolderPath(segments: List<String>, park: FocusPark, modifier: Modif
 
 /** A folder that could not be read, and another try. */
 @Composable
-internal fun FilesUnavailable(onRetry: () -> Unit) {
+internal fun FilesUnavailable(retryFocus: FocusRequester, onRetry: () -> Unit) {
     Column {
         LibraryNote(stringResource(R.string.files_folder_unavailable))
-        StageButton(stringResource(R.string.common_retry), onRetry, Modifier.padding(start = StageFrame.RowInset, top = 20.mpx))
+        StageButton(stringResource(R.string.common_retry), onRetry, Modifier.padding(start = StageFrame.RowInset, top = 20.mpx).focusRequester(retryFocus))
     }
 }
 
@@ -223,6 +221,7 @@ internal fun FilesUnavailable(onRetry: () -> Unit) {
 @Composable
 internal fun RemoteFilesPane(
     kind: FilePlaceKind,
+    spot: RemoteSpot,
     roots: List<RemoteRoot>,
     header: @Composable () -> Unit,
     contentStart: Dp,
@@ -255,10 +254,9 @@ internal fun RemoteFilesPane(
     val media = remember { FilesMediaPreview(http) { jellyfinClient.albumArt(it) } }
 
     // Where the tab is: a starting point and the folders opened inside it (id, name), or the list of starting points.
-    val spot = remoteSpots.getValue(kind)
-    var rootIndex by spot::rootIndex
+    var rootKey by spot::rootKey
     var trail by spot::trail
-    val root = roots.getOrNull(rootIndex)
+    val root = spot.rootIn(roots)
     var refresh by remember { mutableIntStateOf(0) }
     val (contents, contentsFresh) = rememberLoaded(listOf(root, trail, sort, refresh)) {
         val result = root?.let { at ->
@@ -273,15 +271,14 @@ internal fun RemoteFilesPane(
                 Result.failure(e)
             }
         }
-        RemoteLoaded(rootIndex.takeIf { root != null } ?: -1, trail, result)
+        RemoteLoaded(root?.key, trail, result)
     }
     // What is on screen: the last folder that finished loading, so the title, path and list change together.
-    val shownIndex = if (contentsFresh || contents == null) rootIndex.takeIf { root != null } ?: -1 else contents.rootIndex
-    val shownRoot = roots.getOrNull(shownIndex)
+    val shownRoot = if (contentsFresh || contents == null) root else roots.firstOrNull { it.key == contents.rootKey }
     val shownTrail = if (contentsFresh || contents == null) trail else contents.trail
     val listing = contents?.result?.getOrNull()
-    var query by rememberSaveable(rootIndex, trail.size) { mutableStateOf("") }
-    val entries = if (shownRoot == null) roots.mapIndexed { index, it -> LocalFile("root:$index", it.name, LocalFileKind.FOLDER) }
+    var query by rememberSaveable(rootKey, trail.size) { mutableStateOf("") }
+    val entries = if (shownRoot == null) roots.map { LocalFile(ROOT + it.key, it.name, LocalFileKind.FOLDER) }.distinctBy { it.location }
         else listing?.second.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) }
     var focusedPath by spot::focusedPath
     var pendingFocus by remember { mutableStateOf<String?>(null) }
@@ -291,6 +288,7 @@ internal fun RemoteFilesPane(
     val headerFocus = remember { FocusRequester() }
     val fileFocus = remember { FocusRequester() }
     val previewOpenFocus = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
     val park = remember { FocusPark() }
     // A folder being opened is focused only once its own list is on screen.
     val wanted = pendingFocus?.takeIf { contentsFresh } ?: focusedPath
@@ -300,7 +298,7 @@ internal fun RemoteFilesPane(
     val selected = entries.getOrNull(focusedIndex)
     var selectedArtwork by remember(selected) { mutableStateOf<Bitmap?>(null) }
     val (listState, gridState) = rememberFolderScroll(
-        "${kind.name}:$shownIndex:${shownTrail.joinToString("/") { it.first }}",
+        "${kind.name}:${shownRoot?.key}:${shownTrail.joinToString("/") { it.first }}",
         (focusedIndex - 2).coerceAtLeast(0),
     )
 
@@ -310,8 +308,8 @@ internal fun RemoteFilesPane(
             pendingFocus = UP + trail.last().first
             trail = trail.dropLast(1)
         } else {
-            pendingFocus = "root:$rootIndex"
-            rootIndex = -1
+            pendingFocus = ROOT + rootKey
+            rootKey = null
         }
     }
 
@@ -329,7 +327,7 @@ internal fun RemoteFilesPane(
 
     fun open(file: LocalFile) {
         when {
-            shownRoot == null -> { park.park(); pendingFocus = ""; rootIndex = file.location.removePrefix("root:").toInt(); trail = emptyList() }
+            shownRoot == null -> { park.park(); pendingFocus = ""; rootKey = file.location.removePrefix(ROOT); trail = emptyList() }
             file.kind == LocalFileKind.FOLDER -> {
                 val id = RemoteFiles.jellyfinId(file) ?: file.name
                 park.park()
@@ -344,7 +342,12 @@ internal fun RemoteFilesPane(
     BackHandler(enabled = active && pageFocus.here && root != null && menu == null && info == null && resume == null) {
         if (query.isNotBlank()) query = "" else goUp()
     }
-    val currentEntryFocus by rememberUpdatedState(if (focusedIndex >= 0) fileFocus else headerFocus)
+    val entryFocus = when {
+        contents?.result?.isFailure == true -> retryFocus
+        focusedIndex >= 0 -> fileFocus
+        else -> headerFocus
+    }
+    val currentEntryFocus by rememberUpdatedState(entryFocus)
     DisposableEffect(onEntryHook, headerFocus) {
         onEntryHook {
             runCatching { currentEntryFocus.requestFocus() }.getOrDefault(false) ||
@@ -355,12 +358,12 @@ internal fun RemoteFilesPane(
     // Back from the player: Jellyfin's resume points may have moved, so the folder is read again.
     LaunchedEffect(restoreFocus) { if (restoreFocus && root?.jellyfin != null) refresh++ }
     // A folder opened or left, or playback closed: focus lands on the remembered entry once the list is there.
-    LaunchedEffect(active, restoreFocus, pendingFocus, contents, contentsFresh, rootIndex, view) {
+    LaunchedEffect(active, restoreFocus, pendingFocus, contents, contentsFresh, rootKey, view) {
         if (!active || !contentsFresh) return@LaunchedEffect
         if (!restoreFocus && pendingFocus == null) return@LaunchedEffect
         withFrameNanos { }
         revealFile(focusedIndex, view == FileViewMode.GRID, listState, gridState)
-        if (runCatching { (if (focusedIndex >= 0) fileFocus else headerFocus).requestFocus() }.getOrDefault(false)) {
+        if (runCatching { entryFocus.requestFocus() }.getOrDefault(false)) {
             park.release()
             pendingFocus = null
             if (restoreFocus) onRestored()
@@ -409,7 +412,7 @@ internal fun RemoteFilesPane(
         },
     ) {
         when {
-            contents?.result?.isFailure == true -> FilesUnavailable { refresh++ }
+            contents?.result?.isFailure == true -> FilesUnavailable(retryFocus) { park.park(); pendingFocus = ""; refresh++ }
             shownRoot != null && listing != null && entries.isEmpty() ->
                 LibraryNote(if (query.isBlank()) stringResource(R.string.files_empty) else stringResource(R.string.search_nothing_found, query))
             entries.isNotEmpty() -> FilesList(
