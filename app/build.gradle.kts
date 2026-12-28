@@ -44,7 +44,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "tv.own.owntv"
+        // This fork's own id, so it installs beside the original app and never replaces it.
+        applicationId = "dev.jvz.owntv"
         minSdk = 26
         targetSdk = 36
         // CI injects these from the git tag (see .github/workflows/android.yml) so releases never
