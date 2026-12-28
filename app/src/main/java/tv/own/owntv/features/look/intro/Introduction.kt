@@ -762,7 +762,14 @@ internal class Introduction(
 
     private fun cutShort() {
         if (!hasBegun) begin()
+        val texts = with(stage.pattern) { listOf(ask, values, about, keys) }
+        val isBeforeStrip = texts.all { it.alpha.value == 0f }
         hurry(CUT_MS)
+        if (isBeforeStrip) {
+            // The icon still has to cross that place.
+            texts.forEach { it.come(clock, 200, 170, x = -18f) }
+            clock.to(stage.focusAlpha, 1f, 120, 200)
+        }
         ask()
         guard()
         // The arrow that did this says nothing about a pattern, however long it is held.
