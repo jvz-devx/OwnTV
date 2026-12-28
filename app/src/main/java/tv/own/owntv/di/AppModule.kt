@@ -48,6 +48,7 @@ import tv.own.owntv.features.setup.SetupViewModel
 import tv.own.owntv.features.shell.ShellViewModel
 import tv.own.owntv.features.subtitles.FolderSubtitleViewModel
 import tv.own.owntv.features.subtitles.SubtitleSearchViewModel
+import tv.own.owntv.features.update.AppUpdater
 
 /**
  * Root Koin module. Each feature will contribute its own bindings as the app grows;
@@ -76,6 +77,7 @@ val appModule = module {
     singleOf(::GroupPreferencesStore)
     // The pattern and colors behind the screens. LookPictures is lazy: without a pattern nothing asks for it.
     singleOf(::LookPreferences)
+    singleOf(::AppUpdater)
     singleOf(::LookPictures)
     singleOf(::LookMotion)
     // Picture-in-picture when leaving the app: one instance shared by the activity and the shell.

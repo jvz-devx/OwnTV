@@ -49,6 +49,14 @@ class DevUpdatesTest {
         assertEquals("https://example.test/owntv-jvz-0.3.3-dev.1.apk.dev", file.getString("browser_download_url"))
     }
 
+    @Test
+    fun `the lists of code to compile come along`() {
+        val release = release("0.3.3-dev.1")
+        release.getJSONArray("assets").put(JSONObject().put("name", "owntv-jvz-0.3.3-dev.1.android9.dm").put("browser_download_url", "https://example.test/9").put("size", 7))
+        val files = releaseFiles(newestDevRelease(JSONArray(listOf(release)).toString())!!, x86 = false, sdk = 30)
+        assertEquals(ReleaseFiles("https://example.test/owntv-jvz-0.3.3-dev.1.apk.dev", CompileList("https://example.test/9", 7)), files)
+    }
+
     /** The client a dev build updates with, talking to a GitHub that answers [code] and [body]. */
     private fun ask(url: String, code: Int, body: String, asked: MutableList<String>): Response =
         OkHttpClient.Builder().addInterceptor(DevReleases).addInterceptor { chain ->

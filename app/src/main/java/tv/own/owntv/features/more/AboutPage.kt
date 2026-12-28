@@ -31,6 +31,7 @@ import tv.own.owntv.BuildConfig
 import tv.own.owntv.R
 import tv.own.owntv.core.i18n.SupportedLocales
 import tv.own.owntv.core.update.UpdateManager
+import tv.own.owntv.features.update.AppUpdater
 import tv.own.owntv.features.downloads.recordingWhen
 import tv.own.owntv.features.shell.components.GITHUB_REPO
 import tv.own.owntv.features.shell.components.TELEGRAM_LINK
@@ -50,7 +51,7 @@ import tv.own.owntv.ui.theme.stageText
 /** The app itself: its version, where it comes from, and the check for a newer one. */
 @Composable
 internal fun AboutPage(vm: MoreCountsViewModel, entry: FocusRequester) {
-    val manager: UpdateManager = koinInject()
+    val manager: AppUpdater = koinInject()
     val updateState by manager.state.collectAsStateWithLifecycle()
     val checkedAt by vm.lastUpdateCheckAt.collectAsStateWithLifecycle()
     var showUpdate by remember { mutableStateOf(false) }

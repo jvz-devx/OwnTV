@@ -26,6 +26,7 @@ import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.update.UpdateManager
+import tv.own.owntv.features.update.AppUpdater
 import tv.own.owntv.features.update.updateFailureText
 import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.components.trapAllFocusExit
@@ -53,7 +54,7 @@ internal fun UpdateCard(
     onViewChangelog: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val manager: UpdateManager = koinInject()
+    val manager: AppUpdater = koinInject()
     val state by manager.state.collectAsStateWithLifecycle()
     LaunchedEffect(state) {
         when (state) {

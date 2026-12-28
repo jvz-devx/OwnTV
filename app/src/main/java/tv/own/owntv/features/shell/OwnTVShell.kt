@@ -66,7 +66,6 @@ import tv.own.owntv.core.launcher.LauncherDeepLink
 import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.core.launcher.LauncherIntegrationRepository
 import tv.own.owntv.core.launcher.LauncherLaunch
-import tv.own.owntv.core.update.UpdateManager
 import tv.own.owntv.features.update.UpdateDialog
 import tv.own.owntv.features.downloads.DownloadsScreen
 import tv.own.owntv.features.epg.EpgScreen
@@ -2351,7 +2350,7 @@ fun OwnTVShell(
 
         // The update check shortly after launch, once per session: see UpdateCard. Not in Settings, whose own
         // "Check for updates" drives the same state, and not during playback.
-        val updateManager = koinInject<UpdateManager>()
+        val updateManager = koinInject<tv.own.owntv.features.update.AppUpdater>()
         var showStartupToast by remember { mutableStateOf(false) }
         var showChangelog by remember { mutableStateOf(false) }
         val settingsRepo = koinInject<tv.own.owntv.core.settings.SettingsRepository>()

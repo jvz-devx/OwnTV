@@ -133,7 +133,7 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
             androidLogger(if (BuildConfig.DEBUG) Level.ERROR else Level.NONE)
             androidContext(this@OwnTVApp)
             modules(coreModule, appModule, databaseModule, dataModule, playerModule)
-            // Last: it replaces core's updater. Only in a dev build.
+            // Last: it replaces the updater of a stable build. Only in a dev build.
             if (BuildConfig.UPDATE_CHANNEL == "dev") modules(tv.own.owntv.features.update.devUpdateModule)
         }
         Perf.stamp("koin-started")
