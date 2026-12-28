@@ -72,8 +72,8 @@ class LookChooser(look: LookChoice, example: LookExample = LookExample.HOME, pri
 
     private fun pressInFull(key: LookKey) {
         when (key) {
-            LookKey.START -> LookExample.entries.getOrNull(example.ordinal - 1)?.let { example = it }
-            LookKey.END -> LookExample.entries.getOrNull(example.ordinal + 1)?.let { example = it }
+            LookKey.START -> example.next(-1)?.let { example = it }
+            LookKey.END -> example.next(1)?.let { example = it }
             LookKey.OK, LookKey.BACK -> isFull = false
             LookKey.UP, LookKey.DOWN -> Unit
         }

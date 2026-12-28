@@ -47,13 +47,16 @@
     <!-- After "Moving" and "Still": why the background does not move at the moment. -->
     <string name="settings_look_animations_off">Animations are off</string>
     <string name="settings_look_still_player">Still in the player</string>
+    <string name="settings_look_still_details">Still on the film page</string>
     <string name="settings_look_still_now">Standing still now</string>
+    <!-- Under the choices for "Second color", when the example on the screen does not have that color. -->
+    <string name="settings_look_second_elsewhere">The second color shows on the film page</string>
     <!-- Keys on that page: OK shows the example without the choices, Back closes the page. -->
     <string name="settings_look_full">Full screen</string>
     <string name="settings_look_close">Close</string>
     <!-- Keys while the example fills the screen: the arrows show the next example, OK brings the choices back. -->
     <string name="settings_look_other">Another example</string>
     <string name="settings_look_continue">Keep choosing</string>
-    <!-- Spoken by a screen reader: the choice and its place in the row, as in "Orange, 3 of 13". -->
+    <!-- A choice or an example and its place in the row, as in "Orange, 3 of 13". -->
     <string name="settings_look_place"><xliff:g id="choice" example="Orange">%1$s</xliff:g>, <xliff:g id="place" example="3">%2$s</xliff:g> of <xliff:g id="count" example="13">%3$s</xliff:g></string>
 </resources>

@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -49,10 +50,14 @@ import tv.own.owntv.ui.theme.stageText
 /** The room the strip takes, in pixels of the design. */
 internal const val STRIP_WIDTH = 1200
 
+/** How high it is with [rows] rows. */
+internal fun stripHeight(rows: Int) = rows * ROW + 2 * STRIP_EDGE
+
 /** Free under the strip and under the bar. */
 internal const val STRIP_BOTTOM = 20
 
 private const val ROW = 44
+private const val STRIP_EDGE = 12
 private const val NAME = 204
 private const val FIRST = 204
 private const val DOT_PLACE = 46
@@ -64,8 +69,9 @@ private const val FADED = 0.45f
  * has the focus and the keys, for example with [LookChooser]; [lookOptionName] and [lookOptionValue] are for the screen
  * reader there.
  *
- * [hints] stand at the end of the last row, [still] after its values. The text does not grow with the text size of the
- * user: the row with the colors has no room left.
+ * [hints] stand at the end of the last row, [still] says after its values why nothing moves now. [second] says in the room
+ * under the second color where to see it, while the keys are on that row; see [lookStillLine] and [lookSecondLine]. The
+ * text does not grow with the text size of the user: the row with the colors has no room left.
  */
 @Composable
 fun LookStrip(
@@ -74,11 +80,12 @@ fun LookStrip(
     hints: List<Pair<String, String>>,
     modifier: Modifier = Modifier,
     still: String? = null,
+    second: String? = null,
     options: List<LookOption> = LookOption.entries,
 ) = OverExample(modifier) {
-    Box(Modifier.width(STRIP_WIDTH.mpx).lies().padding(start = 28.mpx, end = 26.mpx, top = 12.mpx, bottom = 12.mpx)) {
+    Box(Modifier.width(STRIP_WIDTH.mpx).lies().padding(start = 28.mpx, end = 26.mpx, top = STRIP_EDGE.mpx, bottom = STRIP_EDGE.mpx)) {
         Column {
-            options.forEach { row ->
+            options.forEachIndexed { i, row ->
                 val isOpen = row.isOpen(look)
                 Row(
                     Modifier.fillMaxWidth().height(ROW.mpx).then(if (isOpen) Modifier else Modifier.alpha(FADED)),
@@ -90,7 +97,11 @@ fun LookStrip(
                         modifier = Modifier.width(NAME.mpx).padding(end = 12.mpx),
                     )
                     Values(row, row.placeIn(look), row == option)
-                    if (row == options.last() && still != null && isOpen) Name(still)
+                    if (row == LookOption.MOVEMENT && still != null && isOpen) Note(still, Modifier.padding(start = 30.mpx))
+                    // The row of the second color itself has no room left.
+                    if (second != null && option == LookOption.SECOND && options.getOrNull(i - 1) == option) {
+                        Note(second, Modifier.weight(1f).padding(start = 30.mpx), TextAlign.End)
+                    }
                 }
             }
         }
@@ -99,18 +110,34 @@ fun LookStrip(
     }
 }
 
-/** The keys while an example fills the screen, in the place of the strip. */
+/** The keys while an example fills the screen, in the place of the strip. [title]: which example it is. */
 @Composable
-fun LookBar(hints: List<Pair<String, String>>, modifier: Modifier = Modifier) = OverExample(modifier) {
-    Box(Modifier.height(60.mpx).lies().padding(horizontal = 24.mpx), contentAlignment = Alignment.CenterStart) { StageKeyHints(hints, maxLines = 1) }
+fun LookBar(title: String, hints: List<Pair<String, String>>, modifier: Modifier = Modifier) = OverExample(modifier) {
+    Row(
+        Modifier.height(60.mpx).lies().padding(horizontal = 24.mpx),
+        horizontalArrangement = Arrangement.spacedBy(34.mpx), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = stageText(24, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        StageKeyHints(hints, maxLines = 1)
+    }
 }
 
-/** The keys of [LookBar]: another example, and back to choosing. */
+/** The name of an example and its place among the others: "Live TV, 2 of 5". */
 @Composable
-fun lookBarHints(): List<Pair<String, String>> {
+fun lookExamplePlace(example: LookExample): String = stringResource(
+    R.string.settings_look_place, stringResource(example.nameRes), formatCount(example.ordinal + 1), formatCount(LookExample.entries.size),
+)
+
+/** The keys of [LookBar] at [example]: another one, with only the arrows that go somewhere, and back to choosing. */
+@Composable
+fun lookBarHints(example: LookExample): List<Pair<String, String>> {
     val direction = LocalLayoutDirection.current
+    val ways = listOfNotNull(
+        HorizontalDirection.START.takeIf { example.next(-1) != null },
+        HorizontalDirection.END.takeIf { example.next(1) != null },
+    )
     // The two arrows stand on the cap as they lie on the remote.
-    val arrows = listOf(HorizontalDirection.START, HorizontalDirection.END).map { it.arrow(direction) }.let { if (direction == LayoutDirection.Rtl) it.reversed() else it }
+    val arrows = ways.map { it.arrow(direction) }.let { if (direction == LayoutDirection.Rtl) it.reversed() else it }
     return listOf(
         arrows.joinToString(" ") to stringResource(R.string.settings_look_other),
         stringResource(R.string.common_ok) to stringResource(R.string.settings_look_continue),
@@ -159,6 +186,11 @@ private fun Values(option: LookOption, chosen: Int, hasKeys: Boolean) {
 @Composable
 private fun Name(text: String) =
     Text(text, style = stageText(24, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.mpx))
+
+/** What is no choice, but says something about one. */
+@Composable
+private fun Note(text: String, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start) =
+    Text(text, style = stageText(24, 500), color = StageColors.Muted, textAlign = align, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
 
 /** One value in words. With [dot] the accent of the app stands before it. */
 @Composable

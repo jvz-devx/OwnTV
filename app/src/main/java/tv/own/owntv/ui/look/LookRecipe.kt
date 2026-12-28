@@ -114,6 +114,9 @@ internal fun LookPattern.spotOn(screen: LookScreen): LookSpot? = when (this) {
 /** True when the column of this screen is in the picture: it then draws no panel color of its own. */
 fun LookPattern.coversColumn(screen: LookScreen): Boolean = spotOn(screen)?.column == true
 
+/** False where only the menu has the pattern: the second color of Ribbed glass does not come that far. */
+internal fun LookPattern.showsSecond(screen: LookScreen): Boolean = spotOn(screen)?.let { it.area != LookArea.MENU } == true
+
 internal fun LookPattern.list(isLight: Boolean): LookList = when (this) {
     LookPattern.NONE, LookPattern.SILK -> if (isLight) LookRecipes.silkLight else LookRecipes.silkDark
     LookPattern.GLOW -> if (isLight) LookRecipes.grainLight else LookRecipes.grainDark

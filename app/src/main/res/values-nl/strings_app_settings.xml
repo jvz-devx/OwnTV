@@ -39,7 +39,9 @@
     <string name="settings_look_pink">Roze</string>
     <string name="settings_look_animations_off">Animaties staan uit</string>
     <string name="settings_look_still_player">Stil in de speler</string>
+    <string name="settings_look_still_details">Stil op de filmpagina</string>
     <string name="settings_look_still_now">Staat nu stil</string>
+    <string name="settings_look_second_elsewhere">De tweede kleur zie je op de filmpagina</string>
     <string name="settings_look_full">Hele scherm</string>
     <string name="settings_look_close">Sluiten</string>
     <string name="settings_look_other">Ander voorbeeld</string>

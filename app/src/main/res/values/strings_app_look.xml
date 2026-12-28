@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The made-up screens that show what a background looks like. The names of channels and films in them are not translated. -->
 <resources>
-    <!-- The names of the examples, spoken by a screen reader. -->
+    <!-- The names of the examples: "Live TV, 2 of 5". -->
     <string name="look_example_home">Home</string>
     <string name="look_example_live">Live TV</string>
     <string name="look_example_details">Film page</string>

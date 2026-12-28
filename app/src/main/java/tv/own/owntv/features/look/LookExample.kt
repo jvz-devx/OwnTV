@@ -1,6 +1,5 @@
 package tv.own.owntv.features.look
 
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -55,8 +55,10 @@ import tv.own.owntv.player.HUD_SHEET_HEIGHT
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.format.rememberBestDateFormatter
 import tv.own.owntv.ui.look.LocalLook
+import tv.own.owntv.ui.look.LocalLookOnSurface
 import tv.own.owntv.ui.look.LocalLookScreen
 import tv.own.owntv.ui.look.LookChoice
+import tv.own.owntv.ui.look.LookColumnLeaves
 import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.coversColumn
 import tv.own.owntv.ui.look.lookBackdrop
@@ -84,6 +86,9 @@ enum class LookExample(val screen: LookScreen, @get:StringRes val nameRes: Int) 
     PLAYER(LookScreen.PLAYER, R.string.look_example_player),
     PROFILES(LookScreen.PROFILES, R.string.look_example_profiles);
 
+    /** The one so many places on; null past the first or the last. */
+    fun next(by: Int): LookExample? = entries.getOrNull(ordinal + by)
+
     companion object {
         /** The one for this kind of screen; Home where there is none. */
         fun of(screen: LookScreen): LookExample = entries.firstOrNull { it.screen == screen } ?: HOME
@@ -106,7 +111,9 @@ fun Modifier.lookExampleBackdrop(example: LookExample, look: LookChoice = LocalL
  *
  * [focus]: one item looks as if it has the focus. [keys]: the line with the keys is there. [arrive] goes from 0 to 1
  * while the menu, the column and the content come in one after the other; it is only read when that is drawn, so nothing
- * is composed or measured for a step. Without it everything is there.
+ * is composed or measured for a step. Without it everything is there. [cover]: something lies over the lower part.
+ *
+ * With an [art] that has [LookExampleArt.prepare]d this example, its drawings are there from the first frame.
  */
 @Composable
 fun LookExampleScreen(
@@ -116,7 +123,9 @@ fun LookExampleScreen(
     keys: Boolean = false,
     art: LookExampleArt = rememberLookExampleArt(),
     arrive: () -> Float = Arrived,
+    cover: LookCover? = null,
 ) {
+    val cut = remember(cover) { cover?.let(::ExampleCut) }
     val nothingTaken = remember { mutableIntStateOf(0) }
     CompositionLocalProvider(
         LocalLookScreen provides example.screen,
@@ -125,10 +134,10 @@ fun LookExampleScreen(
         LocalMenuHints provides null,
         LocalHintLineTaken provides nothingTaken,
     ) {
-        Box(modifier.fillMaxSize().clipToBounds().clearAndSetSemantics {}) {
+        Box(modifier.fillMaxSize().then(cut?.screen ?: Modifier).clipToBounds().clearAndSetSemantics {}) {
             when (example) {
-                LookExample.HOME -> Home(focus, keys, art, arrive)
-                LookExample.LIVE -> Live(focus, keys, art, arrive)
+                LookExample.HOME -> Home(focus, keys, art, arrive, cut)
+                LookExample.LIVE -> Live(focus, keys, art, arrive, cut)
                 LookExample.DETAILS -> Details(focus, keys, art, arrive)
                 LookExample.PLAYER -> Player(focus, keys, art, arrive)
                 LookExample.PROFILES -> Profiles(focus, arrive)
@@ -139,21 +148,29 @@ fun LookExampleScreen(
 
 private class Coming(val hour: Int, val minute: Int, val title: String)
 
-private class Channel(val name: String, val programme: String, @DrawableRes val logo: Int, val left: Int, val at: Float, val isFavorite: Boolean = false)
+private class Channel(val name: String, val programme: String, val logo: ExampleDrawing, val left: Int, val at: Float, val isFavorite: Boolean = false)
 
 private val CHANNELS = listOf(
-    Channel("Kanaal 1", "Reis door Friesland", R.drawable.look_logo_kanaal_1, 24, 0.47f, isFavorite = true),
-    Channel("Kanaal 2", "Koken met Sanne", R.drawable.look_logo_kanaal_2, 9, 0.78f),
-    Channel("Kanaal 3", "Studio Voetbal", R.drawable.look_logo_kanaal_3, 34, 0.43f),
-    Channel("Polder 4", "Natuur in Beeld", R.drawable.look_logo_polder_4, 19, 0.62f, isFavorite = true),
-    Channel("Polder 5", "Quiz van de Week", R.drawable.look_logo_polder_5, 49, 0.18f),
-    Channel("Noordzee 6", "Late Film: De Haven", R.drawable.look_logo_noordzee_6, 74, 0.27f),
-    Channel("Dijk 7", "De Avondshow", R.drawable.look_logo_dijk_7, 14, 0.80f, isFavorite = true),
-    Channel("Molen 8", "Het Journaal", R.drawable.look_logo_molen_8, 4, 0.86f),
-    Channel("Tulp TV", "Boer en Dijk", R.drawable.look_logo_tulp_tv, 29, 0.52f, isFavorite = true),
-    Channel("Gracht TV", "Klusjesman", R.drawable.look_logo_gracht_tv, 4, 0.90f),
+    Channel("Kanaal 1", "Reis door Friesland", ExampleDrawings.kanaal1, 24, 0.47f, isFavorite = true),
+    Channel("Kanaal 2", "Koken met Sanne", ExampleDrawings.kanaal2, 9, 0.78f),
+    Channel("Kanaal 3", "Studio Voetbal", ExampleDrawings.kanaal3, 34, 0.43f),
+    Channel("Polder 4", "Natuur in Beeld", ExampleDrawings.polder4, 19, 0.62f, isFavorite = true),
+    Channel("Polder 5", "Quiz van de Week", ExampleDrawings.polder5, 49, 0.18f),
+    Channel("Noordzee 6", "Late Film: De Haven", ExampleDrawings.noordzee6, 74, 0.27f),
+    Channel("Dijk 7", "De Avondshow", ExampleDrawings.dijk7, 14, 0.80f, isFavorite = true),
+    Channel("Molen 8", "Het Journaal", ExampleDrawings.molen8, 4, 0.86f),
+    Channel("Tulp TV", "Boer en Dijk", ExampleDrawings.tulpTv, 29, 0.52f, isFavorite = true),
+    Channel("Gracht TV", "Klusjesman", ExampleDrawings.grachtTv, 4, 0.90f),
 )
 private const val FIRST_NUMBER = 58
+
+/** The favorites: those of the group on Live TV, and one of another group. */
+private val FAVORITES = CHANNELS.filter { it.isFavorite } + Channel("Duin TV", "Langs de Kust", ExampleDrawings.duinTv, 41, 0.32f, isFavorite = true)
+internal val FAVORITE_COUNT = FAVORITES.size
+
+/** The two who watch. The first one is watching now. */
+internal const val EXAMPLE_PROFILE = "Fleur"
+private const val OTHER_PROFILE = "Daan"
 
 /** The film that is half seen, on its own page and in the player. */
 private const val FILM = "De Laatste Polder (2025)"
@@ -169,9 +186,9 @@ private fun timeLeft(minutes: Int) = stringResource(R.string.home_time_left, min
 private fun towards(direction: HorizontalDirection) = direction.arrow(LocalLayoutDirection.current)
 
 @Composable
-private fun BoxScope.Home(focus: Boolean, keys: Boolean, art: LookExampleArt, arrive: () -> Float) {
+private fun BoxScope.Home(focus: Boolean, keys: Boolean, art: LookExampleArt, arrive: () -> Float, cut: ExampleCut?) {
     ExampleMenu(MainSection.HOME, Modifier.arrives(ExamplePart.MENU, arrive))
-    ExampleGroups(stringResource(R.string.common_nav_home), open = false, Modifier.padding(start = StageFrame.Nav).arrives(ExamplePart.COLUMN, arrive))
+    ExampleGroups(stringResource(R.string.common_nav_home), open = false, cut, Modifier.padding(start = StageFrame.Nav).arrives(ExamplePart.COLUMN, arrive))
     Box(Modifier.padding(start = StageFrame.Nav + StageFrame.Main).fillMaxSize().arrives(ExamplePart.CONTENT, arrive)) {
         StageHeader(rememberBestDateFormatter("EEEEdMMMM")(remember { exampleMoment(20, 41) }))
         ExampleClock()
@@ -186,13 +203,13 @@ private fun BoxScope.Home(focus: Boolean, keys: Boolean, art: LookExampleArt, ar
     // The rows begin left of the headings, by the room the focus fill takes, and go on past the edge of the screen. What
     // does not fit above the keys is cut off, as in a list.
     Column(
-        Modifier.padding(start = StageFrame.Nav + StageFrame.Main - StageFrame.RowInset, top = 135.mpx, bottom = StageFrame.BodyBottom)
+        Modifier.padding(start = StageFrame.Nav + StageFrame.Main - StageFrame.RowInset, top = HOME_TOP.mpx, bottom = StageFrame.BodyBottom)
             .fillMaxSize().arrives(ExamplePart.CONTENT, arrive).clipToBounds()
             .wrapContentSize(Alignment.TopStart, unbounded = true),
     ) {
         HomeHeading(stringResource(R.string.home_favorites_on_now))
         Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.TILE_GAP.mpx)) {
-            listOf(0, 3, 6, 8, 1).map(CHANNELS::get).forEachIndexed { i, channel ->
+            FAVORITES.forEachIndexed { i, channel ->
                 Tile(focus && i == 0, channel.name, channel.programme, channel.at) {
                     ExamplePicture(art, channel.logo, Modifier.align(Alignment.Center).size(118.mpx, 74.mpx).clip(RoundedCornerShape(StageRadii.Tag)))
                 }
@@ -201,7 +218,7 @@ private fun BoxScope.Home(focus: Boolean, keys: Boolean, art: LookExampleArt, ar
         Spacer(Modifier.height(HomeSize.SECTION_GAP.mpx))
         HomeHeading(stringResource(R.string.home_group_on_now, EXAMPLE_GROUP))
         Column(verticalArrangement = Arrangement.spacedBy(HomeSize.CELL_LINE_GAP.mpx)) {
-            listOf(1, 2, 4, 5, 7, 9).map(CHANNELS::get).chunked(3).forEach { line ->
+            CHANNELS.filter { !it.isFavorite }.chunked(3).forEach { line ->
                 Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.CELL_GAP.mpx)) {
                     line.forEach { channel ->
                         Box(Modifier.size(HomeSize.CELL.mpx, HomeSize.CELL_HEIGHT.mpx)) {
@@ -214,30 +231,44 @@ private fun BoxScope.Home(focus: Boolean, keys: Boolean, art: LookExampleArt, ar
             }
         }
         Spacer(Modifier.height(HomeSize.SECTION_GAP.mpx))
-        HomeHeading(stringResource(R.string.home_row_keep_watching))
-        Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.TILE_GAP.mpx)) {
-            @Composable fun seen(@DrawableRes picture: Int, name: String, left: Int, at: Float) =
-                Tile(false, name, timeLeft(left), at) { ExamplePicture(art, picture, Modifier.fillMaxSize()) }
-            seen(R.drawable.look_scene_haven, "De Haven", 48, 0.56f)
-            seen(R.drawable.look_scene_friesland, "De Laatste Polder", 74, FILM_AT)
-            seen(R.drawable.look_scene_koken, "Koken met Sanne", 20, 0.38f)
-            seen(R.drawable.look_scene_natuur, "Natuur in Beeld", 31, 0.42f)
-            seen(R.drawable.look_scene_quiz, "Quiz van de Week", 9, 0.82f)
+        val fontScale = LocalDensity.current.fontScale
+        Column(Modifier.givesWay(cut, seenBottom(fontScale, wholeTile = false))) {
+            HomeHeading(stringResource(R.string.home_row_keep_watching))
+            val line = Modifier.givesWay(cut, seenBottom(fontScale, wholeTile = true))
+            Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.TILE_GAP.mpx)) {
+                @Composable fun seen(picture: ExampleDrawing, name: String, left: Int, at: Float) =
+                    Tile(false, name, timeLeft(left), at, line) { ExamplePicture(art, picture, Modifier.fillMaxSize()) }
+                seen(ExampleDrawings.haven, "De Haven", 48, 0.56f)
+                seen(ExampleDrawings.polder, "De Laatste Polder", 74, FILM_AT)
+                seen(ExampleDrawings.koken, "Koken met Sanne", 20, 0.38f)
+                seen(ExampleDrawings.natuur, "Natuur in Beeld", 31, 0.42f)
+                seen(ExampleDrawings.quiz, "Quiz van de Week", 9, 0.82f)
+            }
         }
     }
 }
 
+/** Where the sections of Home begin. */
+private const val HOME_TOP = 135f
+
+/** How low the tiles that are half seen come on the screen, in pixels of the design: with their last line, or up to it. */
+private fun seenBottom(fontScale: Float, wholeTile: Boolean): Float {
+    val heading = 36f * fontScale + 2f
+    val tiles = HOME_TOP + 3 * heading + HomeSize.TILE_HEIGHT + 2 * HomeSize.SECTION_GAP + 2 * HomeSize.CELL_HEIGHT + HomeSize.CELL_LINE_GAP
+    return tiles + if (wholeTile) HomeSize.TILE_HEIGHT else HomeSize.TILE_TO_NAME + 36f * fontScale
+}
+
 @Composable
-private fun Tile(on: Boolean, name: String, line: String, at: Float, picture: @Composable BoxScope.() -> Unit) {
+private fun Tile(on: Boolean, name: String, line: String, at: Float, lineModifier: Modifier = Modifier, picture: @Composable BoxScope.() -> Unit) {
     ExampleItem(on, 16.mpx, Modifier.size(HomeSize.TILE.mpx, HomeSize.TILE_HEIGHT.mpx), alignment = Alignment.TopStart) {
-        HomeTileFace(name, line, at, favorite = null, picture)
+        HomeTileFace(name, line, at, favorite = null, lineModifier, picture)
     }
 }
 
 @Composable
-private fun BoxScope.Live(focus: Boolean, keys: Boolean, art: LookExampleArt, arrive: () -> Float) {
+private fun BoxScope.Live(focus: Boolean, keys: Boolean, art: LookExampleArt, arrive: () -> Float, cut: ExampleCut?) {
     ExampleMenu(MainSection.LIVE_TV, Modifier.arrives(ExamplePart.MENU, arrive))
-    ExampleGroups(stringResource(R.string.common_nav_live_tv), open = true, Modifier.padding(start = StageFrame.Nav).arrives(ExamplePart.COLUMN, arrive))
+    ExampleGroups(stringResource(R.string.common_nav_live_tv), open = true, cut, Modifier.padding(start = StageFrame.Nav).arrives(ExamplePart.COLUMN, arrive))
     Box(Modifier.padding(start = StageFrame.Nav + StageFrame.Main).fillMaxSize().arrives(ExamplePart.CONTENT, arrive)) {
         StageHeader(EXAMPLE_GROUP, count = LocalResources.current.channelCount(CHANNELS.size), tools = {
             Tool(OwnTVIcon.SEARCH)
@@ -261,8 +292,10 @@ private fun BoxScope.Live(focus: Boolean, keys: Boolean, art: LookExampleArt, ar
         // An interface that is made much larger has no room for it.
         val hasPreview = maxWidth > 900.mpx
         Row(horizontalArrangement = Arrangement.spacedBy(44.mpx)) {
-            Column(Modifier.weight(1f).fillMaxHeight().clipToBounds().wrapContentHeight(Alignment.Top, unbounded = true), verticalArrangement = Arrangement.spacedBy(8.mpx)) {
-                CHANNELS.forEachIndexed { i, channel -> ChannelRow(FIRST_NUMBER + i, channel, focus && i == 0, art) }
+            Column(Modifier.weight(1f).fillMaxHeight().clipToBounds().wrapContentHeight(Alignment.Top, unbounded = true), verticalArrangement = Arrangement.spacedBy(ROW_GAP.mpx)) {
+                CHANNELS.forEachIndexed { i, channel ->
+                    ChannelRow(FIRST_NUMBER + i, channel, focus && i == 0, art, Modifier.givesWay(cut, LIVE_TOP + i * (ROW_HEIGHT + ROW_GAP) + ROW_HEIGHT - ROW_FREE))
+                }
             }
             if (hasPreview) Preview(CHANNELS[0], art, Modifier.width(364.mpx))
         }
@@ -280,9 +313,17 @@ private fun Tool(icon: OwnTVIcon, text: String? = null, isValue: Boolean = false
     }
 }
 
+/** The rows of Live TV: where they begin and how they follow each other. */
+private const val LIVE_TOP = 140f
+private const val ROW_HEIGHT = 78f
+private const val ROW_GAP = 8f
+
+/** Under the text of a row. */
+private const val ROW_FREE = 5f
+
 @Composable
-private fun ChannelRow(number: Int, channel: Channel, on: Boolean, art: LookExampleArt) {
-    Row(Modifier.height(78.mpx), horizontalArrangement = Arrangement.spacedBy(8.mpx)) {
+private fun ChannelRow(number: Int, channel: Channel, on: Boolean, art: LookExampleArt, modifier: Modifier) {
+    Row(modifier.height(ROW_HEIGHT.mpx), horizontalArrangement = Arrangement.spacedBy(8.mpx)) {
         ExampleItem(on, StageRadii.Row, Modifier.weight(1f).fillMaxHeight()) {
             Row(Modifier.fillMaxWidth().padding(end = 20.mpx), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -309,7 +350,7 @@ private fun ChannelRow(number: Int, channel: Channel, on: Boolean, art: LookExam
 private fun Preview(channel: Channel, art: LookExampleArt, modifier: Modifier) {
     Column(modifier) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(StageRadii.Row))) {
-            ExamplePicture(art, R.drawable.look_scene_friesland, Modifier.fillMaxSize())
+            ExamplePicture(art, ExampleDrawings.friesland, Modifier.fillMaxSize())
             Box(Modifier.align(Alignment.TopEnd).padding(10.mpx)) { StageSpecChip("1080p") }
         }
         Text(
@@ -351,8 +392,9 @@ private fun BoxScope.Details(focus: Boolean, keys: Boolean, art: LookExampleArt,
         Modifier.width(StageFrame.Nav + StageFrame.Column).fillMaxHeight().arrives(ExamplePart.COLUMN, arrive)
             .then(if (inPicture) Modifier else Modifier.background(StageColors.Panel)),
     ) {
+        if (inPicture && LocalLookOnSurface.current) LookColumnLeaves()
         ExamplePicture(
-            art, R.drawable.look_poster_polder,
+            art, ExampleDrawings.poster,
             Modifier.padding(start = StageFrame.Nav + 28.mpx, top = StageFrame.HeadTop).width(392.mpx).aspectRatio(2f / 3f).clip(RoundedCornerShape(StageRadii.Poster)),
         )
     }
@@ -400,12 +442,9 @@ private fun BoxScope.Details(focus: Boolean, keys: Boolean, art: LookExampleArt,
     )
 }
 
-/** The film is half as sharp as the screen: it is a drawing of a few flat shapes. */
-private const val FILM_SHARE = 0.5f
-
 @Composable
 private fun BoxScope.Player(focus: Boolean, keys: Boolean, art: LookExampleArt, arrive: () -> Float) {
-    ExamplePicture(art, R.drawable.look_scene_friesland, Modifier.fillMaxSize().arrives(ExamplePart.MENU, arrive), FILM_SHARE)
+    ExamplePicture(art, ExampleDrawings.film, Modifier.fillMaxSize().arrives(ExamplePart.MENU, arrive))
     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(HUD_SHEET_HEIGHT).arrives(ExamplePart.COLUMN, arrive).lookBackdrop(LookScreen.PLAYER)) {
         val content = Modifier.arrives(ExamplePart.CONTENT, arrive)
         Column(Modifier.padding(start = 176.mpx, top = 36.mpx).width(392.mpx).then(content), verticalArrangement = Arrangement.spacedBy(14.mpx)) {
@@ -459,8 +498,8 @@ private fun BoxScope.Profiles(focus: Boolean, arrive: () -> Float) {
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 64.mpx).arrives(ExamplePart.COLUMN, arrive),
         )
         Row(Modifier.padding(top = 64.mpx).arrives(ExamplePart.CONTENT, arrive), horizontalArrangement = Arrangement.spacedBy(40.mpx)) {
-            Profile("Demo", focus) { ProfilePicture(avatarId = -1, imagePath = "", name = "Demo", size = 180) }
-            Profile("Test", on = false) { ProfilePicture(avatarId = -1, imagePath = "", name = "Test", size = 180) }
+            Profile(EXAMPLE_PROFILE, focus) { ProfilePicture(avatarId = -1, imagePath = "", name = EXAMPLE_PROFILE, size = 180) }
+            Profile(OTHER_PROFILE, on = false) { ProfilePicture(avatarId = -1, imagePath = "", name = OTHER_PROFILE, size = 180) }
             Profile(stringResource(R.string.profiles_add), on = false) { OwnTVIcon(OwnTVIcon.ADD, StageColors.Muted, Modifier.size(76.mpx)) }
         }
     }

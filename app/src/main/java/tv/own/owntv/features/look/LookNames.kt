@@ -59,6 +59,10 @@ internal val LookOption.labelRes: Int
         LookOption.MOVEMENT -> R.string.settings_look_motion
     }
 
+/** What finds the page that chooses a look, besides its own name: its rows, and the patterns and the movement by name. */
+internal val LOOK_SEARCH_NAMES: List<Int> =
+    LookOption.entries.map { it.labelRes } + (LookPattern.entries - LookPattern.NONE).map { it.labelRes } + LookMovement.entries.map { it.labelRes }
+
 /** The names of the values of this option, in the order of their places. */
 internal val LookOption.valueRes: List<Int>
     get() = when (this) {
