@@ -27,24 +27,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
 import tv.own.owntv.R
 import tv.own.owntv.core.sports.FollowedTeam
 import tv.own.owntv.core.sports.MatchNotifications
@@ -55,20 +51,20 @@ import tv.own.owntv.core.sports.model.Match
 import tv.own.owntv.core.sports.model.MatchState
 import tv.own.owntv.core.sports.model.Sport
 import tv.own.owntv.core.sports.model.StandingsRow
+import tv.own.owntv.features.more.LibraryFrame
+import tv.own.owntv.features.more.LibraryTab
+import tv.own.owntv.features.more.LibraryTabs
 import tv.own.owntv.ui.components.OwnTVIcon
-import tv.own.owntv.ui.stage.StageKeyHints
+import tv.own.owntv.ui.stage.StageFrame
+import tv.own.owntv.ui.stage.StageHeader
+import tv.own.owntv.ui.stage.StageHintLine
 import tv.own.owntv.ui.stage.StageSurface
-import tv.own.owntv.ui.stage.StageTab
 import tv.own.owntv.ui.stage.StageTag
-import tv.own.owntv.ui.stage.drawInnerRing
 import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.TextStyle
-import java.util.Locale
 
 /** A finished match as the team saw it. */
 private enum class Outcome { W, D, L }
@@ -127,41 +123,41 @@ internal fun SportsTeamScreen(
     val hiddenOf = { m: Match -> config.spoilerFree && m.state == MatchState.POST && m.key !in revealed }
 
     Box(modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(start = contentStart, end = 56.mpx, top = 36.mpx)) {
-            // --- The team --------------------------------------------------------------------------
-            Row(Modifier.padding(end = 304.mpx), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.mpx)) {
-                Crest(team, 96)
-                Column(Modifier.weight(1f, fill = false)) {
-                    Text(team.name, style = stageText(46, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val sep = stringResource(R.string.content_epg_bits_separator)
-                    Text(
-                        buildAnnotatedString {
-                            withStyle(SpanStyle(color = stageAccent.accent, fontWeight = FontWeight.SemiBold)) { append(stringResource(R.string.sports_title)) }
-                            append(sep); append(sportLabel(ref.league.sport)); append(sep); append(ref.league.name)
-                        },
-                        style = stageText(20, 400), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.mpx),
-                    )
-                }
-                SportsChip(stringResource(if (inMyTeams) R.string.sports_in_my_teams else R.string.sports_follow), on = inMyTeams, icon = OwnTVIcon.STAR, modifier = Modifier.padding(start = 18.mpx)) {
-                    vm.toggleTeam(followed)
-                }
+        StageHeader(team.name, Modifier.padding(start = contentStart + 60.mpx + 20.mpx), large = true) {
+            val sep = stringResource(R.string.content_epg_bits_separator)
+            Text(
+                listOf(sportLabel(ref.league.sport), ref.league.name).joinToString(sep),
+                style = stageText(26, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+            )
+            SportsChip(stringResource(if (inMyTeams) R.string.sports_in_my_teams else R.string.sports_follow), on = inMyTeams, icon = OwnTVIcon.STAR) {
+                vm.toggleTeam(followed)
             }
-            Row(Modifier.padding(top = 18.mpx).focusRestorer().focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.mpx)) {
-                StageTab(stringResource(if (ref.league.sport == Sport.SOCCER) R.string.sports_tab_fixtures else R.string.sports_tab_games), "", selected = !resultsTab, onClick = { resultsTab = false }, modifier = if (!resultsTab) Modifier.focusRequester(tabFocus) else Modifier)
-                StageTab(stringResource(R.string.sports_tab_results), "", selected = resultsTab, onClick = { resultsTab = true }, modifier = if (resultsTab) Modifier.focusRequester(tabFocus) else Modifier)
-            }
-            Row(Modifier.weight(1f).fillMaxWidth().padding(top = 12.mpx, bottom = 78.mpx), horizontalArrangement = Arrangement.spacedBy(31.mpx)) {
+        }
+        // The crest stands before the name, on the header line.
+        Box(Modifier.padding(start = contentStart, top = StageFrame.HeadTop)) { Crest(team, 60) }
+        Column(Modifier.fillMaxSize().padding(start = contentStart, end = StageFrame.End, top = LibraryFrame.ToolsTop)) {
+            LibraryTabs(
+                listOf(
+                    LibraryTab(stringResource(if (ref.league.sport == Sport.SOCCER) R.string.sports_tab_fixtures else R.string.sports_tab_games)),
+                    LibraryTab(stringResource(R.string.sports_tab_results)),
+                ),
+                selected = if (resultsTab) 1 else 0,
+                onSelect = { resultsTab = it == 1 },
+                modifier = Modifier.height(LibraryFrame.ToolsHeight),
+                focus = tabFocus,
+            )
+            Row(Modifier.weight(1f).fillMaxWidth().padding(top = 16.mpx, bottom = StageFrame.BodyBottom), horizontalArrangement = Arrangement.spacedBy(32.mpx)) {
                 // --- Fixtures | Results ------------------------------------------------------------
                 val list = if (resultsTab) schedule?.results.orEmpty() else schedule?.fixtures.orEmpty()
                 LazyColumn(Modifier.width(910.mpx).fillMaxHeight().focusRestorer().focusGroup(), contentPadding = PaddingValues(bottom = 24.mpx)) {
                     when {
                         schedule == null -> Unit
-                        list.isEmpty() && schedule.failed -> item { Text(stringResource(R.string.sports_empty_unreachable), style = stageText(19, 400), color = StageColors.Muted, modifier = Modifier.padding(16.mpx)) }
+                        list.isEmpty() && schedule.failed -> item { Text(stringResource(R.string.sports_empty_unreachable), style = stageText(24, 500), color = StageColors.Muted, modifier = Modifier.padding(16.mpx)) }
                         else -> list.groupBy { monthOf(it.startMs) }.forEach { (month, ms) ->
                             item(key = "m:$month") {
                                 Text(
-                                    month.month.getDisplayName(TextStyle.FULL_STANDALONE, locale).uppercase(locale) + if (month.year != java.time.Year.now().value) " ${month.year}" else "",
-                                    style = stageText(14, 800, 0.12.em), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    month.month.getDisplayName(TextStyle.FULL_STANDALONE, locale) + if (month.year != java.time.Year.now().value) " ${month.year}" else "",
+                                    style = stageText(22, 700), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(start = 16.mpx, top = 18.mpx, bottom = 8.mpx),
                                 )
                             }
@@ -207,14 +203,13 @@ internal fun SportsTeamScreen(
                 }
             }
         }
-        StageKeyHints(
+        StageHintLine(
             listOfNotNull(
                 stringResource(R.string.common_ok) to stringResource(R.string.sports_hint_match_page),
                 (stringResource(R.string.content_key_hold_ok) to stringResource(R.string.sports_hint_follow_remind)).takeIf { !resultsTab },
                 stringResource(R.string.common_back) to stringResource(R.string.common_back),
             ),
-            Modifier.align(Alignment.BottomEnd).padding(end = 60.mpx, bottom = 27.mpx),
-            textSize = 18,
+            Modifier.padding(start = contentStart),
         )
     }
 
@@ -238,88 +233,86 @@ private fun neighbours(rows: List<StandingsRow>, at: Int): List<StandingsRow> {
 
 private fun monthOf(ms: Long): java.time.YearMonth = java.time.YearMonth.from(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 
-/** `.box`: a panel on the right with its caps heading. */
+/** A panel on the right with its heading. */
 @Composable
 private fun InfoBox(title: String, content: @Composable () -> Unit) {
-    val r = 24.mpx
+    val r = StageRadii.Row
     Column(
         Modifier.fillMaxWidth()
-            .background(Color(0xFF12181B).copy(alpha = 0.72f), RoundedCornerShape(r))
-            .drawBehind { drawInnerRing(Color.White.copy(alpha = 0.06f), 1.mpx.toPx(), r.toPx()) }
+            .background(StageColors.Panel, RoundedCornerShape(r))
             .padding(horizontal = 24.mpx, vertical = 22.mpx),
     ) {
-        Text(title.uppercase(LocalConfiguration.current.locales[0]), style = stageText(14, 800, 0.12.em), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 14.mpx))
+        Text(title, style = stageText(22, 700), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 14.mpx))
         content()
     }
 }
 
-/** `.nm`: both sides with 74 px crests, the kick-off big between them, its day and venue under it. */
+/** Both sides with 74 px crests, the kick-off big between them, its day and venue under it. */
 @Composable
 private fun NextMatch(m: Match, locale: Locale) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         listOfNotNull(m.home, m.away).forEachIndexed { i, c ->
             if (i == 1) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 12.mpx)) {
-                    if (m.isLive) LiveMark(clockText(m), 22f) else Text(timeText(m.startMs), style = stageText(46, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(dayOf(m.startMs, locale) ?: stringResource(R.string.content_epg_today), style = stageText(16, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    m.venue?.let { Text(it, style = stageText(16, 400), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
+                    if (m.isLive) LiveMark(clockText(m), 26) else Text(timeText(m.startMs), style = stageText(46, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(dayOf(m.startMs, locale) ?: stringResource(R.string.content_epg_today), style = stageText(22, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    m.venue?.let { Text(it, style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
                 }
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.mpx)) {
                 Crest(c.team, 74)
-                Text(teamLabel(c.team), style = stageText(20, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                Text(teamLabel(c.team), style = stageText(26, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             }
         }
     }
 }
 
-/** `.wdl`: W, D or L on green, grey or red. */
+/** W, D or L on green, grey or red. */
 @Composable
 private fun OutcomeBadge(o: Outcome) {
     val (bg, fg, label) = when (o) {
-        Outcome.W -> Triple(Color(0xFF5FB83D).copy(alpha = 0.22f), Color(0xFF9EE07C), R.string.sports_table_won)
-        Outcome.D -> Triple(Color(0xFFA0AAA6).copy(alpha = 0.2f), Color(0xFFD3DAD7), R.string.sports_table_drawn)
-        Outcome.L -> Triple(Color(0xFFE0574A).copy(alpha = 0.2f), Color(0xFFFF9A8F), R.string.sports_table_lost)
+        Outcome.W -> Triple(TierGuide.copy(alpha = 0.2f), TierGuide, R.string.sports_table_won)
+        Outcome.D -> Triple(StageColors.Muted.copy(alpha = 0.2f), StageColors.Muted, R.string.sports_table_drawn)
+        Outcome.L -> Triple(StageColors.Danger.copy(alpha = 0.2f), StageColors.Danger, R.string.sports_table_lost)
     }
-    Box(Modifier.size(28.mpx).background(bg, RoundedCornerShape(7.mpx)), contentAlignment = Alignment.Center) {
-        Text(stringResource(label), style = stageText(14, 800), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Box(Modifier.size(34.mpx).background(bg, RoundedCornerShape(StageRadii.Plate)), contentAlignment = Alignment.Center) {
+        Text(stringResource(label), style = stageText(22, 700), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /**
- * `.fx`: the day and kick-off, the competition's tag ("PL", "UCL"), ⌂ for a home match, the opponent's
+ * The day and kick-off, the competition's tag ("PL", "UCL"), ⌂ for a home match, the opponent's
  * crest and the pairing; NEXT on the next one, 🔔 for a reminder; on Results the score and W / D / L.
  */
 @Composable
 private fun TeamMatchRow(m: Match, teamId: String, locale: Locale, isNext: Boolean, hidden: Boolean, reminded: Boolean, onClick: () -> Unit, onHold: () -> Unit) {
     val home = m.competitors.firstOrNull { it.team.id == teamId }?.home == true
     val opponent = m.competitors.firstOrNull { it.team.id != teamId }?.team
-    val accent = stageAccent.accent
     StageSurface(
-        onClick = onClick, onLongClick = onHold, radius = 14.mpx,
-        modifier = Modifier.fillMaxWidth().height(62.mpx),
-        idle = if (isNext) Modifier.background(accent.copy(alpha = 0.08f), RoundedCornerShape(14.mpx)).drawBehind { drawInnerRing(accent.copy(alpha = 0.35f), 1.mpx.toPx(), 14.mpx.toPx()) } else Modifier,
+        onClick = onClick, onLongClick = onHold, radius = StageRadii.Row,
+        modifier = Modifier.fillMaxWidth().height(LibraryFrame.RowHeight),
+        idle = if (isNext) Modifier.background(StageColors.Ink.copy(alpha = 0.06f), RoundedCornerShape(StageRadii.Row)) else Modifier,
     ) { focused ->
         val text = if (focused) stageAccent.onAccent else StageColors.Text
         val muted = if (focused) stageAccent.onAccent else StageColors.Muted
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.mpx), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.mpx)) {
-            Column(Modifier.width(110.mpx)) {
-                Text(dayOf(m.startMs, locale) ?: stringResource(R.string.content_epg_today), style = stageText(17, 700), color = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(timeText(m.startMs), style = stageText(15, 600), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.width(120.mpx)) {
+                Text(dayOf(m.startMs, locale) ?: stringResource(R.string.content_epg_today), style = stageText(22, 700), color = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(timeText(m.startMs), style = stageText(22, 600), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             StageTag(competitionTag(m), onAccent = if (focused) stageAccent.onAccent else null)
-            Text(if (home) "⌂" else "", style = stageText(15, 400), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(22.mpx), textAlign = TextAlign.Center)
+            Text(if (home) "⌂" else "", style = stageText(22, 500), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(26.mpx), textAlign = TextAlign.Center)
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.mpx)) {
-                if (opponent != null) Crest(opponent, 30)
-                Text(MatchNotifications.pair(LocalContext.current, m), style = stageText(19, 600), color = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (opponent != null) Crest(opponent, 40)
+                Text(MatchNotifications.pair(LocalContext.current, m), style = stageText(24, 600), color = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (m.isLive) LiveMark(clockText(m), 15f)
+            if (m.isLive) LiveMark(clockText(m))
             if (m.state == MatchState.POST) {
-                Text(if (hidden) "• – •" else "${scoreText(m.sport, m.home?.score)} – ${scoreText(m.sport, m.away?.score)}", style = stageText(19, 800), color = if (hidden) muted else text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (hidden) "• – •" else "${scoreText(m.sport, m.home?.score)} – ${scoreText(m.sport, m.away?.score)}", style = stageText(24, 700), color = if (hidden) muted else text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!hidden) outcomeOf(m, teamId)?.let { OutcomeBadge(it) }
             }
-            if (isNext) StageTag(stringResource(R.string.sports_next_badge).uppercase(locale), tint = stageAccent.accent)
-            if (reminded) tv.own.owntv.ui.components.OwnTVIcon(OwnTVIcon.BELL, if (focused) stageAccent.onAccent else stageAccent.accent, Modifier.size(18.mpx))
+            if (isNext) StageTag(stringResource(R.string.sports_next_badge).uppercase(locale), tint = StageColors.Text)
+            if (reminded) tv.own.owntv.ui.components.OwnTVIcon(OwnTVIcon.BELL, StageColors.Text, Modifier.size(24.mpx))
         }
     }
 }

@@ -29,12 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -44,9 +43,13 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import tv.own.owntv.R
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
@@ -63,27 +66,24 @@ import tv.own.owntv.core.sports.model.MatchState
 import tv.own.owntv.core.sports.model.RaceSession
 import tv.own.owntv.core.sports.model.RankingKind
 import tv.own.owntv.core.sports.model.Sport
+import tv.own.owntv.features.more.LibraryFrame
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVPopup
 import tv.own.owntv.ui.components.longPressMenuGuard
 import tv.own.owntv.ui.components.trapAllFocusExit
 import tv.own.owntv.ui.stage.StageFocus
+import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageMenu
 import tv.own.owntv.ui.stage.StageMenuHeader
 import tv.own.owntv.ui.stage.StageMenuItem
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.StageTab
 import tv.own.owntv.ui.stage.StageTag
-import tv.own.owntv.ui.stage.drawInnerRing
 import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** A league's own tabs, which depend on its sport. */
 private enum class LeaguePane { TABLE, FIXTURES, RESULTS, DRIVERS, CONSTRUCTORS, RACES, RANKINGS, MATCHES }
@@ -111,13 +111,10 @@ private fun LeaguePane.label(sport: Sport): Int = when (this) {
     LeaguePane.MATCHES -> R.string.sports_tab_matches
 }
 
-/** The yellow of a followed team's star. */
-private val StarYellow = Color(0xFFFFD166)
-
 /**
  * The Leagues tab. With All, My teams or a sport with several leagues: a card per followed league (who
  * leads, what is next); OK picks that league (its chip turns on), Hold OK follows or unfollows it.
- * With one league chosen — or a sport whose only followed league it is — that league opens here: its
+ * With one league chosen, or a sport whose only followed league it is, that league opens here: its
  * name, Following, and its own tabs; ▲ from them reaches the chips. Back returns to the cards when a
  * league chip was chosen, else to Scores.
  */
@@ -193,7 +190,7 @@ internal fun SportsLeaguesScreen(
 /** "**Premier League** · Football · Scores: ESPN"; the cards: "**Leagues** · Football", or "The leagues your teams play in". */
 @Composable
 private fun LeaguesSubtitle(filter: ChipFilter, league: League?) {
-    val accent = stageAccent.accent
+    val lead = StageColors.Body
     val sep = stringResource(R.string.content_epg_bits_separator)
     val credit = stringResource(R.string.sports_scores_espn)
     val myTeamsOnly = filter.myTeams && filter.chips.size == 1
@@ -201,12 +198,12 @@ private fun LeaguesSubtitle(filter: ChipFilter, league: League?) {
     val scope = league?.sport?.let { sportLabel(it) } ?: filter.oneSport?.let { sportLabel(it) }
     Text(
         buildAnnotatedString {
-            withStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold)) { append(head) }
+            withStyle(SpanStyle(color = lead, fontWeight = FontWeight.SemiBold)) { append(head) }
             if (scope != null) { append(sep); append(scope) }
             append(sep)
             withStyle(SpanStyle(color = StageColors.Dim)) { append(credit) }
         },
-        style = stageText(21, 400), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        style = stageText(26, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -214,6 +211,9 @@ private fun LeaguesSubtitle(filter: ChipFilter, league: League?) {
 
 /** Cards per row. */
 private const val CARDS_PER_ROW = 4
+
+/** Four of them and the gaps fill the line. */
+private val LeagueCardWidth = 403.mpx
 
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.LeagueCardsPane(vm: SportsViewModel, filter: ChipFilter, locale: Locale, frame: TabFrame, onOpen: () -> Unit) {
@@ -227,8 +227,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeagueCardsPane(vm: S
         !myTeamsOnly || mineIn(c, state!!.board) != null || c.next?.let(filter::isMine) == true
     }
     LazyColumn(
-        Modifier.weight(1f).fillMaxWidth().focusRestorer().focusGroup(),
-        contentPadding = PaddingValues(start = frame.contentStart, end = 56.mpx, top = 24.mpx, bottom = 90.mpx),
+        Modifier.weight(1f).fillMaxWidth().padding(bottom = StageFrame.BodyBottom).focusRestorer().focusGroup(),
+        contentPadding = PaddingValues(start = frame.contentStart, end = StageFrame.End, top = 20.mpx, bottom = 24.mpx),
         verticalArrangement = Arrangement.spacedBy(18.mpx),
     ) {
         items(cards.chunked(CARDS_PER_ROW), key = { row -> row.first().league.key }) { row ->
@@ -251,26 +251,26 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeagueCardsPane(vm: S
 }
 
 /**
- * A league card, 404 wide: "⚽ Football ›", the league, "🏆 Man City · 21 Pts" (cricket: no table),
+ * A league card: "⚽ Football ›", the league, "🏆 Man City · 21 Pts" (cricket: no table),
  * "Next: Today 15:00 · Bournemouth – Sunderland", and with My teams the team's place.
  */
 @Composable
 private fun LeagueCardView(card: LeagueCard, locale: Locale, top: tv.own.owntv.core.sports.model.StandingsRow?, mine: tv.own.owntv.core.sports.model.StandingsRow?, onClick: () -> Unit, onHold: () -> Unit) {
-    val r = 20.mpx
+    val r = StageRadii.Row
     val sep = stringResource(R.string.content_epg_bits_separator)
     val pts = stringResource(R.string.sports_table_points)
     StageSurface(
         onClick = onClick, onLongClick = onHold, radius = r, focusStyle = StageFocus.FX, contentAlignment = Alignment.TopStart,
-        modifier = Modifier.width(404.mpx).height(if (mine != null) 208.mpx else 176.mpx),
-        idle = Modifier.background(StageColors.Ink.copy(alpha = 0.045f), RoundedCornerShape(r)).drawBehind { drawInnerRing(Color.White.copy(alpha = 0.05f), 1.mpx.toPx(), r.toPx()) },
+        modifier = Modifier.width(LeagueCardWidth).height(if (mine != null) 252.mpx else 216.mpx),
+        idle = Modifier.background(StageColors.Panel, RoundedCornerShape(r)),
     ) { _ ->
         Column(Modifier.fillMaxSize().padding(horizontal = 20.mpx, vertical = 16.mpx)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${sportEmoji(card.league.sport)} ${sportLabel(card.league.sport)}", style = stageText(15, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text("›", style = stageText(18, 800), color = stageAccent.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${sportEmoji(card.league.sport)} ${sportLabel(card.league.sport)}", style = stageText(22, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("›", style = stageText(24, 700), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val name = if (card.league.sport == Sport.CRICKET) sportLabel(Sport.CRICKET) else card.league.name
-            Text(name, style = stageText(24, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.mpx))
+            Text(name, style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.mpx))
             val lead = when {
                 card.league.sport == Sport.CRICKET -> stringResource(R.string.sports_no_table_series)
                 // No league points in these sports: the leader's wins and losses ("6–2").
@@ -278,14 +278,14 @@ private fun LeagueCardView(card: LeagueCard, locale: Locale, top: tv.own.owntv.c
                 card.leader != null -> "🏆 " + card.leader!!.shortName + (card.leaderPoints?.let { "$sep$it $pts" } ?: "")
                 else -> null
             }
-            lead?.let { Text(it, style = stageText(17, 500), color = StageColors.Body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.mpx)) }
+            lead?.let { Text(it, style = stageText(22, 500), color = StageColors.Body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.mpx)) }
             card.next?.let { n ->
                 val what = whenText(n.startMs, locale) + sep + MatchNotifications.pair(LocalContext.current, n)
-                Text(stringResource(R.string.sports_next, what), style = stageText(16, 400), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.mpx))
+                Text(stringResource(R.string.sports_next, what), style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.mpx))
             }
             mine?.let { row ->
                 val figure = if (card.league.sport in LeagueCards.RECORD_SPORTS) "${row.won}–${row.lost}" else "${row.points} $pts"
-                Text("★ ${row.team.shortName}$sep#${row.rank}$sep$figure", style = stageText(16, 700), color = StarYellow, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.mpx))
+                Text("★ ${row.team.shortName}$sep#${row.rank}$sep$figure", style = stageText(22, 700), color = SportsStar, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.mpx))
             }
         }
     }
@@ -354,23 +354,26 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
             if (runCatching { focusOf(key).requestFocus() }.getOrDefault(false)) break
         }
     }
+    var focusedRow by remember { mutableStateOf<String?>(null) }
+    RefocusWhenGone(focusedRow, view?.let { v -> (v.onBoard + v.fixtures + v.results).map { it.key } }.orEmpty()) { runCatching { paneFocus.requestFocus() } }
     val rowOf: @Composable (Match, Boolean) -> Unit = { m, withDay ->
         val hidden = config.spoilerFree && m.state == MatchState.POST && m.key !in revealed
         LeagueMatchRow(
             m = m, locale = locale, withDay = withDay, hidden = hidden, mine = filter.isMine(m),
             onClick = { if (hidden) revealed.add(m.key) else onOpenMatch(m) },
             onHold = { menuFor = m },
-            modifier = Modifier.focusRequester(focusOf(m.key)),
+            modifier = Modifier.focusRequester(focusOf(m.key))
+                .onFocusChanged { if (it.isFocused) focusedRow = m.key else if (focusedRow == m.key) focusedRow = null },
         )
     }
 
     // The league's name, Following, and its own tabs.
     Row(
-        Modifier.padding(start = frame.contentStart, top = 18.mpx, end = 56.mpx).height(52.mpx),
+        Modifier.padding(start = frame.contentStart, top = 16.mpx, end = StageFrame.End).height(60.mpx),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.mpx),
     ) {
-        Text(if (league.sport == Sport.CRICKET) sportLabel(Sport.CRICKET) else league.name, style = stageText(32, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(if (league.sport == Sport.CRICKET) sportLabel(Sport.CRICKET) else league.name, style = stageText(32, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val following = vm.follows(config, league.key)
         SportsChip(stringResource(if (following) R.string.sports_following else R.string.sports_follow), on = following, icon = OwnTVIcon.STAR) { vm.toggleLeague(league.key) }
         Box(Modifier.padding(horizontal = 10.mpx).size(1.mpx, 30.mpx).background(StageColors.Ink.copy(alpha = 0.12f)))
@@ -386,8 +389,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
     }
 
     Row(
-        Modifier.weight(1f).fillMaxWidth().padding(start = frame.contentStart, end = 56.mpx, top = 14.mpx, bottom = 78.mpx),
-        horizontalArrangement = Arrangement.spacedBy(31.mpx),
+        Modifier.weight(1f).fillMaxWidth().padding(start = frame.contentStart, end = StageFrame.End, top = 14.mpx, bottom = StageFrame.BodyBottom),
+        horizontalArrangement = Arrangement.spacedBy(32.mpx),
     ) {
         if (view == null) return@Row
         val left = Modifier.width(910.mpx).fillMaxHeight()
@@ -479,66 +482,65 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
     }
 }
 
-/** `.mh2`: a list heading, 14/800 caps-spaced, dim. */
+/** A heading between the parts of a list. */
 @Composable
 private fun Heading(text: String) {
     Text(
-        text.uppercase(LocalConfiguration.current.locales[0]), style = stageText(14, 800, 0.12.em), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        text, style = stageText(22, 700), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(start = 16.mpx, top = 18.mpx, bottom = 8.mpx),
     )
 }
 
-/** `.ag` / `.box` on the right: a title, a small line, and its rows. */
+/** On the right: a title, a small line, and its rows. */
 @Composable
 private fun SidePanel(modifier: Modifier, title: String, small: String?, rows: LazyListScope.() -> Unit) {
-    val r = 24.mpx
+    val r = StageRadii.Row
     Column(
         modifier
-            .background(Color(0xFF12181B).copy(alpha = 0.72f), RoundedCornerShape(r))
-            .drawBehind { drawInnerRing(Color.White.copy(alpha = 0.06f), 1.mpx.toPx(), r.toPx()) }
+            .background(StageColors.Panel, RoundedCornerShape(r))
             .padding(horizontal = 22.mpx, vertical = 20.mpx),
     ) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
-            Text(title, style = stageText(26, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            small?.let { Text(it, style = stageText(16, 400), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Text(title, style = stageText(26, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            small?.let { Text(it, style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         LazyColumn(Modifier.fillMaxSize().padding(top = 10.mpx).focusRestorer().focusGroup(), contentPadding = PaddingValues(bottom = 24.mpx), content = rows)
     }
 }
 
 /**
- * `.fx`: a match in a league list — its day ("Sat 24 Oct") when [withDay], both sides with crests, then
+ * A match in a league list, its day ("Sat 24 Oct") when [withDay], both sides with crests, then
  * the kick-off, the live minute, or the result with FT ("• – •" while Spoiler-free hides it).
  */
 @Composable
 internal fun LeagueMatchRow(m: Match, locale: Locale, withDay: Boolean, hidden: Boolean, mine: Boolean, onClick: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifier) {
-    StageSurface(onClick = onClick, onLongClick = onHold, radius = 12.mpx, modifier = modifier.fillMaxWidth().height(52.mpx)) { focused ->
+    StageSurface(onClick = onClick, onLongClick = onHold, radius = StageRadii.Row, modifier = modifier.fillMaxWidth().height(LibraryFrame.RowHeight)) { focused ->
         val text = if (focused) stageAccent.onAccent else StageColors.Text
         val muted = if (focused) stageAccent.onAccent else StageColors.Muted
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.mpx), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
-            if (withDay) Text(dateText(m.startMs, locale), style = stageText(17, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(120.mpx))
+            if (withDay) Text(dateText(m.startMs, locale), style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(130.mpx))
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.mpx)) {
                 val home = m.home
                 val away = m.away
                 if (home == null || away == null) {
-                    Text(listOfNotNull(sessionLabel(m), m.title).joinToString(stringResource(R.string.content_epg_bits_separator)), style = stageText(18, 600), color = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(listOfNotNull(sessionLabel(m), m.title).joinToString(stringResource(R.string.content_epg_bits_separator)), style = stageText(24, 600), color = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else {
-                    Crest(home.team, 26)
-                    Text(teamLabel(home.team), style = stageText(18, 600), color = text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Text("–", style = stageText(18, 600), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(teamLabel(away.team), style = stageText(18, 600), color = text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Crest(away.team, 26)
+                    Crest(home.team, 36)
+                    Text(teamLabel(home.team), style = stageText(24, 600), color = text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text("–", style = stageText(24, 600), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(teamLabel(away.team), style = stageText(24, 600), color = text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Crest(away.team, 36)
                 }
             }
-            if (mine) Text("★", style = stageText(16, 700), color = if (focused) text else StarYellow, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (mine) Text("★", style = stageText(22, 700), color = SportsStar, maxLines = 1, overflow = TextOverflow.Ellipsis)
             when {
-                m.isLive -> LiveMark(clockText(m), 15f)
+                m.isLive -> LiveMark(clockText(m))
                 m.state == MatchState.POST && m.competitors.size == 2 -> {
-                    Text(if (hidden) "• – •" else "${scoreText(m.sport, m.home?.score)} – ${scoreText(m.sport, m.away?.score)}", style = stageText(18, 800), color = if (hidden) muted else text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(m.statusText, style = stageText(13, 800, 0.05.em), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.mpx))
+                    Text(if (hidden) "• – •" else "${scoreText(m.sport, m.home?.score)} – ${scoreText(m.sport, m.away?.score)}", style = stageText(24, 700), color = if (hidden) muted else text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(m.statusText, style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.mpx))
                 }
-                m.state == MatchState.POST || m.off -> Text(m.statusText, style = stageText(15, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                else -> Text(timeText(m.startMs), style = stageText(17, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                m.state == MatchState.POST || m.off -> Text(m.statusText, style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else -> Text(timeText(m.startMs), style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -555,22 +557,22 @@ private class RaceWeekend(val name: String, val sessions: List<Match>) {
 private fun raceWeekends(sessions: List<Match>): List<RaceWeekend> =
     sessions.sortedBy { it.startMs }.groupBy { it.title }.map { (name, list) -> RaceWeekend(name, list) }.sortedBy { it.sessions.first().startMs }
 
-/** `.fx` in Races: the dates, the race, NEXT on the coming one, 🏆 and the winner on a finished one. */
+/** The dates, the race, NEXT on the coming one, 🏆 and the winner on a finished one. */
 @Composable
 private fun RaceRow(e: RaceWeekend, isNext: Boolean, locale: Locale, onClick: () -> Unit, modifier: Modifier) {
     StageSurface(
-        onClick = onClick, radius = 14.mpx, modifier = modifier.fillMaxWidth().height(58.mpx),
-        idle = if (isNext) Modifier.background(stageAccent.accent.copy(alpha = 0.08f), RoundedCornerShape(14.mpx)) else Modifier,
+        onClick = onClick, radius = StageRadii.Row, modifier = modifier.fillMaxWidth().height(LibraryFrame.RowHeight),
+        idle = if (isNext) Modifier.background(StageColors.Ink.copy(alpha = 0.06f), RoundedCornerShape(StageRadii.Row)) else Modifier,
     ) { focused ->
         val text = if (focused) stageAccent.onAccent else StageColors.Text
         val muted = if (focused) stageAccent.onAccent else StageColors.Muted
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.mpx), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.mpx)) {
-            Text(rangeText(e.sessions, locale).orEmpty(), style = stageText(17, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(170.mpx))
-            Text(e.name, style = stageText(19, 600), color = text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(rangeText(e.sessions, locale).orEmpty(), style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(210.mpx))
+            Text(e.name, style = stageText(24, 600), color = text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             val winner = e.main.takeIf { it.state == MatchState.POST }?.competitors?.firstOrNull { it.winner == true }?.team?.name
             when {
-                winner != null -> Text("🏆 $winner", style = stageText(16, 600), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                isNext -> StageTag(stringResource(R.string.sports_next_badge).uppercase(locale), tint = stageAccent.accent)
+                winner != null -> Text("🏆 $winner", style = stageText(22, 600), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                isNext -> StageTag(stringResource(R.string.sports_next_badge).uppercase(locale), tint = StageColors.Text)
             }
         }
     }
@@ -586,25 +588,25 @@ private fun NextRaceWeekend(modifier: Modifier, view: LeagueView, locale: Locale
         if (next == null) return@SidePanel
         item(key = "name") {
             Column(Modifier.padding(start = 12.mpx, bottom = 10.mpx)) {
-                Text(next.name, style = stageText(24, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(next.main.venue, rangeText(next.sessions, locale)).joinToString(stringResource(R.string.content_epg_bits_separator)), style = stageText(17, 400), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(next.name, style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(next.main.venue, rangeText(next.sessions, locale)).joinToString(stringResource(R.string.content_epg_bits_separator)), style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         items(next.sessions, key = { "s:${it.key}" }) { s ->
-            StageSurface(onClick = { onOpenMatch(s) }, onLongClick = { onHold(s) }, radius = 12.mpx, modifier = Modifier.fillMaxWidth().height(48.mpx).focusRequester(rowFocus(s.key))) { focused ->
+            StageSurface(onClick = { onOpenMatch(s) }, onLongClick = { onHold(s) }, radius = StageRadii.Row, modifier = Modifier.fillMaxWidth().height(64.mpx).focusRequester(rowFocus(s.key))) { focused ->
                 val color = if (focused) stageAccent.onAccent else StageColors.Text
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.mpx), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
-                    Text(dateText(s.startMs, locale), style = stageText(17, 600), color = if (focused) color else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(130.mpx))
-                    Text(sessionLabel(s) ?: s.subtitle.orEmpty(), style = stageText(18, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    if (s.isLive) LiveMark(clockText(s), 15f) else Text(timeText(s.startMs), style = stageText(18, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(dateText(s.startMs, locale), style = stageText(22, 600), color = if (focused) color else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.mpx))
+                    Text(sessionLabel(s) ?: s.subtitle.orEmpty(), style = stageText(24, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    if (s.isLive) LiveMark(clockText(s)) else Text(timeText(s.startMs), style = stageText(24, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
         val after = events.drop(nextIndex + 1).take(3)
         items(after, key = { "a:${it.name}:${it.sessions.first().key}" }) { e ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.mpx, vertical = 10.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
-                Text(rangeText(e.sessions, locale).orEmpty(), style = stageText(16, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.mpx))
-                Text(e.name, style = stageText(17, 600), color = StageColors.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(rangeText(e.sessions, locale).orEmpty(), style = stageText(22, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(210.mpx))
+                Text(e.name, style = stageText(22, 600), color = StageColors.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -636,7 +638,7 @@ private fun rangeText(matches: List<Match>, locale: Locale): String? {
     return "${dm.format(first)} – ${dm.format(last)}"
 }
 
-/** [list] in rounds — matches on days next to each other ("6 – 8 Nov") — each headed by the days it covers, in [list]'s order. */
+/** [list] in rounds, matches on days next to each other ("6 – 8 Nov"), each headed by the days it covers, in [list]'s order. */
 private fun byRound(list: List<Match>, locale: Locale): List<Pair<String, List<Match>>> {
     val rounds = ArrayList<MutableList<Match>>()
     var lastDay: LocalDate? = null

@@ -22,12 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import tv.own.owntv.R
@@ -39,6 +37,7 @@ import tv.own.owntv.ui.components.trapAllFocusExit
 import tv.own.owntv.ui.stage.StageKeyHints
 import tv.own.owntv.ui.stage.StageTag
 import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
 
@@ -57,14 +56,14 @@ fun MatchScoreLine(playback: SportsPlayback, match: Match, spoilerFree: Boolean)
         horizontalArrangement = Arrangement.spacedBy(10.mpx),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (m.isLive) LiveMark(stringResource(R.string.player_live), 15f)
+        if (m.isLive) LiveMark(stringResource(R.string.player_live))
         // Before kick-off: no score yet, and the day and time in the user's own words, not ESPN's US text.
         val pre = m.state == tv.own.owntv.core.sports.model.MatchState.PRE
         val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
         val today = stringResource(R.string.content_epg_today)
         Text(
             if (spoilerFree || pre) MatchNotifications.pair(context, m) else MatchNotifications.scoreLine(context, m),
-            style = stageText(19, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         val status = when {
             m.isLive -> clockText(m)
@@ -73,7 +72,7 @@ fun MatchScoreLine(playback: SportsPlayback, match: Match, spoilerFree: Boolean)
         }
         Text(
             listOfNotNull(status, ESPN).joinToString(sep, prefix = sep),
-            style = stageText(19, 400), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -82,7 +81,7 @@ fun MatchScoreLine(playback: SportsPlayback, match: Match, spoilerFree: Boolean)
 private const val ESPN = "ESPN"
 
 /**
- * The other channels showing the match, as a side panel over the picture — the backup when a
+ * The other channels showing the match, as a side panel over the picture: the backup when a
  * stream stalls. The playing one is marked and dimmed; OK switches, Back closes.
  */
 @Composable
@@ -98,16 +97,16 @@ fun OtherChannelsPanel(session: SportsSession, playingId: Long?, onSwitch: (Spor
                     .align(Alignment.CenterEnd)
                     .width(630.mpx)
                     .fillMaxHeight()
-                    .background(Color(0xF00A0F12))
+                    .background(StageColors.Panel)
                     .padding(horizontal = 36.mpx, vertical = 42.mpx)
                     .trapAllFocusExit()
                     .focusGroup(),
             ) {
                 Text(
-                    stringResource(R.string.sports_other_channels_title).uppercase(locale),
-                    style = stageText(16.5f, 700, 0.12.em), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    stringResource(R.string.sports_other_channels_title),
+                    style = stageText(22, 700), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Text(MatchNotifications.pair(context, session.match), style = stageText(28.5f, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.mpx))
+                Text(MatchNotifications.pair(context, session.match), style = stageText(30, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.mpx))
                 val langs = session.options.mapNotNull { it.facets.language }.distinct().take(3).map { languageName(it) }
                 if (langs.isNotEmpty()) {
                     Row(Modifier.padding(top = 15.mpx)) { StageTag(langs.joinToString(", ")) }
@@ -133,7 +132,6 @@ fun OtherChannelsPanel(session: SportsSession, playingId: Long?, onSwitch: (Spor
                         stringResource(R.string.common_back) to stringResource(R.string.content_close),
                     ),
                     Modifier.padding(top = 18.mpx),
-                    textSize = 18,
                 )
             }
         }
@@ -141,7 +139,7 @@ fun OtherChannelsPanel(session: SportsSession, playingId: Long?, onSwitch: (Spor
 }
 
 /**
- * The goal toast: "⚽ Goal for a team you follow — Liverpool 1–0 Brentford · Salah 38'", top right over the picture,
+ * The goal toast: "⚽ Goal for a team you follow, Liverpool 1–0 Brentford · Salah 38'", top right over the picture,
  * for eight seconds. Never for the match being watched. OK switches to that match (the player handles the key).
  */
 @Composable
@@ -152,18 +150,18 @@ fun GoalToast(alert: MatchAlert, modifier: Modifier = Modifier) {
     val who = listOfNotNull(alert.player, m.clock?.display?.takeIf { it.isNotBlank() }).joinToString(" ").ifBlank { null }
     Row(
         modifier
-            .width(525.mpx)
-            .background(Color(0xD906090B), RoundedCornerShape(21.mpx))
+            .width(640.mpx)
+            .background(StageColors.Raised, RoundedCornerShape(StageRadii.Sheet))
             .padding(horizontal = 24.mpx, vertical = 18.mpx),
         horizontalArrangement = Arrangement.spacedBy(18.mpx),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(GOAL_MARK, style = stageText(33, 400), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(GOAL_MARK, style = stageText(33, 500), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.sports_goal_toast), style = stageText(20, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.sports_goal_toast), style = stageText(26, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 listOfNotNull(MatchNotifications.scoreLine(context, m), who).joinToString(sep),
-                style = stageText(18, 400), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
         StageTag(stringResource(R.string.common_ok) + sep + stringResource(R.string.sports_switch))
