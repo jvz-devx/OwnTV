@@ -7,6 +7,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import tv.own.owntv.R
+import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageSearchField
 
 /** Search's field with its microphone. ▼ from either goes to [focusDown]. */
@@ -24,5 +25,6 @@ internal fun SearchFieldRow(
         placeholder = stringResource(R.string.search_field_hint),
         modifier = modifier.focusProperties { down = focusDown },
         fieldModifier = Modifier.focusRequester(fieldFocus),
+        height = StageFrame.HeadHeight,
     )
 }
