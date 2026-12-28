@@ -49,7 +49,6 @@ import tv.own.owntv.core.settings.ChNavLimits
 import tv.own.owntv.core.settings.EpgRefresh
 import tv.own.owntv.core.settings.PanelSection
 import tv.own.owntv.core.settings.PanelShares
-import tv.own.owntv.core.settings.GuideWidthShares
 import tv.own.owntv.core.settings.PlaylistRefresh
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.settings.SubtitleStyle
@@ -67,7 +66,6 @@ class SettingsViewModel(
     private val channelDao: tv.own.owntv.core.database.dao.ChannelDao,
     private val categoryDao: tv.own.owntv.core.database.dao.CategoryDao,
     private val customizationStore: tv.own.owntv.core.customize.CustomizationStore,
-    private val navVisibility: tv.own.owntv.core.nav.NavVisibility,
     private val userDataWriter: tv.own.owntv.core.backup.UserDataWriter,
     private val epgRepository: tv.own.owntv.core.repository.EpgRepository,
     private val epgSourceStore: tv.own.owntv.core.epg.EpgSourceStore,
@@ -260,9 +258,6 @@ class SettingsViewModel(
     val livePreviewEnabled: StateFlow<Boolean> = settings.livePreviewEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
-    val livePreviewPanelActive: StateFlow<Boolean> = settings.livePreviewPanelActive
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
-
     fun setLivePreviewEnabled(enabled: Boolean) {
         viewModelScope.launch { settings.setLivePreviewEnabled(enabled) }
     }
@@ -394,7 +389,6 @@ class SettingsViewModel(
     val catchupOffsetMinutes: StateFlow<Int> = settings.catchupOffsetMinutes
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
-    val catchupOffsetRangeMinutes: IntRange = settings.catchupOffsetRangeMinutes
     val catchupOffsetStepMinutes: Int = settings.catchupOffsetStepMinutes
     val catchupOffsetChoicesMinutes: List<Int> = settings.catchupOffsetChoicesMinutes
 
@@ -417,8 +411,6 @@ class SettingsViewModel(
     /** Global guide shift in minutes (0 = off). Per-channel overrides live in the channel menu. */
     val epgOffsetMinutes: StateFlow<Int> = settings.epgOffsetMinutes
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
-
-    val epgOffsetRangeMinutes: IntRange = settings.epgOffsetRangeMinutes
 
     /** Nudge the global EPG offset by [deltaMinutes] (the picker's − / + steps), clamped to range. */
     fun adjustEpgOffset(deltaMinutes: Int) {
@@ -786,37 +778,17 @@ class SettingsViewModel(
     val panelWidthEnabled: Map<PanelSection, StateFlow<Boolean>> = panelFlows(settings::panelWidthEnabled, false)
     val panelShares: Map<PanelSection, StateFlow<PanelShares?>> = panelFlows(settings::panelShares, null)
 
-    fun setPanelWidths(s: PanelSection, enabled: Boolean, shares: PanelShares) {
-        viewModelScope.launch { settings.setPanelWidths(s, enabled, shares) }
-    }
-
     /** Cinematic's detail-block height per section — its own value, not one of the width shares. */
     val cinematicDetailsHeights: Map<PanelSection, StateFlow<Int>> =
         panelFlows(settings::cinematicDetailsHeight, tv.own.owntv.core.settings.CINEMATIC_DETAILS_DEFAULT)
 
     fun cinematicDetailsHeight(s: PanelSection): StateFlow<Int> = cinematicDetailsHeights.getValue(s)
 
-    fun setCinematicDetailsHeight(s: PanelSection, percent: Int) {
-        viewModelScope.launch { settings.setCinematicDetailsHeight(s, percent) }
-    }
-
     /** Cinematic's categories sheet width — its own value, so the Separate widths are never touched. */
     private val cinematicSheetWidths: Map<PanelSection, StateFlow<Int>> =
         panelFlows(settings::cinematicSheetWidth, tv.own.owntv.core.settings.LiveStageWidths.DEFAULT.sheet)
 
     fun cinematicSheetWidth(s: PanelSection): StateFlow<Int> = cinematicSheetWidths.getValue(s)
-
-    fun setCinematicSheetWidth(s: PanelSection, percent: Int) {
-        viewModelScope.launch { settings.setCinematicSheetWidth(s, percent) }
-    }
-
-    val guideWidthEnabled: StateFlow<Boolean> = settings.guideWidthEnabled
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-    val guideWidthShares: StateFlow<GuideWidthShares?> = settings.guideWidthShares
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-    fun setGuideWidths(enabled: Boolean, shares: GuideWidthShares) {
-        viewModelScope.launch { settings.setGuideWidths(enabled, shares) }
-    }
 
     val preferredAudioLang: StateFlow<String> = settings.preferredAudioLang.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
     fun setPreferredAudioLang(lang: String) { viewModelScope.launch { settings.setPreferredAudioLang(lang) } }
@@ -843,85 +815,6 @@ class SettingsViewModel(
     /** Custom accent hex ("#52DBC8"); blank = the preset is in effect. */
     val customAccent: StateFlow<String> = settings.customAccent.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
     fun setCustomAccent(hex: String) { viewModelScope.launch { settings.setCustomAccent(hex) } }
-
-    /** Focus highlight: ring color hex (blank = accent) and ring width in dp. */
-    val focusHighlight: StateFlow<String> = settings.focusHighlight.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
-    val focusHighlightWidth: StateFlow<Int> = settings.focusHighlightWidth.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 2)
-    fun setFocusHighlight(hex: String) { viewModelScope.launch { settings.setFocusHighlight(hex) } }
-    fun setFocusHighlightWidth(dp: Int) { viewModelScope.launch { settings.setFocusHighlightWidth(dp) } }
-
-    // --- Glass: the background image and the Glass on/off and opacity ---
-    val bgImagePath: StateFlow<String> = settings.bgImagePath.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
-    val glassConfig: StateFlow<tv.own.owntv.core.theme.GlassConfig> = settings.glassConfig.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.theme.GlassConfig())
-    fun setBgImagePath(path: String) { viewModelScope.launch { settings.setBgImagePath(path) } }
-
-    // --- Glass & background ---
-    val backgroundConfig: StateFlow<tv.own.owntv.core.theme.BackgroundConfig> =
-        settings.backgroundConfig.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.theme.BackgroundConfig())
-    /** A newly picked picture: Background becomes Picture, on Soft. */
-    fun setNewBackgroundPicture(path: String) { viewModelScope.launch { settings.setNewBackgroundPicture(path) } }
-    fun setBackgroundStyle(style: tv.own.owntv.core.theme.BackgroundStyle) { viewModelScope.launch { settings.setBackgroundStyle(style) } }
-    fun setPictureLook(look: tv.own.owntv.core.theme.PictureLook) { viewModelScope.launch { settings.setPictureLook(look) } }
-    fun setBackgroundDim(pct: Int) { viewModelScope.launch { settings.setBackgroundDim(pct) } }
-    fun setBackgroundBlur(pct: Int) { viewModelScope.launch { settings.setBackgroundBlur(pct) } }
-    fun setBackgroundAccentLight(on: Boolean) { viewModelScope.launch { settings.setBackgroundAccentLight(on) } }
-    fun resetGlassAndBackground() { viewModelScope.launch { settings.resetGlassAndBackground() } }
-    fun setGlassScopeBitmask(bits: Int) { viewModelScope.launch { settings.setGlassScopeBitmask(bits) } }
-    fun setGlassAlphaPercent(pct: Int) { viewModelScope.launch { settings.setGlassAlphaPercent(pct) } }
-
-    // --- Nav menu customization (v4.3.0) ---
-    /** STATIC (default): user picks which icons to hide. DYNAMIC: icons adapt to the active playlist. */
-    val navMenuMode: StateFlow<tv.own.owntv.core.settings.SettingsRepository.NavMenuMode> =
-        settings.navMenuMode.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.settings.SettingsRepository.NavMenuMode.STATIC)
-    fun setNavMenuMode(mode: tv.own.owntv.core.settings.SettingsRepository.NavMenuMode) {
-        viewModelScope.launch { settings.setNavMenuMode(mode) }
-    }
-
-    // --- Stage navigation (the rail's style, size, length, hide delay) ---
-    val navStyle: StateFlow<tv.own.owntv.core.settings.SettingsRepository.NavStyle> =
-        settings.navStyle.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.settings.SettingsRepository.NavStyle.DOCKED)
-    fun setNavStyle(style: tv.own.owntv.core.settings.SettingsRepository.NavStyle) {
-        viewModelScope.launch { settings.setNavStyle(style) }
-    }
-    val navSize: StateFlow<tv.own.owntv.core.settings.SettingsRepository.NavSize> =
-        settings.navSize.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.settings.SettingsRepository.NavSize.COMPACT)
-    fun setNavSize(size: tv.own.owntv.core.settings.SettingsRepository.NavSize) {
-        viewModelScope.launch { settings.setNavSize(size) }
-    }
-    val navLength: StateFlow<tv.own.owntv.core.settings.SettingsRepository.NavLength> =
-        settings.navLength.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.settings.SettingsRepository.NavLength.FIT)
-    fun setNavLength(length: tv.own.owntv.core.settings.SettingsRepository.NavLength) {
-        viewModelScope.launch { settings.setNavLength(length) }
-    }
-    val navWiden: StateFlow<tv.own.owntv.core.settings.SettingsRepository.NavSize?> =
-        settings.navWiden.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-    fun setNavWiden(size: tv.own.owntv.core.settings.SettingsRepository.NavSize?) { viewModelScope.launch { settings.setNavWiden(size) } }
-
-    val navHideAfterMs: StateFlow<Int> =
-        settings.navHideAfterMs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.settings.SettingsRepository.NavHideAfter.DEFAULT_MS)
-    fun setNavHideAfterMs(ms: Int) {
-        viewModelScope.launch { settings.setNavHideAfterMs(ms) }
-    }
-
-    /** Browse sections the user has hidden (STATIC mode only). */
-    val navMenuHidden: StateFlow<Set<tv.own.owntv.core.nav.MainSection>> = settings.navMenuHidden
-        .map { raw -> raw.mapNotNull { name -> runCatching { tv.own.owntv.core.nav.MainSection.valueOf(name) }.getOrNull() }.toSet() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-    fun setNavSectionHidden(section: tv.own.owntv.core.nav.MainSection, hidden: Boolean) {
-        viewModelScope.launch {
-            val current = navMenuHidden.first()
-            val next = if (hidden) current + section else current - section
-            settings.setNavMenuHidden(next.map { it.name }.toSet())
-        }
-    }
-
-    /**
-     * The DYNAMIC-mode icon set the active playlist *would* show (v4.3.0). Mirrors [ShellViewModel]'s rail
-     * computation so the Nav menu settings screen's read-only DYNAMIC rows report the same state the rail
-     * reflects. Re-emits automatically as content arrives (Room invalidates the count flows on every write).
-     */
-    val dynamicCaps: StateFlow<Set<tv.own.owntv.core.nav.MainSection>> = navVisibility.dynamicCaps()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.nav.MainSection.allBrowse)
 
     val uiZoomPercent: StateFlow<Int> = settings.uiZoomPercent.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiZoom.DEFAULT)
     fun setUiZoom(percent: Int) { viewModelScope.launch { settings.setUiZoomPercent(UiZoom.clamp(percent)) } }
@@ -1011,10 +904,8 @@ class SettingsViewModel(
     /** Separate panels (the default) or the Cinematic frame, shared by Movies and Series. */
     val vodLayout: StateFlow<tv.own.owntv.core.settings.SettingsRepository.VodLayout> =
         settings.vodLayout.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.settings.SettingsRepository.VodLayout.SEPARATE)
-    fun setVodLayout(layout: tv.own.owntv.core.settings.SettingsRepository.VodLayout) { viewModelScope.launch { settings.setVodLayout(layout) } }
     val liveLayout: StateFlow<tv.own.owntv.core.settings.SettingsRepository.LiveLayout> =
         settings.liveLayout.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.settings.SettingsRepository.LiveLayout.STAGE)
-    fun setLiveLayout(layout: tv.own.owntv.core.settings.SettingsRepository.LiveLayout) { viewModelScope.launch { settings.setLiveLayout(layout) } }
     val liveView: StateFlow<tv.own.owntv.core.settings.SettingsRepository.LiveView> =
         settings.liveView.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.settings.SettingsRepository.LiveView.LIST)
     fun setLiveView(view: tv.own.owntv.core.settings.SettingsRepository.LiveView) { viewModelScope.launch { settings.setLiveView(view) } }
@@ -1027,17 +918,6 @@ class SettingsViewModel(
     /** Live TV's Stage-layout widths: the categories sheet on its own, list + preview = 100. */
     val liveStageWidths: StateFlow<tv.own.owntv.core.settings.LiveStageWidths?> =
         settings.liveStageWidths.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-    fun setLiveStageWidths(enabled: Boolean, widths: tv.own.owntv.core.settings.LiveStageWidths) {
-        viewModelScope.launch { settings.setLiveStageWidths(enabled, widths) }
-    }
-
-    val ambientGlowEnabled: StateFlow<Boolean> =
-        settings.ambientGlowEnabled.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-    fun setAmbientGlowEnabled(enabled: Boolean) { viewModelScope.launch { settings.setAmbientGlowEnabled(enabled) } }
-
-    val ambientGlowPulse: StateFlow<Boolean> =
-        settings.ambientGlowPulse.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
-    fun setAmbientGlowPulse(enabled: Boolean) { viewModelScope.launch { settings.setAmbientGlowPulse(enabled) } }
 
     // Weather chip: visibility toggle + manual location override (for VPN users).
     val weatherEnabled: StateFlow<Boolean> =

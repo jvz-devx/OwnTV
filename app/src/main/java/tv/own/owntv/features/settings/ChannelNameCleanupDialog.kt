@@ -57,8 +57,8 @@ private fun ChannelNameCleanupDialog(
         body = stringResource(R.string.settings_sources_clean_names_description),
         width = 820.mpx,
         buttons = {
-            StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19)
-            StageButton(stringResource(R.string.common_save), onClick = { onSave(enabled, customText) }, height = 56.mpx, textSize = 19, tinted = true)
+            StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 60.mpx, textSize = 22)
+            StageButton(stringResource(R.string.common_save), onClick = { onSave(enabled, customText) }, height = 60.mpx, textSize = 22, tinted = true)
         },
     ) {
         StagePopupOption(

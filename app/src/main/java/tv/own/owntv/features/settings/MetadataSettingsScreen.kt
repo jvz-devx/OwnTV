@@ -194,10 +194,10 @@ fun MetadataSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         MetadataConfig.Tier.OWN_KEY -> maskSecret(storedKey)
                         MetadataConfig.Tier.SELF_HOST -> storedUrl
                     }
-                    if (detail != null) Text(detail, style = stageText(17, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (detail != null) Text(detail, style = stageText(22, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (tier == MetadataConfig.Tier.BUILT_IN && !onWorker) {
-                    Text(stringResource(R.string.settings_metadata_direct_description), style = stageText(16, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 8.mpx))
+                    Text(stringResource(R.string.settings_metadata_direct_description), style = stageText(22, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 8.mpx))
                 }
                 // Only the shared Worker has an allowance, and it is only used while TMDB cannot be reached.
                 if (tier == MetadataConfig.Tier.BUILT_IN && onWorker) {
@@ -207,10 +207,10 @@ fun MetadataSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                             stringResource(R.string.settings_allowance_day) + dotSeparator() +
                                 pluralStringResource(R.plurals.settings_allowance_value, b.remainingDay, b.remainingDay, b.limitDay) +
                                 dotSeparator() + refill,
-                            style = stageText(16, 600), color = StageColors.Text, modifier = Modifier.padding(top = 6.mpx),
+                            style = stageText(22, 600), color = StageColors.Text, modifier = Modifier.padding(top = 6.mpx),
                         )
                     }
-                    Text(stringResource(R.string.settings_metadata_fair_share), style = stageText(15, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
+                    Text(stringResource(R.string.settings_metadata_fair_share), style = stageText(20, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
                 }
                 Box(Modifier.padding(top = 18.mpx, bottom = 18.mpx).fillMaxWidth().height(1.mpx).background(StageColors.Ink.copy(alpha = 0.1f)))
             }
@@ -280,7 +280,7 @@ fun MetadataSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             )
             Text(
                 stringResource(R.string.settings_tmdb_attribution),
-                style = stageText(15, 500),
+                style = stageText(20, 500),
                 color = StageColors.Muted,
                 modifier = Modifier.padding(top = 8.mpx),
             )
@@ -400,17 +400,17 @@ private fun MetadataTestLabel(state: SettingsViewModel.MetadataTestState) {
             // The space lives here: Weblate trims it from the start of the string resource.
             state.year?.let { " " + stringResource(R.string.settings_metadata_year, it) } ?: "",
             state.tmdbId,
-        ) to tv.own.owntv.ui.theme.stageAccent.accent
+        ) to tv.own.owntv.ui.theme.StageColors.Ok
         is SettingsViewModel.MetadataTestState.Fail -> when (val failure = state.failure) {
             SettingsViewModel.MetadataFailure.EmptyTitle -> stringResource(R.string.settings_metadata_empty_title)
             SettingsViewModel.MetadataFailure.ServerUnavailable -> stringResource(R.string.settings_metadata_server_unavailable)
             is SettingsViewModel.MetadataFailure.NoMatch -> stringResource(R.string.settings_metadata_no_match, failure.query)
             is SettingsViewModel.MetadataFailure.Unknown -> failure.rawMessage ?: stringResource(R.string.settings_metadata_lookup_failed)
-        } to androidx.compose.ui.graphics.Color(0xFFEF4444)
+        } to tv.own.owntv.ui.theme.StageColors.Danger
         else -> null to tv.own.owntv.ui.theme.StageColors.Muted
     }
     if (text != null) {
-        Text(text, style = stageText(16, 600), color = color)
+        Text(text, style = stageText(22, 600), color = color)
     }
 }
 
@@ -439,9 +439,9 @@ private fun AdvancedMetadataPopup(
         title = stringResource(R.string.settings_metadata_remote_advanced),
         body = stringResource(R.string.settings_metadata_server_description),
         buttons = {
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_metadata_clear_advanced_title), onClick = onRemove, height = 56.mpx, textSize = 19)
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19)
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_save), onClick = onSave, height = 56.mpx, textSize = 19, tinted = true)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_metadata_clear_advanced_title), onClick = onRemove, height = 60.mpx, textSize = 22)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 60.mpx, textSize = 22)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_save), onClick = onSave, height = 60.mpx, textSize = 22, tinted = true)
         },
     ) {
         tv.own.owntv.ui.stage.StagePopupOption(
@@ -502,6 +502,6 @@ internal fun CompanionKeyDialog(
         onDismiss = onDismiss,
         title = stringResource(titleRes),
         width = 820.mpx,
-        buttons = { tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19, modifier = Modifier.focusRequester(closeFocus)) },
+        buttons = { tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 60.mpx, textSize = 22, modifier = Modifier.focusRequester(closeFocus)) },
     ) { tv.own.owntv.ui.components.StageCompanionStatus(state) }
 }

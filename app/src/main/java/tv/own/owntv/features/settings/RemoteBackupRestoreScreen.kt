@@ -55,13 +55,13 @@ fun RemoteBackupRestoreScreen(
         buttons = {
             when (state) {
                 is CompanionServerState.Failed ->
-                    tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_try_again), onClick = restart, height = 56.mpx, textSize = 19)
+                    tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_try_again), onClick = restart, height = 60.mpx, textSize = 22)
                 // Restarting mints a fresh PIN, so this is the recovery path — not a retry of a failure.
                 CompanionServerState.Locked ->
-                    tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_new_pin), onClick = restart, height = 56.mpx, textSize = 19)
+                    tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_new_pin), onClick = restart, height = 60.mpx, textSize = 22)
                 else -> Unit
             }
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_back), onClick = onBack, height = 56.mpx, textSize = 19, modifier = Modifier.focusRequester(actionFocus))
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_back), onClick = onBack, height = 60.mpx, textSize = 22, modifier = Modifier.focusRequester(actionFocus))
         },
     ) {
         tv.own.owntv.ui.components.StageCompanionStatus(state)
@@ -93,11 +93,11 @@ fun RemoteBackupExportScreen(
         width = 820.mpx,
         modifier = modifier,
         buttons = {
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_done), onClick = onBack, height = 56.mpx, textSize = 19, modifier = Modifier.focusRequester(actionFocus))
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_done), onClick = onBack, height = 60.mpx, textSize = 22, modifier = Modifier.focusRequester(actionFocus))
         },
     ) {
         if (preparing) {
-            Text(stringResource(R.string.settings_preparing_backup), style = stageText(18, 500), color = StageColors.Muted)
+            Text(stringResource(R.string.settings_preparing_backup), style = stageText(22, 500), color = StageColors.Muted)
         } else {
             tv.own.owntv.ui.components.StageCompanionStatus(state)
         }

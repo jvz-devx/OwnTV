@@ -23,8 +23,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,10 +39,6 @@ import tv.own.owntv.features.profiles.ProfilesViewModel
 import tv.own.owntv.features.setup.Onboarding
 import tv.own.owntv.features.shell.OwnTVShell
 import tv.own.owntv.features.shell.ShellViewModel
-import tv.own.owntv.ui.theme.BlurredBackdrop
-import tv.own.owntv.ui.theme.LocalBackground
-import tv.own.owntv.ui.theme.LocalBlurredBackdrop
-import tv.own.owntv.ui.theme.LocalGlass
 import tv.own.owntv.ui.theme.LocalUiFontScaleFactor
 import tv.own.owntv.ui.theme.OwnTVTheme
 import tv.own.owntv.core.theme.UiFontScale
@@ -274,8 +268,6 @@ open class MainActivity : ComponentActivity() {
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
             val accent by viewModel.accent.collectAsStateWithLifecycle()
             val customAccent by viewModel.customAccent.collectAsStateWithLifecycle()
-            val focusHighlight by viewModel.focusHighlight.collectAsStateWithLifecycle()
-            val focusHighlightWidth by viewModel.focusHighlightWidth.collectAsStateWithLifecycle()
             val uiZoomPercent by viewModel.uiZoomPercent.collectAsStateWithLifecycle()
             val fontCustomization by viewModel.fontCustomization.collectAsStateWithLifecycle()
             val animationLevel by viewModel.animationLevel.collectAsStateWithLifecycle()
@@ -289,9 +281,6 @@ open class MainActivity : ComponentActivity() {
                     )
                 }
             }
-            val bgImagePath by viewModel.bgImagePath.collectAsStateWithLifecycle()
-            val glassConfig by viewModel.glassConfig.collectAsStateWithLifecycle()
-            val background by viewModel.backgroundConfig.collectAsStateWithLifecycle()
             val avatarId by viewModel.avatarId.collectAsStateWithLifecycle()
             val avatarPath by viewModel.avatarPath.collectAsStateWithLifecycle()
             val profileName by viewModel.profileName.collectAsStateWithLifecycle()
@@ -376,8 +365,6 @@ open class MainActivity : ComponentActivity() {
                 accent = accent,
                 systemInDarkTheme = isSystemInDarkTheme(),
                 customAccent = customAccent,
-                focusHighlight = focusHighlight,
-                focusBorderWidthDp = focusHighlightWidth,
                 animationLevel = animationLevel,
                 mainFontFamily = fontCustomization.mainFamily,
                 popupFontFamily = fontCustomization.popupFamily,
@@ -385,58 +372,19 @@ open class MainActivity : ComponentActivity() {
                 popupSizePercent = fontCustomization.popupSizePercent,
             ) {
                 val base = LocalDensity.current
-                // Root viewport size in px — the area the background image fills and that the blurred
-                // backdrop stands in for. Captured here (top of the tree) so glass panels can map their
-                // own on-screen rect into the blurred bitmap's coordinate space.
-                var rootSizePx by remember { mutableStateOf(Size.Zero) }
-                // Glass & background: a picture is drawn blurred (its Blur) and glass frosts it, so the
-                // blurred copy is built whenever a picture is shown, glass on or off. The blur itself is
-                // CPU work done once per picture, so every device gets it.
-                val needsBackdropAssets = background.showsPicture
-                val supportsFrostPyramid = true
-                val blurred by produceState<BlurredBackdrop?>(
-                    initialValue = null,
-                    bgImagePath,
-                    needsBackdropAssets,
-                    supportsFrostPyramid,
-                    rootSizePx,
-                ) {
-                    if (!needsBackdropAssets || rootSizePx.width <= 0f || rootSizePx.height <= 0f) {
-                        value = null
-                        return@produceState
-                    }
-                    // Decode + blur on a background dispatcher; never block the main thread.
-                    val path = bgImagePath
-                    value = produceBlurredBackdrop(path, rootSizePx, supportsFrostPyramid)
-                }
                 CompositionLocalProvider(
                     LocalDensity provides Density(
                         base.density * UiZoom.factor(uiZoomPercent),
                         base.fontScale * UiFontScale.factor(fontCustomization.sizePercent),
                     ),
                     LocalUiFontScaleFactor provides UiFontScale.factor(fontCustomization.sizePercent),
-                    LocalGlass provides glassConfig,
-                    LocalBlurredBackdrop provides blurred,
-                    LocalBackground provides background,
                 ) {
                     // Wrap the shell in the locale locals (LocalResources/LocalContext/
                     // LocalConfiguration/LocalLayoutDirection) for the currently selected locale, and
                     // trigger the single documented Activity.recreate() across a script-family switch.
                     // Same-script switches apply instantly here. See docs/internationalization.md 0b.
                     tv.own.owntv.core.i18n.LocalizedContent(localeStore) {
-                    Box(
-                        modifier = Modifier.fillMaxSize()
-                            // Solid base color first (fallback if no image / image fails to load).
-                            .background(tv.own.owntv.ui.theme.LocalStagePalette.current.page)
-                            .onGloballyPositioned {
-                                rootSizePx = Size(it.size.width.toFloat(), it.size.height.toFloat())
-                            },
-                    ) {
-                        // Background image sits behind everything when a path is set; otherwise the solid
-                        // base color shows through and glass renders over that instead.
-                        if (background.showsPicture) BackgroundLayer(background, blurred)
-
-                        Box(modifier = Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().background(tv.own.owntv.ui.theme.LocalStagePalette.current.page)) {
                         val profile = activeProfileId
                         when {
                             profile == null || !profilesLoaded -> Unit // active id / Room list loading
@@ -513,17 +461,10 @@ open class MainActivity : ComponentActivity() {
                             // frame is safer than rendering protected content if a new state is added.
                             else -> Unit
                         }
-                        } // end foreground Box (above the background layer)
                     }
                     } // end LocalizedContent
                 }
             }
         }
     }
-}
-
-/** The user's picture behind the entire shell (Glass & background). Callers check [BackgroundConfig.showsPicture]. */
-@androidx.compose.runtime.Composable
-private fun BackgroundLayer(background: tv.own.owntv.core.theme.BackgroundConfig, blurred: BlurredBackdrop?) {
-    tv.own.owntv.ui.components.BackgroundPicture(background, blurred, Modifier.fillMaxSize())
 }

@@ -37,7 +37,6 @@ import tv.own.owntv.features.home.displayTitle
 import tv.own.owntv.features.home.settingsDescription
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.theme.StageColors
-import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 
 /**
@@ -143,8 +142,8 @@ fun HomeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     value = SettingValue.Custom {
                         Text(
                             if (hidden) hiddenWord else stringResource(R.string.settings_home_shown),
-                            style = stageText(18, 700),
-                            color = if (hidden) StageColors.Dim else stageAccent.accent,
+                            style = stageText(22, 700),
+                            color = if (hidden) StageColors.Dim else StageColors.Text,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     },

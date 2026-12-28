@@ -36,12 +36,12 @@ private fun StartupChannelPickerDialog(
     onSelect: (tv.own.owntv.core.database.entity.ChannelEntity) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // A long list picked from: in the page's panel on a settings page, a Stage popup elsewhere.
     val list: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
         StartupChannelList(query, channels, selected, onQueryChange, onSelect)
     }
-    if (tv.own.owntv.features.settings.panelEditor(onDismiss) { list() }) return
-    tv.own.owntv.ui.stage.StagePopup(onDismiss = onDismiss, title = stringResource(R.string.settings_startup_specific_channel), scroll = false, content = list)
+    val title = stringResource(R.string.settings_startup_specific_channel)
+    if (tv.own.owntv.features.settings.panelEditor(onDismiss, title) { list() }) return
+    tv.own.owntv.ui.stage.StagePopup(onDismiss = onDismiss, title = title, scroll = false, content = list)
 }
 
 /** The search field, then the channels as radio rows (number, name); focus starts in the search. */
@@ -65,7 +65,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.StartupChannelList(
     if (channels.isEmpty()) {
         Text(
             if (query.isBlank()) stringResource(R.string.content_no_channels_here) else stringResource(R.string.content_no_channels_found, query),
-            style = tv.own.owntv.ui.theme.stageText(17, 500), color = tv.own.owntv.ui.theme.StageColors.Muted,
+            style = tv.own.owntv.ui.theme.stageText(24, 500), color = tv.own.owntv.ui.theme.StageColors.Muted,
             modifier = Modifier.padding(vertical = 20.mpx),
         )
         return
@@ -78,19 +78,18 @@ private fun androidx.compose.foundation.layout.ColumnScope.StartupChannelList(
             } == true
             tv.own.owntv.ui.stage.StageSurface(
                 onClick = { onSelect(channel) },
-                radius = 14.mpx,
+                radius = tv.own.owntv.ui.theme.StageRadii.Row,
                 focusStyle = tv.own.owntv.ui.stage.StageFocus.FX,
-                modifier = Modifier.fillMaxWidth().height(52.mpx),
-            ) { focused ->
-                Row(Modifier.padding(horizontal = 14.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
+                modifier = Modifier.fillMaxWidth().height(64.mpx),
+            ) { _ ->
+                Row(Modifier.padding(horizontal = 16.mpx), horizontalArrangement = Arrangement.spacedBy(16.mpx), verticalAlignment = Alignment.CenterVertically) {
                     tv.own.owntv.features.settings.StageRadio(isSelected)
                     if (LocalShowChannelNumbers.current) Text(
-                        channel.number?.toString().orEmpty(), style = tv.own.owntv.ui.theme.stageText(16, 700),
-                        color = tv.own.owntv.ui.theme.StageColors.Dim, modifier = Modifier.width(54.mpx), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        channel.number?.toString().orEmpty(), style = tv.own.owntv.ui.theme.stageText(24, 500),
+                        color = tv.own.owntv.ui.theme.StageColors.Dim, modifier = Modifier.width(80.mpx), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        channel.name, style = tv.own.owntv.ui.theme.stageText(18, 600),
-                        color = if (isSelected || focused) tv.own.owntv.ui.theme.StageColors.Text else tv.own.owntv.ui.theme.StageColors.Muted,
+                        channel.name, style = tv.own.owntv.ui.theme.stageText(26, 500), color = tv.own.owntv.ui.theme.StageColors.Text,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }

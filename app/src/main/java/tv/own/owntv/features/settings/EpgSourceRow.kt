@@ -85,7 +85,7 @@ internal fun EpgRow(
         desc = if (failed) held ?: subtitle else status,
         value = when {
             failed -> SettingValue.Custom {
-                Text(status, style = tv.own.owntv.ui.theme.stageText(18, 700), color = tv.own.owntv.ui.theme.StageColors.Danger, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 360.mpx))
+                Text(status, style = tv.own.owntv.ui.theme.stageText(22, 700), color = tv.own.owntv.ui.theme.StageColors.Danger, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 360.mpx))
             }
             badge != null -> SettingValue.Action(badge)
             else -> null
@@ -101,9 +101,9 @@ internal fun EpgRow(
                 stringResource(R.string.common_back) to stringResource(R.string.common_nav_settings),
             ),
             extra = {
-                Text(status, style = tv.own.owntv.ui.theme.stageText(17, 500), color = if (failed) tv.own.owntv.ui.theme.StageColors.Danger else tv.own.owntv.ui.theme.StageColors.Muted)
-                held?.let { Text(it, style = tv.own.owntv.ui.theme.stageText(17, 500), color = tv.own.owntv.ui.theme.StageColors.Muted) }
-                priority?.let { Text(it, style = tv.own.owntv.ui.theme.stageText(17, 500), color = tv.own.owntv.ui.theme.StageColors.Muted) }
+                Text(status, style = tv.own.owntv.ui.theme.stageText(22, 500), color = if (failed) tv.own.owntv.ui.theme.StageColors.Danger else tv.own.owntv.ui.theme.StageColors.Muted)
+                held?.let { Text(it, style = tv.own.owntv.ui.theme.stageText(22, 500), color = tv.own.owntv.ui.theme.StageColors.Muted) }
+                priority?.let { Text(it, style = tv.own.owntv.ui.theme.stageText(22, 500), color = tv.own.owntv.ui.theme.StageColors.Muted) }
                 if (actions.isNotEmpty()) StageActionColumn(actions, back, actionsFocus)
             },
         ),

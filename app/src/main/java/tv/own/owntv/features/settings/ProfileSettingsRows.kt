@@ -28,7 +28,6 @@ import tv.own.owntv.ui.components.longPressMenuGuard
 import tv.own.owntv.ui.stage.StageTag
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
-import tv.own.owntv.ui.theme.stageAccent
 
 private const val ADD_ROW = -1L
 
@@ -97,14 +96,13 @@ internal fun ProfileSettingsRows() {
         val inUseTag = stringResource(R.string.settings_profile_in_use).uppercase()
         val kidsTag = stringResource(R.string.profiles_kids_tag).uppercase()
         val pinTag = stringResource(R.string.profiles_pin).uppercase()
-        val accent = stageAccent.accent
         StageSettingRow(
             icon = OwnTVIcon.PERSON,
             title = p.name,
             desc = line,
             value = SettingValue.Custom {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
-                    if (inUse) StageTag(inUseTag, tint = accent)
+                    if (inUse) StageTag(inUseTag, tint = StageColors.Text)
                     if (p.isKids) StageTag(kidsTag)
                     if (p.pinHash != null) StageTag(pinTag)
                     if (!inUse) OwnTVIcon(OwnTVIcon.CHEVRON, StageColors.Muted, Modifier.size(20.mpx))

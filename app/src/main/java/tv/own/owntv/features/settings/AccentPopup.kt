@@ -102,7 +102,7 @@ fun AccentPopup(
             val a = stageAccent
             Row(
                 Modifier
-                    .height(54.mpx)
+                    .height(60.mpx)
                     .drawBehind { drawOuterRing(a.focus, 3.mpx.toPx(), 22.mpx.toPx()) }
                     .background(a.accent, RoundedCornerShape(22.mpx))
                     .padding(horizontal = 26.mpx),
@@ -110,7 +110,7 @@ fun AccentPopup(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OwnTVIcon(OwnTVIcon.PLAY, a.onFill, Modifier.size(19.mpx), filled = true)
-                Text(stringResource(R.string.home_trending_play), style = stageText(19, 700), color = a.onFill, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.home_trending_play), style = stageText(22, 700), color = a.onFill, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             StageProgress(0.6f, Modifier.width(190.mpx))
             StageTag(stringResource(R.string.player_live), tint = a.accent)
@@ -174,7 +174,7 @@ fun StageColorPopup(
                 horizontalArrangement = Arrangement.spacedBy(34.mpx),
             ) {
                 Column(Modifier.width(520.mpx)) {
-                    Text(eyebrow.uppercase(), style = stageText(15, 800, 0.12.em), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(eyebrow.uppercase(), style = stageText(20, 800, 0.12.em), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(title, style = stageText(38, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.mpx, bottom = 22.mpx))
                     SectionLabel(stringResource(R.string.settings_presets))
                     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -228,17 +228,17 @@ fun StageColorPopup(
                     )
                     Text(
                         stringResource(R.string.settings_accent_picker_hint),
-                        style = stageText(15.5f, 500).copy(lineHeight = (15.5f * 1.5f).mpxSpUnit()),
+                        style = stageText(20, 500).copy(lineHeight = 29f.mpxSpUnit()),
                         color = StageColors.Muted,
                         modifier = Modifier.padding(top = 16.mpx),
                     )
                     Row(Modifier.fillMaxWidth().padding(top = 34.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx)) {
                         Spacer(Modifier.weight(1f))
-                        StageButton(stringResource(R.string.common_cancel), onClick = cancel, height = 56.mpx, textSize = 19)
+                        StageButton(stringResource(R.string.common_cancel), onClick = cancel, height = 60.mpx, textSize = 22)
                         StageButton(
                             stringResource(R.string.settings_use_color),
                             onClick = { onDone(if (moved) picked else null); onDismiss() },
-                            height = 56.mpx, textSize = 19, tinted = true,
+                            height = 60.mpx, textSize = 22, tinted = true,
                         )
                     }
                 }
@@ -252,7 +252,7 @@ private fun Float.mpxSpUnit() = with(androidx.compose.ui.platform.LocalDensity.c
 
 @Composable
 private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), style = stageText(13, 800, 0.12.em), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier.padding(bottom = 12.mpx))
+    Text(text.uppercase(), style = stageText(20, 800, 0.12.em), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier.padding(bottom = 12.mpx))
 }
 
 /**
@@ -306,7 +306,7 @@ private fun Swatch(color: Color, label: String, chosen: Boolean, onClick: () -> 
             )
         }
         Text(
-            label, style = stageText(14, if (chosen) 700 else 600),
+            label, style = stageText(20, if (chosen) 700 else 600),
             color = if (chosen) StageColors.Text else StageColors.Muted,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.mpx),
         )

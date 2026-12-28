@@ -43,9 +43,9 @@ internal fun PickerDialog(
     /** Drawn under an option — the layout chooser's little bar preview. */
     optionPreview: (@Composable (String) -> Unit)? = null,
 ) {
-    // On a Stage settings page the choices open in the page's panel, not in a popup.
+    // On a settings page the choices open in the page's sheet, not in a popup.
     val picker = PanelPicker(options, selected, onSelect, descriptions, searchable, optionPreview)
-    if (panelEditor(onDismiss) { help -> PanelChoices(picker, help, onDismiss) }) return
+    if (panelEditor(onDismiss, title, subtitle) { help -> PanelChoices(picker, help, onDismiss) }) return
     val fr = remember { FocusRequester() }
     val searchFr = remember { FocusRequester() }
     var query by remember { mutableStateOf("") }
@@ -77,7 +77,7 @@ internal fun PickerDialog(
                 placeholder = stringResource(R.string.common_search_hint),
                 modifier = Modifier.fillMaxWidth(),
                 fieldModifier = Modifier.focusRequester(searchFr),
-                height = 56.mpx,
+                height = 60.mpx,
                 radius = 18.mpx,
             )
             Spacer(Modifier.height(14.mpx))
@@ -124,7 +124,7 @@ internal fun StepperDialog(
     val stepper: @Composable () -> Unit = {
         PanelStepper(format(value), onStep = { d -> onSet((value + d * step).coerceIn(min, max)) }, onReset = onReset, onDone = onDismiss)
     }
-    // On a Stage settings page the value is changed in the page's panel; elsewhere a Stage popup.
-    if (panelEditor(onDismiss) { stepper() }) return
+    // On a settings page the value is changed in the page's sheet; elsewhere in a popup.
+    if (panelEditor(onDismiss, title) { stepper() }) return
     tv.own.owntv.ui.stage.StagePopup(onDismiss = onDismiss, title = title) { stepper() }
 }

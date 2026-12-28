@@ -163,7 +163,6 @@ val appModule = module {
             channelDao = get(),
             categoryDao = get(),
             customizationStore = get(),
-            navVisibility = get(),
             userDataWriter = get(),
             epgRepository = get(),
             epgSourceStore = get(),

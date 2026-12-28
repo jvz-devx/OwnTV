@@ -137,13 +137,13 @@ fun TheIntroDbSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) 
             )
             Text(
                 stringResource(R.string.settings_theintrodb_attribution),
-                style = stageText(15, 500),
+                style = stageText(20, 500),
                 color = StageColors.Muted,
                 modifier = Modifier.padding(top = 10.mpx),
             )
             Text(
                 stringResource(R.string.settings_theintrodb_contribute),
-                style = stageText(15, 500),
+                style = stageText(20, 500),
                 color = StageColors.Muted,
                 modifier = Modifier.padding(top = 4.mpx),
             )
@@ -252,7 +252,7 @@ internal fun TheIntroDbStatusLines(status: TheIntroDbAccount.Status?, storedKey:
     }
     if (keyLine != null) {
         val bad = status?.key is TheIntroDbClient.KeyCheck.Invalid
-        Text(keyLine, style = stageText(16, 600), color = if (bad) androidx.compose.ui.graphics.Color(0xFFEF4444) else StageColors.Text)
+        Text(keyLine, style = stageText(22, 600), color = if (bad) StageColors.Danger else StageColors.Text)
     }
     val q = quota ?: status?.quota ?: return
     val refill = if (q.resetSeconds > 0) {
@@ -264,7 +264,7 @@ internal fun TheIntroDbStatusLines(status: TheIntroDbAccount.Status?, storedKey:
     Text(
         stringResource(R.string.settings_allowance_day) + dotSeparator() +
             pluralStringResource(R.plurals.settings_allowance_value, q.remaining, q.remaining, q.limit) + refill,
-        style = stageText(16, 600), color = StageColors.Text, modifier = Modifier.padding(top = 6.mpx),
+        style = stageText(22, 600), color = StageColors.Text, modifier = Modifier.padding(top = 6.mpx),
     )
 }
 
@@ -288,10 +288,10 @@ private fun TheIntroDbPopup(
         buttons = {
             // Only a stored key can be removed.
             if (hasStoredKey) {
-                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_metadata_clear_advanced_title), onClick = onRemove, height = 56.mpx, textSize = 19)
+                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_metadata_clear_advanced_title), onClick = onRemove, height = 60.mpx, textSize = 22)
             }
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19)
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_theintrodb_check), onClick = onCheck, height = 56.mpx, textSize = 19, tinted = true)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 60.mpx, textSize = 22)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_theintrodb_check), onClick = onCheck, height = 60.mpx, textSize = 22, tinted = true)
         },
     ) {
         tv.own.owntv.ui.stage.StagePopupOption(

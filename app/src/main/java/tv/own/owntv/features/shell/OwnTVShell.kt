@@ -23,7 +23,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -62,7 +61,6 @@ import tv.own.owntv.core.launcher.LauncherIntegrationRepository
 import tv.own.owntv.core.launcher.LauncherLaunch
 import tv.own.owntv.core.update.UpdateManager
 import tv.own.owntv.features.update.UpdateDialog
-import tv.own.owntv.features.update.UpdateStatusToast
 import tv.own.owntv.features.downloads.DownloadsScreen
 import tv.own.owntv.features.epg.EpgScreen
 import tv.own.owntv.features.home.HomeScreen
@@ -89,12 +87,10 @@ import tv.own.owntv.features.shell.components.SettingsScreen
 import androidx.compose.ui.res.stringResource
 import tv.own.owntv.player.alignment
 import tv.own.owntv.ui.theme.mpx
-import tv.own.owntv.ui.stage.stageBackground
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.LocalRemoteShortcuts
 import tv.own.owntv.ui.components.RemoteShortcutEnvironment
 import tv.own.owntv.ui.components.showFavourite
-import tv.own.owntv.ui.theme.LocalGlass
 import tv.own.owntv.core.theme.ThemeMode
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.live.displayText
@@ -225,6 +221,7 @@ fun OwnTVShell(
     // Home's trending search and the way back from a "Go to" go straight into it.
     var searchTakesFocus by remember { mutableStateOf(true) }
     var moreEntry by remember { mutableStateOf<(() -> Boolean)?>(null) }
+    var settingsEntry by remember { mutableStateOf<(() -> Boolean)?>(null) }
     var sportsEntry by remember { mutableStateOf<(() -> Boolean)?>(null) }
     // Home's Live sports row opens a match page through the same request the player's Match button uses.
     val sportsMatchRequests = koinInject<tv.own.owntv.features.sports.SportsPlayback>()
@@ -1051,23 +1048,16 @@ fun OwnTVShell(
             showAvatarPicker -> showAvatarPicker = false
             showPlaylistPicker -> showPlaylistPicker = false
             showExit -> showExit = false
-            // Settings is reached through More now, so Back out of its root goes back there — one
-            // level out, not two. `SettingsScreen` passes its own `onBack` for the same purpose, but
-            // its root handler does not always win against this one, which left Back looking dead on
-            // the first press: the fallback below simply moved focus to the rail and nothing else
-            // happened. Handled here as well so the answer is the same whichever handler fires; a
-            // sub-screen of Settings still wins, because its handler is composed deeper than this.
-            selectedSection == MainSection.SETTINGS -> { restoreFocus = true; onSelectSection(MainSection.MORE) }
             // Reached from a Search result: Back returns to Search once, its query, tab and row kept.
             searchReturn == selectedSection && focusedLayer != ShellLayer.SIDEBAR -> returnToSearch()
             focusedLayer == ShellLayer.SIDEBAR -> showExit = true
+            // Both are opened from Library, so Back returns there.
+            selectedSection == MainSection.DOWNLOADS || selectedSection == MainSection.FILES -> { restoreFocus = true; onSelectSection(MainSection.MORE) }
             else -> focusRail()
         }
     }
 
-    // With Glass on, the shell's own base paints must be transparent so the background (rendered in
-    // MainActivity behind this shell) shows through the gaps between and around panels. Solid otherwise.
-    val shellBase = if (LocalGlass.current.enabled) Color.Transparent else tv.own.owntv.ui.theme.LocalStagePalette.current.page
+    val shellBase = tv.own.owntv.ui.theme.LocalStagePalette.current.page
 
     // Long-press Back (the second way in). Deliberately timed from the FIRST KeyDown rather than counted from
     // key repeats: several TVs re-fire KeyDown while a key is held, so a repeat-counting version fires
@@ -1245,17 +1235,7 @@ fun OwnTVShell(
           } else null
           Box(Modifier.weight(1f).fillMaxWidth()) {
           Row(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-                    // Transparent while Glass is on, so the picture or the Stage page shows through the gaps
-                    // between the panels; the page colour otherwise.
-                    .background(shellBase)
-                    // The Stage page, across the whole width — under a docked rail's reserve too.
-                    // Over a picture it draws only the Accent light; the picture shows through.
-                    .stageBackground(),
-            ) {
+            Column(Modifier.weight(1f).fillMaxSize()) {
                 // Live TV's view (List / Guide), and how a guide — the TV Guide or Live TV's Guide view —
                 // starts a channel: through LiveViewModel, the one live path.
                 val liveView by liveVm.liveView.collectAsStateWithLifecycle()
@@ -1293,7 +1273,7 @@ fun OwnTVShell(
                         ),
                 ) {
                     when {
-                        // More — the hub the rail's last item opens. Settings is a row in it.
+                        // Library: what is yours, and the way to Downloads and My Files.
                         selectedSection == MainSection.MORE -> tv.own.owntv.features.more.MoreScreen(
                             profileName = profileName.ifBlank { stringResource(R.string.common_own_tv_user) },
                             playlistLabel = playlistLabel,
@@ -1323,15 +1303,9 @@ fun OwnTVShell(
                         )
 
                         selectedSection == MainSection.SETTINGS -> tv.own.owntv.features.settings.lock.SettingsPinGate(onDismiss = { settingsStart = null; openEpgAdd = false; openSourceAdd = false; restoreFocus = true; onSelectSection(shellVm.sectionToLeaveLockedSettings()) }) { SettingsScreen(
-                            themeMode = themeMode,
-                            uiZoomPercent = uiZoomPercent,
-                            onSetZoom = onSetZoom,
-                            fontCustomization = fontCustomization,
-                            onSetFontCustomization = onSetFontCustomization,
-                            onOpenPlaylist = {},
-                            // Settings is reached through More now, so Back out of its root goes
-                            // back there rather than to the rail — one level out, not two.
-                            onBack = { restoreFocus = true; onSelectSection(MainSection.MORE) },
+                            look = tv.own.owntv.features.shell.components.SettingsLook(themeMode, uiZoomPercent, onSetZoom, fontCustomization, onSetFontCustomization),
+                            onBack = { focusRail() },
+                            onEntryHook = { settingsEntry = it },
                             openEpgAdd = openEpgAdd,
                             onEpgAddConsumed = { openEpgAdd = false },
                             openSourceAdd = openSourceAdd,
@@ -1603,7 +1577,8 @@ fun OwnTVShell(
                 },
                 audioBar = audioBarContent,
                 playlistLabel = playlistLabel,
-                playlistInteractive = playlists.size > 1,
+                // Settings has no list to narrow, and its page names need the room on the header line.
+                playlistInteractive = playlists.size > 1 && selectedSection != MainSection.SETTINGS,
                 onPlaylistClick = { showPlaylistPicker = true },
                 // Out of reach from deep in a list: from the rail or on Home only.
                 pillsFocusable = focusedLayer == ShellLayer.SIDEBAR || clusterFocused || selectedSection == MainSection.HOME,
@@ -1635,7 +1610,7 @@ fun OwnTVShell(
                     MainSection.SEARCH -> searchEntry
                     MainSection.MORE -> moreEntry
                     MainSection.SPORTS -> sportsEntry
-                    else -> null
+                    MainSection.SETTINGS -> settingsEntry
                 },
                 onFocused = { focusedLayer = ShellLayer.SIDEBAR },
                 nowPlaying = nowPlayingRail,
@@ -1645,10 +1620,10 @@ fun OwnTVShell(
         }
       }
 
-      // Unobtrusive background-sync pill (bottom middle): visible while any catalog sync runs —
+      // Unobtrusive background-sync pill (bottom end, beside the key hints): visible while any catalog sync runs —
       // backgrounded first import, remainder worker, auto refresh — but never over fullscreen video.
       if (playerMode != PlayerMode.FULLSCREEN) {
-          tv.own.owntv.features.shell.components.SyncStatusPill(modifier = Modifier.align(Alignment.BottomCenter))
+          tv.own.owntv.features.shell.components.SyncStatusPill(modifier = Modifier.align(Alignment.BottomEnd))
       }
 
       // Player surface — hoisted so it persists across fullscreen <-> mini (same call site = the
@@ -2275,10 +2250,6 @@ fun OwnTVShell(
     )
     tv.own.owntv.ui.components.InAppToast(localSubToast)
 
-    // Automatic update check (GitHub Releases) shortly after launch, once per session: a small
-        // top-right status card shows "Checking… / up to date" (auto-hides) or stays with
-        // Update now / Later when a release is newer. Hidden while in Settings (its manual
-        // "Check for updates" dialog drives the same state machine) and during playback.
         // Interrupted restore: the marker outlives the process, so if it's still set at launch
         // the last restore didn't complete. Acknowledging clears it.
         val restoreSettings = koinInject<tv.own.owntv.core.settings.SettingsRepository>()
@@ -2302,6 +2273,8 @@ fun OwnTVShell(
         onClosed = { runCatching { shellContentFocus.requestFocus() } },
     )
 
+        // The update check shortly after launch, once per session: see UpdateCard. Not in Settings, whose own
+        // "Check for updates" drives the same state, and not during playback.
         val updateManager = koinInject<UpdateManager>()
         var showStartupToast by remember { mutableStateOf(false) }
         var showChangelog by remember { mutableStateOf(false) }
@@ -2316,19 +2289,25 @@ fun OwnTVShell(
                 updateManager.check()
             }
         }
+        val closeUpdateCard: () -> Unit = {
+            showChangelog = false
+            showStartupToast = false
+            updateManager.reset()
+            // Back to the control the card took the focus from, once the card is gone.
+            scope.launch {
+                withFrameNanos { }
+                runCatching { shellContentFocus.requestFocus() }
+            }
+        }
         if (showChangelog) {
             // Full "What's New" changelog (same dialog the manual Settings check uses), shown when
-            // the startup card's "What's New" is pressed. No re-check — the release is already loaded.
-            val dismissChangelog: () -> Unit = {
-                showChangelog = false
-                showStartupToast = false
-                updateManager.reset()
-            }
-            UpdateDialog(onDismiss = dismissChangelog, checkOnOpen = false)
+            // the startup card's "What's New" is pressed. No second check: the release is already loaded.
+            UpdateDialog(onDismiss = closeUpdateCard, checkOnOpen = false)
         } else if (showStartupToast && selectedSection != MainSection.SETTINGS && playerMode == PlayerMode.NONE) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
-                UpdateStatusToast(
+                tv.own.owntv.features.shell.components.UpdateCard(
                     onDone = { showStartupToast = false; updateManager.reset() },
+                    onLater = closeUpdateCard,
                     onViewChangelog = { showChangelog = true },
                 )
             }

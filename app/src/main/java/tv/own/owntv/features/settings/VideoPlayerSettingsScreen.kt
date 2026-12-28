@@ -38,7 +38,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import tv.own.owntv.core.player.EnginePreference
 import tv.own.owntv.features.shell.components.AutoFrameRateWarningDialog
-import tv.own.owntv.features.shell.components.LivePreviewPanelHiddenDialog
 import tv.own.owntv.features.shell.components.surroundModeLabel
 import tv.own.owntv.core.player.SurroundMode
 import tv.own.owntv.core.player.TrackLanguages
@@ -222,15 +221,14 @@ internal val VIDEO_QUICK_ROWS: List<VideoQuickRef> = listOf(
  */
 internal class VideoQuickBinding(
     val chip: String?,
-    val primaryChip: Boolean,
     val onToggle: (() -> Unit)?,
 )
 
 /** The live value and behaviour of one pinned Video player row. Mirrors that row, key for key. */
 @Composable
 internal fun videoQuickBinding(key: String, vm: SettingsViewModel): VideoQuickBinding? {
-    fun toggle(chip: String, on: Boolean, flip: () -> Unit) = VideoQuickBinding(chip, on, flip)
-    fun link(chip: String?, primary: Boolean = false) = VideoQuickBinding(chip, primary, null)
+    fun toggle(chip: String, flip: () -> Unit) = VideoQuickBinding(chip, flip)
+    fun link(chip: String?) = VideoQuickBinding(chip, null)
 
     @Composable
     fun onOff(on: Boolean) = stringResource(if (on) R.string.common_on else R.string.common_off)
@@ -248,32 +246,32 @@ internal fun videoQuickBinding(key: String, vm: SettingsViewModel): VideoQuickBi
     return when (key) {
         "vp_hw" -> {
             val on by vm.hwDecoding.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setHwDecoding(!on) }
+            toggle(onOff(on)) { vm.setHwDecoding(!on) }
         }
         "vp_sw_above_1080p" -> {
             val on by vm.softwareDecodeAbove1080p.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setSoftwareDecodeAbove1080p(!on) }
+            toggle(onOff(on)) { vm.setSoftwareDecodeAbove1080p(!on) }
         }
         "vp_hdr" -> {
             val on by vm.preferSdr.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setPreferSdr(!on) }
+            toggle(onOff(on)) { vm.setPreferSdr(!on) }
         }
         "vp_max_quality" -> {
             val height by vm.maxVideoHeight.collectAsStateWithLifecycle()
-            link(videoQualityLabel(height), height > 0)
+            link(videoQualityLabel(height))
         }
         "vp_tunneled" -> {
             val on by vm.tunneledPlayback.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setTunneledPlayback(!on) }
+            toggle(onOff(on)) { vm.setTunneledPlayback(!on) }
         }
         "vp_multiview" -> {
             val on by vm.multiviewEnabled.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setMultiviewEnabled(!on) }
+            toggle(onOff(on)) { vm.setMultiviewEnabled(!on) }
         }
         "vp_pip" -> {
             val pip = org.koin.compose.koinInject<tv.own.owntv.features.pip.PictureInPicture>()
             val on by pip.enabled.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { pip.setEnabled(!on) }
+            toggle(onOff(on)) { pip.setEnabled(!on) }
         }
         "vp_multiview_tiles" -> {
             // The ceiling is picked in a dialog, so this one links back to the row rather than
@@ -281,7 +279,6 @@ internal fun videoQuickBinding(key: String, vm: SettingsViewModel): VideoQuickBi
             val tiles by vm.multiviewTiles.collectAsStateWithLifecycle()
             link(
                 stringResource(R.string.settings_multiview_tiles_max_value, tiles),
-                tiles > tv.own.owntv.core.live.DEFAULT_MULTIVIEW_TILES,
             )
         }
         "vp_afr", "vp_afr_live" -> {
@@ -289,39 +286,39 @@ internal fun videoQuickBinding(key: String, vm: SettingsViewModel): VideoQuickBi
             val on by (if (live) vm.autoFrameRateLive else vm.autoFrameRateFilms).collectAsStateWithLifecycle()
             // Below Android 12 turning it ON asks first, and that warning lives on the screen itself.
             val needsWarning = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S
-            if (!on && needsWarning) link(onOff(on)) else toggle(onOff(on), on) { vm.setAutoFrameRate(live, !on) }
+            if (!on && needsWarning) link(onOff(on)) else toggle(onOff(on)) { vm.setAutoFrameRate(live, !on) }
         }
         "vp_live_engine" -> {
             val engine by vm.liveEnginePreference.collectAsStateWithLifecycle()
-            link(engineLabel(engine), engine != EnginePreference.EXO_FIRST)
+            link(engineLabel(engine))
         }
         "vp_live_engine_sources" -> {
             val sources by vm.sources.collectAsStateWithLifecycle()
             val count = sources.count { it.liveEnginePreference != null }
-            link(overrides(count), count > 0)
+            link(overrides(count))
         }
         "vp_vod_engine" -> {
             val engine by vm.vodEnginePreference.collectAsStateWithLifecycle()
-            link(engineLabel(engine), engine != EnginePreference.MPV_FIRST)
+            link(engineLabel(engine))
         }
         "vp_vod_engine_sources" -> {
             val sources by vm.sources.collectAsStateWithLifecycle()
             val count = sources.count { it.vodEnginePreference != null }
-            link(overrides(count), count > 0)
+            link(overrides(count))
         }
         "vp_reset_pins" -> {
             val pins by vm.vodEnginePinCount.collectAsStateWithLifecycle()
-            link(saved(pins), pins > 0)
+            link(saved(pins))
         }
         "vp_reset_live_pins" -> {
             val pins by vm.livePinCount.collectAsStateWithLifecycle()
-            link(saved(pins), pins > 0)
+            link(saved(pins))
         }
         "vp_external" -> {
             val live by vm.externalPlayerLive.collectAsStateWithLifecycle()
             val movies by vm.externalPlayerMovies.collectAsStateWithLifecycle()
             val series by vm.externalPlayerSeries.collectAsStateWithLifecycle()
-            link(externalPlayerChip(live, movies, series), live || movies || series)
+            link(externalPlayerChip(live, movies, series))
         }
         "vp_zoom" -> {
             val zoom by vm.defaultZoom.collectAsStateWithLifecycle()
@@ -329,7 +326,7 @@ internal fun videoQuickBinding(key: String, vm: SettingsViewModel): VideoQuickBi
         }
         "vp_reset_zoom" -> {
             val count by vm.savedZoomCount.collectAsStateWithLifecycle()
-            link(saved(count), count > 0)
+            link(saved(count))
         }
         "vp_seek_step" -> {
             val secs by vm.seekStepSec.collectAsStateWithLifecycle()
@@ -337,27 +334,27 @@ internal fun videoQuickBinding(key: String, vm: SettingsViewModel): VideoQuickBi
         }
         "vp_vod_buffer" -> {
             val secs by vm.vodBufferSecs.collectAsStateWithLifecycle()
-            link(vodAutoOrSeconds(secs), secs > 0)
+            link(vodAutoOrSeconds(secs))
         }
         "vp_vod_timeout" -> {
             val secs by vm.vodNetworkTimeoutSecs.collectAsStateWithLifecycle()
-            link(vodAutoOrSeconds(secs), secs > 0)
+            link(vodAutoOrSeconds(secs))
         }
         "vp_vod_reconnects" -> {
             val count by vm.vodReconnects.collectAsStateWithLifecycle()
-            link(stringResource(R.string.settings_vod_reconnects_value, count), count > 1)
+            link(stringResource(R.string.settings_vod_reconnects_value, count))
         }
         "vp_afr_pause" -> {
             val secs by vm.afrPauseSecs.collectAsStateWithLifecycle()
-            link(afrPauseLabel(secs), secs > 0)
+            link(afrPauseLabel(secs))
         }
         "vp_afr_resolution" -> {
             val on by vm.afrMatchResolution.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setAfrMatchResolution(!on) }
+            toggle(onOff(on)) { vm.setAfrMatchResolution(!on) }
         }
         "vp_free_timing" -> {
             val on by vm.exoFreeFrameTiming.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setExoFreeFrameTiming(!on) }
+            toggle(onOff(on)) { vm.setExoFreeFrameTiming(!on) }
         }
         "vp_rewind_step" -> {
             val secs by vm.liveRewindStepSec.collectAsStateWithLifecycle()
@@ -365,18 +362,16 @@ internal fun videoQuickBinding(key: String, vm: SettingsViewModel): VideoQuickBi
         }
         "vp_live_preview" -> {
             val on by vm.livePreviewEnabled.collectAsStateWithLifecycle()
-            val panelActive by vm.livePreviewPanelActive.collectAsStateWithLifecycle()
-            // Turning it ON with no room for the panel explains itself in a popup on the screen.
-            if (!on && !panelActive) link(onOff(on)) else toggle(onOff(on), on) { vm.setLivePreviewEnabled(!on) }
+            toggle(onOff(on)) { vm.setLivePreviewEnabled(!on) }
         }
         "vp_preview_audio" -> {
             val on by vm.livePreviewAudio.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setLivePreviewAudio(!on) }
+            toggle(onOff(on)) { vm.setLivePreviewAudio(!on) }
         }
         "vp_preview_on_ok" -> {
             val guide by vm.guidePreviewOnOk.collectAsStateWithLifecycle()
             val live by vm.livePreviewOnOk.collectAsStateWithLifecycle()
-            link(previewOnOkChip(guide, live), guide || live)
+            link(previewOnOkChip(guide, live))
         }
         "vp_live_latency" -> {
             val mode by vm.liveLatencyMode.collectAsStateWithLifecycle()
@@ -389,37 +384,37 @@ internal fun videoQuickBinding(key: String, vm: SettingsViewModel): VideoQuickBi
         "vp_latency_sources" -> {
             val sources by vm.sources.collectAsStateWithLifecycle()
             val count = sources.count { it.liveLatencyMode != null }
-            link(overrides(count), count > 0)
+            link(overrides(count))
         }
         "vp_preroll" -> {
             val secs by vm.livePrerollSecs.collectAsStateWithLifecycle()
-            link(if (secs <= 0) stringResource(R.string.common_off) else stringResource(R.string.settings_live_buffer_seconds, secs), secs > 0)
+            link(if (secs <= 0) stringResource(R.string.common_off) else stringResource(R.string.settings_live_buffer_seconds, secs))
         }
         "vp_tune_timeout" -> {
             val secs by vm.liveTuneTimeoutSecs.collectAsStateWithLifecycle()
-            link(if (secs <= 0) stringResource(R.string.common_never) else stringResource(R.string.settings_live_buffer_seconds, secs), secs > 0)
+            link(if (secs <= 0) stringResource(R.string.common_never) else stringResource(R.string.settings_live_buffer_seconds, secs))
         }
         "vp_tune_timeout_sources" -> {
             val sources by vm.sources.collectAsStateWithLifecycle()
             val count = sources.count { it.liveTuneTimeoutSecs != null }
-            link(overrides(count), count > 0)
+            link(overrides(count))
         }
         "vp_preroll_sources" -> {
             val sources by vm.sources.collectAsStateWithLifecycle()
             val count = sources.count { it.livePrerollSecs >= 0 }
-            link(overrides(count), count > 0)
+            link(overrides(count))
         }
         "vp_channel_numbers" -> {
             val on by vm.directTune.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setDirectTune(!on) }
+            toggle(onOff(on)) { vm.setDirectTune(!on) }
         }
         "vp_live_left_right" -> {
             val on by vm.liveLeftRightRewinds.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setLiveLeftRightRewinds(!on) }
+            toggle(onOff(on)) { vm.setLiveLeftRightRewinds(!on) }
         }
         "vp_timeshift" -> {
             val on by vm.timeshiftEnabled.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setTimeshiftEnabled(!on) }
+            toggle(onOff(on)) { vm.setTimeshiftEnabled(!on) }
         }
         "vp_timeshift_window" -> {
             val minutes by vm.timeshiftWindowMinutes.collectAsStateWithLifecycle()
@@ -435,7 +430,7 @@ internal fun videoQuickBinding(key: String, vm: SettingsViewModel): VideoQuickBi
         }
         "vp_reset_volume" -> {
             val count by vm.savedVolumeCount.collectAsStateWithLifecycle()
-            link(saved(count), count > 0)
+            link(saved(count))
         }
         "vp_audio_lang" -> {
             val code by vm.preferredAudioLang.collectAsStateWithLifecycle()
@@ -443,19 +438,19 @@ internal fun videoQuickBinding(key: String, vm: SettingsViewModel): VideoQuickBi
         }
         "vp_surround" -> {
             val mode by vm.surroundMode.collectAsStateWithLifecycle()
-            link(surroundModeLabel(mode), mode != SurroundMode.STEREO)
+            link(surroundModeLabel(mode))
         }
         "vp_passthrough" -> {
             val on by vm.audioPassthrough.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setAudioPassthrough(!on) }
+            toggle(onOff(on)) { vm.setAudioPassthrough(!on) }
         }
         "vp_night_mode" -> {
             val on by vm.nightMode.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setNightMode(!on) }
+            toggle(onOff(on)) { vm.setNightMode(!on) }
         }
         "vp_volume_leveling" -> {
             val on by vm.volumeLevelling.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setVolumeLevelling(!on) }
+            toggle(onOff(on)) { vm.setVolumeLevelling(!on) }
         }
         "vp_audio_sync" -> {
             val delay by vm.audioDelayMs.collectAsStateWithLifecycle()
@@ -468,15 +463,15 @@ internal fun videoQuickBinding(key: String, vm: SettingsViewModel): VideoQuickBi
         }
         "vp_reset_audio_delay" -> {
             val count by vm.savedAudioDelayCount.collectAsStateWithLifecycle()
-            link(saved(count), count > 0)
+            link(saved(count))
         }
         "vp_reset_tracks" -> {
             val count by vm.savedTrackCount.collectAsStateWithLifecycle()
-            link(saved(count), count > 0)
+            link(saved(count))
         }
         "vp_sub_style" -> {
             val on by vm.subtitleStyleEnabled.collectAsStateWithLifecycle()
-            link(onOff(on), on)
+            link(onOff(on))
         }
         "vp_sub_lang" -> {
             val code by vm.preferredSubLang.collectAsStateWithLifecycle()
@@ -488,15 +483,15 @@ internal fun videoQuickBinding(key: String, vm: SettingsViewModel): VideoQuickBi
         }
         "vp_autoplay" -> {
             val on by vm.autoPlayNext.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setAutoPlayNext(!on) }
+            toggle(onOff(on)) { vm.setAutoPlayNext(!on) }
         }
         "vp_measured_stats" -> {
             val on by vm.measuredStreamStats.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setMeasuredStreamStats(!on) }
+            toggle(onOff(on)) { vm.setMeasuredStreamStats(!on) }
         }
         "vp_logging" -> {
             val on by vm.detailedDiagnostics.collectAsStateWithLifecycle()
-            toggle(onOff(on), on) { vm.setDetailedDiagnostics(!on) }
+            toggle(onOff(on)) { vm.setDetailedDiagnostics(!on) }
         }
         // vp_mini has no value of its own — the mini player row is a screen, nothing else.
         else -> null
@@ -569,8 +564,6 @@ internal fun VideoPlayerGroupRows(
     group: VideoGroup,
     /** The page's scroll, held still while a popup opens and closes over it. */
     scrollState: androidx.compose.foundation.ScrollState,
-    /** Open the Mini player popup straight away — the settings search lists that setting by name. */
-    openMiniPlayer: Boolean = false,
     /** Arriving from a Quick pin or a search result: the row to put the cursor on. */
     focusRowKey: String? = null,
     /** False when other rows come first on the page (App), so the first heading keeps its 18 px gap. */
@@ -639,7 +632,6 @@ internal fun VideoPlayerGroupRows(
     val previewAudio by vm.livePreviewAudio.collectAsStateWithLifecycle()
     val guidePreviewOnOk by vm.guidePreviewOnOk.collectAsStateWithLifecycle()
     val livePreviewOnOk by vm.livePreviewOnOk.collectAsStateWithLifecycle()
-    val livePreviewPanelActive by vm.livePreviewPanelActive.collectAsStateWithLifecycle()
     val sources by vm.sources.collectAsStateWithLifecycle()
     // The playlist whose per-playlist "Pre-buffer" override is being edited.
     var prerollSource by remember { mutableStateOf<tv.own.owntv.core.database.entity.SourceEntity?>(null) }
@@ -681,17 +673,6 @@ internal fun VideoPlayerGroupRows(
             if (runCatching { rowReturnFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
         }
     }
-    // Kick focus into the group; the group's onEnter (below) decides the actual target.
-    //
-    // NOT when returning from the Mini player sub-screen. Requesting focus here would win the race
-    // against the scroll-restore effect below, which then snapped the list back to the top one frame
-    // later and left the highlight on a row that had scrolled off screen. That effect already does
-    // the two steps in the right order — scroll first, then focus the pending return row — so on this
-    // one entry it is left to do the whole job.
-    LaunchedEffect(Unit) {
-        if (openMiniPlayer) dialog = Dialog.MINI_PLAYER
-    }
-
     // Dialog-close focus return: closing a picker refocuses the row that opened it. The restore
     // request crosses INTO this screen's focus group from the dialog, so the group's onEnter
     // intercepts it — it consults dialogReturn first (and clears it) instead of hijacking.
@@ -745,18 +726,6 @@ internal fun VideoPlayerGroupRows(
             vm.setAutoFrameRate(live, !on)
         }
     }
-    // Turning Live preview ON while the layout leaves no room for the preview panel would do nothing
-    // visible, so say so rather than silently accepting it. Turning it off is always allowed.
-    val toggleLivePreview = {
-        if (livePreview) {
-            vm.setLivePreviewEnabled(false)
-        } else if (!livePreviewPanelActive) {
-            savedScroll = scrollState.value; dialog = Dialog.LIVE_PREVIEW_PANEL
-        } else {
-            vm.setLivePreviewEnabled(true)
-        }
-    }
-
     val zoomMode = runCatching { ZoomMode.valueOf(zoom) }.getOrDefault(ZoomMode.FIT)
 
     val counts = videoSectionCounts(vm)
@@ -1034,8 +1003,7 @@ internal fun VideoPlayerGroupRows(
             title = stringResource(R.string.settings_quick_live_preview),
             desc = stringResource(R.string.settings_live_preview_description),
             value = SettingValue.Switch(livePreview),
-            modifier = Modifier.focusRequester(dialogRowFocus.getValue(Dialog.LIVE_PREVIEW_PANEL)),
-            onClick = toggleLivePreview,
+            onClick = { vm.setLivePreviewEnabled(!livePreview) },
         )
         if (livePreview) {
             KeyedSettingRow(
@@ -1978,7 +1946,6 @@ internal fun VideoPlayerGroupRows(
                 },
             )
         }
-        Dialog.LIVE_PREVIEW_PANEL -> LivePreviewPanelHiddenDialog(onDismiss = { dialog = Dialog.NONE })
         Dialog.NONE -> Unit
     }
 
@@ -2040,7 +2007,6 @@ private fun dialogForQuickKey(key: String): Dialog? = when (key) {
     "vp_vod_timeout" -> Dialog.VOD_TIMEOUT
     "vp_vod_reconnects" -> Dialog.VOD_RECONNECTS
     "vp_rewind_step" -> Dialog.LIVE_REWIND_STEP
-    "vp_live_preview" -> Dialog.LIVE_PREVIEW_PANEL
     "vp_live_latency" -> Dialog.LIVE_LATENCY
     "vp_latency_sources" -> Dialog.LIVE_LATENCY_SOURCES
     "vp_preroll" -> Dialog.LIVE_PREROLL
@@ -2061,7 +2027,7 @@ private fun dialogForQuickKey(key: String): Dialog? = when (key) {
     else -> null
 }
 
-private enum class Dialog { NONE, LIVE_ENGINE, LIVE_ENGINE_SOURCES, LIVE_ENGINE_SOURCE, LIVE_LATENCY_SOURCES, LIVE_LATENCY_SOURCE, LIVE_LATENCY_CUSTOM_SOURCE, VOD_ENGINE, VOD_ENGINE_SOURCES, VOD_ENGINE_SOURCE, ZOOM, VOLUME, RESET_SAVED_ZOOM, RESET_SAVED_VOLUME, RESET_SAVED_AUDIO_DELAY, RESET_SAVED_TRACKS, SEEK_STEP, LIVE_REWIND_STEP, SUB_STYLE, SUB_LANG, AUDIO_LANG, SURROUND, FFMPEG_AUDIO, AUDIO_SYNC, OUTPUT_AUDIO_DELAY, RESUME, LIVE_LATENCY, LIVE_CUSTOM, LIVE_PREROLL, LIVE_TUNE_TIMEOUT, LIVE_TUNE_TIMEOUT_SOURCES, LIVE_TUNE_TIMEOUT_SOURCE, LIVE_PREROLL_SOURCES, LIVE_PREROLL_SOURCE, EXTERNAL_PLAYER, PREVIEW_ON_OK, RESET_PINS, RESET_LIVE_PINS, AFR_WARNING, AFR_LIVE_WARNING, AFR_PAUSE, VOD_BUFFER, VOD_TIMEOUT, VOD_RECONNECTS, TIMESHIFT_WINDOW, TIMESHIFT_RESUME, MAX_QUALITY, LIVE_PREVIEW_PANEL, MINI_PLAYER, MULTIVIEW_TILES, MULTIVIEW_WARNING }
+private enum class Dialog { NONE, LIVE_ENGINE, LIVE_ENGINE_SOURCES, LIVE_ENGINE_SOURCE, LIVE_LATENCY_SOURCES, LIVE_LATENCY_SOURCE, LIVE_LATENCY_CUSTOM_SOURCE, VOD_ENGINE, VOD_ENGINE_SOURCES, VOD_ENGINE_SOURCE, ZOOM, VOLUME, RESET_SAVED_ZOOM, RESET_SAVED_VOLUME, RESET_SAVED_AUDIO_DELAY, RESET_SAVED_TRACKS, SEEK_STEP, LIVE_REWIND_STEP, SUB_STYLE, SUB_LANG, AUDIO_LANG, SURROUND, FFMPEG_AUDIO, AUDIO_SYNC, OUTPUT_AUDIO_DELAY, RESUME, LIVE_LATENCY, LIVE_CUSTOM, LIVE_PREROLL, LIVE_TUNE_TIMEOUT, LIVE_TUNE_TIMEOUT_SOURCES, LIVE_TUNE_TIMEOUT_SOURCE, LIVE_PREROLL_SOURCES, LIVE_PREROLL_SOURCE, EXTERNAL_PLAYER, PREVIEW_ON_OK, RESET_PINS, RESET_LIVE_PINS, AFR_WARNING, AFR_LIVE_WARNING, AFR_PAUSE, VOD_BUFFER, VOD_TIMEOUT, VOD_RECONNECTS, TIMESHIFT_WINDOW, TIMESHIFT_RESUME, MAX_QUALITY, MINI_PLAYER, MULTIVIEW_TILES, MULTIVIEW_WARNING }
 
 /** "Auto" for 0, else seconds ("60s") — the film buffer and network timeout choices. */
 @Composable
@@ -2177,8 +2143,7 @@ internal fun KeyedSettingRow(
 /**
  * External player defaults, one independent toggle per section. Unlike [PickerDialog] these aren't
  * mutually exclusive, so the dialog stays open as rows are flipped and closes only on Close/Back.
- * A Stage popup like every other settings popup, so it follows the Glass setting instead of
- * hard-coding a solid panel.
+ * A Stage popup like every other settings popup, in the shared panel colour.
  */
 @Composable
 private fun ExternalPlayerDialog(
@@ -2197,7 +2162,7 @@ private fun ExternalPlayerDialog(
         PanelSwitches(sections.map { (section, v) -> Triple(v.first, v.second) { onToggle(section, !v.second) } }, onDone = onDismiss)
     }
     // Three switches: in the page's panel, a Stage popup elsewhere.
-    if (panelEditor(onDismiss) { switches() }) return
+    if (panelEditor(onDismiss, stringResource(R.string.settings_external_player), stringResource(R.string.settings_external_player_description)) { switches() }) return
     tv.own.owntv.ui.stage.StagePopup(onDismiss = onDismiss, title = stringResource(R.string.settings_external_player), body = stringResource(R.string.settings_external_player_description)) { switches() }
 }
 
@@ -2222,7 +2187,7 @@ private fun PreviewOnOkDialog(guide: Boolean, live: Boolean, onGuide: () -> Unit
             onDone = onDismiss,
         )
     }
-    if (panelEditor(onDismiss) { switches() }) return
+    if (panelEditor(onDismiss, stringResource(R.string.settings_preview_on_ok), stringResource(R.string.settings_preview_on_ok_description)) { switches() }) return
     tv.own.owntv.ui.stage.StagePopup(onDismiss = onDismiss, title = stringResource(R.string.settings_preview_on_ok), body = stringResource(R.string.settings_preview_on_ok_description)) { switches() }
 }
 

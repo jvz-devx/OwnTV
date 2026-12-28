@@ -1,11 +1,5 @@
 package tv.own.owntv.features.settings
 
-import tv.own.owntv.core.i18n.stepDirection
-import tv.own.owntv.core.i18n.HorizontalDirection
-import tv.own.owntv.core.i18n.arrow
-import tv.own.owntv.core.i18n.horizontalDirection
-import tv.own.owntv.ui.theme.stageTone
-import tv.own.owntv.ui.theme.LocalStagePalette
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -23,26 +17,31 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import tv.own.owntv.ui.components.trapAllFocusExit
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -55,47 +54,76 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.coerceAtMost
 import androidx.tv.material3.Text
 import tv.own.owntv.R
+import tv.own.owntv.core.i18n.HorizontalDirection
+import tv.own.owntv.core.i18n.arrow
+import tv.own.owntv.core.i18n.horizontalDirection
+import tv.own.owntv.core.i18n.stepDirection
 import tv.own.owntv.features.live.edgeScrollSpec
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.trapAllFocusExit
+import tv.own.owntv.ui.stage.StageFocus
+import tv.own.owntv.ui.stage.StageFrame
+import tv.own.owntv.ui.stage.StageHeader
+import tv.own.owntv.ui.stage.StageHintLine
 import tv.own.owntv.ui.stage.StageKeyHints
+import tv.own.owntv.ui.stage.StagePopupRadio
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StageStepper
 import tv.own.owntv.ui.stage.StageSurface
-import tv.own.owntv.ui.stage.StageFocus
 import tv.own.owntv.ui.stage.StageSwitch
 import tv.own.owntv.ui.stage.StageTag
+import tv.own.owntv.ui.stage.stageControl
 import tv.own.owntv.ui.stage.stageGlass
+import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
+import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 
 /*
- * Stage Settings: a group is one page. The band (crumb as the title,
- * the count, "Search all settings" on the same line), the rows on the left (x 50–1110 from y 210) and
- * the context panel on the right (x 1160–1856 from y 240) explaining whatever row has focus.
+ * The pages of Settings. A page is the main part beside the Settings column: its name on the header line, one
+ * row per setting (name, one line, value at the end), the longer explanation of the row in focus under the
+ * rows, and the line of key hints. A page whose rows carry actions of their own (Playlists, Customize) shows
+ * those in a side panel at the end instead.
+ *
+ * The setup wizard uses the same pages without the column, over the whole screen.
  */
 
-/** What a settings row shows on its right (`.srow .val`). */
+/** A setting's row: name and line above each other. */
+private const val ROW_HEIGHT = 92
+
+/** Between the rows and the side panel. */
+private const val SIDE_GAP = 40
+
+/** Three lines of explanation under the rows. */
+private const val HELP_HEIGHT = 100
+
+/**
+ * True beside the column of Settings. There ◀ goes back to the column, so a row never keeps ◀ ▶ for itself:
+ * OK opens or changes its value.
+ */
+val LocalBesideSettingsColumn = staticCompositionLocalOf { false }
+
+/** What a settings row shows at its end. */
 sealed interface SettingValue {
-    /** `.sw2`: a switch; OK flips it. */
+    /** A switch; OK flips it. */
     class Switch(val on: Boolean) : SettingValue
-    /** A choice made in a picker, written in accent with ▾. */
+    /** A choice made in a picker, with ▾. */
     class Choice(val text: String) : SettingValue
-    /** Opens a screen of its own: accent text (may be empty) and ›. The only place a chevron appears. */
+    /** Opens a screen of its own: a text (may be empty) and ›. The only place a chevron appears. */
     class Opens(val text: String?) : SettingValue
-    /** `.stp`: "− 85% +"; ◀ ▶ change it in place. */
+    /** A number: OK opens the stepper. Away from Settings ◀ ▶ change it in place. */
     class Stepper(val text: String) : SettingValue
-    /** `.seg2`: the options side by side, the chosen one lit; ◀ ▶ (or OK) move the choice. */
+    /** The options side by side, the chosen one lit; OK moves the choice. Away from Settings ◀ ▶ do too. */
     class Segmented(val options: List<String>, val selected: Int) : SettingValue
     /** "19 saved · Reset". With nothing saved, just the "None saved" text. */
     class Saved(val text: String, val any: Boolean) : SettingValue
@@ -106,8 +134,8 @@ sealed interface SettingValue {
 }
 
 /**
- * The context panel's text for one row: [title] as its heading, the long [text], and — for a row whose
- * value is picked from a list — the [choices] with the current one ([chosen]) and the [recommended] one.
+ * What the page says about the focused row: the long [text], and for a row whose value is picked from a
+ * list the [choices] with the current one ([chosen]) and the [recommended] one.
  */
 @Stable
 data class SettingHelp(
@@ -117,21 +145,23 @@ data class SettingHelp(
     val chosen: Int = -1,
     val recommended: Int = -1,
     val hints: List<Pair<String, String>> = emptyList(),
-    /** Drawn under the text: Playlists lists the playlists themselves. */
+    /** Drawn under the text in the side panel: what can be done with a playlist, a home row, a subtitle. */
     val extra: (@Composable () -> Unit)? = null,
-    /** Drawn under the key hints (Customize's span help). */
+    /** Drawn at the end of the side panel (Customize's span help). */
     val footer: (@Composable () -> Unit)? = null,
 )
 
 /**
- * What a row of a Stage settings page opens in the panel instead of a popup: a choice
- * list, a stepper. [owner] tells the one that opened it from a later one; [content] is drawn under the
- * row's heading and text.
+ * What a row opens over its page instead of a popup: a choice list, a stepper. [owner] tells the one that
+ * opened it from a later one. [title] and [body] head the sheet when no row stands behind it (opened from
+ * search); otherwise the row's own words do.
  */
 class PanelEditor(
     val owner: Any,
     val onDismiss: () -> Unit,
-    val content: @Composable androidx.compose.foundation.layout.ColumnScope.(help: SettingHelp?) -> Unit,
+    val title: String?,
+    val body: String?,
+    val content: @Composable ColumnScope.(help: SettingHelp?) -> Unit,
 )
 
 /** A choice list for [PanelChoices]. */
@@ -141,23 +171,41 @@ class PanelPicker(
     val onSelect: (String) -> Unit,
     val descriptions: Map<String, String>,
     val searchable: Boolean,
-    /** Drawn under an option (the layout chooser's little bar preview). */
+    /** Drawn under an option. */
     val preview: (@Composable (String) -> Unit)? = null,
 )
 
-/** The focused row's help, published by each row and drawn by the page's panel. */
+/** What the focused row tells its page: its help, its hints, and what it opened. */
 @Stable
 class SettingsPanelState {
     var help by mutableStateOf<SettingHelp?>(null)
+
+    /** The focused row's own line: the explanation under the rows is left out when it only repeats it. */
+    var line by mutableStateOf<String?>(null)
+        private set
     var editor by mutableStateOf<PanelEditor?>(null)
-    /** The row that opened [editor]: focus goes back to it when the list closes. */
+
+    /** The row that opened [editor]: focus goes back to it when the sheet closes. */
     var opener: FocusRequester? = null
+
+    /** The row that had focus last, for coming back from the column. */
+    var lastRow: FocusRequester? = null
+        private set
+
+    /** How many rows on the page have actions or notes for the side panel; with none, the rows get its room. */
+    var sideRows by mutableIntStateOf(0)
+
+    fun show(help: SettingHelp?, line: String?, row: FocusRequester) {
+        this.help = help
+        this.line = line
+        lastRow = row
+    }
 }
 
 val LocalSettingsPanel = staticCompositionLocalOf<SettingsPanelState?> { null }
 
 /**
- * The panel text for the row [key]: its long explanation from [SETTING_HELP] (falling back to the
+ * The words for the row [key]: its long explanation from [SETTING_HELP] (falling back to the
  * row's own line), the choices, and key hints from what the row does.
  */
 @Composable
@@ -190,7 +238,7 @@ fun settingHelp(
     return SettingHelp(title, text, choices, current, recommended, settingHints(value, pinnable))
 }
 
-/** A row's name and short line on a Stage page: the page's own wording where [SETTING_TITLE] / [SETTING_LINE] have one. */
+/** A row's name and short line: the page's own wording where [SETTING_TITLE] / [SETTING_LINE] have one. */
 class SettingWords(val title: String, val line: String?)
 
 @Composable
@@ -205,8 +253,8 @@ fun settingHints(value: SettingValue?, pinnable: Boolean = true): List<Pair<Stri
     val ok = stringResource(R.string.common_ok)
     val change = stringResource(R.string.settings_key_change)
     val keys = when (value) {
-        is SettingValue.Stepper -> listOf(ok to stringResource(R.string.settings_key_open), "◀ ▶" to change)
-        is SettingValue.Segmented -> listOf("◀ ▶" to change)
+        is SettingValue.Stepper -> listOf(ok to stringResource(R.string.settings_key_open), STEP_KEYS to change)
+        is SettingValue.Segmented -> listOf(STEP_KEYS to change)
         is SettingValue.Switch -> listOf(ok to stringResource(R.string.settings_key_switch))
         is SettingValue.Opens, null -> listOf(ok to stringResource(R.string.settings_key_open))
         else -> listOf(ok to change)
@@ -217,205 +265,233 @@ fun settingHints(value: SettingValue?, pinnable: Boolean = true): List<Pair<Stri
     )
 }
 
+internal const val STEP_KEYS = "◀ ▶"
+
+/** The hints of a row that steps with ◀ ▶ as they are beside the column, where only [ok] changes it. */
+internal fun hintsBesideColumn(hints: List<Pair<String, String>>, ok: String): List<Pair<String, String>> =
+    hints.map { (key, label) -> (if (key == STEP_KEYS) ok else key) to label }.distinctBy { it.first }
+
+/** About how many letters of a row's line are readable beside a value. */
+private const val LINE_FITS = 80
+
+/** The help under the rows: what the row's own [line] does not say yet, then the recommended choice. */
+internal fun helpUnderRows(help: SettingHelp?, line: String?, recommended: (String) -> String): String {
+    if (help == null) return ""
+    // A row's line is one line: a long one is cut there, so it is written out here.
+    val text = help.text.takeIf { it.isNotBlank() && (it != line || it.length > LINE_FITS) }
+    return listOfNotNull(text, help.choices.getOrNull(help.recommended)?.let(recommended)).joinToString(" ")
+}
+
 /**
- * The whole page: band, rows and panel. [rows] is the scrolling column; [panelTop] is drawn above the
- * focused row's explanation (Appearance's live preview).
+ * One page of settings: header, [rows], what the row in focus means, and the key hints. [panelTop] is drawn
+ * at the top of the side panel (the QR code of a phone page).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun StageSettingsPage(
-    group: String,
+    title: String,
     count: String,
-    searchQuery: String,
-    onSearchQuery: (String) -> Unit,
     scroll: ScrollState,
     modifier: Modifier = Modifier,
-    searchFocus: FocusRequester = remember { FocusRequester() },
-    /** On the rows column: requesting it puts focus on the page's first row. */
+    /** On the rows: requesting it puts focus on the page's first row. */
     rowsFocus: FocusRequester = remember { FocusRequester() },
     panel: SettingsPanelState = remember { SettingsPanelState() },
-    /** A short title with no "Settings ›" before it (the search results page). */
-    crumb: Boolean = true,
     panelTop: (@Composable ColumnScope.() -> Unit)? = null,
-    /** A full page's path between "Settings ›" and [group] ("Layout" for Settings › Layout › Panel widths). */
+    /** The path to this page ("Sources", "EPG sources" for the form of one feed). */
     parents: List<String> = emptyList(),
-    /** A full page's own tools in the band, left of the search (which then narrows to 360). */
+    /** A page's own tools on the header line. */
     tools: (@Composable RowScope.() -> Unit)? = null,
-    searchAutoEdit: Boolean = false,
-    onSearchActivate: (() -> Unit)? = null,
     /** A list page's tool row (Customize's tabs, Sort, Filter…), above the rows. */
     toolbar: (@Composable RowScope.() -> Unit)? = null,
     /** A list too long for one column (Customize): drawn in place of [rows], given the rows' position. */
     list: (@Composable (Modifier) -> Unit)? = null,
     /** Off: the path starts at [parents] ("Add a source › Type it here"), not at Settings. */
     settingsRoot: Boolean = true,
-    /** Off where there is no Settings to search (the setup wizard reuses the Add a source pages). */
-    showSearch: Boolean = true,
     rows: @Composable ColumnScope.() -> Unit = {},
 ) {
-    val searching = searchQuery.isNotBlank()
-    androidx.compose.runtime.LaunchedEffect(searching) { if (searching) panel.help = null }
+    val beside = LocalBesideSettingsColumn.current
+    val from = parents.lastOrNull() ?: stringResource(R.string.common_nav_settings).takeIf { settingsRoot }
     // Popups opened from this page are labelled with its path, "SETTINGS · PLAYER".
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-    val from = ((if (settingsRoot) listOf(stringResource(R.string.common_nav_settings)) else emptyList()) + parents).lastOrNull()
-    val eyebrow = (if (from != null) stringResource(R.string.settings_breadcrumb_eyebrow, from, group) else group).uppercase(locale)
+    val eyebrow = (if (from != null) stringResource(R.string.settings_breadcrumb_eyebrow, from, title) else title).uppercase(locale)
+    var inside by remember { mutableStateOf(false) }
     CompositionLocalProvider(LocalSettingsPanel provides panel, tv.own.owntv.ui.stage.LocalPopupEyebrow provides eyebrow) {
-        BoxWithConstraints(modifier.fillMaxSize()) {
-            // The 1920 px design frame as fractions of the real width, so other zooms reflow.
-            val w = maxWidth / 1920f
-            Row(
-                Modifier.fillMaxWidth().padding(start = w * 64, end = w * 64, top = 128.mpx).height(60.mpx),
-                horizontalArrangement = Arrangement.spacedBy(16.mpx),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    // A long path shortens before it pushes the tools and the search off the band.
-                    Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(14.mpx),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (crumb) {
-                        // Two steps only: the page it came from, then this one.
-                        ((if (settingsRoot) listOf(stringResource(R.string.common_nav_settings)) else emptyList()) + parents).takeLast(1).forEach { p ->
-                            Text(p, style = stageText(42, 800, (-1f / 46f).em), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                            OwnTVIcon(OwnTVIcon.CHEVRON, StageColors.Dim, Modifier.size(30.mpx))
-                        }
-                    }
-                    // The path before the title shortens first (it is measured last); the tools and the search never move.
-                    Text(group, style = stageText(42, 800, (-1f / 46f).em), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(count, style = stageText(17, 700), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.mpx))
-                }
-                if (tools != null) Row(horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically, content = tools)
-                if (showSearch) StageSearchField(
-                    query = searchQuery,
-                    onQueryChange = onSearchQuery,
-                    placeholder = stringResource(R.string.more_settings_search),
-                    modifier = Modifier.widthIn(max = if (tools != null) 360.mpx else 520.mpx),
-                    fieldModifier = Modifier.focusRequester(searchFocus),
-                    height = 52.mpx,
-                    radius = 18.mpx,
-                    horizontalPadding = 20.mpx,
-                    autoEdit = searchAutoEdit,
-                    onActivate = onSearchActivate,
-                )
-            }
-            val rowsTop = if (toolbar != null) 300.mpx else 210.mpx
+        BoxWithConstraints(modifier.fillMaxSize().onFocusChanged { inside = it.hasFocus }) {
+            val start = if (beside) StageFrame.Main - StageFrame.Column else StageFrame.Nav
+            val side = panelTop != null || list != null || panel.sideRows > 0
+            val sideWidth = if (beside) 440.mpx else 560.mpx
+            val main = maxWidth - start - StageFrame.End
+            val rowsWidth = if (side) main - sideWidth - SIDE_GAP.mpx else main
+            // The column already marks the group, so the path is only written where it says more.
+            val path = from != null && tools == null && (!beside || !settingsRoot || parents.size > 1)
+            StageHeader(
+                title = if (path) stringResource(R.string.settings_breadcrumb, from.orEmpty(), title) else title,
+                modifier = Modifier.padding(start = start),
+                count = count.ifEmpty { null },
+                large = !beside,
+                tools = tools,
+            )
             if (toolbar != null) {
                 Row(
-                    Modifier.padding(start = w * 50, top = 210.mpx).width(w * 1060).height(84.mpx).padding(horizontal = 6.mpx),
+                    Modifier.padding(start = start, top = StageFrame.BodyTop).width(rowsWidth).height(72.mpx),
                     horizontalArrangement = Arrangement.spacedBy(8.mpx),
                     verticalAlignment = Alignment.CenterVertically,
                     content = toolbar,
                 )
             }
-            if (list != null) list(Modifier.padding(start = w * 50, top = rowsTop).width(w * 1060).fillMaxHeight())
+            val body = Modifier
+                .padding(
+                    start = start - StageFrame.RowInset,
+                    top = StageFrame.BodyTop + if (toolbar != null) 84.mpx else 0.mpx,
+                    bottom = StageFrame.BodyBottom + if (side) 0.mpx else (HELP_HEIGHT + 12).mpx,
+                )
+                .width(rowsWidth + StageFrame.RowInset * 2)
+                .fillMaxHeight()
+            if (list != null) list(body)
             else CompositionLocalProvider(LocalBringIntoViewSpec provides edgeScrollSpec) {
                 Column(
-                    Modifier
-                        .padding(start = w * 50, top = rowsTop)
-                        .width(w * 1060)
-                        .fillMaxHeight()
-                        .focusRequester(rowsFocus)
-                        .focusGroup()
-                        .verticalScroll(scroll)
-                        .padding(bottom = 40.mpx),
-                    verticalArrangement = Arrangement.spacedBy(6.mpx),
+                    body.focusRequester(rowsFocus).focusGroup().verticalScroll(scroll).padding(bottom = 24.mpx),
+                    verticalArrangement = Arrangement.spacedBy(4.mpx),
                     content = rows,
                 )
             }
             val help = panel.help
             val editor = panel.editor
-            if (help != null || panelTop != null || editor != null) {
+            if (side) {
                 Column(
                     Modifier
-                        .padding(start = w * 1160, top = 240.mpx)
-                        .width(w * 696)
-                        .heightIn(max = maxHeight - 280.mpx)
-                        .stageGlass(30.mpx)
-                        .padding(26.mpx),
+                        .align(Alignment.TopEnd)
+                        .padding(top = StageFrame.BodyTop, end = StageFrame.End)
+                        .width(sideWidth)
+                        .heightIn(max = maxHeight - StageFrame.BodyTop - StageFrame.BodyBottom)
+                        .background(StageColors.Panel, RoundedCornerShape(StageRadii.Sheet))
+                        .verticalScroll(rememberScrollState())
+                        .padding(28.mpx),
                 ) {
-                    // Keyed: a second list opened from the first (a playlist, then its choices) starts fresh and
-                    // takes focus itself. Reusing the first one's state left focus on a row that was gone.
-                    if (editor != null) androidx.compose.runtime.key(editor.owner) {
-                        SettingPanelEditor(editor, help, onClosed = { panel.opener?.let { r -> runCatching { r.requestFocus() } } })
-                    }
-                    else {
-                        // A row that brings its own picture (Popup size's sample) shows it in place of the page's.
-                        if (panelTop != null && help?.extra == null) panelTop()
-                        if (help != null) SettingPanelBody(help)
-                    }
+                    // A row that brings its own picture shows it in place of the page's.
+                    if (panelTop != null && help?.extra == null) panelTop()
+                    if (help != null) SettingPanelBody(help)
+                }
+            } else if (editor == null) {
+                val recommended = stringResource(R.string.settings_recommended_value)
+                val text = helpUnderRows(help, panel.line) { recommended.format(locale, it) }
+                Text(
+                    text,
+                    // The few texts longer than three lines of 24 fit at 22.
+                    style = stageText(if (text.length > 250) 22 else 24, 500).copy(lineHeight = 32.mpxSp),
+                    color = StageColors.Muted, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = start, bottom = StageFrame.BodyBottom)
+                        .width(rowsWidth)
+                        .height(HELP_HEIGHT.mpx),
+                )
+            }
+            if (editor == null) {
+                StageHintLine(
+                    if (inside || !beside) help?.hints.orEmpty() else listOf(
+                        stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open),
+                        stringResource(R.string.common_back) to stringResource(R.string.content_key_menu),
+                    ),
+                    Modifier.padding(start = start),
+                )
+            } else {
+                // Keyed: a second list opened from the first (a playlist, then its choices) starts fresh and
+                // takes focus itself. Reusing the first one's state left focus on a row that was gone.
+                androidx.compose.runtime.key(editor.owner) {
+                    SettingEditorSheet(
+                        editor, help,
+                        onClosed = { panel.opener?.let { r -> runCatching { r.requestFocus() } } },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = StageFrame.BodyTop, end = StageFrame.End)
+                            .width(760.mpx.coerceAtMost(main))
+                            .heightIn(max = maxHeight - StageFrame.BodyTop - StageFrame.HintBottom),
+                    )
                 }
             }
         }
     }
 }
 
-/** `.helpc h5`: 13/800 caps, +0.13em, dim. */
+/** A small heading inside the side panel or a sheet ("Choices", "How to select more"). */
 @Composable
 fun SettingPanelHeading(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), style = stageText(13, 800, 0.13.em), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier.padding(bottom = 8.mpx))
+    Text(text, style = stageText(24, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier.padding(bottom = 8.mpx))
+}
+
+@Composable
+private fun PanelLine() {
+    Box(Modifier.padding(top = 22.mpx, bottom = 18.mpx).fillMaxWidth().height(2.mpx).background(StageColors.Line))
 }
 
 @Composable
 private fun SettingPanelBody(help: SettingHelp) {
-    if (help.title.isNotEmpty()) SettingPanelHeading(help.title)
-    Text(help.text, style = stageText(17, 500).copy(lineHeight = 27.mpxSpLine()), color = PanelText)
+    if (help.title.isNotEmpty()) {
+        Text(help.title, style = stageText(28, 600), color = StageColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 10.mpx))
+    }
+    if (help.text.isNotBlank()) Text(help.text, style = stageText(24, 500).copy(lineHeight = 33.mpxSp), color = StageColors.Body)
     help.extra?.invoke()
     if (help.choices.isNotEmpty()) {
-        Box(Modifier.padding(top = 22.mpx, bottom = 16.mpx).fillMaxWidth().height(1.mpx).background(StageColors.Ink.copy(alpha = 0.1f)))
+        PanelLine()
         SettingPanelHeading(stringResource(R.string.settings_panel_choices))
-        val a = stageAccent
         help.choices.forEachIndexed { i, label ->
             val on = i == help.chosen
-            Row(Modifier.height(44.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.heightIn(min = 48.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx), verticalAlignment = Alignment.CenterVertically) {
                 StageRadio(on)
-                Text(label, style = stageText(18, 600), color = if (on) StageColors.Text else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    // A long choice gives way to the RECOMMENDED tag, never the other way round.
+                Text(label, style = stageText(24, 500), color = if (on) StageColors.Text else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    // A long choice gives way to the Recommended tag, never the other way round.
                     modifier = Modifier.weight(1f, fill = false))
-                if (i == help.recommended) {
-                    Box(Modifier.padding(start = 6.mpx)) { StageTag(stringResource(R.string.settings_panel_recommended).uppercase()) }
-                }
+                if (i == help.recommended) StageTag(stringResource(R.string.settings_panel_recommended))
             }
         }
     }
-    if (help.hints.isNotEmpty()) StageKeyHints(help.hints, Modifier.padding(top = 20.mpx), textSize = 15)
     help.footer?.invoke()
 }
 
 /**
- * Opens [content] in the page's panel while this is composed — the way a settings row edits its value
- * without a popup. Returns false off a Stage settings page or inside a popup, where the
- * caller draws its own popup instead.
+ * Opens [content] in a sheet over the page while this is composed: the way a settings row edits its value
+ * without a popup. Returns false off a settings page or inside a popup, where the caller draws its own popup
+ * instead. [title] and [body] head the sheet when it was opened from search, where no row has said them.
  */
 @Composable
-fun panelEditor(onDismiss: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.(help: SettingHelp?) -> Unit): Boolean {
+fun panelEditor(
+    onDismiss: () -> Unit,
+    title: String? = null,
+    body: String? = null,
+    content: @Composable ColumnScope.(help: SettingHelp?) -> Unit,
+): Boolean {
     val panel = LocalSettingsPanel.current
     if (panel == null) return false
     val token = remember { Any() }
-    val editor = PanelEditor(token, onDismiss, content)
-    androidx.compose.runtime.SideEffect { panel.editor = editor }
-    androidx.compose.runtime.DisposableEffect(panel) { onDispose { if (panel.editor?.owner === token) panel.editor = null } }
+    val editor = PanelEditor(token, onDismiss, title, body, content)
+    SideEffect { panel.editor = editor }
+    DisposableEffect(panel) { onDispose { if (panel.editor?.owner === token) panel.editor = null } }
     return true
 }
 
-/** The panel while a row's editor is open: the row's heading and text, a line, then the editor. Back closes it; focus returns to the row after. */
+/** The sheet of an open editor: the setting's name, what it does, then the choices. Back closes it; focus returns to the row after. */
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.SettingPanelEditor(editor: PanelEditor, help: SettingHelp?, onClosed: () -> Unit) {
+private fun SettingEditorSheet(editor: PanelEditor, help: SettingHelp?, onClosed: () -> Unit, modifier: Modifier) {
     val view = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.DisposableEffect(editor.owner) { onDispose { view.post { onClosed() } } }
+    DisposableEffect(editor.owner) { onDispose { view.post { onClosed() } } }
     androidx.activity.compose.BackHandler { editor.onDismiss() }
-    if (help != null && help.title.isNotEmpty()) SettingPanelHeading(help.title)
-    if (help != null) Text(help.text, style = stageText(17, 500).copy(lineHeight = 27.mpxSpLine()), color = PanelText, maxLines = 3, overflow = TextOverflow.Ellipsis)
-    Box(Modifier.padding(top = 22.mpx, bottom = 16.mpx).fillMaxWidth().height(1.mpx).background(StageColors.Ink.copy(alpha = 0.1f)))
-    editor.content(this, help)
+    Column(modifier.stageGlass(StageRadii.Sheet, overContent = true).padding(30.mpx)) {
+        val title = help?.title?.ifEmpty { null } ?: editor.title
+        val body = help?.text?.ifBlank { null } ?: editor.body
+        if (title != null) Text(title, style = stageText(34, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (body != null) Text(body, style = stageText(24, 500).copy(lineHeight = 33.mpxSp), color = StageColors.Muted, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.mpx))
+        PanelLine()
+        editor.content(this, help)
+    }
 }
 
 /**
- * A choice list in the panel: CHOICES as focusable rows — focus starts on the current one, ▲ ▼ move,
- * OK picks, ◀ or Back closes without a change. Focus never leaves the list.
+ * A choice list in the sheet: focus starts on the current one, ▲ ▼ move, OK picks, ◀ or Back closes without
+ * a change. Focus never leaves the list.
  */
 @Composable
-fun androidx.compose.foundation.layout.ColumnScope.PanelChoices(picker: PanelPicker, help: SettingHelp?, onDismiss: () -> Unit) {
+fun ColumnScope.PanelChoices(picker: PanelPicker, help: SettingHelp?, onDismiss: () -> Unit) {
     val pickerLayoutDirection = LocalLayoutDirection.current
     var query by remember { mutableStateOf("") }
     val shown = if (picker.searchable && query.isNotBlank()) {
@@ -426,12 +502,11 @@ fun androidx.compose.foundation.layout.ColumnScope.PanelChoices(picker: PanelPic
     val first = remember { FocusRequester() }
     val search = remember { FocusRequester() }
     val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (selIndex - 2).coerceAtLeast(0))
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    LaunchedEffect(Unit) {
         // The list is composed in the frame the row is clicked; focus it once it is placed.
         kotlinx.coroutines.delay(60)
         runCatching { (if (picker.searchable) search else first).requestFocus() }
     }
-    SettingPanelHeading(stringResource(R.string.settings_panel_choices))
     Column(
         // After the list's own controls: the search text cursor and its microphone use this arrow first.
         Modifier.weight(1f, fill = false).trapAllFocusExit().focusGroup().onKeyEvent { e ->
@@ -439,32 +514,32 @@ fun androidx.compose.foundation.layout.ColumnScope.PanelChoices(picker: PanelPic
         },
     ) {
         if (picker.searchable) {
-            tv.own.owntv.ui.stage.StageSearchField(
+            StageSearchField(
                 query = query,
                 onQueryChange = { query = it },
                 placeholder = stringResource(R.string.common_search_hint),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 10.mpx),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.mpx),
                 fieldModifier = Modifier.focusRequester(search),
+                height = 60.mpx,
             )
         }
-        androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false), state = list, verticalArrangement = Arrangement.spacedBy(2.mpx)) {
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false), state = list, verticalArrangement = Arrangement.spacedBy(4.mpx)) {
             items(shown.size, key = { shown[it].first }) { i ->
                 val (value, label) = shown[i]
-                val on = value == picker.selected
                 StageSurface(
                     onClick = { picker.onSelect(value) },
-                    radius = 14.mpx,
+                    radius = StageRadii.Row,
                     focusStyle = StageFocus.FX,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.mpx).then(if (i == selIndex) Modifier.focusRequester(first) else Modifier),
-                ) { focused ->
-                    Row(Modifier.padding(horizontal = 14.mpx, vertical = 8.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
-                        StageRadio(on)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.mpx).then(if (i == selIndex) Modifier.focusRequester(first) else Modifier),
+                ) { _ ->
+                    Row(Modifier.padding(horizontal = 16.mpx, vertical = 10.mpx), horizontalArrangement = Arrangement.spacedBy(16.mpx), verticalAlignment = Alignment.CenterVertically) {
+                        StageRadio(value == picker.selected)
                         Column(Modifier.weight(1f, fill = false)) {
-                            Text(label, style = stageText(18, 600), color = if (on || focused) StageColors.Text else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            picker.descriptions[value]?.let { Text(it, style = stageText(14.5f, 500), color = StageColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                            Text(label, style = stageText(26, 500), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            picker.descriptions[value]?.let { Text(it, style = stageText(22, 500), color = StageColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                             picker.preview?.let { Box(Modifier.padding(top = 8.mpx)) { it(value) } }
                         }
-                        if (label == recommended) StageTag(stringResource(R.string.settings_panel_recommended).uppercase())
+                        if (label == recommended) StageTag(stringResource(R.string.settings_panel_recommended))
                     }
                 }
             }
@@ -476,13 +551,13 @@ fun androidx.compose.foundation.layout.ColumnScope.PanelChoices(picker: PanelPic
             stringResource(R.string.common_ok) to stringResource(R.string.settings_key_change),
             stringResource(R.string.common_back) to stringResource(R.string.common_cancel),
         ),
-        Modifier.padding(top = 18.mpx), textSize = 15,
+        Modifier.padding(top = 20.mpx),
     )
 }
 
 /**
- * A number changed in the panel: the value 40/800 in accent between ◀ ▶ — ◀ ▶ change it at once,
- * then Reset and Done. Back or Done closes.
+ * A number changed in the sheet: the value between ◀ ▶, which change it at once, then Reset and Done. Back or
+ * Done closes.
  */
 @Composable
 fun PanelStepper(
@@ -495,17 +570,16 @@ fun PanelStepper(
     /** The value is kept only on OK (the day steppers): the button says OK and Back cancels. */
     confirm: Boolean = false,
 ) {
-    val a = stageAccent
     val stepLayoutDirection = LocalLayoutDirection.current
     val first = remember { FocusRequester() }
-    androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { first.requestFocus() } }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { first.requestFocus() } }
     preview?.let { Box(Modifier.fillMaxWidth().padding(bottom = 18.mpx), contentAlignment = Alignment.Center) { it() } }
     Column(Modifier.trapAllFocusExit().focusGroup()) {
         StageSurface(
             onClick = onDone,
-            radius = 18.mpx,
+            radius = StageRadii.Row,
             focusStyle = StageFocus.FX,
-            modifier = Modifier.fillMaxWidth().height(84.mpx).focusRequester(first).onPreviewKeyEvent { e ->
+            modifier = Modifier.fillMaxWidth().height(92.mpx).focusRequester(first).onPreviewKeyEvent { e ->
                 val d = e.key.stepDirection(stepLayoutDirection)
                 if (d != 0 && e.type == KeyEventType.KeyDown) onStep(d)
                 d != 0
@@ -513,26 +587,26 @@ fun PanelStepper(
             contentAlignment = Alignment.Center,
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 22.mpx), verticalAlignment = Alignment.CenterVertically) {
-                OwnTVIcon(OwnTVIcon.CHEVRON, StageColors.Muted, Modifier.size(26.mpx).graphicsLayer { rotationZ = 180f })
-                Text(value, style = stageText(36, 800), color = a.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
-                OwnTVIcon(OwnTVIcon.CHEVRON, StageColors.Muted, Modifier.size(26.mpx))
+                OwnTVIcon(OwnTVIcon.CHEVRON, StageColors.Muted, Modifier.size(32.mpx).graphicsLayer { rotationZ = 180f })
+                Text(value, style = stageText(38, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
+                OwnTVIcon(OwnTVIcon.CHEVRON, StageColors.Muted, Modifier.size(32.mpx))
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 16.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx, Alignment.End)) {
-            if (onReset != null) tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_reset), onClick = onReset, height = 52.mpx, textSize = 18)
-            tv.own.owntv.ui.stage.StageButton(stringResource(if (confirm) R.string.common_ok else R.string.common_done), onClick = onDone, height = 52.mpx, textSize = 18, tinted = true)
+        Row(Modifier.fillMaxWidth().padding(top = 18.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx, Alignment.End)) {
+            if (onReset != null) tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_reset), onClick = onReset)
+            tv.own.owntv.ui.stage.StageButton(stringResource(if (confirm) R.string.common_ok else R.string.common_done), onClick = onDone, tinted = true)
         }
     }
     StageKeyHints(
         listOf(
-            "◀ ▶" to stringResource(R.string.settings_key_change),
+            STEP_KEYS to stringResource(R.string.settings_key_change),
             stringResource(R.string.common_back) to stringResource(if (confirm) R.string.common_cancel else R.string.common_done),
         ),
-        Modifier.padding(top = 18.mpx), textSize = 15,
+        Modifier.padding(top = 20.mpx),
     )
 }
 
-/** A few on/off values in the panel (External player's sections): one switch row each, then Done. */
+/** A few on/off values in the sheet (External player's sections): one switch row each, then Done. */
 @Composable
 fun PanelSwitches(items: List<Triple<String, Boolean, () -> Unit>>, onDone: () -> Unit) {
     val first = remember { FocusRequester() }
@@ -546,14 +620,14 @@ fun PanelSwitches(items: List<Triple<String, Boolean, () -> Unit>>, onDone: () -
             )
         }
         Row(Modifier.fillMaxWidth().padding(top = 16.mpx), horizontalArrangement = Arrangement.End) {
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_done), onClick = onDone, height = 52.mpx, textSize = 18, tinted = true)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_done), onClick = onDone, tinted = true)
         }
     }
 }
 
 /**
  * The exit question as a real popup draws it at [sizePercent] and the user's popup font size, not
- * focusable: Popup size's live sample in the panel.
+ * focusable: Popup size's live sample above its stepper.
  */
 @Composable
 fun PopupSizeSample(sizePercent: Int) {
@@ -564,72 +638,51 @@ fun PopupSizeSample(sizePercent: Int) {
     )
     val a = stageAccent
     CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides sized) {
-        Column(Modifier.width(560.mpx).stageGlass(30.mpx, overContent = true).padding(30.mpx)) {
-            Text(stringResource(R.string.content_exit_owntv), style = stageText(38, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(stringResource(R.string.content_exit_confirmation), style = stageText(18, 400), color = StageColors.Muted, modifier = Modifier.padding(top = 10.mpx))
-            Row(Modifier.fillMaxWidth().padding(top = 46.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx, Alignment.End)) {
-                Box(Modifier.height(56.mpx).background(a.accent, RoundedCornerShape(StageRadii.Button)).padding(horizontal = 26.mpx), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.common_cancel), style = stageText(19, 700), color = a.onFill, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Column(Modifier.width(560.mpx).stageGlass(StageRadii.Sheet, overContent = true).padding(30.mpx)) {
+            Text(stringResource(R.string.content_exit_owntv), style = stageText(38, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.content_exit_confirmation), style = stageText(24, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 10.mpx))
+            Row(Modifier.fillMaxWidth().padding(top = 36.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx, Alignment.End)) {
+                Box(Modifier.height(64.mpx).background(a.focus, RoundedCornerShape(StageRadii.Button)).padding(horizontal = 26.mpx), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.common_cancel), style = stageText(26, 600), color = a.onAccent, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
-                Box(Modifier.height(56.mpx).background(a.accent.copy(alpha = 0.2f), RoundedCornerShape(StageRadii.Button)).padding(horizontal = 26.mpx), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.common_exit), style = stageText(19, 700), color = a.accent, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Box(Modifier.height(64.mpx).background(a.accent.copy(alpha = 0.2f), RoundedCornerShape(StageRadii.Button)).padding(horizontal = 26.mpx), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.common_exit), style = stageText(26, 600), color = a.accent, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
         }
     }
 }
 
-private val PanelText: Color @Composable get() = stageTone(Color(0xFFD3DCD8), StageColors.Body)
-
-/** A "label  value" line in the panel (OpenSubtitles' account details). */
+/** A "label  value" line in the side panel (OpenSubtitles' account details). */
 @Composable
 fun SettingPanelLine(label: String, value: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.mpx)) {
-        Text(label, style = stageText(16, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(value, style = stageText(16, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.padding(vertical = 4.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx)) {
+        Text(label, style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, style = stageText(22, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** `.radio`: a 22 px circle, a 2 px dim ring; the chosen one a 7 px accent ring. */
+/** The radio of a choice, the same one popups use. */
 @Composable
-fun StageRadio(on: Boolean) {
-    val a = stageAccent
-    val dim = StageColors.Dim
-    Box(
-        Modifier.size(22.mpx).drawBehind {
-            val r = size.minDimension / 2f
-            val ring = (if (on) 7 else 2) * 1.mpx.toPx()
-            drawCircle(if (on) a.accent else dim, radius = r - ring / 2f, style = androidx.compose.ui.graphics.drawscope.Stroke(ring))
-        },
-    )
-}
+fun StageRadio(on: Boolean) = StagePopupRadio(on, focused = false)
 
-@Composable
-private fun Int.mpxSpLine() = with(androidx.compose.ui.platform.LocalDensity.current) { this@mpxSpLine.mpx.toSp() }
-
-/**
- * `.sHead`: "PLAYER 8" above a group's part — 13/800 caps +0.13em in dim, the count darker.
- * [first] = the page's first heading (2 px above instead of 18).
- */
+/** "Player 8" above a part of a page. [first] = the page's first heading, which needs no room above it. */
 @Composable
 fun StageSettingsHeading(text: String, count: Int?, first: Boolean = false) {
     Row(
-        Modifier.padding(start = 22.mpx, top = if (first) 2.mpx else 18.mpx, bottom = 8.mpx),
-        horizontalArrangement = Arrangement.spacedBy(10.mpx),
+        Modifier.padding(start = StageFrame.RowInset, top = if (first) 0.mpx else 22.mpx, bottom = 6.mpx),
+        horizontalArrangement = Arrangement.spacedBy(12.mpx),
     ) {
-        Text(text.uppercase(), style = stageText(13, 800, 0.13.em), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = stageText(24, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // A heading over a single setting carries no count (Home's NOW TRENDING).
-        if (count != null) Text(count.toString(), style = stageText(13, 800, 0.13.em), color = HeadingCount, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (count != null) Text(count.toString(), style = stageText(24, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-private val HeadingCount: Color @Composable get() = stageTone(Color(0xFF4D5955), Color(0xFFA3AEA9))
-
 /**
- * `.srow`: 84 high, radius 20, padding 0 22, gap 18 — a 24 px muted icon, the title 21/700 over a
- * 15.5 px muted line, and the value on the right. Idle = nothing, focused = FX. A held OK calls
- * [onLongClick] (pin to Quick) without the release also firing [onClick]. [onStep] receives −1 / +1
- * for ◀ ▶ on a stepper or segmented value.
+ * A setting: icon, name, one line under it, and the value at the end. A held OK calls [onLongClick] (pin to
+ * Quick) without the release also firing [onClick]. [onStep] receives −1 / +1 for ◀ ▶ on a stepper or
+ * segmented value, except beside the Settings column, where OK does it.
  */
 @Composable
 fun StageSettingRow(
@@ -642,23 +695,28 @@ fun StageSettingRow(
     help: SettingHelp? = null,
     onLongClick: (() -> Unit)? = null,
     onStep: ((Int) -> Unit)? = null,
-    /** The small accent dot after the title: this row is also pinned to Quick. */
+    /** The small dot after the title: this row is also pinned to Quick. */
     pinned: Boolean = false,
     enabled: Boolean = true,
     /** Part of a span being picked: a faint accent wash. */
     marked: Boolean = false,
-    /** Keep the panel on this row while focus is in its actions (list pages). */
+    /** Keep the side panel on this row while focus is in its actions (list pages). */
     keepPanel: Boolean = false,
 ) {
-    val a = stageAccent
     val panel = LocalSettingsPanel.current
     var longAt by remember { mutableLongStateOf(0L) }
     val stepLayoutDirection = LocalLayoutDirection.current
     val self = remember { FocusRequester() }
+    val steps = onStep.takeIf { !LocalBesideSettingsColumn.current }
+    val ok = stringResource(R.string.common_ok)
+    val shownHelp = if (help != null && onStep != null && steps == null) help.copy(hints = hintsBesideColumn(help.hints, ok)) else help
+    if (panel != null && (help?.extra != null || help?.footer != null)) {
+        DisposableEffect(panel) { panel.sideRows++; onDispose { panel.sideRows-- } }
+    }
     StageSurface(
         onClick = {
             if (android.os.SystemClock.uptimeMillis() - longAt > 800) {
-                // A choice list this opens in the panel hands focus back here when it closes.
+                // A choice list this opens hands focus back here when it closes.
                 panel?.opener = self
                 onClick()
             }
@@ -666,77 +724,78 @@ fun StageSettingRow(
         radius = StageRadii.Row,
         focusStyle = StageFocus.FX,
         enabled = enabled,
-        // A span member, or the row whose actions the panel is showing while focus is in them.
-        // …or the row whose choices are open in the panel.
-        idle = if (marked || keepPanel || (panel?.editor != null && panel.opener === self)) Modifier.background(a.accent.copy(alpha = 0.14f), RoundedCornerShape(StageRadii.Row)) else Modifier,
+        // A span member, the row whose actions have focus, or the row whose choices are open.
+        idle = if (marked || keepPanel || (panel?.editor != null && panel.opener === self)) Modifier.background(stageAccent.accent.copy(alpha = 0.14f), RoundedCornerShape(StageRadii.Row)) else Modifier,
         onLongClick = onLongClick?.let { l -> { longAt = android.os.SystemClock.uptimeMillis(); l() } },
         modifier = modifier
             .focusRequester(self)
             .fillMaxWidth()
-            .height(84.mpx)
+            .height(ROW_HEIGHT.mpx)
             .then(
-                if (onStep != null) {
+                if (steps != null) {
                     Modifier.onPreviewKeyEvent { e ->
                         val step = e.key.stepDirection(stepLayoutDirection)
-                        if (step != 0 && e.type == KeyEventType.KeyDown) onStep(step)
+                        if (step != 0 && e.type == KeyEventType.KeyDown) steps(step)
                         step != 0
                     }
                 } else Modifier,
             ),
     ) { focused ->
-        // While focused the panel follows this row, value changes included.
-        if ((focused || keepPanel) && panel != null) androidx.compose.runtime.SideEffect { panel.help = help }
+        // While focused the page follows this row, value changes included.
+        if ((focused || keepPanel) && panel != null) SideEffect { panel.show(shownHelp, desc, self) }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 22.mpx),
-            horizontalArrangement = Arrangement.spacedBy(18.mpx),
+            Modifier.fillMaxWidth().padding(horizontal = StageFrame.RowInset),
+            horizontalArrangement = Arrangement.spacedBy(20.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OwnTVIcon(icon, StageColors.Muted, Modifier.size(24.mpx))
+            OwnTVIcon(icon, StageColors.Muted, Modifier.size(30.mpx))
             Column(Modifier.weight(1f)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.mpx), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = stageText(21, 700), color = if (enabled) StageColors.Text else StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (pinned) Box(Modifier.size(7.mpx).background(a.accent, CircleShape))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, style = stageText(28, 600), color = if (enabled) StageColors.Text else StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (pinned) Box(Modifier.size(9.mpx).background(if (focused) stageAccent.onAccent else stageAccent.accent, CircleShape))
                 }
                 if (!desc.isNullOrBlank()) {
-                    Text(
-                        desc, style = stageText(15.5f, 500),
-                        color = if (focused) FocusedDesc else StageColors.Muted,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 3.mpx),
-                    )
+                    Text(desc, style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             // A disabled row's "−" / "+" must not change it either.
-            if (value != null) SettingValueView(value, onStep.takeIf { enabled })
+            if (value != null) SettingValueView(value, onStep.takeIf { enabled }, narrow = (panel?.sideRows ?: 0) > 0)
         }
     }
 }
 
-private val FocusedDesc: Color @Composable get() = StageColors.FxLine
+/** At most half of what the row has left, so a long value is cut before the setting's name is. */
+private fun Modifier.atMostHalf() = layout { measurable, constraints ->
+    val placed = measurable.measure(constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth / 2))
+    layout(placed.width, placed.height) { placed.placeRelative(0, 0) }
+}
 
 @Composable
-private fun SettingValueView(value: SettingValue, onStep: ((Int) -> Unit)?) {
-    val a = stageAccent
-    val valueStyle = stageText(18, 700)
-    Row(horizontalArrangement = Arrangement.spacedBy(10.mpx), verticalAlignment = Alignment.CenterVertically) {
+private fun SettingValueView(value: SettingValue, onStep: ((Int) -> Unit)?, narrow: Boolean) {
+    val valueStyle = stageText(26, 500)
+    Row(Modifier.atMostHalf(), horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
         when (value) {
             is SettingValue.Switch -> StageSwitch(value.on)
             is SettingValue.Choice -> {
-                Text(value.text, style = valueStyle, color = a.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                OwnTVIcon(OwnTVIcon.CHEVRON_DOWN, StageColors.Muted, Modifier.size(20.mpx))
+                Text(value.text, style = valueStyle, color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                OwnTVIcon(OwnTVIcon.CHEVRON_DOWN, StageColors.Muted, Modifier.size(26.mpx))
             }
             is SettingValue.Opens -> {
                 if (!value.text.isNullOrBlank()) {
-                    Text(value.text, style = valueStyle, color = a.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(value.text, style = valueStyle, color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 }
-                OwnTVIcon(OwnTVIcon.CHEVRON, StageColors.Muted, Modifier.size(20.mpx))
+                OwnTVIcon(OwnTVIcon.CHEVRON, StageColors.Muted, Modifier.size(26.mpx))
             }
             is SettingValue.Stepper -> StageStepper(value.text, onStep)
-            is SettingValue.Segmented -> SegmentedDisplay(value.options, value.selected)
+            is SettingValue.Segmented -> {
+                // Too many options for the row: the chosen one says enough.
+                if (segmentsFit(value.options, if (narrow) 340 else 570)) SegmentedDisplay(value.options, value.selected)
+                else Text(value.options.getOrNull(value.selected).orEmpty(), style = valueStyle, color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             is SettingValue.Saved -> {
-                Text(value.text, style = valueStyle, color = a.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(value.text, style = valueStyle, color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (value.any) {
-                    Text("·", style = valueStyle, color = a.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.offset(x = (-4).mpx))
+                    Text("·", style = valueStyle, color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.offset(x = (-4).mpx))
                     Text(stringResource(R.string.common_reset), style = valueStyle, color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -746,31 +805,36 @@ private fun SettingValueView(value: SettingValue, onStep: ((Int) -> Unit)?) {
     }
 }
 
-/** `.seg2` as a row value: drawn only — the row owns focus, ◀ ▶ move the choice. */
+/** Whether [options] can stand side by side in [room] design pixels: about 14 a letter, 28 around each. */
+internal fun segmentsFit(options: List<String>, room: Int): Boolean = options.sumOf { it.length * 14 + 30 } + 8 <= room
+
+/** The options of a segmented value, drawn only: the row owns the focus. */
 @Composable
 private fun SegmentedDisplay(options: List<String>, selected: Int) {
     Row(
-        Modifier.background(StageColors.ControlFill, RoundedCornerShape(15.mpx)).padding(4.mpx),
+        Modifier.background(StageColors.ControlFill, RoundedCornerShape(StageRadii.Tool)).padding(4.mpx),
         horizontalArrangement = Arrangement.spacedBy(2.mpx),
     ) {
         options.forEachIndexed { i, label ->
             val on = i == selected
             Box(
                 Modifier
-                    .height(40.mpx)
-                    .then(if (on) Modifier.background(LocalStagePalette.current.segmentOn, RoundedCornerShape(11.mpx)) else Modifier)
+                    .height(46.mpx)
+                    .then(if (on) Modifier.background(LocalStagePalette.current.segmentOn, RoundedCornerShape(StageRadii.Plate)) else Modifier)
                     .padding(horizontal = 14.mpx),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = stageText(17, 700), color = if (on) StageColors.Text else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(label, style = stageText(24, if (on) 600 else 500), color = if (on) StageColors.Text else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
 }
 
-/** `.swrow`: the accent presets, then the colour in use ringed white. */
+/** The accent presets, then the colour in use with a ring round it. */
 @Composable
 fun AccentSwatches(presets: List<Color>, current: Color) {
+    val ring = StageColors.Text
+    val edge = StageColors.Ink.copy(alpha = 0.25f)
     Row(horizontalArrangement = Arrangement.spacedBy(10.mpx), verticalAlignment = Alignment.CenterVertically) {
         (presets + current).forEachIndexed { i, c ->
             val on = i == presets.size
@@ -780,12 +844,9 @@ fun AccentSwatches(presets: List<Color>, current: Color) {
                     .drawBehind {
                         val px = 1.mpx.toPx()
                         val r = size.minDimension / 2f
-                        if (on) {
-                            drawCircle(Color.Black.copy(alpha = 0.5f), radius = r + 5 * px)
-                            drawCircle(Color.White, radius = r + 3 * px)
-                        }
+                        if (on) drawCircle(ring, radius = r + 5 * px, style = androidx.compose.ui.graphics.drawscope.Stroke(3 * px))
                         drawCircle(c, radius = r)
-                        if (!on) drawCircle(Color.Black.copy(alpha = 0.25f), radius = r - px, style = androidx.compose.ui.graphics.drawscope.Stroke(2 * px))
+                        if (!on) drawCircle(edge, radius = r - px, style = androidx.compose.ui.graphics.drawscope.Stroke(2 * px))
                     },
             )
         }
@@ -795,72 +856,31 @@ fun AccentSwatches(presets: List<Color>, current: Color) {
 /** A short message in place of rows: a bold line and an optional muted one (no search match, empty Quick). */
 @Composable
 fun StageSettingsNote(title: String, body: String?) {
-    Column(Modifier.padding(horizontal = 22.mpx, vertical = 16.mpx)) {
-        Text(title, style = stageText(21, 700), color = StageColors.Text)
-        if (body != null) Text(body, style = stageText(17, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
+    Column(Modifier.padding(horizontal = StageFrame.RowInset, vertical = 16.mpx)) {
+        Text(title, style = stageText(28, 600), color = StageColors.Text)
+        if (body != null) Text(body, style = stageText(24, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
     }
 }
 
 /**
- * A search result: where the setting lives in dim above its title, and its value muted with ›.
- * Opening it goes to the setting itself.
+ * A search result: the setting's name over the group it lives in, and its value. Opening it goes to the
+ * setting itself, or flips it here.
  */
 @Composable
-fun StageSearchResultRow(icon: OwnTVIcon, path: String, title: String, value: String?, onClick: () -> Unit) {
-    StageSurface(
-        onClick = onClick,
-        radius = StageRadii.Row,
-        focusStyle = StageFocus.FX,
-        modifier = Modifier.fillMaxWidth().height(84.mpx),
-    ) { _ ->
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 22.mpx),
-            horizontalArrangement = Arrangement.spacedBy(18.mpx),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OwnTVIcon(icon, StageColors.Muted, Modifier.size(24.mpx))
-            Column(Modifier.weight(1f)) {
-                Text(path, style = stageText(15.5f, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 3.mpx))
-                Text(title, style = stageText(21, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.mpx), verticalAlignment = Alignment.CenterVertically) {
-                if (!value.isNullOrBlank()) Text(value, style = stageText(18, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                OwnTVIcon(OwnTVIcon.CHEVRON, StageColors.Muted, Modifier.size(20.mpx))
-            }
-        }
-    }
-}
-
-/** Playlists' panel: each playlist's mark, its name and when it last synced. */
-@Composable
-fun PlaylistSyncList(sources: List<tv.own.owntv.core.database.entity.SourceEntity>) {
-    val marks = remember(sources) { tv.own.owntv.ui.stage.PlaylistMark.forSources(sources) }
-    Column(Modifier.padding(top = 18.mpx), verticalArrangement = Arrangement.spacedBy(10.mpx)) {
-        sources.forEach { src ->
-            Row(horizontalArrangement = Arrangement.spacedBy(14.mpx), verticalAlignment = Alignment.CenterVertically) {
-                tv.own.owntv.ui.stage.StagePlaylistMark(marks.getValue(src.id))
-                Text(src.name, style = stageText(18, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                src.lastSyncAt?.let {
-                    Text(
-                        stringResource(R.string.settings_synced_at, tv.own.owntv.features.downloads.recordingWhen(it)),
-                        style = stageText(15, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
+fun StageSearchResultRow(icon: OwnTVIcon, path: String, title: String, value: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val hints = listOf(
+        stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open),
+        stringResource(R.string.common_back) to stringResource(R.string.common_search),
+    )
+    StageSettingRow(
+        icon = icon, title = title, desc = path, value = SettingValue.Opens(value), onClick = onClick, modifier = modifier,
+        help = SettingHelp(title, "", hints = hints),
+    )
 }
 
 /**
- * Settings search from a full page: set by Settings. OK on a full page's search field calls it,
- * and Settings opens its search with the keyboard up.
- */
-val LocalSettingsSearch = staticCompositionLocalOf<(() -> Unit)?> { null }
-
-/**
- * A page Settings opens full screen, drawn exactly as a group page:
- * the band (Settings › [parents] › [title] + [count], [tools], search), the rows and the context panel.
- * Back returns to the group it was opened from.
+ * A page Settings opens beside its column, or the setup wizard over the whole screen: [parents] › [title],
+ * [tools] on the header line, the rows. Back returns to where it was opened from.
  */
 @Composable
 fun StageFullPage(
@@ -869,7 +889,7 @@ fun StageFullPage(
     count: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    scroll: ScrollState = androidx.compose.foundation.rememberScrollState(),
+    scroll: ScrollState = rememberScrollState(),
     rowsFocus: FocusRequester = remember { FocusRequester() },
     tools: (@Composable RowScope.() -> Unit)? = null,
     panelTop: (@Composable ColumnScope.() -> Unit)? = null,
@@ -882,31 +902,15 @@ fun StageFullPage(
     rows: @Composable ColumnScope.() -> Unit = {},
 ) {
     androidx.activity.compose.BackHandler(enabled = handleBack) { onBack() }
-    val search = LocalSettingsSearch.current
     StageSettingsPage(
-        group = title,
-        count = count,
-        searchQuery = "",
-        onSearchQuery = {},
-        scroll = scroll,
-        modifier = modifier,
-        rowsFocus = rowsFocus,
-        parents = parents,
-        tools = tools,
-        panelTop = panelTop,
-        onSearchActivate = { search?.invoke() },
-        toolbar = toolbar,
-        list = list,
-        settingsRoot = settingsRoot,
-        // A full page outside Settings (the setup wizard) has nowhere to hand its search to.
-        showSearch = search != null,
-        rows = rows,
+        title = title, count = count, scroll = scroll, modifier = modifier, rowsFocus = rowsFocus, parents = parents,
+        tools = tools, panelTop = panelTop, toolbar = toolbar, list = list, settingsRoot = settingsRoot, rows = rows,
     )
 }
 
 /**
- * `fld`: a text field as a settings row — the label as the title, the value (or the dim
- * placeholder) as its line, "Edit" on the right while focused. D-pad focus only highlights the row, OK
+ * A text field as a settings row: the label as the title, the value (or the dim
+ * placeholder) as its line, "Edit" at the end while focused. D-pad focus only highlights the row, OK
  * opens the keyboard, Back or Done ends editing and calls [onDone].
  * A password row shows dots; ▶ shows or hides it.
  */
@@ -928,7 +932,6 @@ fun StageFieldRow(
     /** "▶ Start Import" on a form whose button sits in the panel; a password row's ▶ shows the text instead. */
     submitHint: Pair<String, String>? = null,
 ) {
-    val a = stageAccent
     val panel = LocalSettingsPanel.current
     var editing by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(false) }
@@ -969,7 +972,7 @@ fun StageFieldRow(
         highlighted = editing,
         modifier = modifier
             .fillMaxWidth()
-            .height(84.mpx)
+            .height(ROW_HEIGHT.mpx)
             .focusRequester(rowFocus)
             .then(
                 if (password) Modifier.onPreviewKeyEvent { e ->
@@ -985,19 +988,19 @@ fun StageFieldRow(
             if (password) HorizontalDirection.END.arrow(fieldLayoutDirection) to stringResource(if (shown) R.string.common_hide else R.string.common_show) else submitHint,
             stringResource(R.string.common_back) to (backLabel ?: stringResource(R.string.common_nav_settings)),
         )
-        if ((focused || editing) && panel != null && help != null) androidx.compose.runtime.SideEffect { panel.help = help.copy(hints = hints) }
+        if ((focused || editing) && panel != null && help != null) androidx.compose.runtime.SideEffect { panel.show(help.copy(hints = hints), line = null, row = rowFocus) }
         val lit = focused || editing
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 22.mpx),
+            Modifier.fillMaxWidth().padding(horizontal = StageFrame.RowInset),
             horizontalArrangement = Arrangement.spacedBy(18.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OwnTVIcon(icon, StageColors.Muted, Modifier.size(24.mpx))
+            OwnTVIcon(icon, StageColors.Muted, Modifier.size(30.mpx))
             Column(Modifier.weight(1f)) {
-                Text(label, style = stageText(21, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(label, style = stageText(28, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box(Modifier.padding(top = 3.mpx)) {
                     if (value.isEmpty() && !editing) {
-                        Text(placeholder, style = stageText(15.5f, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(placeholder, style = stageText(24, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     androidx.compose.foundation.text.BasicTextField(
                         value = value,
@@ -1014,9 +1017,9 @@ fun StageFieldRow(
                                     true
                                 } else false
                             },
-                        textStyle = stageText(15.5f, 500).copy(color = if (focused || editing) FocusedDesc else StageColors.Text),
+                        textStyle = stageText(24, 500).copy(color = StageColors.Text),
                         singleLine = true,
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(a.accent),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(StageColors.Text),
                         // A password row gets the password keyboard: the text one auto-corrects and
                         // capitalises, which turned a correct backup password into a wrong one.
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
@@ -1032,14 +1035,14 @@ fun StageFieldRow(
             }
             // Without a settings panel (the setup wizard, a popup) nothing else tells the user ▶ shows the password.
             if (password && lit && !editing && panel == null) {
-                Text(HorizontalDirection.END.arrow(fieldLayoutDirection) + " " + stringResource(if (shown) R.string.common_hide else R.string.common_show), style = stageText(18, 700), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(HorizontalDirection.END.arrow(fieldLayoutDirection) + " " + stringResource(if (shown) R.string.common_hide else R.string.common_show), style = stageText(24, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (lit && !editing) Text(stringResource(R.string.common_edit), style = stageText(18, 700), color = a.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (lit && !editing) Text(stringResource(R.string.common_edit), style = stageText(24, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-/** One action of a list page's focused item, drawn in the panel: Edit, Re-sync, Hide… */
+/** One action of a list page's focused item, drawn in the side panel: Edit, Re-sync, Hide… */
 class StageAction(
     val icon: OwnTVIcon,
     val label: String,
@@ -1049,23 +1052,22 @@ class StageAction(
 )
 
 /**
- * The focused item's actions as a column of pills in the panel. ▶ from the row reaches them; ◀ and
+ * The focused item's actions as a column of buttons in the side panel. ▶ from the row reaches them; ◀ and
  * Back return to the row ([back]). A held OK runs [StageAction.onLongClick] (starts a span).
  */
 @Composable
 fun StageActionColumn(actions: List<StageAction>, back: FocusRequester?, first: FocusRequester? = null) {
-    val a = stageAccent
     Column(Modifier.padding(top = 20.mpx), verticalArrangement = Arrangement.spacedBy(8.mpx)) {
         actions.forEachIndexed { i, act ->
             var longAt by remember { mutableLongStateOf(0L) }
             StageSurface(
                 onClick = { if (android.os.SystemClock.uptimeMillis() - longAt > 800) act.onClick() },
-                radius = StageRadii.Pill,
-                idle = Modifier.background(StageColors.ControlFill, RoundedCornerShape(StageRadii.Pill)),
+                radius = StageRadii.Button,
+                idle = Modifier.stageControl(StageRadii.Button),
                 onLongClick = act.onLongClick?.let { l -> { longAt = android.os.SystemClock.uptimeMillis(); l() } },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.mpx)
+                    .height(60.mpx)
                     .then(if (i == 0 && first != null) Modifier.focusRequester(first) else Modifier)
                     .focusProperties { if (back != null) start = back }
                     .onPreviewKeyEvent { e ->
@@ -1074,32 +1076,28 @@ fun StageActionColumn(actions: List<StageAction>, back: FocusRequester?, first: 
                             true
                         } else false
                     },
-            ) { focused ->
+            ) { _ ->
                 Row(
                     Modifier.padding(horizontal = 18.mpx),
-                    horizontalArrangement = Arrangement.spacedBy(10.mpx),
+                    horizontalArrangement = Arrangement.spacedBy(12.mpx),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val c = when {
-                        focused -> a.onAccent
-                        act.danger -> StageColors.Danger
-                        else -> StageColors.Text
-                    }
-                    OwnTVIcon(act.icon, if (focused) a.onAccent else if (act.danger) StageColors.Danger else a.accent, Modifier.size(20.mpx))
-                    Text(act.label, style = stageText(18, 700), color = c, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val c = if (act.danger) StageColors.Danger else StageColors.Text
+                    OwnTVIcon(act.icon, c, Modifier.size(26.mpx))
+                    Text(act.label, style = stageText(24, 600), color = c, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
     }
 }
 
-/** The panel's SPAN / MULTI-SELECT block: how a span is picked, and the CH keys that reach its end. */
+/** The side panel's note on picking a span, and the CH keys that reach its end. */
 @Composable
 fun SpanHelpBlock() {
-    Box(Modifier.padding(top = 18.mpx, bottom = 14.mpx).fillMaxWidth().height(1.mpx).background(StageColors.Ink.copy(alpha = 0.1f)))
+    PanelLine()
     SettingPanelHeading(stringResource(R.string.settings_span_heading))
-    Text(stringResource(R.string.settings_span_help), style = stageText(15, 500), color = StageColors.Muted)
-    Text(stringResource(R.string.settings_span_ch_help), style = stageText(15, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
+    Text(stringResource(R.string.settings_span_help), style = stageText(22, 500), color = StageColors.Muted)
+    Text(stringResource(R.string.settings_span_ch_help), style = stageText(22, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
 }
 
 /** " · " between two parts of a line (the eyebrow format with both parts empty, so it is localised). */

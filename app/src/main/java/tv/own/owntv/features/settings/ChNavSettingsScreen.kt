@@ -94,7 +94,7 @@ fun ChNavSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             onClick = { vm.setChNavEnabled(!enabled) },
             help = settingHelp(null, onTitle, stringResource(R.string.settings_remote_shortcuts_enabled_description), onValue, pinnable = false).copy(
                 extra = {
-                    Text(howItWorks, style = stageText(15, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 14.mpx))
+                    Text(howItWorks, style = stageText(20, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 14.mpx))
                 },
             ),
         )
@@ -302,7 +302,7 @@ private fun RemoteButtonCapturePopup(
         width = 760.mpx,
         modifier = Modifier.onPreviewKeyEvent(captureKeyEvent),
         buttons = {
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19, modifier = Modifier.focusRequester(focus))
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 60.mpx, textSize = 22, modifier = Modifier.focusRequester(focus))
         },
     )
 }

@@ -36,7 +36,7 @@ internal fun ResyncChoiceDialog(
         onDismiss = onDismiss,
         title = stringResource(R.string.settings_sources_resync_title_full, sourceName),
         body = stringResource(R.string.settings_sources_resync_description),
-        buttons = { tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19) },
+        buttons = { tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 60.mpx, textSize = 22) },
     ) {
         tv.own.owntv.ui.stage.StagePopupOption(
             title = stringResource(R.string.settings_sources_resync_now_full), onClick = onNormal, modifier = Modifier.focusRequester(focus),

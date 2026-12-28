@@ -107,11 +107,11 @@ fun ContentMenuSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier)
                     extra = {
                         Column(Modifier.padding(top = 16.mpx), verticalArrangement = Arrangement.spacedBy(4.mpx)) {
                             rows.forEachIndexed { i, (res, hidden) ->
-                                Row(Modifier.height(36.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
-                                    Text((i + 1).toString(), style = tv.own.owntv.ui.theme.stageText(17, 700), color = tv.own.owntv.ui.theme.StageColors.Dim, modifier = Modifier.width(22.mpx))
+                                Row(Modifier.height(40.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
+                                    Text((i + 1).toString(), style = tv.own.owntv.ui.theme.stageText(22, 700), color = tv.own.owntv.ui.theme.StageColors.Dim, modifier = Modifier.width(34.mpx))
                                     Text(
                                         if (hidden) stringResource(res) + hiddenSuffix else stringResource(res),
-                                        style = tv.own.owntv.ui.theme.stageText(17, 500),
+                                        style = tv.own.owntv.ui.theme.stageText(22, 500),
                                         color = if (hidden) tv.own.owntv.ui.theme.StageColors.Dim else tv.own.owntv.ui.theme.StageColors.Text,
                                     )
                                 }
@@ -196,8 +196,8 @@ private fun ArrangeMenuOverlay(
                 },
             verticalArrangement = Arrangement.spacedBy(2.mpx),
         ) {
-            Text(stringResource(R.string.settings_content_menus_hint), style = tv.own.owntv.ui.theme.stageText(15, 500), color = tv.own.owntv.ui.theme.StageColors.Muted, modifier = Modifier.padding(bottom = 4.mpx))
-            Text(stringResource(R.string.settings_content_menus_note), style = tv.own.owntv.ui.theme.stageText(15, 500), color = tv.own.owntv.ui.theme.StageColors.Dim, modifier = Modifier.padding(bottom = 10.mpx))
+            Text(stringResource(R.string.settings_content_menus_hint), style = tv.own.owntv.ui.theme.stageText(20, 500), color = tv.own.owntv.ui.theme.StageColors.Muted, modifier = Modifier.padding(bottom = 4.mpx))
+            Text(stringResource(R.string.settings_content_menus_note), style = tv.own.owntv.ui.theme.stageText(20, 500), color = tv.own.owntv.ui.theme.StageColors.Dim, modifier = Modifier.padding(bottom = 10.mpx))
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.mpx)) {
             keys.forEachIndexed { index, key ->
                 val ref = refs.first { it.key == key }
@@ -222,12 +222,12 @@ private fun ArrangeMenuOverlay(
             }
             }
             Row(Modifier.fillMaxWidth().padding(top = 14.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx, Alignment.End)) {
-                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onCancel, height = 52.mpx, textSize = 18)
-                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_save), onClick = { onSave(MenuLayout(order = keys.takeIf { it != shipped }.orEmpty(), hidden = hidden)) }, height = 52.mpx, textSize = 18, tinted = true)
+                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onCancel, height = 60.mpx, textSize = 22)
+                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_save), onClick = { onSave(MenuLayout(order = keys.takeIf { it != shipped }.orEmpty(), hidden = hidden)) }, height = 60.mpx, textSize = 22, tinted = true)
             }
         }
     }
-    if (panelEditor(onCancel) { list() }) return
+    if (panelEditor(onCancel, menuTitle(menu)) { list() }) return
     tv.own.owntv.ui.stage.StagePopup(onDismiss = onCancel, title = menuTitle(menu), scroll = false) { list() }
 }
 
@@ -257,12 +257,12 @@ private fun ArrangeMenuRow(
         focusStyle = tv.own.owntv.ui.stage.StageFocus.FX,
         // The action being carried stays lit, focused or not.
         idle = if (picked) Modifier.background(a.accent.copy(alpha = 0.22f), RoundedCornerShape(14.mpx)) else Modifier,
-        modifier = modifier.fillMaxWidth().height(50.mpx),
+        modifier = modifier.fillMaxWidth().height(60.mpx),
     ) { focused ->
         Row(Modifier.padding(horizontal = 14.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (picked) stringResource(R.string.setup_move_indicator) else number.toString(), style = tv.own.owntv.ui.theme.stageText(17, 700), color = if (picked) a.accent else tv.own.owntv.ui.theme.StageColors.Dim, modifier = Modifier.width(26.mpx))
+            Text(if (picked) stringResource(R.string.setup_move_indicator) else number.toString(), style = tv.own.owntv.ui.theme.stageText(22, 700), color = if (picked) tv.own.owntv.ui.theme.StageColors.Text else tv.own.owntv.ui.theme.StageColors.Dim, modifier = Modifier.width(34.mpx))
             Text(
-                label, style = tv.own.owntv.ui.theme.stageText(18, 600),
+                label, style = tv.own.owntv.ui.theme.stageText(22, 600),
                 color = when {
                     picked || focused -> tv.own.owntv.ui.theme.StageColors.Text
                     hidden -> tv.own.owntv.ui.theme.StageColors.Dim
@@ -272,7 +272,7 @@ private fun ArrangeMenuRow(
             )
             Text(
                 stringResource(if (hidden) R.string.settings_hidden else R.string.settings_home_shown),
-                style = tv.own.owntv.ui.theme.stageText(16, 600),
+                style = tv.own.owntv.ui.theme.stageText(22, 600),
                 color = if (hidden) tv.own.owntv.ui.theme.StageColors.Dim else tv.own.owntv.ui.theme.StageColors.Muted,
             )
         }

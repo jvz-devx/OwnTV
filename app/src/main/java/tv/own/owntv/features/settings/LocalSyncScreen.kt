@@ -79,7 +79,6 @@ import tv.own.owntv.ui.stage.StageTile
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.mpxSp
-import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 
 /**
@@ -149,7 +148,7 @@ fun LocalSyncScreen(
             .trapVerticalFocusExit(),
     ) {
         Text(stringResource(R.string.local_sync_title), style = stageText(42, 800, (-1).mpxSp), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(stringResource(R.string.more_sync_description), style = stageText(18, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 10.mpx))
+        Text(stringResource(R.string.more_sync_description), style = stageText(22, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 10.mpx))
         Row(
             Modifier.padding(top = 26.mpx).fillMaxWidth().height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(20.mpx),
@@ -189,7 +188,7 @@ fun LocalSyncScreen(
                 if (paired.isNotEmpty()) {
                     Text(
                         stringResource(R.string.local_sync_paired_devices).uppercase(androidx.compose.ui.platform.LocalConfiguration.current.locales[0]),
-                        style = stageText(13, 800, 0.13.em), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = stageText(20, 800, 0.13.em), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 30.mpx, bottom = 12.mpx),
                     )
                     // Only the devices whose names collide get a code, so a normal household never sees one.
@@ -224,7 +223,7 @@ fun LocalSyncScreen(
                 }
                 if (vm.busy) BusyRow()
                 vm.error?.let { failure ->
-                    Text(stringResource(failure.messageRes()), style = stageText(17, 500), color = StageColors.Danger, modifier = Modifier.padding(top = 16.mpx))
+                    Text(stringResource(failure.messageRes()), style = stageText(22, 500), color = StageColors.Danger, modifier = Modifier.padding(top = 16.mpx))
                     tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_close), onClick = vm::dismissError, modifier = Modifier.padding(top = 8.mpx))
                 }
             }
@@ -262,7 +261,7 @@ fun LocalSyncScreen(
     }
 }
 
-/** A focusable `.tile2` with an icon, a 21/800 title, a 16 muted line and a control on the right (switch, ›). */
+/** A focusable `.tile2` with an icon, a title, a muted line and a control on the right (switch, ›). */
 @Composable
 private fun SyncTile(
     icon: OwnTVIcon,
@@ -276,8 +275,8 @@ private fun SyncTile(
         Row(horizontalArrangement = Arrangement.spacedBy(18.mpx), verticalAlignment = Alignment.CenterVertically) {
             OwnTVIcon(icon, if (focused) StageColors.Text else StageColors.Muted, Modifier.size(30.mpx))
             Column(Modifier.weight(1f)) {
-                Text(title, style = stageText(21, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(body, style = stageText(16, 500), color = if (focused) StageColors.Text.copy(alpha = 0.8f) else StageColors.Muted, modifier = Modifier.padding(top = 2.mpx))
+                Text(title, style = stageText(26, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(body, style = stageText(22, 500), color = if (focused) StageColors.Text.copy(alpha = 0.8f) else StageColors.Muted, modifier = Modifier.padding(top = 2.mpx))
             }
             trailing()
         }
@@ -354,7 +353,7 @@ fun SetupLocalSyncScreen(onRestored: () -> Unit, onBack: () -> Unit, modifier: M
                         icon = OwnTVIcon.REFRESH,
                         title = stringResource(R.string.local_sync_searching),
                         desc = stringResource(R.string.setup_device_appear),
-                        value = SettingValue.Custom { Text("…", style = tv.own.owntv.ui.theme.stageText(18, 700), color = tv.own.owntv.ui.theme.StageColors.Dim) },
+                        value = SettingValue.Custom { Text("…", style = tv.own.owntv.ui.theme.stageText(22, 700), color = tv.own.owntv.ui.theme.StageColors.Dim) },
                         onClick = {},
                         modifier = Modifier.focusRequester(firstFocus),
                     )
@@ -394,7 +393,7 @@ fun SetupLocalSyncScreen(onRestored: () -> Unit, onBack: () -> Unit, modifier: M
             Text(
                 text = stringResource(failure.messageRes()),
                 style = tv.own.owntv.ui.theme.stageText(25, 400),
-                color = DestructiveRed,
+                color = StageColors.Danger,
                 modifier = Modifier.padding(top = 12.dp),
             )
             tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_close), onClick = vm::dismissError)
@@ -421,7 +420,7 @@ private fun SetupResultBlock(step: LocalSyncViewModel.Step.Result, onDone: () ->
 /**
  * The one panel every Local sync step is drawn in: a [StagePopup][tv.own.owntv.ui.stage.StagePopup],
  * which owns the focus-isolated window and the TV-keyboard geometry (two of these steps have a text
- * field in them), the glass panel and its scroll, and keeps the D-pad from wandering back onto the
+ * field in them), the panel and its scroll, and keeps the D-pad from wandering back onto the
  * list behind.
  */
 @Composable
@@ -554,7 +553,7 @@ private fun HostingCard(state: CompanionServerState.Listening, deviceName: Strin
             state.pin,
             style = tv.own.owntv.ui.theme.stageText(54, 700),
             fontWeight = FontWeight.Bold,
-            color = tv.own.owntv.ui.theme.stageAccent.accent,
+            color = tv.own.owntv.ui.theme.StageColors.Text,
             letterSpacing = 8.sp,
         )
         Spacer(Modifier.height(12.dp))
@@ -583,10 +582,10 @@ private fun HostingCard(state: CompanionServerState.Listening, deviceName: Strin
 private fun FindDeviceBlock(vm: LocalSyncViewModel) {
     var manual by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(4.mpx)) {
-        Text(stringResource(R.string.local_sync_find_hint), style = stageText(18, 400), color = StageColors.Muted)
+        Text(stringResource(R.string.local_sync_find_hint), style = stageText(22, 400), color = StageColors.Muted)
         Spacer(Modifier.height(14.mpx))
         if (vm.found.isEmpty()) {
-            Text(stringResource(R.string.local_sync_searching), style = stageText(18, 400), color = StageColors.Muted)
+            Text(stringResource(R.string.local_sync_searching), style = stageText(22, 400), color = StageColors.Muted)
         } else {
             vm.found.forEach { device ->
                 // A device already paired says so instead of showing an address the user has no use
@@ -621,7 +620,7 @@ private fun FindDeviceBlock(vm: LocalSyncViewModel) {
 private fun PinBlock(vm: LocalSyncViewModel) {
     var pin by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(4.mpx)) {
-        Text(stringResource(R.string.local_sync_enter_pin_description), style = stageText(18, 400), color = StageColors.Muted)
+        Text(stringResource(R.string.local_sync_enter_pin_description), style = stageText(22, 400), color = StageColors.Muted)
         Spacer(Modifier.height(14.mpx))
         tv.own.owntv.features.settings.StageFieldRow(
             icon = tv.own.owntv.ui.components.OwnTVIcon.PENCIL,
@@ -649,7 +648,7 @@ private fun DirectionBlock(vm: LocalSyncViewModel, step: LocalSyncViewModel.Step
         Text(name, style = stageText(38, 800), color = StageColors.Text)
         Text(
             lastSyncedText(step.device.lastSyncAt),
-            style = stageText(18, 400),
+            style = stageText(22, 400),
             color = StageColors.Muted,
         )
         Spacer(Modifier.height(14.mpx))
@@ -681,7 +680,7 @@ private fun DirectionBlock(vm: LocalSyncViewModel, step: LocalSyncViewModel.Step
             subtitle = stringResource(R.string.local_sync_unpair_description),
             onClick = { vm.unpair(step.device); vm.cancel() },
             danger = true,
-            leading = { StagePopupIcon(OwnTVIcon.CLOSE, DestructiveRed) },
+            leading = { StagePopupIcon(OwnTVIcon.CLOSE, StageColors.Danger) },
         )
         Row(Modifier.fillMaxWidth().padding(top = 22.mpx), horizontalArrangement = Arrangement.End) {
             tv.own.owntv.ui.stage.StagePopupButton(stringResource(R.string.common_cancel), onClick = vm::cancel, primary = false)
@@ -705,10 +704,10 @@ private fun SectionsBlock(vm: LocalSyncViewModel, step: LocalSyncViewModel.Step.
             style = stageText(38, 800),
             color = StageColors.Text,
         )
-        Text(stringResource(R.string.local_sync_sections_hint), style = stageText(18, 400), color = StageColors.Muted)
+        Text(stringResource(R.string.local_sync_sections_hint), style = stageText(22, 400), color = StageColors.Muted)
         val profile by vm.activeProfileName.collectAsStateWithLifecycle()
         // Empty while a new device is being set up: it has no profile to name yet.
-        if (profile.isNotEmpty()) Text(stringResource(R.string.local_sync_profile_note, profile), style = stageText(18, 600), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
+        if (profile.isNotEmpty()) Text(stringResource(R.string.local_sync_profile_note, profile), style = stageText(22, 600), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
         Spacer(Modifier.height(14.mpx))
         BackupManager.Section.entries.forEach { section ->
             OnOffOption(
@@ -737,9 +736,9 @@ private fun ConfirmBlock(vm: LocalSyncViewModel, step: LocalSyncViewModel.Step.C
     Column(verticalArrangement = Arrangement.spacedBy(4.mpx)) {
         Text(stringResource(R.string.local_sync_confirm_title), style = stageText(38, 800), color = StageColors.Text)
         if (preview.isEmpty) {
-            Text(stringResource(R.string.local_sync_nothing_to_change), style = stageText(18, 400), color = StageColors.Muted)
+            Text(stringResource(R.string.local_sync_nothing_to_change), style = stageText(22, 400), color = StageColors.Muted)
         } else {
-            Text(stringResource(R.string.local_sync_confirm_hint), style = stageText(18, 400), color = StageColors.Muted)
+            Text(stringResource(R.string.local_sync_confirm_hint), style = stageText(22, 400), color = StageColors.Muted)
             Spacer(Modifier.height(14.mpx))
             Change(R.string.local_sync_change_profiles, preview.newProfiles)
             Change(R.string.local_sync_change_sources, preview.newSources)
@@ -750,7 +749,7 @@ private fun ConfirmBlock(vm: LocalSyncViewModel, step: LocalSyncViewModel.Step.C
             Change(R.string.local_sync_change_settings, preview.changedSettings)
             Change(R.string.local_sync_change_deletions, preview.deletions)
             if (preview.hasCustomizations) {
-                Text(stringResource(R.string.local_sync_change_customize), style = stageText(19, 500), color = StageColors.Text)
+                Text(stringResource(R.string.local_sync_change_customize), style = stageText(22, 500), color = StageColors.Text)
             }
         }
         if (preview.hasDeviceSettings) {
@@ -763,7 +762,7 @@ private fun ConfirmBlock(vm: LocalSyncViewModel, step: LocalSyncViewModel.Step.C
             )
         }
         if (step.direction == SyncDirection.MERGE) {
-            Text(stringResource(R.string.local_sync_merge_note), style = stageText(18, 400), color = StageColors.Muted)
+            Text(stringResource(R.string.local_sync_merge_note), style = stageText(22, 400), color = StageColors.Muted)
         }
         Row(Modifier.fillMaxWidth().padding(top = 22.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx, Alignment.End)) {
             tv.own.owntv.ui.stage.StagePopupButton(stringResource(R.string.common_cancel), onClick = vm::cancel, primary = false)
@@ -780,10 +779,10 @@ private fun ResultBlock(vm: LocalSyncViewModel, step: LocalSyncViewModel.Step.Re
     Column(verticalArrangement = Arrangement.spacedBy(4.mpx)) {
         Text(stringResource(R.string.local_sync_done), style = stageText(38, 800), color = StageColors.Text)
         step.received?.let {
-            Text(stringResource(R.string.local_sync_received_items, it.items), style = stageText(18, 400), color = StageColors.Muted)
+            Text(stringResource(R.string.local_sync_received_items, it.items), style = stageText(22, 400), color = StageColors.Muted)
         }
         if (step.sent) {
-            Text(stringResource(R.string.local_sync_sent), style = stageText(18, 400), color = StageColors.Muted)
+            Text(stringResource(R.string.local_sync_sent), style = stageText(22, 400), color = StageColors.Muted)
         }
         Row(Modifier.fillMaxWidth().padding(top = 22.mpx), horizontalArrangement = Arrangement.End) {
             tv.own.owntv.ui.stage.StagePopupButton(stringResource(R.string.common_done), onClick = vm::cancel, primary = false)
@@ -791,7 +790,7 @@ private fun ResultBlock(vm: LocalSyncViewModel, step: LocalSyncViewModel.Step.Re
     }
 }
 
-/** A popup row ticked with OK: the backup glyph, then "On" in accent or "Off" muted on the right. */
+/** A popup row ticked with OK: the backup glyph, then "On" or a quieter "Off" on the right. */
 @Composable
 private fun OnOffOption(title: String, subtitle: String?, on: Boolean, onClick: () -> Unit) {
     StagePopupOption(
@@ -802,8 +801,8 @@ private fun OnOffOption(title: String, subtitle: String?, on: Boolean, onClick: 
         trailing = {
             Text(
                 stringResource(if (on) R.string.common_on else R.string.common_off),
-                style = stageText(18, 700),
-                color = if (on) stageAccent.accent else StageColors.Muted,
+                style = stageText(22, 700),
+                color = if (on) StageColors.Text else StageColors.Muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -817,7 +816,7 @@ private fun Change(labelRes: Int, count: Int) {
     if (count <= 0) return
     Text(
         stringResource(labelRes, count),
-        style = stageText(19, 500),
+        style = stageText(22, 500),
         color = StageColors.Text,
     )
 }
@@ -844,9 +843,6 @@ internal fun BackupManager.Section.labelRes(): Int = when (this) {
 private fun portOf(address: String): Int =
     address.removePrefix("http://").substringAfter(':', "").substringBefore('/')
         .toIntOrNull() ?: tv.own.owntv.core.companion.CompanionLink.DEFAULT_PORT
-
-/** The destructive tone: the Unpair mark, and the error text's colour. */
-private val DestructiveRed = Color(0xFFEF4444)
 
 /**
  * Wide enough for [QR_SIZE] plus the card's padding, and no wider — the list beside it is what the

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings: text only the TV app has. -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Item near the top of Settings that opens "Which languages do you watch?". Not the language of the app itself. -->
+    <string name="settings_languages_item">Languages</string>
+    <!-- After the explanation of a setting: the choice that suits most people. -->
+    <string name="settings_recommended_value">Recommended: <xliff:g id="choice" example="Automatic">%1$s</xliff:g>.</string>
+</resources>

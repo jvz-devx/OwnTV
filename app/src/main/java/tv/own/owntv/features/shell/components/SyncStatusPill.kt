@@ -151,16 +151,13 @@ fun SyncStatusPill(modifier: Modifier = Modifier) {
     }
     val shown = rows.take(MAX_ROWS)
     val hidden = rows.size - shown.size
-    val lineCount = shown.size + (if (hidden > 0) 1 else 0) +
-        (if (currentCompleted != null) 1 else 0) + (if (currentTrendingCompleted != null) 2 else 0) + (if (sportsFailed) 1 else 0)
 
-    // The Stage glass card (as the top-right pills): fully round for one line, a rounded card for a stack.
-    val radius = if (lineCount > 1) 22.mpx else 30.mpx
     Column(
         modifier = modifier
-            .padding(bottom = 28.mpx)
-            .widthIn(max = 1100.mpx)
-            .stageGlass(radius, overContent = true)
+            .padding(end = tv.own.owntv.ui.stage.StageFrame.End, bottom = 28.mpx)
+            // The start of this line is for the key hints.
+            .widthIn(max = 760.mpx)
+            .stageGlass(tv.own.owntv.ui.theme.StageRadii.Button, overContent = true)
             .padding(horizontal = 24.mpx, vertical = 12.mpx),
         verticalArrangement = Arrangement.spacedBy(6.mpx),
     ) {
@@ -169,10 +166,10 @@ fun SyncStatusPill(modifier: Modifier = Modifier) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OwnTVSpinner(sizeDp = 14)
+                OwnTVSpinner(sizeDp = 16)
                 Text(
                     line.text(),
-                    style = stageText(16, 600),
+                    style = stageText(24, 500),
                     color = StageColors.ItemText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -182,7 +179,7 @@ fun SyncStatusPill(modifier: Modifier = Modifier) {
         if (hidden > 0) {
             Text(
                 pluralStringResource(R.plurals.sync_status_more, hidden, hidden),
-                style = stageText(16, 600),
+                style = stageText(24, 500),
                 color = StageColors.ItemText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -191,7 +188,7 @@ fun SyncStatusPill(modifier: Modifier = Modifier) {
         currentCompleted?.let { completed ->
             Text(
                 completedLine(completed, online = connectivity.isOnlineNow()),
-                style = stageText(16, 600),
+                style = stageText(24, 500),
                 color = StageColors.ItemText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -200,7 +197,7 @@ fun SyncStatusPill(modifier: Modifier = Modifier) {
         if (sportsFailed) {
             Text(
                 stringResource(R.string.sports_rebuild_failed),
-                style = stageText(16, 600),
+                style = stageText(24, 500),
                 color = StageColors.ItemText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -209,14 +206,14 @@ fun SyncStatusPill(modifier: Modifier = Modifier) {
         currentTrendingCompleted?.let { completed ->
             Text(
                 trendingCompletedLine(completed),
-                style = stageText(16, 600),
+                style = stageText(24, 500),
                 color = StageColors.ItemText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 trendingCompletedDetailLine(completed),
-                style = stageText(16, 600),
+                style = stageText(24, 500),
                 color = StageColors.ItemText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
