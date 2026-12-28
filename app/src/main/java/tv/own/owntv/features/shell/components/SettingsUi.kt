@@ -262,6 +262,8 @@ internal class SettingsLook(
     val onSetFont: (FontCustomization) -> Unit,
     /** The next key may open that page. */
     val onNearBackground: () -> Unit,
+    /** Opens the introduction over the whole app. The focus comes back to its row. */
+    val onOpenIntroduction: () -> Unit,
     /** Opens the page that chooses the background, in the place of Settings. */
     val onChooseBackground: (SettingsPlace) -> Unit,
 )

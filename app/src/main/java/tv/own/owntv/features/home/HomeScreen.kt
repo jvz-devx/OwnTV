@@ -65,6 +65,7 @@ import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.LiveViewModel
 import tv.own.owntv.features.live.displayLabel
 import tv.own.owntv.features.live.rememberMinuteClock
+import tv.own.owntv.features.look.intro.LocalFocusHeld
 import tv.own.owntv.features.movies.MovieViewModel
 import tv.own.owntv.features.series.SeriesViewModel
 import tv.own.owntv.features.shell.LocalShowChannelNumbers
@@ -192,8 +193,9 @@ fun HomeScreen(
         if (!column.hasFocus && !focus.enter()) column.focus()
     }
     val restore = restoreFocus || restoreTrendingSearchFocus
-    LaunchedEffect(restore, state.isLoading) {
-        if (!restore || state.isLoading) return@LaunchedEffect
+    val focusHeld = LocalFocusHeld.current
+    LaunchedEffect(restore, state.isLoading, focusHeld) {
+        if (!restore || state.isLoading || focusHeld) return@LaunchedEffect
         withFrameNanos { }
         if (!focus.enter()) column.focus()
         onRestored()

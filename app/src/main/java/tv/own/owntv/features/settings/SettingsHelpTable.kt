@@ -139,6 +139,7 @@ internal val SETTING_HELP: Map<String, Int> = mapOf(
     "theme" to R.string.settings_help_theme,
     "accent" to R.string.settings_help_accent,
     "look_pattern" to R.string.settings_look_pattern_help,
+    "look_introduction" to R.string.settings_look_intro_help,
     "fonts" to R.string.settings_help_fonts,
     "popup_size" to R.string.settings_help_popup_size,
     "ui_zoom" to R.string.settings_help_zoom,

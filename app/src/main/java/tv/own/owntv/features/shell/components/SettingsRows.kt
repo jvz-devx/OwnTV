@@ -38,6 +38,7 @@ import tv.own.owntv.core.theme.AccentColor
 import tv.own.owntv.core.theme.AnimationLevel
 import tv.own.owntv.core.theme.AppFontFamily
 import tv.own.owntv.core.theme.ThemeMode
+import tv.own.owntv.features.look.intro.introGoal
 import tv.own.owntv.features.settings.AccentSwatches
 import tv.own.owntv.features.settings.LanguageSettingsViewModel
 import tv.own.owntv.features.settings.SettingValue
@@ -56,6 +57,7 @@ import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.longPressMenuGuard
 import tv.own.owntv.ui.components.trapAllFocusExit
 import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.labelRes
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.primary
@@ -210,6 +212,12 @@ private fun appearanceRows(vm: SettingsViewModel, ui: SettingsUi, look: Settings
             searchWords = LOOK_SEARCH_NAMES.map { stringResource(it) } + stringResource(R.string.settings_look_search_words).split(',').map(String::trim),
             onFocus = look.onNearBackground,
             onClick = { look.onChooseBackground(ui.placeOf("look_pattern")) },
+        ),
+        RootRow(
+            INTRODUCTION_ROW, OwnTVIcon.PLAY,
+            title = stringResource(R.string.settings_look_intro), desc = stringResource(R.string.settings_look_intro_line),
+            chevron = true,
+            onClick = look.onOpenIntroduction,
         ),
         RootRow(
             "fonts", OwnTVIcon.TEXT_SIZE,
@@ -545,9 +553,13 @@ internal fun RootRowStage(
             val hints = (extra?.hints ?: h.hints).map { if (inQuick && it.second == pin) it.first to unpin else it }
             h.copy(text = extra?.help ?: h.text, hints = hints)
         },
-        modifier = Modifier.focusRequester(focus).onFocusChanged { if (it.hasFocus) item.onFocus?.invoke() },
+        modifier = Modifier.focusRequester(focus).onFocusChanged { if (it.hasFocus) item.onFocus?.invoke() }
+            .then(if (item.key == INTRODUCTION_ROW) Modifier.introGoal(StageRadii.Row) else Modifier),
     )
 }
+
+/** The outline of the introduction comes back to this row. */
+private const val INTRODUCTION_ROW = "look_introduction"
 
 /**
  * Hold OK on a row: pin it to Quick, take it back out, or move it within Quick. Actions that

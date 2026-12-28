@@ -33,6 +33,8 @@ import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.R
 import tv.own.owntv.core.categorylock.PinDoor
 import tv.own.owntv.core.database.entity.ProfileEntity
+import tv.own.owntv.features.look.intro.LocalFocusHeld
+import tv.own.owntv.features.look.intro.introGoal
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.lookBackdrop
@@ -56,8 +58,9 @@ fun ProfileGate(onEnter: (Long) -> Unit, onAddProfile: () -> Unit, modifier: Mod
     var pinFor by remember { mutableStateOf<ProfileEntity?>(null) }
     val firstFocus = remember { FocusRequester() }
 
-    LaunchedEffect(profiles.isNotEmpty()) {
-        if (profiles.isNotEmpty()) runCatching { firstFocus.requestFocus() }
+    val focusHeld = LocalFocusHeld.current
+    LaunchedEffect(profiles.isNotEmpty(), focusHeld) {
+        if (profiles.isNotEmpty() && !focusHeld) runCatching { firstFocus.requestFocus() }
     }
 
     fun choose(p: ProfileEntity) {
@@ -87,7 +90,7 @@ fun ProfileGate(onEnter: (Long) -> Unit, onAddProfile: () -> Unit, modifier: Mod
                     name = p.name,
                     note = if (p.isKids) stringResource(R.string.profiles_kids_badge) else null,
                     onClick = { choose(p) },
-                    modifier = if (p.id == profiles.first().id) Modifier.focusRequester(firstFocus) else Modifier,
+                    modifier = if (p.id == profiles.first().id) Modifier.focusRequester(firstFocus).introGoal(TILE_CORNER.mpx) else Modifier,
                 ) {
                     ProfilePicture(p.avatarId, p.avatarPath.orEmpty(), p.name, AVATAR_SIZE)
                     if (p.pinHash != null) LockBadge(Modifier.align(Alignment.BottomEnd))
@@ -119,7 +122,7 @@ private fun GateTile(name: String, note: String?, onClick: () -> Unit, modifier:
     Column(Modifier.width(TILE_SIZE.mpx), horizontalAlignment = Alignment.CenterHorizontally) {
         StageSurface(
             onClick = onClick,
-            radius = 28.mpx,
+            radius = TILE_CORNER.mpx,
             modifier = modifier.size(TILE_SIZE.mpx),
             focusStyle = StageFocus.FX,
             contentAlignment = Alignment.Center,
@@ -144,4 +147,5 @@ private fun LockBadge(modifier: Modifier) {
 }
 
 private const val TILE_SIZE = 236
+private const val TILE_CORNER = 28
 private const val AVATAR_SIZE = 180
