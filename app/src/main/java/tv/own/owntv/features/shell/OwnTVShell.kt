@@ -94,6 +94,7 @@ import tv.own.owntv.ui.stage.stageBackground
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.LocalRemoteShortcuts
 import tv.own.owntv.ui.components.RemoteShortcutEnvironment
+import tv.own.owntv.ui.components.showFavourite
 import tv.own.owntv.ui.theme.LocalGlass
 import tv.own.owntv.core.theme.ThemeMode
 import tv.own.owntv.core.live.LiveKey
@@ -902,8 +903,11 @@ fun OwnTVShell(
     val shortcutSection = if (playerMode == PlayerMode.FULLSCREEN) zapSource else selectedSection
     val favoriteByShortcut: () -> Unit = {
         val full = playerMode == PlayerMode.FULLSCREEN
+        // The guide's own row, also when it is Live TV's view: the preview can be on another channel there.
+        val inGuide = !full && (shortcutSection == MainSection.EPG ||
+            liveVm.liveView.value == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE)
         val target: Triple<String, Boolean, () -> Unit>? = when (shortcutSection) {
-            MainSection.LIVE_TV -> previewChannel?.let { ch -> Triple(ch.name, ch.id in liveFavoriteIds) { liveVm.toggleFavorite(ch) } }
+            MainSection.LIVE_TV, MainSection.EPG -> (if (inGuide) epgVm.focusedChannel else previewChannel)?.let { ch -> Triple(ch.name, ch.id in liveFavoriteIds) { liveVm.toggleFavorite(ch) } }
             MainSection.MOVIES -> (if (full) playingMovie else movieVm.selectedMovie.value)
                 ?.let { m -> Triple(m.name, m.id in movieFavoriteIds) { movieVm.toggleFavorite(m) } }
             MainSection.SERIES -> (if (full) playingSeries else seriesVm.selectedSeries.value)
@@ -912,9 +916,13 @@ fun OwnTVShell(
         }
         target?.let { (name, wasFavorite, toggle) ->
             toggle()
-            val said = if (wasFavorite) R.string.content_favourite_removed_named else R.string.content_favourite_added_named
-            localSubToast.show(shortcutRes.getString(said, tv.own.owntv.core.live.ProviderTags.parse(name).name))
+            localSubToast.showFavourite(shortcutRes, name, !wasFavorite)
         }
+    }
+    // OK held on a row of a channel list over the player.
+    val favoriteInList: (tv.own.owntv.core.database.entity.ChannelEntity) -> Unit = { ch ->
+        localSubToast.showFavourite(shortcutRes, ch.name, ch.id !in liveFavoriteIds)
+        liveVm.toggleFavorite(ch)
     }
     val recordOrDownloadByShortcut: () -> Unit = {
         val full = playerMode == PlayerMode.FULLSCREEN
@@ -1772,6 +1780,7 @@ fun OwnTVShell(
                       nowProgrammes = overlayProgrammes,
                       onMinute = liveVm::refreshNowPlaying,
                       favoriteIds = overlayFavoriteIds,
+                      onToggleFavorite = favoriteInList,
                       playlistMarks = overlayPlaylistMarks,
                       alignEnd = true,
                       // Step two: that category's channels. Back goes up to the categories rather than
@@ -2170,6 +2179,7 @@ fun OwnTVShell(
                             nowProgrammes = overlayProgrammes,
                             onMinute = liveVm::refreshNowPlaying,
                             favoriteIds = overlayFavoriteIds,
+                            onToggleFavorite = favoriteInList,
                             playlistMarks = overlayPlaylistMarks,
                             showNumbers = directTuneEnabled,
                             modifier = Modifier.fillMaxSize(),
@@ -2184,6 +2194,7 @@ fun OwnTVShell(
                             nowProgrammes = overlayProgrammes,
                             onMinute = liveVm::refreshNowPlaying,
                             favoriteIds = overlayFavoriteIds,
+                            onToggleFavorite = favoriteInList,
                             playlistMarks = overlayPlaylistMarks,
                             title = zapOverlayTitle,
                             showNumbers = directTuneEnabled,
@@ -2204,6 +2215,7 @@ fun OwnTVShell(
                         nowProgrammes = overlayProgrammes,
                         onMinute = liveVm::refreshNowPlaying,
                         favoriteIds = overlayFavoriteIds,
+                        onToggleFavorite = favoriteInList,
                         playlistMarks = overlayPlaylistMarks,
                         watchedAt = historyWatchedAt,
                         title = stringResource(R.string.content_category_recently_watched),

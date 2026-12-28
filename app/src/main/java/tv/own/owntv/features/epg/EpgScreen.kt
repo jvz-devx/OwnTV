@@ -705,6 +705,7 @@ fun EpgScreen(
                                     reminderStarts = remindersByChannel[channel.id].orEmpty(),
                                     onFocused = {
                                         focusedRow = index
+                                        vm.focusedChannel = channel
                                         if (cursorTime !in state.windowStart until state.windowEnd) cursorTime = System.currentTimeMillis()
                                         if (!effectivePreview || !previewOnOk) liveVm.onChannelFocused(channel)
                                     },

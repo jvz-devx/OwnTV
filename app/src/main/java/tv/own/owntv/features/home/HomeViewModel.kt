@@ -218,6 +218,23 @@ class HomeViewModel(
                     lastProfile = pid
                 }
         }
+        // A favourite marked on Home itself belongs in the favourites row at once. The same rule: only a
+        // change within one profile, since the shell asks for the load after a switch.
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        viewModelScope.launch {
+            var lastProfile: Long? = null
+            settings.activeProfileId
+                .flatMapLatest { pid ->
+                    if (pid < 0) flowOf(null)
+                    else combine(listOf(MediaType.LIVE, MediaType.MOVIE, MediaType.SERIES).map { favoriteDao.observeFavoriteIds(pid, it) }) { pid to it.toList() }
+                }
+                .distinctUntilChanged()
+                .collect { favourites ->
+                    val pid = favourites?.first
+                    if (pid != null && pid == lastProfile) reloadRequests.emit(pid)
+                    lastProfile = pid
+                }
+        }
     }
 
     // --- The single most-recent resumable item, for the shared top-bar Continue chip. ---

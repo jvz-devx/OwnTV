@@ -602,6 +602,9 @@ class EpgViewModel(
         lastTunedChannelId = channel.id
     }
 
+    /** The channel whose row has the cursor, for the remote's Favorite key. */
+    var focusedChannel: ChannelEntity? = null
+
     // Two more live-start paths used to live here — a `play(channel)` that tuned a Guide channel
     // straight on mpv, and a `playCatchup(...)` that opened the archive itself. Both bypassed the
     // ExoPlayer-first ladder, the per-channel engine pin and the learned decode quirks, and `play()`

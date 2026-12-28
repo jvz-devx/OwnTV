@@ -85,7 +85,7 @@ class ChannelListGuide(
  * full-screen. The current channel is focused first; in the history list it is the newest row, so focus
  * starts on the row after it and OK there really changes channel.
  * The remote's paging keys (CH+/CH−, rewind/fast-forward by default) page through it as in the Live list.
- * With a [guide], OK held opens the focused channel's programmes, and so does pushing inwards on the left list.
+ * With a [guide], pushing inwards opens the focused channel's programmes. OK held marks it as a favourite.
  */
 @Composable
 fun ChannelListOverlay(
@@ -106,6 +106,7 @@ fun ChannelListOverlay(
     onOpenCategories: (() -> Unit)? = null,
     onMinute: (List<ChannelEntity>) -> Unit = {},
     guide: ChannelListGuide? = null,
+    onToggleFavorite: ((ChannelEntity) -> Unit)? = null,
 ) {
     val history = watchedAt != null
     val playingIndex = remember(channels, currentId) { channels.indexOfFirst { it.id == currentId } }
@@ -143,6 +144,7 @@ fun ChannelListOverlay(
             watchedAt = watchedAt,
             onMinute = onMinute,
             guide = guide,
+            onToggleFavorite = onToggleFavorite,
             outward = outward,
             // Pushing outward from the Start panel opens categories when they are wired; pushing outward
             // from the End panel closes it. Back always closes.
@@ -192,6 +194,7 @@ internal fun ChannelListPanel(
     /** Each minute, the channels whose rows are on screen, so their programmes can be read again. */
     onMinute: (List<ChannelEntity>) -> Unit = {},
     guide: ChannelListGuide? = null,
+    onToggleFavorite: ((ChannelEntity) -> Unit)? = null,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val history = watchedAt != null
@@ -224,8 +227,7 @@ internal fun ChannelListPanel(
     // The channel whose programmes are open over the list. The list stays composed behind the page, so
     // closing it finds the same rows.
     var guideFor by remember { mutableStateOf<ChannelEntity?>(null) }
-    // Pushing inwards is free only on the list at the start edge: on the other one that key closes it.
-    val guideOnInward = guide != null && outward == HorizontalDirection.START
+    val inward = if (outward == HorizontalDirection.START) HorizontalDirection.END else HorizontalDirection.START
     if (guide != null) {
         ChannelGuidePage(guide, guideFor, showNumbers, onSelect) { closed ->
             guideFor = null
@@ -246,7 +248,7 @@ internal fun ChannelListPanel(
                 when {
                     direction == null -> false
                     direction == outward -> { onOutward(); true }
-                    guideOnInward -> {
+                    guide != null -> {
                         if (e.nativeKeyEvent.repeatCount == 0) guideFor = channels.getOrNull(focusedIndex)
                         true
                     }
@@ -329,7 +331,7 @@ internal fun ChannelListPanel(
                     mark = playlistMarks[ch.sourceId],
                     onFocus = { focusedIndex = index; onFocusChannel(ch) },
                     onClick = { onSelect(ch) },
-                    onLongClick = { if (guide != null) guideFor = ch },
+                    onLongClick = { onToggleFavorite?.invoke(ch) },
                     trailing = watchedAt?.let { times ->
                         {
                             Text(
@@ -352,11 +354,8 @@ internal fun ChannelListPanel(
             listOfNotNull(
                 stringResource(R.string.common_ok) to stringResource(R.string.content_key_watch),
                 outwardHint,
-                when {
-                    guideOnInward -> HorizontalDirection.END.arrow(layoutDirection) to stringResource(R.string.settings_player_ok_guide)
-                    guide != null -> stringResource(R.string.content_key_hold_ok) to stringResource(R.string.settings_player_ok_guide)
-                    else -> null
-                },
+                onToggleFavorite?.let { stringResource(R.string.content_key_hold_ok) to stringResource(R.string.player_tool_favorite) },
+                guide?.let { inward.arrow(layoutDirection) to stringResource(R.string.settings_player_ok_guide) },
                 "CH±" to stringResource(R.string.content_key_page),
                 stringResource(R.string.common_back) to stringResource(R.string.content_close),
             ),

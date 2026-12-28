@@ -83,6 +83,7 @@ fun ChannelBrowserOverlay(
     /** The channels' programmes, opened from the right pane as in the channel list. */
     guide: ChannelListGuide? = null,
     onMinute: (List<ChannelEntity>) -> Unit = {},
+    onToggleFavorite: ((ChannelEntity) -> Unit)? = null,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val (entries, groupsHeading) = liveCategoryEntries(railItems, railCounts)
@@ -177,6 +178,7 @@ fun ChannelBrowserOverlay(
                 onFocusChannel = onFocusChannel,
                 onMinute = onMinute,
                 guide = guide,
+                onToggleFavorite = onToggleFavorite,
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .widthIn(min = 560.mpx, max = 720.mpx)
