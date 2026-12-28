@@ -34,7 +34,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -55,6 +55,7 @@ import tv.own.owntv.features.live.ChannelRowGap
 import tv.own.owntv.features.live.ChannelRowWidth
 import tv.own.owntv.features.live.LiveChannelRow
 import tv.own.owntv.features.live.RowPart
+import tv.own.owntv.features.live.channelCount
 import tv.own.owntv.features.live.channelRowHints
 import tv.own.owntv.features.live.edgeScrollSpec
 import tv.own.owntv.features.live.rememberMinuteClock
@@ -254,7 +255,7 @@ internal fun ChannelListPanel(
             )
             Text(
                 if (total != null && total > channels.size) stringResource(R.string.live_part_of_channels, formatCount(channels.size), formatCount(total))
-                else pluralStringResource(R.plurals.content_live_channel_count, channels.size, channels.size),
+                else LocalResources.current.channelCount(channels.size),
                 style = stageText(26, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

@@ -39,7 +39,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,6 +62,7 @@ import tv.own.owntv.features.groups.GroupSection
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.LiveViewModel
+import tv.own.owntv.features.live.channelCount
 import tv.own.owntv.features.live.displayLabel
 import tv.own.owntv.features.live.rememberMinuteClock
 import tv.own.owntv.features.settings.SettingsViewModel
@@ -120,8 +121,8 @@ internal fun MultiviewChannelPicker(
     val marks by vm.playlistMarks.collectAsStateWithLifecycle()
 
     // Only the few groups the app names itself need the resources. The names of the others are worked out once per list.
-    val unnamed = remember(rail) { rail.filter { it.title == null || it.key == LiveKey.History } }
-    val ownNames = unnamed.associate { it.key to if (it.key == LiveKey.History) stringResource(R.string.content_category_recently_watched) else it.displayLabel() }
+    val unnamed = remember(rail) { rail.filter { it.title == null } }
+    val ownNames = unnamed.associate { it.key to it.displayLabel() }
     val labels = remember(rail, ownNames) { pickerLabels(rail, ownNames) }
     var query by remember { mutableStateOf("") }
     val groups = remember(rail, labels, query) { pickerGroups(rail, labels, query) }
@@ -292,7 +293,7 @@ internal fun MultiviewChannelPicker(
                 )
                 if (channels.isNotEmpty()) {
                     Text(
-                        pluralStringResource(R.plurals.content_live_channel_count, channels.size, channels.size),
+                        LocalResources.current.channelCount(channels.size),
                         style = stageText(26, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }

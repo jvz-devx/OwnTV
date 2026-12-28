@@ -52,6 +52,7 @@ import tv.own.owntv.player.PlaybackFailure
 import tv.own.owntv.player.describe
 import tv.own.owntv.player.LivePreviewEngine
 import tv.own.owntv.player.MultiviewGrid
+import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
@@ -254,7 +255,7 @@ private fun Tile(
                         keepAwake = true,
                     )
                 }
-                TileCaption(name = channel.name, audible = state.audible == index)
+                TileCaption(name = shownChannelName(channel.name), audible = state.audible == index)
             }
             // The television, not the provider: it had already allowed this stream.
             tile.deviceLimit -> Text(

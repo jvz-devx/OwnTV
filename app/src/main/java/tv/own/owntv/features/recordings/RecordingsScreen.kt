@@ -26,6 +26,7 @@ import tv.own.owntv.features.downloads.StageReady
 import tv.own.owntv.features.downloads.StatusLine
 import tv.own.owntv.features.downloads.fileSize
 import tv.own.owntv.features.downloads.recordingWhen
+import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
@@ -81,7 +82,7 @@ internal fun LazyListScope.recordingItems(
             val next = recordings.filter { it.ruleId == s.rule.id && it.status == RecordingStatus.SCHEDULED }.minByOrNull { it.startMs }
             StageDownloadRow(
                 title = s.rule.title,
-                line = s.rule.channelName,
+                line = shownChannelName(s.rule.channelName),
                 path = null,
                 onFocused = { onFocused(id) },
                 focus = focusOf(id),
@@ -140,7 +141,7 @@ internal fun LazyListScope.recordingItems(
 /** "Sky Cinema · 95 minutes · 840.2 MB" — the channel, and for a finished one how long it ran and what it cost. */
 @Composable
 private fun recordingLine(r: RecordingEntity): String = buildList {
-    add(r.channelName)
+    add(shownChannelName(r.channelName))
     if (r.status == RecordingStatus.COMPLETED) {
         val minutes = recordedMinutes(r)
         add(pluralStringResource(R.plurals.recording_minutes, minutes, minutes))
