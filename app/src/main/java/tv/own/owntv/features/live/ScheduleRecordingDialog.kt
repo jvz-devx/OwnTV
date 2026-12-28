@@ -111,9 +111,10 @@ internal fun ScheduleRecordingDialog(
             clashes.isNotEmpty() -> stringResource(R.string.recording_clash_with, clashes.first().title)
             else -> null
         }
-        Row(Modifier.fillMaxWidth().padding(top = 10.mpx), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(note.orEmpty(), style = stageText(17, 600), color = StageColors.Warn, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (nextDay) Text(stringResource(R.string.recording_schedule_next_day), style = stageText(17, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth().padding(top = 10.mpx), horizontalArrangement = Arrangement.spacedBy(20.mpx)) {
+            // The note takes what is left, so a long title in it does not push "next day" out of the popup.
+            Text(note.orEmpty(), style = stageText(22, 600), color = StageColors.Warn, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (nextDay) Text(stringResource(R.string.recording_schedule_next_day), style = stageText(22, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -122,7 +123,7 @@ internal fun ScheduleRecordingDialog(
 @Composable
 private fun ClockGroup(label: String, minuteOfDay: Int, nudge: (Int) -> Unit, modifier: Modifier) {
     Column(modifier) {
-        Text(label, style = stageText(16, 700), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 8.mpx))
+        Text(label, style = stageText(22, 700), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 8.mpx))
         Row(horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
             TimeWheel(value = twoDigits(minuteOfDay / 60), onUp = { nudge(60) }, onDown = { nudge(-60) }, modifier = Modifier.weight(1f))
             Text(":", style = stageText(30, 800), color = StageColors.Muted)
