@@ -20,8 +20,11 @@ internal class WatchNextPace(private val now: () -> Long = SystemClock::elapsedR
     /** Runs [publish] when it is due, and always for a save that may be the last one ([atOnce]). */
     suspend fun publish(profileId: Long, itemId: Long, positionMs: Long, durationMs: Long, atOnce: Boolean, publish: suspend () -> Unit) {
         val next = Published(profileId, itemId, stageOf(positionMs, durationMs))
-        if (!atOnce && next == last && now() - lastAt < INTERVAL_MS) return
+        val due = next != last || now() - lastAt >= INTERVAL_MS
+        if (!due && !atOnce) return
         publish()
+        // The launcher may turn down one within its minute, so that one does not start a new minute here.
+        if (!due) return
         last = next
         // After it, not before: the launcher counts its minute from when it wrote the row, and a call a
         // moment too early would be turned down and cost another minute.

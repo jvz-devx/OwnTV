@@ -36,6 +36,24 @@ class WatchNextPaceTest {
     }
 
     @Test
+    fun `a pause in between does not put off the next one`() {
+        assertEquals(true, save(600_000))
+        now += 50_000
+        assertEquals(true, save(650_000, atOnce = true))
+        now += 10_000
+        assertEquals(true, save(660_000))
+    }
+
+    @Test
+    fun `going back to the start or in from the end is passed on at once`() {
+        assertEquals(true, save((hour * 0.96).toLong()))
+        assertEquals(true, save(hour / 2))
+        assertEquals(true, save(4_000))
+        assertEquals(true, save(14_000))
+        assertEquals(false, save(24_000))
+    }
+
+    @Test
     fun `another episode or another profile is passed on at once`() {
         assertEquals(true, save(600_000))
         assertEquals(true, save(600_000, item = 2))
