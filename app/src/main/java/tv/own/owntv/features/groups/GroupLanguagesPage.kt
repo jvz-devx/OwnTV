@@ -91,8 +91,8 @@ internal fun GroupLanguagesQuestion(enabled: Boolean, onClosed: () -> Unit) {
  * "Which languages do you watch?": the languages found in the playlist's own group names, most groups first,
  * and beside them what the group list becomes. OK picks one or takes it out; the number in its box is its
  * place in the order. Back and the button both keep what is picked, also when that is nothing: then the
- * lists stay in the provider's order. With something picked already the page opens on the button, so one
- * press confirms it. [question] is the first time, as a step of setting up.
+ * lists stay in the provider's order. [question] is the first time, as a step of setting up: with something
+ * picked already it opens on the button, so one press confirms it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -117,7 +117,7 @@ internal fun GroupLanguagesPage(onDismiss: () -> Unit, question: Boolean = false
     OwnTVPopup(onDismissRequest = close, stageLayout = true, stageScaled = false) {
         LaunchedEffect(found.isNotEmpty()) {
             withFrameNanos { }
-            runCatching { (if (found.isEmpty() || picked.isNotEmpty()) button else firstRow).requestFocus() }
+            runCatching { (if (found.isEmpty() || question && picked.isNotEmpty()) button else firstRow).requestFocus() }
         }
         // A sync can take the language in focus off the list; the button is always there.
         LaunchedEffect(found) {
