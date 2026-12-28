@@ -179,6 +179,9 @@ internal fun <T : Any> VodBrowse(
     val sealed = openItem?.sealed == true
     val latestSealed by rememberUpdatedState(sealed)
 
+    // The user pressed something since the focus was put back after the player. Not drawn, so no state.
+    val walkedOn = remember { booleanArrayOf(false) }
+
     // Every way to the titles goes through here, and the newest one wins.
     var landing by remember { mutableStateOf<Job?>(null) }
 
@@ -241,7 +244,11 @@ internal fun <T : Any> VodBrowse(
         scope.launch { withFrameNanos { }; runCatching { searchTool.requestFocus() } }
     }
     val besideGroups = focus.hasFocus || toolsFocused || pinFocused
-    BackHandler(enabled = besideGroups && (backToGroups || searchFocused)) { if (searchFocused) closeSearch() else column.focus() }
+    BackHandler(enabled = besideGroups && (backToGroups || searchFocused)) {
+        // Back does not come past the list as a key on every version of Android.
+        walkedOn[0] = true
+        if (searchFocused) closeSearch() else column.focus()
+    }
 
     DisposableEffect(onEntryHook) {
         onEntryHook?.invoke { column.focus() }
@@ -249,11 +256,14 @@ internal fun <T : Any> VodBrowse(
     }
 
     // Back from the player or from a show: to the title it was started from. The shell can still be putting the
-    // screen together, so for a moment a focus that got lost is asked for again.
+    // screen together, so for a moment a focus that got lost is asked for again. Not once the user pressed a key
+    // here: the focus can be in the menu then because they went there.
     suspend fun landAndStay(place: VodPlace?) {
         if (!land(place)) { column.focus(); return }
-        repeat(8) {
+        walkedOn[0] = false
+        for (check in 1..8) {
             delay(LAND_STEP_MS)
+            if (walkedOn[0]) break
             if (!focus.hasFocus && focus.target == null && !column.hasFocus && !toolsFocused) land(place)
         }
     }
@@ -330,7 +340,14 @@ internal fun <T : Any> VodBrowse(
     val header = if (openItem?.key is LiveKey.Folder || openItem?.key is LiveKey.Custom) ProviderTags.parse(label).name else label
     val direction = LocalLayoutDirection.current
 
-    BoxWithConstraints(modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onChildFocused() }) {
+    BoxWithConstraints(
+        modifier.fillMaxSize()
+            .onFocusChanged { if (it.hasFocus) onChildFocused() }
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown) walkedOn[0] = true
+                false
+            },
+    ) {
         GroupColumn(
             title = stringResource(if (kind.series) R.string.common_nav_series else R.string.common_nav_movies),
             groups = groups,
