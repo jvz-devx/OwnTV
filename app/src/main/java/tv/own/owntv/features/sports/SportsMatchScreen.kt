@@ -71,6 +71,7 @@ import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.trapVerticalFocusExit
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StageFrame
+import tv.own.owntv.ui.stage.StageHeader
 import tv.own.owntv.ui.stage.StageHintLine
 import tv.own.owntv.ui.stage.StageRow
 import tv.own.owntv.ui.stage.StageSurface
@@ -110,7 +111,7 @@ internal val TierPick: Color
     get() = SportsStar
 
 /**
- * A match. Left: the crumb, the score header, the tabs and their content, all
+ * A match. The header names the league. Left: the score header, the tabs and their content, all
  * from the stored board. Right: *Watch live*, the remembered pick and Find channels (a search of this one match, only
  * when asked); then the preview (Live TV's own engine), the filter chips, every channel showing it with
  * the reason, and how many the filters hide. ▲ ▼ in the list preview each channel, OK plays it full
@@ -147,7 +148,7 @@ fun SportsMatchScreen(
     val tabFocus = remember { FocusRequester() }
     // A side of the score box under focus: the key hints say OK opens its team page.
     var sideFocused by remember { mutableStateOf(false) }
-    // The league name in the crumb: ▲ from a side reaches it (the list around the score box would not hand it on).
+    // The league name in the header: ▲ from a side reaches it (the list around the score box would not hand it on).
     val crumbFocus = remember { FocusRequester() }
 
     // The focused channel plays in the box above after the focus settles, exactly as in Live TV.
@@ -201,137 +202,133 @@ fun SportsMatchScreen(
         false
     }) {
         // Up and Down stay on this page: a held ▲ must never run out of the page.
-        Row(Modifier.fillMaxSize().padding(start = contentStart, end = StageFrame.End, top = StageFrame.HeadTop).trapVerticalFocusExit(), horizontalArrangement = Arrangement.spacedBy(39.mpx)) {
-            // --- Left: the match ------------------------------------------------------------------
-            // The league stands on the header line and stays there; the score box under it starts level with
-            // the video on the right.
-            Column(Modifier.width(915.mpx).fillMaxHeight()) {
-                Box(Modifier.height(StageFrame.HeadHeight).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.mpx)) {
-                        OwnTVIcon(OwnTVIcon.CHEVRON_LEFT, StageColors.Muted, Modifier.size(28.mpx))
-                        Text(
-                            stringResource(R.string.sports_title), style = stageText(30, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(sep, style = stageText(30, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        // The league name opens that league in the Leagues tab.
-                        val inCatalog = tv.own.owntv.core.sports.SportsCatalog.league(tv.own.owntv.core.sports.model.League.keyOf(m.sport, m.leagueSlug)) != null
-                        StageSurface(onClick = { onOpenLeague(m) }, radius = 10.mpx, enabled = inCatalog, modifier = Modifier.focusRequester(crumbFocus)) { f ->
-                            Text(
-                                leagueName(m),
-                                style = stageText(30, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.mpx, vertical = 4.mpx),
-                            )
-                        }
-                    }
-                }
-            LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(bottom = StageFrame.BodyBottom).focusRequester(detailsFocus).focusGroup(), contentPadding = PaddingValues(bottom = 24.mpx)) {
-                item {
-                    ScoreHeader(
-                        m, state.summary, hidden = state.config.spoilerFree && !revealed, onReveal = { revealed = true },
-                        onOpenTeam = onOpenTeam, onSideFocus = { sideFocused = it }, up = crumbFocus,
+        Column(Modifier.fillMaxSize().trapVerticalFocusExit()) {
+            StageHeader(stringResource(R.string.sports_title), Modifier.padding(start = contentStart), large = true) {
+                // The league name opens that league in the Leagues tab.
+                val inCatalog = tv.own.owntv.core.sports.SportsCatalog.league(tv.own.owntv.core.sports.model.League.keyOf(m.sport, m.leagueSlug)) != null
+                StageSurface(
+                    onClick = { onOpenLeague(m) }, radius = StageRadii.Pill, enabled = inCatalog,
+                    modifier = Modifier.weight(1f, fill = false).height(52.mpx).focusRequester(crumbFocus),
+                ) { _ ->
+                    Text(
+                        leagueName(m), style = stageText(26, 600), color = StageColors.Body, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 16.mpx),
                     )
                 }
-                item {
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 21.mpx).focusRestorer().focusGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(8.mpx),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val tabs = MatchTab.entries.filter {
-                            (it != MatchTab.TABLE || state.standings?.groups?.any { g -> g.rows.isNotEmpty() } == true) &&
-                                (it != MatchTab.STATS || !state.summary?.stats.isNullOrEmpty()) &&
-                                (it != MatchTab.LINEUPS || !state.summary?.lineups.isNullOrEmpty()) && (it != MatchTab.FORM || !state.summary?.form.isNullOrEmpty())
+            }
+            Row(
+                Modifier.weight(1f).fillMaxWidth().padding(start = contentStart, end = StageFrame.End, top = StageFrame.BodyTop - StageFrame.HeadTop - StageFrame.HeadHeight),
+                horizontalArrangement = Arrangement.spacedBy(39.mpx),
+            ) {
+                // --- Left: the match ------------------------------------------------------------------
+                // The score box starts level with the video on the right.
+                LazyColumn(Modifier.width(915.mpx).fillMaxHeight().padding(bottom = StageFrame.BodyBottom).focusRequester(detailsFocus).focusGroup(), contentPadding = PaddingValues(bottom = 24.mpx)) {
+                    item {
+                        ScoreHeader(
+                            m, state.summary, hidden = state.config.spoilerFree && !revealed, onReveal = { revealed = true },
+                            onOpenTeam = onOpenTeam, onSideFocus = { sideFocused = it }, up = crumbFocus,
+                        )
+                    }
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 21.mpx).focusRestorer().focusGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(8.mpx),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val tabs = MatchTab.entries.filter {
+                                (it != MatchTab.TABLE || state.standings?.groups?.any { g -> g.rows.isNotEmpty() } == true) &&
+                                    (it != MatchTab.STATS || !state.summary?.stats.isNullOrEmpty()) &&
+                                    (it != MatchTab.LINEUPS || !state.summary?.lineups.isNullOrEmpty()) && (it != MatchTab.FORM || !state.summary?.form.isNullOrEmpty())
+                            }
+                            tabs.forEach { t ->
+                                StageTab(
+                                    label = stringResource(t.label(m.sport)), count = "", selected = tab == t, onClick = { tab = t },
+                                    modifier = if (t == MatchTab.TIMELINE) Modifier.focusRequester(tabFocus).onFocusChanged {
+                                        if (timelineFocused && !it.isFocused) interacted = true
+                                        timelineFocused = it.isFocused
+                                    } else Modifier,
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            val following = vm.follows(state.config, m.feed)
+                            SportsChip(
+                                stringResource(if (following) R.string.sports_following else R.string.sports_follow),
+                                on = following, icon = OwnTVIcon.STAR,
+                            ) { vm.toggleLeague(m.feed) }
                         }
-                        tabs.forEach { t ->
-                            StageTab(
-                                label = stringResource(t.label(m.sport)), count = "", selected = tab == t, onClick = { tab = t },
-                                modifier = if (t == MatchTab.TIMELINE) Modifier.focusRequester(tabFocus).onFocusChanged {
-                                    if (timelineFocused && !it.isFocused) interacted = true
-                                    timelineFocused = it.isFocused
-                                } else Modifier,
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        val following = vm.follows(state.config, m.feed)
-                        SportsChip(
-                            stringResource(if (following) R.string.sports_following else R.string.sports_follow),
-                            on = following, icon = OwnTVIcon.STAR,
-                        ) { vm.toggleLeague(m.feed) }
+                    }
+                    when (tab) {
+                        MatchTab.TIMELINE -> items((state.summary?.timeline ?: m.events).asReversed()) { e -> TimelineRow(e, m) }
+                        MatchTab.STATS -> items(state.summary?.stats.orEmpty()) { s -> StatRow(s.label, s.home, s.away) }
+                        MatchTab.LINEUPS -> item { Lineups(m, state.summary) }
+                        MatchTab.TABLE -> item { TablePreview(state.standings, m, onOpenLeague) }
+                        MatchTab.FORM -> item { Form(m, state.summary) }
+                        MatchTab.BROADCASTS -> item { Broadcasts(m, (state.search as? ChannelSearch.Found)?.options) }
                     }
                 }
-                when (tab) {
-                    MatchTab.TIMELINE -> items((state.summary?.timeline ?: m.events).asReversed()) { e -> TimelineRow(e, m) }
-                    MatchTab.STATS -> items(state.summary?.stats.orEmpty()) { s -> StatRow(s.label, s.home, s.away) }
-                    MatchTab.LINEUPS -> item { Lineups(m, state.summary) }
-                    MatchTab.TABLE -> item { TablePreview(state.standings, m, onOpenLeague) }
-                    MatchTab.FORM -> item { Form(m, state.summary) }
-                    MatchTab.BROADCASTS -> item { Broadcasts(m, (state.search as? ChannelSearch.Found)?.options) }
-                }
-            }
-            }
 
-            // --- Right: Watch live ----------------------------------------------------------------
-            // Starts under the clock, which stands on the header line.
-            Column(Modifier.weight(1f).fillMaxSize().padding(top = StageFrame.BodyTop - StageFrame.HeadTop).focusGroup()) {
-                if (!state.hasPlaylist) {
-                    NoPlaylistNote(onAddPlaylist)
-                    return@Column
-                }
-                when (val s = state.search) {
-                    is ChannelSearch.Found -> Unit
-                    is ChannelSearch.Closed -> { ClosedNote(s.window); return@Column }
-                    else -> {
-                        FindChannels(s, play, watchFocus, findFocus) {
-                            // Keep focus on the page when the search replaces its button with a spinner.
-                            focusDetails()
-                            vm.findChannels()
-                        }
+                // --- Right: Watch live ----------------------------------------------------------------
+                Column(Modifier.weight(1f).fillMaxHeight().focusGroup()) {
+                    if (!state.hasPlaylist) {
+                        NoPlaylistNote(onAddPlaylist)
                         return@Column
                     }
-                }
-                if (state.list.total == 0) {
-                    Text(stringResource(R.string.sports_watch_live), style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(stringResource(R.string.sports_not_on_channels), style = stageText(24, 500), color = StageColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.mpx))
-                    return@Column
-                }
-                val video = focused ?: shown.firstOrNull()
-                MatchVideo(
-                    channel = video?.channel,
-                    line = video?.channel?.let { listOfNotNull(it.number?.takeIf { showNumbers }?.toString(), ProviderTags.parse(it.name).name, video.guideTitle).joinToString(sep) },
-                    engine = liveVm.previewEngine,
-                    showVideo = previewOn && focused != null,
-                )
-                Row(Modifier.fillMaxWidth().padding(top = 18.mpx), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        pluralStringResource(R.plurals.sports_watch_live_count, state.list.total, state.list.total),
-                        style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    when (val s = state.search) {
+                        is ChannelSearch.Found -> Unit
+                        is ChannelSearch.Closed -> { ClosedNote(s.window); return@Column }
+                        else -> {
+                            FindChannels(s, play, watchFocus, findFocus) {
+                                // Keep focus on the page when the search replaces its button with a spinner.
+                                focusDetails()
+                                vm.findChannels()
+                            }
+                            return@Column
+                        }
+                    }
+                    if (state.list.total == 0) {
+                        Text(stringResource(R.string.sports_watch_live), style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.sports_not_on_channels), style = stageText(24, 500), color = StageColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.mpx))
+                        return@Column
+                    }
+                    val video = focused ?: shown.firstOrNull()
+                    MatchVideo(
+                        channel = video?.channel,
+                        line = video?.channel?.let { listOfNotNull(it.number?.takeIf { showNumbers }?.toString(), ProviderTags.parse(it.name).name, video.guideTitle).joinToString(sep) },
+                        engine = liveVm.previewEngine,
+                        showVideo = previewOn && focused != null,
                     )
-                    state.preferredLanguages.firstOrNull()?.let { lang ->
-                        Text(stringResource(R.string.sports_language_first, languageName(lang)), style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                FilterChips(state.filter, onOpenFilters)
-                // Ends above the key hints at the bottom of the screen, which would otherwise cover the last rows.
-                LazyColumn(Modifier.weight(1f).padding(top = 6.mpx, bottom = StageFrame.BodyBottom).focusRestorer().focusGroup()) {
-                    items(shown, key = { it.channel.id }) { o ->
-                        ChannelRow(
-                            o, m,
-                            onClick = { play(o) },
-                            onHold = { vm.rememberChannel(m, o.channel) },
-                            modifier = Modifier
-                                .then(if (o === focusTarget) Modifier.focusRequester(firstRow) else Modifier)
-                                .onFocusChanged { if (it.isFocused) focused = o },
+                    Row(Modifier.fillMaxWidth().padding(top = 18.mpx), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            pluralStringResource(R.plurals.sports_watch_live_count, state.list.total, state.list.total),
+                            style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                         )
+                        state.preferredLanguages.firstOrNull()?.let { lang ->
+                            Text(stringResource(R.string.sports_language_first, languageName(lang)), style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    if (state.list.hidden > 0) {
-                        item {
-                            val names = state.list.hiddenLanguages.map { if (it == WatchFilter.UNKNOWN) stringResource(R.string.sports_unknown) else languageName(it) }
-                            Text(
-                                pluralStringResource(R.plurals.sports_hidden, state.list.hidden, state.list.hidden) +
-                                    (if (names.isEmpty()) "" else " (${names.joinToString(", ")})"),
-                                style = stageText(22, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(start = 18.mpx, top = 9.mpx),
+                    FilterChips(state.filter, onOpenFilters)
+                    // Ends above the key hints at the bottom of the screen, which would otherwise cover the last rows.
+                    LazyColumn(Modifier.weight(1f).padding(top = 6.mpx, bottom = StageFrame.BodyBottom).focusRestorer().focusGroup()) {
+                        items(shown, key = { it.channel.id }) { o ->
+                            ChannelRow(
+                                o, m,
+                                onClick = { play(o) },
+                                onHold = { vm.rememberChannel(m, o.channel) },
+                                modifier = Modifier
+                                    .then(if (o === focusTarget) Modifier.focusRequester(firstRow) else Modifier)
+                                    .onFocusChanged { if (it.isFocused) focused = o },
                             )
+                        }
+                        if (state.list.hidden > 0) {
+                            item {
+                                val names = state.list.hiddenLanguages.map { if (it == WatchFilter.UNKNOWN) stringResource(R.string.sports_unknown) else languageName(it) }
+                                Text(
+                                    pluralStringResource(R.plurals.sports_hidden, state.list.hidden, state.list.hidden) +
+                                        (if (names.isEmpty()) "" else " (${names.joinToString(", ")})"),
+                                    style = stageText(22, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 18.mpx, top = 9.mpx),
+                                )
+                            }
                         }
                     }
                 }
@@ -459,7 +456,7 @@ private fun ScoreHeader(
         enabled = hidden,
         radius = r,
         contentAlignment = Alignment.TopStart,
-        modifier = Modifier.fillMaxWidth().padding(top = StageFrame.BodyTop - StageFrame.HeadTop - StageFrame.HeadHeight),
+        modifier = Modifier.fillMaxWidth(),
         idle = Modifier
             .background(StageColors.Panel, RoundedCornerShape(r)),
     ) { _ ->
@@ -475,7 +472,7 @@ private fun ScoreHeader(
                         hidden -> "– : –"
                         // Tennis reads set by set ("6–1 4–6 5–3"); one score a side reads "2 – 1".
                         m.sport == tv.own.owntv.core.sports.model.Sport.TENNIS && !home?.score?.periods.isNullOrEmpty() ->
-                            home!!.score!!.periods.zip(away?.score?.periods.orEmpty()).joinToString("  ") { (h, a) -> "${h.value}–${a.value}" }
+                            home.score?.periods.orEmpty().zip(away?.score?.periods.orEmpty()).joinToString("  ") { (h, a) -> "${h.value}–${a.value}" }
                         else -> "${scoreText(m.sport, home?.score)} – ${scoreText(m.sport, away?.score)}"
                     }
                     Text(score, style = stageText(if (m.competitors.size < 2) 30 else if (score.length > 7) 51 else 81, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -489,7 +486,7 @@ private fun ScoreHeader(
                 }
                 Side(m, away?.team, !hidden, onOpenTeam, onSideFocus, Modifier.weight(1f).onPreviewKeyEvent { e -> e.key == Key.DirectionUp && e.type == KeyEventType.KeyDown && runCatching { up.requestFocus() }.getOrDefault(false) })
             }
-            // Kick-off, round, venue (ESPN's), in the box rather than the crumb.
+            // Kick-off, round, venue (ESPN's), in the box rather than the header.
             val locale = LocalConfiguration.current.locales[0]
             val info = listOfNotNull(
                 // Before kick-off the big number already says the day and time.
@@ -523,7 +520,7 @@ private fun Side(
     val ref = team?.let { teamRefOf(m, it) }
     StageSurface(
         onClick = { ref?.let(onOpenTeam) },
-        radius = 18.mpx,
+        radius = StageRadii.Row,
         enabled = enabled && ref != null,
         contentAlignment = Alignment.Center,
         modifier = modifier.onFocusChanged { onFocus(it.isFocused) },
@@ -619,7 +616,7 @@ private fun Lineups(m: Match, summary: MatchSummary?) {
 @Composable
 private fun TablePreview(table: StandingsTable?, m: Match, onOpenLeague: (Match) -> Unit) {
     val group = table?.groups?.firstOrNull { g -> g.rows.any { r -> m.competitors.any { it.team.id == r.team.id } } } ?: table?.groups?.firstOrNull() ?: return
-    StageSurface(onClick = { onOpenLeague(m) }, radius = 20.mpx, modifier = Modifier.fillMaxWidth().padding(top = 9.mpx)) { _ ->
+    StageSurface(onClick = { onOpenLeague(m) }, radius = StageRadii.Row, modifier = Modifier.fillMaxWidth().padding(top = 9.mpx)) { _ ->
         Column(Modifier.fillMaxWidth().padding(18.mpx)) {
             StandingsHeader(m.sport)
             group.rows.forEach { row -> StandingsLine(row, m.sport, highlight = m.competitors.any { it.team.id == row.team.id }) }

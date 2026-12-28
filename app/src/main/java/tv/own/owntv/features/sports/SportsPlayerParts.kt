@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +35,7 @@ import tv.own.owntv.ui.components.OwnTVPopup
 import tv.own.owntv.ui.components.trapAllFocusExit
 import tv.own.owntv.ui.stage.StageKeyHints
 import tv.own.owntv.ui.stage.StageTag
+import tv.own.owntv.ui.stage.stageGlass
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -151,7 +151,7 @@ fun GoalToast(alert: MatchAlert, modifier: Modifier = Modifier) {
     Row(
         modifier
             .width(640.mpx)
-            .background(StageColors.Raised, RoundedCornerShape(StageRadii.Sheet))
+            .stageGlass(StageRadii.Sheet, overContent = true)
             .padding(horizontal = 24.mpx, vertical = 18.mpx),
         horizontalArrangement = Arrangement.spacedBy(18.mpx),
         verticalAlignment = Alignment.CenterVertically,
