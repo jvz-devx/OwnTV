@@ -39,6 +39,15 @@ class GuideLoadingTest {
         assertEquals(emptyList<Long>(), ids(channelsAfter(emptyList(), 5, 4, 2)))
     }
 
+    @Test
+    fun `A to Z is the order of the names in lower case, equal names as they came`() {
+        val names = listOf("beta", "Alpha", "Éclair", "alpha", "ALPHA", "eclair", "İz", "iz", "Zulu", "3sat", "éa", "", "Beta")
+        val channels = names.mapIndexed { i, name -> channel(i + 1L, name) }
+        val expected = channels.sortedWith(compareBy { it.name.lowercase() })
+        assertEquals(ids(expected), ids(channels.sortedWith(byNameIgnoringCase(channels))))
+        assertEquals(ids(expected), ids(channels.sortedWith(byNameIgnoringCase(emptyList()))))
+    }
+
     // --- What changes under the guide ---
 
     private val onScreen = MutableStateFlow(true)

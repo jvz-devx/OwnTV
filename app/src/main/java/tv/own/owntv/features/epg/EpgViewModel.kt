@@ -26,7 +26,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -992,7 +994,7 @@ class EpgViewModel(
 
     private var visit: GuideVisit? = null
 
-    private suspend fun runLoad() {
+    private suspend fun runLoad() = coroutineScope {
         val loadStartedAt = android.os.SystemClock.elapsedRealtime()
         // Show the spinner only on the FIRST load. The EpgViewModel is shared, so on re-entry the guide
         // is already populated — keep the existing list on screen and refresh it silently, so opening the
@@ -1005,7 +1007,7 @@ class EpgViewModel(
                 message = EpgMessage.CreateProfile,
                 hasEpgSources = epgSourceStore.getAll().isNotEmpty(),
             )
-            return
+            return@coroutineScope
         }
         val playlistIds = activeSourceIds(settings, sourceDao, pid, MediaType.LIVE)
         val epgIds = epgSourceStore.getAll().map { it.id }
@@ -1015,8 +1017,10 @@ class EpgViewModel(
 
         if (playlistIds.isEmpty()) {
             _state.value = EpgUiState(loading = false, message = EpgMessage.AddPlaylist)
-            return
+            return@coroutineScope
         }
+        // Beside the channels and not after them: it walks every stored programme, and the list waits for it.
+        val storedCount = async { epgDao.countForSources(ids) }
 
         val now = System.currentTimeMillis()
         val nowAligned = now - (now % HALF_HOUR_MS) // align to the half hour
@@ -1054,7 +1058,7 @@ class EpgViewModel(
     }
         val filter = _categoryFilter.value
         val visit = listOf(pid, playlistIds, filter, sortGuideMode).let { list ->
-            this.visit?.takeIf { it.list == list } ?: GuideVisit(list, favoriteIds).also { this.visit = it }
+            this@EpgViewModel.visit?.takeIf { it.list == list } ?: GuideVisit(list, favoriteIds).also { this@EpgViewModel.visit = it }
         }
         // A provider folder keeps out the channels the user moved from it into a custom category.
         val folderKey = (filter as? tv.own.owntv.core.live.LiveKey.Folder)
@@ -1110,7 +1114,7 @@ class EpgViewModel(
             val matched = applyEpgMatches(auto, cust, playlistIds, q, shown)
             // The Order menu: Provider (also the old stored LIVE_TV value), A–Z,
             // Catch-up first, Favourites first. The last two only float those channels to the top.
-            val byAlpha = compareBy<ChannelEntity> { it.name.lowercase() }
+            val byAlpha = byNameIgnoringCase(if (alphaSort) matched else emptyList())
             val byProvider = providerOrder(playlistIds)
             val byLiveTv = liveOrder?.let { order -> compareBy<ChannelEntity> { order[it.id] ?: Int.MAX_VALUE }.then(if (alphaSort) byAlpha else byProvider) }
             when (sortGuideMode) {
@@ -1131,8 +1135,7 @@ class EpgViewModel(
                 }
             }
         }
-        val stored = epgDao.countForSources(ids)
-
+        val stored = storedCount.await()
 
         // Per-row programmes are loaded in ONE batched query and grouped into rowCache here, instead of
         // each row firing its own programmesForChannel (an N+1 query storm on cold open). Only re-batch

@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.onStart
 import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.customize.seals
 import tv.own.owntv.core.customize.sealsItemIn
+import tv.own.owntv.core.database.entity.ChannelEntity
+import java.util.IdentityHashMap
 
 /**
  * The stored programmes changed under the open guide and the writing has stopped for [settleMs]: a feed was added,
@@ -49,6 +51,13 @@ internal fun guideDataChanges(
         // Before the pause and not after it: a change soon after the opening would be taken for the first count.
         .filter { (!first || wasReading).also { first = false } }
         .debounce(settleMs)
+}
+
+/** A–Z for [channels]. Each name is made lower case once: the sort compares it some fourteen times in a long list. */
+internal fun byNameIgnoringCase(channels: List<ChannelEntity>): Comparator<ChannelEntity> {
+    val names = IdentityHashMap<ChannelEntity, String>(channels.size)
+    channels.associateWithTo(names) { it.name.lowercase() }
+    return compareBy { names[it] ?: it.name.lowercase() }
 }
 
 /** Without the channels behind a lock that closed. With none left it waits for the new list, as it does at first. */
