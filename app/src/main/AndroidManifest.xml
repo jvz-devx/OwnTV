@@ -85,6 +85,8 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.OwnTV"
         android:usesCleartextTraffic="true">
+        <!-- Lets `adb shell` measure a release build (simpleperf, traces). No other app can. -->
+        <profileable android:shell="true" />
 
         <!-- Exposes the downloaded update APK to the system installer. -->
         <provider
