@@ -55,6 +55,7 @@ import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.storage.StorageAccess
 import tv.own.owntv.features.more.LibraryMenu
 import tv.own.owntv.features.more.LibraryNote
+import tv.own.owntv.features.more.PageFocus
 import tv.own.owntv.features.more.neighbourOf
 import tv.own.owntv.player.OwnTVPlayer
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -261,7 +262,8 @@ internal fun FilesScreen(
         if (view == FileViewMode.GRID) gridState.scrollToItem(index) else listState.scrollToItem(index)
     }
 
-    BackHandler(enabled = active && folder != null && !showSort && menu == null && info == null && resume == null && pendingDelete == null) {
+    val pageFocus = remember { PageFocus() }
+    BackHandler(enabled = active && pageFocus.here && folder != null && !showSort && menu == null && info == null && resume == null && pendingDelete == null) {
         if (query.isNotBlank()) query = "" else goUp()
     }
     val entryFocus = if (focusedIndex >= 0 && storage?.first == true) fileFocus else headerFocus
@@ -309,7 +311,7 @@ internal fun FilesScreen(
         path = path,
         park = park,
         contentStart = contentStart,
-        modifier = Modifier.onFocusChanged { if (it.hasFocus) onChildFocused() },
+        modifier = pageFocus.modifier.onFocusChanged { if (it.hasFocus) onChildFocused() },
         tools = {
             header()
             Spacer(Modifier.weight(1f))

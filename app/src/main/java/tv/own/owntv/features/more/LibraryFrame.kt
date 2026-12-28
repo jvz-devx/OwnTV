@@ -283,3 +283,13 @@ class RowFocus<K> {
 
 @Composable
 fun <K> rememberRowFocus(): RowFocus<K> = remember { RowFocus() }
+
+/**
+ * Whether the focus is on a page of the Library. A page's own Back (one folder up) counts only then: with the
+ * focus in the column or the menu, Back belongs to those.
+ */
+class PageFocus {
+    var here by mutableStateOf(false)
+        private set
+    val modifier: Modifier = Modifier.onFocusChanged { here = it.hasFocus }
+}

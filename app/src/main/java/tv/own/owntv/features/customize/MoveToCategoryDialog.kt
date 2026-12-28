@@ -90,7 +90,7 @@ fun MoveToCategoryDialog(
                     onClick = { selectedTarget = target.id },
                     chosen = selected,
                     leading = { f -> tv.own.owntv.ui.stage.StagePopupRadio(selected, f) },
-                    trailing = { Text(stringResource(R.string.common_number_grouped, target.count), style = stageText(18, 700), color = StageColors.Muted) },
+                    trailing = { Text(stringResource(R.string.common_number_grouped, target.count), style = stageText(22, 700), color = StageColors.Muted) },
                 )
             }
         }

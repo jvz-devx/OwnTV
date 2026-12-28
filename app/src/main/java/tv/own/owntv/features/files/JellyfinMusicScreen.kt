@@ -78,6 +78,7 @@ import tv.own.owntv.features.more.LibraryHeading
 import tv.own.owntv.features.more.LibraryPageFrame
 import tv.own.owntv.features.more.LibraryTab
 import tv.own.owntv.features.more.LibraryTabs
+import tv.own.owntv.features.more.PageFocus
 import tv.own.owntv.player.OwnTVPlayer
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.stage.StageButton
@@ -151,11 +152,12 @@ internal fun JellyfinMusicScreen(
         withFrameNanos { }
         runCatching { pick.requestFocus() }
     }
-    BackHandler(enabled = active) { onClose() }
+    val pageFocus = remember { PageFocus() }
+    BackHandler(enabled = active && pageFocus.here) { onClose() }
     LibraryPageFrame(
         title = stringResource(R.string.jellyfin_music),
         contentStart = contentStart,
-        modifier = modifier,
+        modifier = modifier.then(pageFocus.modifier),
         hints = listOf(
             stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open),
             stringResource(R.string.common_back) to stringResource(R.string.files_title),
@@ -309,13 +311,14 @@ private fun MusicLibrary(
         }
         onDispose { onEntryHook(null) }
     }
-    BackHandler(enabled = active && resume == null && !playFailed) { back() }
+    val pageFocus = remember { PageFocus() }
+    BackHandler(enabled = active && pageFocus.here && resume == null && !playFailed) { back() }
 
     LibraryPageFrame(
         title = if (stack.size == 1) stringResource(R.string.jellyfin_music) else level.opener?.title.orEmpty(),
         count = server.name.takeIf { stack.size == 1 },
         contentStart = contentStart,
-        modifier = modifier,
+        modifier = modifier.then(pageFocus.modifier),
         hints = listOf(
             stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open),
             stringResource(R.string.common_back) to when {

@@ -268,7 +268,7 @@ private fun BulkRuleBuilderDialog(session: BulkRenameSession) {
                     leading = { f -> tv.own.owntv.ui.stage.StagePopupCheck(ignoreCase, f) },
                 )
                 errorRes?.let {
-                    Text(stringResource(it), style = stageText(17, 600), color = StageColors.Danger, modifier = Modifier.padding(top = 10.mpx))
+                    Text(stringResource(it), style = stageText(24, 600), color = StageColors.Danger, modifier = Modifier.padding(top = 10.mpx))
                 }
 
         when (editing?.second) {
@@ -361,12 +361,12 @@ private fun BulkReviewDialog(session: BulkRenameSession) {
                                horizontalArrangement = Arrangement.spacedBy(10.mpx),
                            ) {
                                Column(Modifier.weight(1f)) {
-                                   Text(r.oldName, style = tv.own.owntv.ui.theme.stageText(18, 400), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                   Text(r.oldName, style = tv.own.owntv.ui.theme.stageText(24, 400), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                    if (r.unchanged) {
                                        Text(
                                            if (r.blankRejected) stringResource(R.string.settings_bulk_rename_blank_rejected)
                                            else stringResource(R.string.settings_bulk_rename_unchanged),
-                                           style = tv.own.owntv.ui.theme.stageText(15, 500),
+                                           style = tv.own.owntv.ui.theme.stageText(22, 500),
                                            color = StageColors.Muted,
                                            maxLines = 1,
                                            overflow = TextOverflow.Ellipsis,
@@ -374,7 +374,7 @@ private fun BulkReviewDialog(session: BulkRenameSession) {
                                    } else {
                                        Text(
                                            stringResource(R.string.settings_bulk_rename_result, r.newName),
-                                           style = tv.own.owntv.ui.theme.stageText(15, 500),
+                                           style = tv.own.owntv.ui.theme.stageText(22, 500),
                                            color = if (r.duplicate) StageColors.Danger else stageAccent.accent,
                                            maxLines = 1,
                                            overflow = TextOverflow.Ellipsis,
@@ -382,7 +382,7 @@ private fun BulkReviewDialog(session: BulkRenameSession) {
                                        if (r.duplicate) {
                                            Text(
                                                stringResource(R.string.settings_bulk_rename_duplicate),
-                                               style = tv.own.owntv.ui.theme.stageText(15, 500),
+                                               style = tv.own.owntv.ui.theme.stageText(22, 500),
                                                color = StageColors.Danger,
                                                maxLines = 1,
                                                overflow = TextOverflow.Ellipsis,
@@ -417,7 +417,7 @@ private fun BulkReviewDialog(session: BulkRenameSession) {
                                    rows.count { !it.unchanged },
                                    rows.count { !it.unchanged },
                                ),
-                               style = tv.own.owntv.ui.theme.stageText(19, 700),
+                               style = tv.own.owntv.ui.theme.stageText(22, 700),
                                color = StageColors.Text,
                                maxLines = 1,
                                overflow = TextOverflow.Ellipsis,
@@ -428,7 +428,7 @@ private fun BulkReviewDialog(session: BulkRenameSession) {
                                    rows.count { it.unchanged },
                                    rows.count { it.unchanged },
                                ),
-                               style = tv.own.owntv.ui.theme.stageText(19, 700),
+                               style = tv.own.owntv.ui.theme.stageText(22, 700),
                                color = StageColors.Muted,
                                maxLines = 1,
                                overflow = TextOverflow.Ellipsis,
@@ -439,7 +439,7 @@ private fun BulkReviewDialog(session: BulkRenameSession) {
                                    rows.count { it.duplicate },
                                    rows.count { it.duplicate },
                                ),
-                               style = tv.own.owntv.ui.theme.stageText(19, 700),
+                               style = tv.own.owntv.ui.theme.stageText(22, 700),
                                color = StageColors.Danger,
                                maxLines = 1,
                                overflow = TextOverflow.Ellipsis,

@@ -46,6 +46,7 @@ import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.core.settings.guardsPage
+import tv.own.owntv.features.customize.CustomizeScreen
 import tv.own.owntv.features.profiles.PinPrompt
 import tv.own.owntv.features.settings.BackupScreen
 import tv.own.owntv.features.settings.DeveloperScreen
@@ -202,6 +203,7 @@ fun LibraryScreen(
                     item(LibraryPage.DOWNLOADS, OwnTVIcon.DOWNLOADS, stringResource(R.string.content_downloads_title), null, false)
                 }
                 if (files != null) item(LibraryPage.FILES, OwnTVIcon.FOLDER, stringResource(R.string.files_title), null, false)
+                item(LibraryPage.CUSTOMIZE, OwnTVIcon.SORT, stringResource(R.string.settings_customize_short_mobile), null, false)
                 StageGroupLabel(stringResource(R.string.more_group_keep_safe), sheet = true)
                 item(
                     LibraryPage.BACKUP, OwnTVIcon.BACKUP, stringResource(R.string.settings_backup_restore),
@@ -236,6 +238,7 @@ fun LibraryScreen(
                     )
                     page == LibraryPage.DOWNLOADS -> downloads?.invoke { pageEntry = it }
                     page == LibraryPage.FILES -> files?.invoke { pageEntry = it }
+                    page == LibraryPage.CUSTOMIZE -> CustomizeScreen(onBack = { toColumn() }, contentStart = StageFrame.Main, setEntry = setEntry)
                     page == LibraryPage.BACKUP -> BackupScreen(entry = pageTarget, modifier = settingsPage)
                     page == LibraryPage.LOCAL_SYNC -> LocalSyncScreen(entry = pageTarget, modifier = settingsPage)
                     page == LibraryPage.ERROR_LOG -> ErrorLogPage(setEntry = setEntry, onCountChanged = { logVersion++ })

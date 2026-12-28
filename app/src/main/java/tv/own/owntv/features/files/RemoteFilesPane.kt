@@ -64,6 +64,7 @@ import tv.own.owntv.core.files.RemoteFiles
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.features.more.LibraryMenu
 import tv.own.owntv.features.more.LibraryNote
+import tv.own.owntv.features.more.PageFocus
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StageFrame
@@ -339,7 +340,8 @@ internal fun RemoteFilesPane(
         }
     }
 
-    BackHandler(enabled = active && root != null && menu == null && info == null && resume == null) {
+    val pageFocus = remember { PageFocus() }
+    BackHandler(enabled = active && pageFocus.here && root != null && menu == null && info == null && resume == null) {
         if (query.isNotBlank()) query = "" else goUp()
     }
     val currentEntryFocus by rememberUpdatedState(if (focusedIndex >= 0) fileFocus else headerFocus)
@@ -374,7 +376,7 @@ internal fun RemoteFilesPane(
         path = if (shownRoot == null) emptyList() else listOf(shownRoot.name) + shownTrail.map { it.second },
         park = park,
         contentStart = contentStart,
-        modifier = modifier,
+        modifier = modifier.then(pageFocus.modifier),
         tools = {
             header()
             Spacer(Modifier.weight(1f))

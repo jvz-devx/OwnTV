@@ -483,6 +483,12 @@ class CustomizeViewModel(
         },
     )
 
+    /** Gives a group its heart or takes it away: the same favourite the group lists show. */
+    fun toggleFavourite(row: CustomizeCatRow) {
+        val pid = ctx.value.profileId.takeIf { it >= 0 } ?: return
+        viewModelScope.launch { groupPreferences.toggleFavourite(pid, _section.value, row.key) }
+    }
+
     fun beginRenameRange(row: CustomizeCatRow) = span.beginRenameRange(row.key)
 
     /**
