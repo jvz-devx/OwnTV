@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live TV: the channel list with its hearts, and the same list over the player. -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Time a long program still takes, in a narrow place at the end of a channel's row. "h" is hours. -->
+    <string name="live_hours_left"><xliff:g id="hours" example="4">%1$d</xliff:g> h left</string>
+    <!-- Key hint on a channel for the arrow that goes to the heart beside it. -->
+    <string name="live_key_to_heart">To the heart</string>
+    <!-- Key hint on the heart for the arrow that goes back to the channel. -->
+    <string name="live_key_to_channel">Back to the channel</string>
+    <!-- Key hint for holding OK on a channel: what its menu offers. -->
+    <string name="live_key_menu">Favorite and more</string>
+    <string name="live_favorites_empty_title">No favorites yet</string>
+    <string name="live_favorites_empty_text">Press Left and pick a group. On a channel, press Right for the heart and then OK. It will show up here.</string>
+</resources>

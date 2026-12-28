@@ -14,11 +14,11 @@ import tv.own.owntv.core.live.LiveKey
  * channels on the right). Browsing here is only looking: nothing tunes and CH± keeps the list it had
  * until a channel is actually picked, so walking through categories never changes what CH+ does.
  *
- * It opens on the list CH± already holds, so opening it queries nothing. OK on a category loads that
+ * It opens on the list CH± already holds, so opening it queries nothing. Resting on a category loads that
  * category; a newer pick cancels an older load, and a load that still lands late (it was not
- * cancellable in time) is dropped by its generation. An empty category leaves the list as it was —
- * a blank pane with nothing to focus is a dead end on a remote. A folder locked while it is shown is
- * dropped for the CH± list.
+ * cancellable in time) is dropped by its generation. An empty category shows as empty: the focus is in
+ * the groups at that moment and stays there. A folder locked while it is shown is dropped for the CH±
+ * list.
  */
 class LiveCategoryPeek(private val scope: CoroutineScope) {
 
@@ -46,13 +46,13 @@ class LiveCategoryPeek(private val scope: CoroutineScope) {
         _key.value = key
     }
 
-    /** OK on category [key]: show its channels once [load] returns them. */
+    /** The user is on category [key]: show its channels once [load] returns them. */
     fun load(key: LiveKey, load: suspend () -> List<ChannelEntity>) {
         cancelLoad()
         val mine = generation
         loadJob = scope.launch {
             val loaded = load()
-            if (mine != generation || loaded.isEmpty()) return@launch
+            if (mine != generation) return@launch
             _channels.value = loaded
             _key.value = key
         }

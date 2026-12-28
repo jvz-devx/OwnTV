@@ -60,12 +60,12 @@ class LiveCategoryPeekTest {
     }
 
     @Test
-    fun `an empty category leaves the list as it was`() {
+    fun `an empty category shows as empty`() {
         val p = peek()
         p.start(zap, null)
         p.load(news) { emptyList() }
-        assertEquals(zap, p.channels.value)
-        assertEquals(null, p.key.value)
+        assertEquals(emptyList<ChannelEntity>(), p.channels.value)
+        assertEquals(news, p.key.value)
     }
 
     @Test

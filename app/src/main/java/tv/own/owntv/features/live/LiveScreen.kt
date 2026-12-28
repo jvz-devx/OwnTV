@@ -1,6 +1,5 @@
 package tv.own.owntv.features.live
 
-import tv.own.owntv.ui.components.onDpadLeft
 import tv.own.owntv.core.epg.displayLogoUrl
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -10,7 +9,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -50,11 +48,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.focus.FocusRequester as RowFocus
 import tv.own.owntv.ui.theme.mpx
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
@@ -68,7 +66,6 @@ import tv.own.owntv.core.customize.CustomizeKeys
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.ContentOrderEntity
 import tv.own.owntv.core.i18n.HorizontalDirection
-import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.features.categorylock.rememberListPinFocus
 import tv.own.owntv.features.customize.MoveToCategoryDialog
@@ -92,6 +89,7 @@ import tv.own.owntv.ui.components.TextInputDialog
 import tv.own.owntv.ui.components.gridFocusTarget
 import tv.own.owntv.ui.format.rememberBestDateFormatter
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
+import tv.own.owntv.core.live.EpgNowNext
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.live.ProviderTags
 import androidx.compose.runtime.snapshotFlow
@@ -104,11 +102,10 @@ import tv.own.owntv.features.groups.groupColumnPaging
 import tv.own.owntv.features.groups.rememberGroupColumnState
 import tv.own.owntv.features.groups.rememberShownKey
 import tv.own.owntv.ui.stage.StageFrame
-import tv.own.owntv.ui.stage.StageHeader
 import tv.own.owntv.ui.stage.StageHintLine
 import androidx.compose.foundation.layout.BoxScope
 
-/** Live TV: the group column, the channels of the open group and the stage beside them. */
+/** Live TV: the group column, the channels of the open group with their hearts, and what is on beside them. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun LiveScreen(
@@ -144,20 +141,16 @@ fun LiveScreen(
         }
     }
     val railItems by vm.railItems.collectAsStateWithLifecycle()
-    val providerNames by vm.providerNames.collectAsStateWithLifecycle()
     val selectedKey by vm.selectedKey.collectAsStateWithLifecycle()
     val count by vm.count.collectAsStateWithLifecycle()
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
     val showChannelNumbers by vm.showChannelNumbers.collectAsStateWithLifecycle()
     val externalPlayerOn by vm.externalPlayerOn.collectAsStateWithLifecycle()
     val previewChannel by vm.previewChannel.collectAsStateWithLifecycle()
-    val previewCategoryName by vm.previewCategoryName.collectAsStateWithLifecycle()
     val previewArmed by vm.previewArmed.collectAsStateWithLifecycle()
     val previewBlockedSingleSession by vm.previewBlockedSingleSession.collectAsStateWithLifecycle()
-    val nowNext by vm.nowNext.collectAsStateWithLifecycle()
+    val previewGuide by vm.zapGuide.collectAsStateWithLifecycle()
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
-    /** The search field's keyboard is open — ◀ then moves the text cursor, not to the groups. */
-    var searchEditing by remember { mutableStateOf(false) }
     val sortMode by vm.sortMode.collectAsStateWithLifecycle()
     val livePreviewSetting by vm.livePreviewEnabled.collectAsStateWithLifecycle()
     val previewOnOk by vm.livePreviewOnOk.collectAsStateWithLifecycle()
@@ -166,14 +159,13 @@ fun LiveScreen(
     val moveState by vm.moveState.collectAsStateWithLifecycle()
     val categoryMoveState by vm.categoryMoveState.collectAsStateWithLifecycle()
 
-    // Current programme title for each loaded channel (id → title), against the stored guide. Drives
-    // the small "now playing" subtitle on each channel row. Channels with no guide are absent from the
-    // map → their row shows no second line.
+    // The current programme of each loaded channel, against the stored guide. A channel without a guide is
+    // absent from the map, and its row shows no second line.
     //
     // An appended page asks only about the channels it added; the view model keeps the rest. This
     // used to re-query every loaded channel on every append and again every 60 seconds, which deep
     // in a large category was a dozen chunked queries a minute to learn nothing new.
-    val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
+    val nowProgrammes by vm.nowProgrammes.collectAsStateWithLifecycle()
     val loadedChannels = channels.itemSnapshotList.items.filterNotNull()
     LaunchedEffect(loadedChannels.size, loadedChannels.firstOrNull()?.id, loadedChannels.lastOrNull()?.id) {
         vm.ensureNowPlaying(loadedChannels)
@@ -215,8 +207,11 @@ fun LiveScreen(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val selFocus = remember { FocusRequester() }
     val firstItemFocus = remember { FocusRequester() }
-    // Right from the rail on an empty list: the list's search box, so a search with no results can be cleared.
-    val listSearchFocus = remember { FocusRequester() }
+    // The first tool of the header. Also where the focus goes from the groups when a search found nothing, so it can be cleared.
+    val toolFocus = remember { FocusRequester() }
+    var toolsFocused by remember { mutableStateOf(false) }
+    // The user comes from another part of the app, not back from the player: favorites taken off before are gone now.
+    LaunchedEffect(Unit) { if (!restoreFocus) vm.leaveFavorites() }
 
     // CH+- key paging: shared settings + a hoisted rail state so the same modifier can page both the
     // category rail and this channel list. Channel-list pane focus is tracked separately from rail
@@ -243,6 +238,7 @@ fun LiveScreen(
     }
     val categoryQuery by vm.categoryQuery.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val column = rememberGroupColumnState(MediaType.LIVE)
     var channelPaneFocused by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ChannelEntity?>(null) }
     var matchingEpg by remember { mutableStateOf<ChannelEntity?>(null) }
@@ -297,9 +293,13 @@ fun LiveScreen(
         val fullyVisible = row != null && row.offset >= info.viewportStartOffset && row.offset + row.size <= info.viewportEndOffset
         if (!fullyVisible) runCatching { effectiveListState.scrollToItem(idx) }
     }
-    // One requester per row position, for ▲/▼ stepping. Only composed rows are attached.
+    // One requester per row position, for ▲/▼ stepping, and one for its heart. Only composed rows are attached.
     val rowRequesters = remember { HashMap<Int, RowFocus>() }
     fun rowFocus(i: Int): RowFocus = rowRequesters.getOrPut(i) { RowFocus() }
+    val heartRequesters = remember { HashMap<Int, RowFocus>() }
+    fun heartFocus(i: Int): RowFocus = heartRequesters.getOrPut(i) { RowFocus() }
+    // Where the focus is, or last was, in the list; null once it went to the groups or the tools by itself.
+    var place by remember { mutableStateOf<ListPlace?>(null) }
     // Move to row [i]: scroll just enough to show it with one row of room (the edge-scroll rule), wait for
     // it to be laid out, then focus it. Works for a held key: nothing depends on focus search.
     // The row a burst of presses is heading for: every press counts from there, not from the row that
@@ -322,9 +322,19 @@ fun LiveScreen(
             if (delta != 0f) runCatching { effectiveListState.scrollBy(delta) }
             if (effectiveListState.layoutInfo.visibleItemsInfo.none { it.index == i }) runCatching { effectiveListState.scrollToItem(i) }
             withFrameNanos { }
-            runCatching { rowFocus(i).requestFocus() }
+            // From a heart to the next heart, so several channels can be marked in one go.
+            runCatching { (if (place?.part == RowPart.HEART) heartFocus(i) else rowFocus(i)).requestFocus() }
             stepTarget = null
         }
+    }
+    /** Focuses the row at [i], or the last one of a list that got shorter. An empty list gives the focus to the groups. */
+    suspend fun focusNear(i: Int) {
+        val at = rowAfterLoss(i, channels.itemCount)
+        if (at == null) { if (lockedKey != null || !column.focus()) runCatching { toolFocus.requestFocus() }; return }
+        revealRow(at)
+        withFrameNanos { }
+        // Coming from outside, the first request lands on the row the list prefers. The second one is from inside.
+        repeat(2) { runCatching { rowFocus(at).requestFocus() } }
     }
     // Land focus back on the long-pressed channel's row (or a sensible fallback if it's gone).
     suspend fun restoreToContextRow() {
@@ -337,9 +347,9 @@ fun LiveScreen(
             withFrameNanos { } // wait one frame so the row is laid out and contextFocus is attached
             runCatching { contextFocus.requestFocus() }
         } else {
-            // Row is gone (e.g. "Hide channel" removed it) — clear the anchor and land on the first row.
+            // The row is gone (Hide channel took it away): the one that is now on its place.
             contextChannelId = null
-            runCatching { firstItemFocus.requestFocus() }
+            focusNear(place?.index ?: 0)
         }
     }
     LaunchedEffect(contextChannel) {
@@ -427,9 +437,8 @@ fun LiveScreen(
         epgOffsetWasOpen = false
         restoreToContextRow()
     }
-    // The group column. Its menu and the move list are windows over it: once both are gone the focus is on the
+    // The menu of the group column and the move list are windows over it: once both are gone the focus is on the
     // row they came from, or on the one that took its place. A PIN prompt that follows them says so itself.
-    val column = rememberGroupColumnState(MediaType.LIVE)
     val columnMenuOpen = contextCategory != null || categoryMoveState != null
     var columnMenuWasOpen by remember { mutableStateOf(false) }
     LaunchedEffect(columnMenuOpen) {
@@ -443,8 +452,17 @@ fun LiveScreen(
     // Returning from fullscreen: scroll to and focus the channel you were watching (waits for the list to load).
     // Also used by "Startup → Live · Favorites": there's no remembered channel yet, so land on the first row
     // (not the nav panel).
-    LaunchedEffect(restoreFocus, channels.itemCount) {
-        if (!restoreFocus || channels.itemCount == 0) return@LaunchedEffect
+    val nothingHere = channels.itemCount == 0 && channels.loadState.refresh is LoadState.NotLoading
+    LaunchedEffect(restoreFocus, channels.itemCount, nothingHere) {
+        if (!restoreFocus) return@LaunchedEffect
+        if (nothingHere) {
+            // Wait for a list that is still being chosen, then settle for the groups.
+            delay(1_500)
+            focusNear(0)
+            onRestored()
+            return@LaunchedEffect
+        }
+        if (channels.itemCount == 0) return@LaunchedEffect
         val ch = previewChannel
         val idx = if (ch != null) channels.itemSnapshotList.items.indexOfFirst { it.id == ch.id } else -1
         if (idx >= 0) {
@@ -488,7 +506,6 @@ fun LiveScreen(
     val selectedItem = railItems.getOrNull(selectedIndex)
     val selectedLabel = selectedItem?.displayLabel() ?: stringResource(R.string.content_category_all_channels)
 
-    val nowProgrammes by vm.nowProgrammes.collectAsStateWithLifecycle()
     val playlistMarks by vm.playlistMarks.collectAsStateWithLifecycle()
     // The current channel's row. After a long-press that row carries contextFocus instead of selFocus
     // (gridFocusTarget prefers it), so both are tried before falling back to the first row.
@@ -501,8 +518,8 @@ fun LiveScreen(
     var programmeDetails by remember { mutableStateOf<ChannelEntity?>(null) }
     // The day the page opens on: today for Program details, yesterday for the channel's archive.
     var programmeDay by remember { mutableIntStateOf(0) }
-    // Focus from the groups to the channel list: the remembered channel, else the first row (a
-    // locked category's Enter PIN button holds its requester), else the search field.
+    // Focus from the groups or the tools to the channel list: the remembered channel, else the first row (a
+    // locked category's Enter PIN button holds its requester), else the search.
     fun focusChannelList() {
         val targetId = if (rememberLive) perCategoryChannelIds[listKey] ?: previewChannel?.id else previewChannel?.id
         scope.launch {
@@ -518,12 +535,26 @@ fun LiveScreen(
                     withFrameNanos { }
                 }
             } else if (!runCatching { firstItemFocus.requestFocus() }.getOrDefault(false)) {
-                runCatching { listSearchFocus.requestFocus() }
+                runCatching { toolFocus.requestFocus() }
             }
         }
     }
     val listPin = rememberListPinFocus(channels.itemCount, firstItemFocus, { revealRow(0) }) { focusChannelList() }
     BackHandler(enabled = lockedKey == null && backToGroups && channelPaneFocused) { column.focus() }
+
+    // The focused row left the list without the user going anywhere: a playlist was synced, or a channel
+    // disappeared from the history. The focus goes to the row that is now on its place.
+    val placeGone = place?.let { p -> loadedChannels.none { it.id == p.id } } == true
+    val overlayOpen = contextChannel != null || moveState != null || programmeDetails != null || restoreFocus || reveal != null
+    LaunchedEffect(column.hasFocus) { if (column.hasFocus) place = null }
+    // The focus left the channels some time ago, for the menu for instance: then a lost row is no reason to take it back.
+    var away by remember { mutableStateOf(true) }
+    LaunchedEffect(channelPaneFocused) { if (channelPaneFocused) away = false else { delay(500); away = true } }
+    LaunchedEffect(placeGone, overlayOpen, channels.itemCount) {
+        if (!placeGone || overlayOpen) return@LaunchedEffect
+        delay(120) // the new list may still be on its way
+        if (!channelPaneFocused && !column.hasFocus && !away) focusNear(place?.index ?: return@LaunchedEffect)
+    }
 
     // OK and ▶ on a group. The focus waits in the column until the group's channels are on screen, and stays
     // there when it has none. With a search in the channels it goes on, so that search can be cleared.
@@ -553,15 +584,10 @@ fun LiveScreen(
             .onFocusChanged { if (it.hasFocus) onChildFocused() },
     ) {
         val start = if (lockedKey == null) StageFrame.Main else StageFrame.Start
-        val stageW = 364.mpx
         val listX = start - StageFrame.RowInset
-        val listWidth = maxWidth - listX - StageFrame.End - stageW - 44.mpx
-        val liveHints = listOf(
-            stringResource(R.string.common_ok) to stringResource(R.string.content_key_watch),
-            HorizontalDirection.START.arrow(layoutDirection) to stringResource(R.string.content_live_groups),
-            HorizontalDirection.END.arrow(layoutDirection) to stringResource(R.string.content_programme_details),
-            stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_key_options),
-        )
+        // On a screen with a larger zoom there is less room: the preview keeps its size and the rows give way.
+        val paneX = minOf(start + 856.mpx, maxWidth - StageFrame.End - 364.mpx)
+        val listWidth = minOf(ChannelRowWidth, paneX - listX - 44.mpx)
 
         // Browsing the groups keeps the preview playing, like a TV: only picking another channel or leaving
         // Live TV changes it.
@@ -577,6 +603,7 @@ fun LiveScreen(
                 onMenu = { contextCategory = it },
                 query = categoryQuery,
                 onQueryChange = vm::setCategoryQuery,
+                marks = playlistMarks,
                 modifier = Modifier.groupColumnPaging(column, chNavEnabled, chNavUpSkip, chNavDownSkip),
             )
         }
@@ -588,18 +615,11 @@ fun LiveScreen(
         }
         val targetChannelId by targetChannelIdState
 
-        val shownCount = count.takeUnless { selectedItem?.sealed == true }
-        StageHeader(
-            title = headerLabel,
-            count = shownCount?.let { pluralStringResource(R.plurals.content_live_channel_count, it, it) },
-            modifier = Modifier.padding(start = start),
-        )
-        // Header tools + channel list: one focus group.
-        Column(
+        // The header with its tools and the channels: one focus group.
+        Box(
             modifier = Modifier
-                .padding(start = listX, top = 118.mpx, bottom = StageFrame.BodyBottom)
-                .width(listWidth)
-                .fillMaxHeight()
+                .padding(start = listX)
+                .fillMaxSize()
                 .onFocusChanged { channelPaneFocused = it.hasFocus }
                 .chNavPaging(
                     enabled = chNavEnabled,
@@ -648,7 +668,7 @@ fun LiveScreen(
                 .focusProperties {
                     onExit = {
                         when (requestedFocusDirection) {
-                            // The rows handle ◀ and ▶ themselves; from the tool row neither leaves the pane.
+                            // The rows handle ◀ and ▶ themselves; from the tools neither leaves the pane.
                             FocusDirection.Left, FocusDirection.Right -> cancelFocusChange()
                             FocusDirection.Up, FocusDirection.Down -> if (lockedKey == null) cancelFocusChange()
                             else -> Unit
@@ -657,77 +677,43 @@ fun LiveScreen(
                 }
                 .focusGroup(),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.mpx),
-                modifier = Modifier.padding(start = 4.mpx).focusGroup(),
-            ) {
-                tv.own.owntv.ui.stage.StageSearchField(
-                    query = searchQuery,
-                    onQueryChange = vm::setSearchQuery,
-                    onEditingChange = { searchEditing = it },
-                    placeholder = stringResource(R.string.content_search_in, headerLabel),
-                    // The design's share of the list width, but never more than the two tools leave:
-                    // a narrow custom list shrinks the field, not "Guide view".
-                    modifier = Modifier.weight(1f, fill = false),
-                    fieldModifier = Modifier
-                        .width(listWidth * (456f / 846f))
-                        .focusRequester(listSearchFocus)
-                        // ◀ to the groups from the search field too, as from the rows (not while typing — a search that found nothing here may be in another category).
-                        .onDpadLeft({ !searchEditing && lockedKey == null }) { column.focus() },
-                )
-                // Favorites and History keep their own order: the sort reads "Newest first" there and
-                // cannot be changed; the stored choice still applies to every other list.
-                val fixedOrder = selectedKey.hasFixedOrder
-                tv.own.owntv.ui.stage.StageTool(
-                    text = null,
-                    icon = OwnTVIcon.SORT,
-                    value = when {
-                        fixedOrder -> stringResource(R.string.content_newest_first)
-                        sortMode == tv.own.owntv.core.settings.SettingsRepository.SortMode.ALPHA -> stringResource(R.string.settings_sort_alpha)
-                        else -> stringResource(R.string.content_epg_sort_provider)
-                    },
-                    onClick = vm::toggleSort,
-                    enabled = !fixedOrder,
-                )
-                tv.own.owntv.ui.stage.StageTool(
-                    text = stringResource(R.string.content_live_guide_view),
-                    icon = OwnTVIcon.GRID,
-                    onClick = onOpenGuide,
-                )
-            }
-            Spacer(Modifier.height(20.mpx))
+            val shownCount = count.takeUnless { selectedItem?.sealed == true }
+            LiveHeader(
+                title = headerLabel,
+                count = shownCount?.let { pluralStringResource(R.plurals.content_live_channel_count, it, it) },
+                query = searchQuery,
+                onQueryChange = vm::setSearchQuery,
+                sort = sortMode,
+                fixedOrder = selectedKey.hasFixedOrder,
+                onSort = vm::toggleSort,
+                onGuide = onOpenGuide,
+                toolFocus = toolFocus,
+                onDown = { if (channels.itemCount > 0 || selectedItem?.sealed == true) focusChannelList() },
+                onStart = { column.focus(); Unit }.takeIf { lockedKey == null },
+                onFocus = { toolsFocused = it; if (it) place = null },
+                modifier = Modifier.padding(start = StageFrame.RowInset),
+            )
+            val listModifier = Modifier.padding(top = StageFrame.BodyTop, bottom = StageFrame.BodyBottom).width(listWidth).fillMaxHeight()
             if (channels.itemCount == 0) {
-                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    tv.own.owntv.features.categorylock.CategoryEmptyState(
+                // Not before the list is read: a group that is being opened is not empty.
+                if (nothingHere) Box(listModifier.padding(start = StageFrame.RowInset, top = 24.mpx)) {
+                    if (selectedKey == LiveKey.Favorites && searchQuery.isBlank() && selectedItem?.sealed != true) NoFavorites()
+                    else tv.own.owntv.features.categorylock.CategoryEmptyState(
                         if (selectedItem?.sealed == true) stringResource(R.string.content_category_locked_placeholder) else if (searchQuery.isNotBlank()) stringResource(R.string.content_no_channels_found, searchQuery.trim()) else stringResource(R.string.content_no_channels_here),
-                        sealed = selectedItem?.sealed == true, pinFocus = firstItemFocus, horizontalAlignment = Alignment.CenterHorizontally,
+                        sealed = selectedItem?.sealed == true, pinFocus = firstItemFocus,
                         onEnterPin = { selectedItem?.let { listPin.askedFromList(); lockVm.open(MediaType.LIVE, it.key) } },
                         onNavigateLeft = { column.focus(); Unit }.takeIf { lockedKey == null },
                     )
                 }
             } else {
-                // The list clips whatever is drawn outside it, which cut the focused row's 44 px glow.
-                // It is laid out [glowRoom] wider at each side and padded back by the same amount,
-                // so the rows sit exactly where they did and the glow has room to show.
-                val glowRoom = 24.mpx
                 // Scroll only as far as the focused row needs to be on screen, as Home does: the TV
                 // default pins focus a third of the way down, so each ▼ moved the highlight a row
-                // and then slid the whole list back under it — a double step.
+                // and then slid the whole list back under it.
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides edgeScrollSpec) {
                 LazyColumn(
                     state = effectiveListState,
-                    verticalArrangement = Arrangement.spacedBy(8.mpx),
-                    modifier = Modifier.fillMaxWidth().weight(1f).layout { measurable, constraints ->
-                        val extra = glowRoom.roundToPx()
-                        val placeable = measurable.measure(
-                            constraints.copy(
-                                minWidth = constraints.minWidth + extra * 2, maxWidth = constraints.maxWidth + extra * 2,
-                            ),
-                        )
-                        layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-extra, 0) }
-                    },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = glowRoom, end = glowRoom, bottom = 16.mpx),
+                    verticalArrangement = Arrangement.spacedBy(ChannelRowGap),
+                    modifier = listModifier,
                 ) {
                     items(
                         count = channels.itemCount,
@@ -743,43 +729,53 @@ fun LiveScreen(
                                 androidx.compose.runtime.derivedStateOf { targetChannelIdState.value == channel.id }
                             }
                             val parsed = remember(channel.name) { ProviderTags.parse(channel.name) }
-                            LiveStageRow(
+                            fun details() { contextChannelId = channel.id; programmeDay = 0; programmeDetails = channel }
+                            LiveChannelRow(
                                 nowMs = rowClockMs,
                                 channel = channel,
                                 name = parsed,
                                 // The channel under the cursor answers from the preview itself, so the row
-                                // and the stage beside it can never disagree.
-                                now = if (isPreviewed) nowNext?.now ?: nowProgrammes[channel.id] else nowProgrammes[channel.id],
-                                nowTitle = nowPlaying[channel.id],
-                                isFavorite = favoriteIds.contains(channel.id),
+                                // and the text beside it can never disagree.
+                                now = if (isPreviewed) previewGuide?.now ?: nowProgrammes[channel.id] else nowProgrammes[channel.id],
+                                favorite = channel.id in favoriteIds,
                                 showNumber = showChannelNumbers,
                                 mark = playlistMarks[channel.sourceId],
-                                modifier = Modifier.gridFocusTarget(
+                                modifier = Modifier.onPreviewKeyEvent { e ->
+                                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                    when (e.key) {
+                                        // The remote's Menu key opens the same menu as holding OK.
+                                        Key.Menu -> { contextChannel = channel; contextChannelId = channel.id; true }
+                                        // Info: this channel's Program details page.
+                                        Key.Info -> { details(); true }
+                                        // ▲/▼ step by row number, not by focus search: a held key outran the
+                                        // lazy list at the edge or a page boundary and stopped.
+                                        Key.DirectionDown -> (stepTarget ?: index).let { from -> from + 1 < channels.itemCount && run { stepTo(from + 1); true } }
+                                        // Above the first row are the tools. A held key stops at that row.
+                                        Key.DirectionUp -> {
+                                            val from = stepTarget ?: index
+                                            if (from > 0) stepTo(from - 1)
+                                            else if (e.nativeKeyEvent.repeatCount == 0) runCatching { toolFocus.requestFocus() }
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                },
+                                rowModifier = Modifier.gridFocusTarget(
                                     itemId = channel.id, index = index,
                                     contextId = contextChannelId, contextFocus = contextFocus,
                                     selectedId = if (isTarget) channel.id else null, selectedFocus = selFocus,
                                     firstItemFocus = firstItemFocus,
-                                ).focusRequester(rowFocus(index)).onPreviewKeyEvent { e ->
-                                    if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                    when (e.key) {
-                                        // The remote's Menu key opens the same menu as holding OK.
-                                        androidx.compose.ui.input.key.Key.Menu -> { contextChannel = channel; contextChannelId = channel.id; true }
-                                        // End arrow (▶ LTR, ◀ RTL) or Info: this channel's Program details page.
-                                        androidx.compose.ui.input.key.Key.Info -> {
-                                            contextChannelId = channel.id; programmeDay = 0; programmeDetails = channel; true
-                                        }
-                                        // ▲/▼ step by row number, not by focus search: a held key outran the
-                                        // lazy list at the edge or a page boundary and stopped.
-                                        androidx.compose.ui.input.key.Key.DirectionDown -> (stepTarget ?: index).let { from -> from + 1 < channels.itemCount && run { stepTo(from + 1); true } }
-                                        androidx.compose.ui.input.key.Key.DirectionUp -> (stepTarget ?: index).let { from -> from > 0 && run { stepTo(from - 1); true } }
-                                        else -> when (e.key.horizontalDirection(layoutDirection)) {
-                                            HorizontalDirection.START -> if (lockedKey != null) false else { column.focus(); true }
-                                            HorizontalDirection.END -> { contextChannelId = channel.id; programmeDay = 0; programmeDetails = channel; true }
-                                            null -> false
-                                        }
-                                    }
+                                ).focusRequester(rowFocus(index)),
+                                heartModifier = Modifier.focusRequester(heartFocus(index)),
+                                onStart = { if (lockedKey == null) column.focus() },
+                                // Past the heart are the channel's programmes.
+                                onEnd = ::details,
+                                onToggleFavorite = {
+                                    multiviewToast.showFavourite(multiviewRes, channel.name, added = channel.id !in favoriteIds)
+                                    vm.toggleFavorite(channel)
                                 },
-                                onFocus = {
+                                onFocus = { part ->
+                                    place = ListPlace(index, channel.id, part)
                                     vm.onChannelFocused(channel)
                                     if (rememberLive) perCategoryChannelIds[listKey] = channel.id
                                 },
@@ -801,22 +797,31 @@ fun LiveScreen(
             }
         }
 
-        LiveHintLine(column, liveHints, Modifier.padding(start = start))
+        LiveHintLine(
+            column, toolsFocused, place?.part ?: RowPart.CHANNEL, favorite = place?.id in favoriteIds,
+            groups = lockedKey == null, Modifier.padding(start = start),
+        )
 
-        // With "OK previews first" the video and its name plate stay on the channel OK chose while
-        // the programme below follows the highlight; before any OK, the highlight as before.
-        val videoChannel = if (previewOnOk) paneChannel ?: previewChannel else previewChannel
+        // With "OK previews first" the video stays on the channel OK chose while the text below follows the
+        // highlight, so the picture then says which channel it is; before any OK, the highlight as before.
+        val shown = previewChannel
+        val videoChannel = if (previewOnOk) paneChannel ?: shown else shown
         LiveStagePane(
             channel = videoChannel,
             channelName = videoChannel?.let { ProviderTags.parse(it.name).name },
-            nowNext = nowNext,
+            // The row knows what is on before the whole answer for this channel is in.
+            nowNext = previewGuide ?: shown?.let { nowProgrammes[it.id] }?.let { EpgNowNext(now = it, next = null) },
             previewEngine = vm.previewEngine,
             showVideo = effectivePreview && (!previewOnOk || paneChannel != null),
             singleSessionBlocked = previewBlockedSingleSession,
             showNumber = showChannelNumbers,
+            title = shown?.let { ProviderTags.parse(it.name).name },
+            plate = videoChannel?.id != shown?.id,
+            descriptionLines = 9,
             modifier = Modifier
-                .padding(start = maxWidth - StageFrame.End - stageW, top = StageFrame.BodyTop)
-                .width(stageW),
+                .padding(start = paneX, top = StageFrame.BodyTop, bottom = StageFrame.BodyBottom)
+                .width(364.mpx)
+                .fillMaxHeight(),
         )
     }
 
@@ -910,7 +915,8 @@ fun LiveScreen(
             isFavorite = favoriteIds.contains(ch.id),
             epgMatchManual = vm.currentEpgMatch(ch) != null,
             epgShiftMinutes = vm.currentEpgShift(ch),
-            canMove = selectedKey is LiveKey.Folder || selectedKey is LiveKey.Custom || selectedKey == LiveKey.Favorites,
+            // A channel that only stays in Favorites until the list is left has no place there to move.
+            canMove = selectedKey is LiveKey.Folder || selectedKey is LiveKey.Custom || (selectedKey == LiveKey.Favorites && ch.id in favoriteIds),
             isHistory = selectedKey == LiveKey.History,
             onToggleFavorite = {
                 multiviewToast.showFavourite(multiviewRes, ch.name, added = ch.id !in favoriteIds)
@@ -1064,10 +1070,29 @@ fun LiveScreen(
     }
 }
 
+/** A place in the channel list: the row, its channel, and whether the focus is on the channel or on its heart. */
+private data class ListPlace(val index: Int, val id: Long, val part: RowPart)
+
 /** The keys of whatever has the focus. Apart from the screen, because the ones of the column change with every row. */
 @Composable
-private fun BoxScope.LiveHintLine(column: GroupColumnState, channelHints: List<Pair<String, String>>, modifier: Modifier) =
-    StageHintLine(if (column.hasFocus) groupColumnHints(column) else channelHints, modifier)
+private fun BoxScope.LiveHintLine(column: GroupColumnState, onTools: Boolean, part: RowPart, favorite: Boolean, groups: Boolean, modifier: Modifier) {
+    val toGroups = stringResource(R.string.content_live_groups).takeIf { groups }
+    val hints = when {
+        column.hasFocus -> groupColumnHints(column)
+        onTools -> listOfNotNull(
+            stringResource(R.string.common_ok) to stringResource(R.string.content_key_select),
+            toGroups?.let { stringResource(R.string.common_back) to it },
+        )
+        else -> channelRowHints(
+            part, favorite,
+            start = toGroups,
+            end = stringResource(R.string.content_key_programmes),
+            back = stringResource(R.string.live_key_to_channel),
+            hold = stringResource(R.string.live_key_menu),
+        )
+    }
+    StageHintLine(hints, modifier)
+}
 
 /**
  * ☰ Channel options: the Stage options menu, 540 wide over the stage, above the scrim. Header

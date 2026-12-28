@@ -361,14 +361,9 @@ class LiveViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, Ctx(-1L, emptyList(), emptyMap()))
 
-    /** Empty for zero/one active Live source so single-playlist layouts stay unchanged. */
-    val providerNames: StateFlow<Map<Long, String>> = ctx
-        .map { c -> c.sourceNames.takeIf { it.size > 1 } ?: emptyMap() }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
-
     /**
      * The Stage playlist mark per source; a playlist keeps its colour when the list is reordered.
-     * Empty with one playlist, like [providerNames].
+     * Empty with one playlist, where there is nothing to tell apart.
      */
     val playlistMarks: StateFlow<Map<Long, tv.own.owntv.ui.stage.PlaylistMark>> = activeProfileSources(settings, sourceDao)
         .map { aps ->
@@ -397,6 +392,13 @@ class LiveViewModel(
 
     private val _selected = MutableStateFlow<LiveKey>(LiveKey.All)
     val selectedKey: StateFlow<LiveKey> = _selected.asStateFlow()
+
+    /** Channels that lost their heart while Favorites is open: they stay until the user leaves that list. */
+    private val keptFavorites = KeptFavorites()
+    init { viewModelScope.launch { _selected.collect { if (it != LiveKey.Favorites) keptFavorites.clear() } } }
+
+    /** The user comes to Live TV from another part of the app, so the visit to Favorites before that is over. */
+    fun leaveFavorites() = keptFavorites.clear()
 
     // A playlist switch can leave a category of the previous playlist selected. The rail no longer lists
     // it, so the heading fell back to the rail's first row while the titles kept coming from that old
@@ -523,7 +525,7 @@ class LiveViewModel(
      *  stays on one channel; the reader answers from its cache until the programme on air has ended. */
     private val keyedNowNext: StateFlow<Pair<Long?, EpgNowNext?>> =
         combine(_previewChannel, epgRefresh, minuteTick) { ch, tick, minute -> Triple(ch, tick, minute) }
-        .debounce(350)
+        .debounce(REST_MS)
         .distinctUntilChanged { a, b -> a.first?.id == b.first?.id && a.second == b.second && a.third == b.third }
         .mapLatest { (ch, _, _) -> ch?.id to ch?.let { epgReader.nowNext(it, custom.value, epgOffset.value) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null to null)
@@ -572,19 +574,6 @@ class LiveViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /**
-     * The focused channel's REAL category name — resolved from its `categoryId`, NOT from whatever rail
-     * item the user is currently browsing (Favorites / History / All are browse contexts, not the
-     * channel's actual category). Null when the channel has no category or it can't be resolved.
-     * Drives the category chip + genre-dot in the preview pane's metadata row.
-     */
-    val previewCategoryName: StateFlow<String?> = _previewChannel
-        .mapLatest { ch ->
-            val id = ch?.categoryId ?: return@mapLatest null
-            delay(150) // a quick scroll cancels this before the lookup runs
-            categoryDao.getById(id)?.name
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     /** This profile's customizations for Live TV, null until read: the item lists wait for them. */
     private val customOnceRead: StateFlow<SectionCustomizations?> = ctx
         .flatMapLatest { c -> customize.visibleOnceRead(c.profileId, MediaType.LIVE) }
@@ -657,7 +646,10 @@ class LiveViewModel(
             customCategoryDao.appendItem(pid, MediaType.LIVE, targetId, itemId)
             if (!keepInOrigin) {
                 when {
-                    originKey == ContentOrderEntity.FAV_CONTEXT -> userDataWriter.removeFavorite(pid, MediaType.LIVE, itemId)
+                    originKey == ContentOrderEntity.FAV_CONTEXT -> {
+                        keptFavorites.forget(itemId)
+                        userDataWriter.removeFavorite(pid, MediaType.LIVE, itemId)
+                    }
                     CustomizeKeys.isCustom(originKey) -> userDataWriter.removeCustomCategoryMember(pid, MediaType.LIVE, originKey, itemId)
                     else -> customize.setItemMovedFromOrigin(pid, MediaType.LIVE, itemKey, originKey, moved = true)
                 }
@@ -786,7 +778,8 @@ class LiveViewModel(
             // that the UI already collected must never be re-transformed (Paging forbids re-collection,
             // which is why hiding a channel used to crash). A customization change re-creates the pager.
             Pager(PagingConfig(pageSize = 80, prefetchDistance = 40, initialLoadSize = 120, maxSize = 400)) {
-                pagingSource(key, c, query, sort, cs.cust)
+                val stored = pagingSource(key, c, query, sort, cs.cust)
+                if (key == LiveKey.Favorites) keptFavorites.over(stored, query) else stored
             }.flow.map { paging ->
                 val cust = cs.cust
                 val hiddenCats = cs.hiddenCats
@@ -957,10 +950,6 @@ class LiveViewModel(
     fun setLiveView(view: SettingsRepository.LiveView) {
         viewModelScope.launch { settings.setLiveView(view) }
     }
-
-    /** Live TV layout: the categories as a sheet on Left (Stage), or a column always on screen. */
-    val liveLayout: StateFlow<SettingsRepository.LiveLayout> = settings.liveLayout
-        .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.LiveLayout.STAGE)
 
     /**
      * The channel count beside every category in the sheet or column: each fixed entry and custom
@@ -1609,7 +1598,7 @@ class LiveViewModel(
     }
 
     /** Open a channel fullscreen, preserving the browse context it was launched from. The channel's
-     *  provider category is metadata (used by [previewCategoryName]); it must not replace Favorites,
+     *  provider category is metadata; it must not replace Favorites,
      *  History, All, a custom category, or the provider folder the user is actually browsing. */
     fun watchFullscreen(channel: ChannelEntity, list: List<ChannelEntity>) {
         // Opened with no browse list behind it — the catch-up programme dialog does exactly this. Without
@@ -2354,6 +2343,7 @@ class LiveViewModel(
     }
 
     fun toggleFavorite(channel: ChannelEntity) {
+        if (_selected.value == LiveKey.Favorites) keptFavorites.touch(channel.id)
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
             if (favoriteIds.value.contains(channel.id)) {
@@ -2523,6 +2513,8 @@ class LiveViewModel(
     fun commitMove() {
         val s = _moveState.value ?: return
         _moveState.value = null
+        // The kept channels hold on to the order from before the move.
+        keptFavorites.clear()
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
             contentOrderDao.saveMove(pid, MediaType.LIVE, s.contextKey, s.items.map { it.id }, s.carried)
@@ -2622,5 +2614,7 @@ class LiveViewModel(
          *  overlays that share the map, small enough that it cannot grow with the catalogue. */
         const val MAX_NOW_PLAYING = 2_000
 
+        /** How long the focus rests on a channel before its programmes are read, as on a group before it opens. */
+        const val REST_MS = 250L
     }
 }

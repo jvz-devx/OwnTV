@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="live_hours_left">nog <xliff:g id="hours" example="4">%1$d</xliff:g> uur</string>
+    <string name="live_key_to_heart">Naar het hartje</string>
+    <string name="live_key_to_channel">Terug naar de zender</string>
+    <string name="live_key_menu">Favoriet en meer</string>
+    <string name="live_favorites_empty_title">Nog geen favorieten</string>
+    <string name="live_favorites_empty_text">Druk op Links en kies een groep. Druk bij een zender op Rechts voor het hartje en dan op OK. De zender staat dan hier.</string>
+</resources>

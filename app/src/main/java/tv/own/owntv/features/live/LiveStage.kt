@@ -1,15 +1,14 @@
 package tv.own.owntv.features.live
 
 import tv.own.owntv.ui.theme.stageTone
-import tv.own.owntv.ui.theme.stageShadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,21 +38,15 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.em
-import androidx.compose.foundation.layout.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
@@ -69,7 +63,6 @@ import tv.own.owntv.core.parser.XtEpgEntry
 import tv.own.owntv.features.groups.GroupRow
 import tv.own.owntv.features.groups.GroupSection
 import tv.own.owntv.features.groups.groupRows
-import tv.own.owntv.features.home.timeLeftText
 import tv.own.owntv.ui.components.ChannelLogoTile
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
@@ -78,17 +71,13 @@ import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.stage.shownColor
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.StageGroupLabel
-import tv.own.owntv.ui.stage.StageLiveBadge
 import tv.own.owntv.ui.stage.StagePlaylistMark
 import tv.own.owntv.ui.stage.StageProgress
-import tv.own.owntv.ui.stage.StageRow
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StageSheetItem
 import tv.own.owntv.ui.stage.StageSpecChip
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.StageTag
-import tv.own.owntv.ui.stage.drawBoxShadow
-import tv.own.owntv.ui.stage.drawInnerRing
 import tv.own.owntv.ui.stage.stageGlass
 import tv.own.owntv.ui.stage.stageSelectedBar
 import tv.own.owntv.ui.theme.StageColors
@@ -99,80 +88,11 @@ import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 
 /*
- * Live TV in the Stage design: the channel rows and the stage on the right, and the category list that the
- * player's sheets, the guide, Movies and Series draw. LiveScreen owns the state and the focus plumbing;
- * these only draw.
+ * What Live TV draws beside its rows: the logo, the times, the preview with its programme, and the category
+ * list that the guide, Movies and Series draw. LiveScreen owns the state and the focus; these only draw.
  */
 
 private val Tabular = "tnum"
-
-/**
- * `.chrow`: 84 high, 20 padding, 18 gap — number (50, right-aligned, 20/600 dim), white logo plate
- * 76×54, name 22/700, "programme · time left" 17 muted (the time part at 60%), a 300×4 progress line;
- * then the provider tags, ↺ for catch-up, ♥ when a favourite, and the playlist mark. Focused = FX.
- * [trailing] replaces that end group (the player's History sheet shows when each was watched).
- */
-@Composable
-internal fun LiveStageRow(
-    channel: ChannelEntity,
-    name: ProviderName,
-    now: XtEpgEntry?,
-    nowTitle: String?,
-    isFavorite: Boolean,
-    showNumber: Boolean,
-    mark: PlaylistMark?,
-    onFocus: () -> Unit,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    nowMs: Long = System.currentTimeMillis(),
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    StageRow(
-        onClick = onClick,
-        onLongClick = onLongClick,
-        height = 84.mpx,
-        modifier = modifier.fillMaxWidth().onFocusChanged { if (it.hasFocus) onFocus() },
-    ) { focused ->
-        if (showNumber) {
-            Text(
-                channel.number?.toString().orEmpty(),
-                style = stageText(20, 600).copy(textAlign = TextAlign.End, fontFeatureSettings = Tabular),
-                color = if (focused) stageTone(Color(0xFFE6F2EE), StageColors.FxLine) else StageColors.Dim,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(50.mpx),
-            )
-        }
-        LivePlate(channel.displayLogoUrl, 76.mpx, 54.mpx)
-        Column(Modifier.weight(1f)) {
-            Text(name.name, style = stageText(22, 700), color = if (focused) StageColors.FxText else StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val title = now?.title ?: nowTitle
-            if (title != null) {
-                val left = now?.let { timeLeftText(minutesLeft(it, nowMs)) }
-                Spacer(Modifier.height(2.mpx))
-                Text(
-                    buildAnnotatedString {
-                        append(title)
-                        if (left != null) withStyle(SpanStyle(color = (if (focused) StageColors.FxLine else StageColors.Muted).copy(alpha = 0.6f))) { append(" · $left") }
-                    },
-                    style = stageText(17, 400), color = if (focused) StageColors.FxLine else StageColors.Muted,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (now != null) {
-                Spacer(Modifier.height(8.mpx))
-                StageProgress(progressOf(now, nowMs), Modifier.width(300.mpx), flat = true)
-            }
-        }
-        if (trailing != null) trailing()
-        else Row(horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
-            name.tags.forEach { StageTag(it) }
-            if (channel.catchup) OwnTVIcon(OwnTVIcon.REWIND, StageColors.Dim, Modifier.size(22.mpx))
-            if (isFavorite) OwnTVIcon(OwnTVIcon.FAVORITE, stageAccent.accent, Modifier.size(22.mpx), filled = true)
-            mark?.let { StagePlaylistMark(it) }
-        }
-    }
-}
 
 /**
  * `.plate`: the logo, radius 12 (the guide's 10). Transparent logos keep their transparency; only one
@@ -218,23 +138,21 @@ internal fun rememberMinuteClock(): Long {
     return nowMs
 }
 
-/** "18:45 – 20:30 · Horror · 2026 · FSK 16": the time range, then only the details the feed carries. */
+/** "Horror · 2026 · FSK 16 · 105 min": only what the feed carries, null when it carries nothing. */
 @Composable
-private fun detailsLine(now: XtEpgEntry, details: EpgDetails?): String {
-    val formatTime = rememberSystemTimeFormatter()
+private fun detailsLine(details: EpgDetails?): String? {
     val length = details?.lengthMin?.let { stringResource(R.string.player_duration_minutes, it) }
-    return (
-        listOf(stringResource(R.string.content_live_time_range_plain, formatTime(now.startMs), formatTime(now.stopMs))) +
-            details?.categoryList.orEmpty() +
-            listOfNotNull(details?.year?.toString(), details?.rating, length)
-        ).joinToString(" · ")
+    return (details?.categoryList.orEmpty() + listOfNotNull(details?.year?.toString(), details?.rating, length))
+        .joinToString(" · ").takeIf { it.isNotEmpty() }
 }
 
 /**
- * The stage (`cLiveStage`): the preview video (16:9, radius 28) with the LIVE badge, the stream facts
- * and the channel in the lower corner; below it the programme title 42/800, the details line, the
- * progress and time left, the synopsis, and what is on next (accent time) and later. It is for reading
+ * What is on, beside a list of channels: the picture, or the logo while nothing plays, and under it the
+ * programme with its time, how far it is, what it is about, and what comes next and later. It is for reading
  * only: the whole schedule, with what each programme can do, is the Program details page.
+ *
+ * [channel] is the one in the picture. Without a programme [title] is what stands under it. [plate] names the
+ * channel in the picture itself, for when that is not the channel the text is about.
  */
 @Composable
 internal fun LiveStagePane(
@@ -246,124 +164,112 @@ internal fun LiveStagePane(
     singleSessionBlocked: Boolean,
     showNumber: Boolean,
     modifier: Modifier = Modifier,
+    title: String? = channelName,
+    plate: Boolean = false,
+    /** How much of the description there is room for. */
+    descriptionLines: Int = 3,
 ) {
     val previewState by previewEngine.state.collectAsStateWithLifecycle()
     val streamChips by previewEngine.streamChips.collectAsStateWithLifecycle()
     val playing = showVideo && previewState != tv.own.owntv.player.LivePreviewEngine.State.ERROR &&
         previewState != tv.own.owntv.player.LivePreviewEngine.State.IDLE
     val loading = showVideo && previewState == tv.own.owntv.player.LivePreviewEngine.State.LOADING
-    val videoR = 28.mpx
-    val videoShadow = tv.own.owntv.ui.theme.stageShadow(0.55f)
     Column(modifier) {
-        Box(
+        BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .drawBehind {
-                    drawBoxShadow(videoShadow, 80.mpx.toPx(), videoR.toPx(), dy = 30.mpx.toPx())
-                }
-                .clip(RoundedCornerShape(videoR))
-                .background(Color.Black),
+                .clip(RoundedCornerShape(StageRadii.Row))
+                .background(StageColors.Raised),
             contentAlignment = Alignment.Center,
         ) {
             if (channel != null) {
+                // The logo has two thirds of the picture, in a small pane and in a large one.
                 ChannelLogoTile(
                     logoUrl = channel.displayLogoUrl,
-                    modifier = Modifier.size(288.mpx),
+                    modifier = Modifier.size(maxWidth * 0.66f, maxHeight * 0.73f),
                     fill = Color.Transparent,
                 ) { OwnTVIcon(OwnTVIcon.LIVE_TV, tint = StageColors.Dim, modifier = Modifier.size(56.mpx)) }
             }
             if (playing) tv.own.owntv.player.ExoPreviewSurface(engine = previewEngine, modifier = Modifier.fillMaxSize())
             if (loading) OwnTVSpinner(sizeDp = 28)
-            // `.shade`: black 72% at the bottom, clear by 42% up — a video-sized gradient, one pass.
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.58f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.72f))))
-            Box(Modifier.fillMaxSize().drawBehind { drawInnerRing(Color.White.copy(alpha = 0.08f), 1.mpx.toPx(), videoR.toPx()) })
-            if (channel != null) {
-                Box(Modifier.align(Alignment.TopStart).padding(start = 24.mpx, top = 22.mpx)) { StageLiveBadge(stringResource(R.string.player_live)) }
-                if (playing && streamChips.isNotEmpty()) {
-                    Row(Modifier.align(Alignment.TopEnd).padding(end = 22.mpx, top = 22.mpx), horizontalArrangement = Arrangement.spacedBy(6.mpx)) {
-                        // Three facts — quality, frame rate, sound: the
-                        // engine's aspect ratio ("16:9") and declared bitrate ("4.2 Mbps") are left out.
-                        streamChips.filterNot { it.contains(':') || it.endsWith("Mbps") }.forEach { StageSpecChip(it) }
-                    }
+            if (playing && streamChips.isNotEmpty()) {
+                Row(Modifier.align(Alignment.TopEnd).padding(10.mpx), horizontalArrangement = Arrangement.spacedBy(6.mpx)) {
+                    // Three facts, quality, frame rate and sound. The aspect ratio ("16:9") and the declared
+                    // bitrate ("4.2 Mbps") are left out.
+                    streamChips.filterNot { it.contains(':') || it.endsWith("Mbps") }.forEach { StageSpecChip(it) }
                 }
-                Row(
-                    Modifier.align(Alignment.BottomStart).padding(start = 26.mpx, bottom = 22.mpx),
-                    horizontalArrangement = Arrangement.spacedBy(14.mpx),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LivePlate(channel.displayLogoUrl, 64.mpx, 46.mpx)
-                    Column {
-                        channel.number?.takeIf { showNumber }?.let { Text(it.toString(), style = stageText(15, 600), color = Color(0xFFCFD8D4), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        Text(channelName.orEmpty(), style = stageText(22, 700), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+            }
+            if (plate && channel != null) {
+                Text(
+                    listOfNotNull(channel.number?.takeIf { showNumber }?.toString(), channelName).joinToString("  "),
+                    style = stageText(22, 600), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(10.mpx)
+                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(StageRadii.Plate)).padding(horizontal = 12.mpx, vertical = 4.mpx),
+                )
             }
             if (singleSessionBlocked && !playing) {
                 Text(
                     stringResource(R.string.content_preview_single_stream),
-                    style = stageText(15, 700), color = Color.White,
-                    modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.mpx)).padding(horizontal = 12.mpx, vertical = 6.mpx),
+                    style = stageText(22, 600), color = Color.White, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.Center).padding(14.mpx)
+                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(StageRadii.Plate)).padding(horizontal = 12.mpx, vertical = 6.mpx),
                 )
             }
         }
         val now = nowNext?.now
-        val clockMs = rememberMinuteClock()
-        Column(Modifier.fillMaxWidth().padding(start = 4.mpx, end = 4.mpx, top = 34.mpx)) {
-            if (now != null) {
-                Text(now.title, style = stageText(42, 800, (-0.5).mpxSp), color = StageColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        (now?.title ?: title)?.let {
+            Text(
+                it, style = stageText(32, 700, (-0.3).mpxSp).copy(lineHeight = 40.mpxSp), color = StageColors.Text,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 20.mpx),
+            )
+        }
+        if (now != null) {
+            val clockMs = rememberMinuteClock()
+            val formatTime = rememberSystemTimeFormatter()
+            Text(
+                stringResource(R.string.content_live_time_range_plain, formatTime(now.startMs), formatTime(now.stopMs)),
+                style = stageText(24, 500).copy(fontFeatureSettings = Tabular), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.mpx),
+            )
+            detailsLine(nowNext.nowDetails)?.let {
+                Text(it, style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            StageProgress(progressOf(now, clockMs), Modifier.padding(top = 16.mpx, bottom = 18.mpx).fillMaxWidth())
+            now.description?.takeIf { it.isNotBlank() }?.let {
                 Text(
-                    detailsLine(now, nowNext.nowDetails),
-                    style = stageText(19, 400), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 8.mpx, bottom = 16.mpx),
+                    it, style = stageText(24, 500).copy(lineHeight = 33.mpxSp), color = StageColors.Body,
+                    maxLines = descriptionLines, overflow = TextOverflow.Ellipsis,
+                    // Takes what is left, so a long text never pushes the next programmes off the screen.
+                    modifier = Modifier.weight(1f, fill = false),
                 )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.mpx)) {
-                    StageProgress(progressOf(now, clockMs), Modifier.weight(1f))
-                    Text(timeLeftText(minutesLeft(now, clockMs)), style = stageText(17, 400).copy(fontFeatureSettings = Tabular), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                now.description?.takeIf { it.isNotBlank() }?.let {
-                    Text(
-                        it, style = stageText(19, 400).copy(lineHeight = (19 * 1.55f).mpxSp), color = stageTone(Color(0xFFCCD6D2), StageColors.Body),
-                        maxLines = 3, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 18.mpx),
-                    )
-                }
             }
-            val next = nowNext?.next
-            val later = nowNext?.upcoming?.firstOrNull()
-            if (next != null) {
-                Row(
-                    Modifier.padding(top = 22.mpx).offset(x = (-12).mpx),
-                    horizontalArrangement = Arrangement.spacedBy(6.mpx),
-                ) {
-                    LiveScheduleItem(next, accentTime = true)
-                    if (later != null) LiveScheduleItem(later, accentTime = false)
-                }
-            }
+        }
+        val coming = listOfNotNull(nowNext?.next, nowNext?.upcoming?.firstOrNull())
+        if (coming.isNotEmpty()) {
+            val line = StageColors.Line
+            Column(
+                Modifier.padding(top = 24.mpx).fillMaxWidth()
+                    .drawBehind { drawRect(line, size = Size(size.width, 2.mpx.toPx())) }
+                    .padding(top = 20.mpx),
+                verticalArrangement = Arrangement.spacedBy(12.mpx),
+            ) { coming.forEach { LiveScheduleItem(it) } }
         }
     }
 }
 
-/**
- * One "20:30  Kingdom of the Planet of the Apes" entry under the stage, 18 px. Next has the accent
- * time and full-colour title, later is muted. Display only.
- */
+/** "20:30  The late news": one of the programmes after this one. */
 @Composable
-private fun LiveScheduleItem(p: XtEpgEntry, accentTime: Boolean) {
+private fun LiveScheduleItem(p: XtEpgEntry) {
     val formatTime = rememberSystemTimeFormatter()
-    val a = stageAccent
-    Text(
-        buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontFeatureSettings = Tabular, color = if (accentTime) a.accent else StageColors.Muted)) {
-                append(formatTime(p.startMs))
-            }
-            append("  ")
-            append(p.title)
-        },
-        style = stageText(18, 400), color = if (accentTime) StageColors.Text else StageColors.Muted,
-        maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(horizontal = 12.mpx, vertical = 6.mpx),
-    )
+    Row(horizontalArrangement = Arrangement.spacedBy(12.mpx)) {
+        Text(
+            formatTime(p.startMs), style = stageText(24, 500).copy(fontFeatureSettings = Tabular), color = StageColors.Muted,
+            // Wide enough for "20:30"; "11:45 PM" takes more.
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(min = 70.mpx),
+        )
+        Text(p.title, style = stageText(24, 500), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 /** Scroll only as far as the focused item, plus one row of room, needs (the TV default pins it a third down). */
@@ -494,10 +400,6 @@ internal fun LiveCategories(
      *  search for one of 100 categories was gone on return). Null = kept here, for this composition. */
     searchQuery: String? = null,
     onSearchQueryChange: ((String) -> Unit)? = null,
-    /** The category search is being typed in (the player's sheet then leaves ◀ to the text cursor). */
-    onSearchEditingChange: (Boolean) -> Unit = {},
-    /** The row that opens the question which languages come first; off where the list is over the player. */
-    offerLanguages: Boolean = true,
 ) {
     var localQuery by remember { mutableStateOf("") }
     val query = searchQuery ?: localQuery
@@ -505,13 +407,13 @@ internal fun LiveCategories(
     // Null = the user has not touched it: open only while the category on screen is in there.
     var othersOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Boolean?>(null) }
     val selectedInOthers = entries.getOrNull(selectedIndex)?.item?.section is GroupSection.OtherLanguage
-    val rows = remember(entries, query, othersOpen, selectedInOthers, offerLanguages) {
+    val rows = remember(entries, query, othersOpen, selectedInOthers) {
         val q = query.trim()
         groupRows(
             sections = entries.map { it.item.section },
             matches = if (q.isEmpty()) null else { i -> entries[i].label.contains(q, ignoreCase = true) },
             othersOpen = othersOpen ?: selectedInOthers,
-            offerLanguages = offerLanguages,
+            offerLanguages = true,
         )
     }
     // The place of an entry among the lines, or -1 when it is folded away or not found by the search.
@@ -603,7 +505,6 @@ internal fun LiveCategories(
                     query = query,
                     onQueryChange = setQuery,
                     placeholder = stringResource(R.string.content_search_categories).trimEnd('…'),
-                    onEditingChange = onSearchEditingChange,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = if (sheet) 8.mpx else 0.mpx, end = if (sheet) 8.mpx else 0.mpx, bottom = if (sheet) 14.mpx else 16.mpx),
