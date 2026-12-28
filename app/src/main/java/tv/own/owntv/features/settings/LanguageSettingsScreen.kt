@@ -258,7 +258,7 @@ private fun TranslateBlock() {
     }
     Text(
         stringResource(R.string.settings_language_request_workflow),
-        style = stageText(20, 500), color = StageColors.Muted,
+        style = stageText(22, 500), color = StageColors.Muted,
         modifier = Modifier.padding(top = 14.mpx),
     )
 }
