@@ -1176,7 +1176,7 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no graphics memory
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no memory for a picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no picture
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	answered
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	answered_for
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	owntv_look
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero-dark
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero-dark.look

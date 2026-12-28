@@ -131,14 +131,8 @@ internal class LookMotion(private val preferences: LookPreferences) {
     private var failures by mutableIntStateOf(0)
     val isBroken get() = failures >= MOST_FAILURES
 
-    /** The still picture is wanted, to see whether the app is faster with it. */
-    var isComparing by mutableStateOf(false)
-        private set
-
-    /** Ask whether a still picture is better. */
-    var isAsking by mutableStateOf(false)
-        private set
-    private var wantsToAsk = false
+    /** What is known about the pattern of now, and whether to ask for a still picture. */
+    val inquiry = LookInquiry()
 
     /** The columns on the screen that have a fill of their own: how much of it there is now. */
     val panels = ArrayList<() -> Float>(2)
@@ -275,17 +269,12 @@ internal class LookMotion(private val preferences: LookPreferences) {
         }
         keys.value = false
         // Not over a popup that the last key opened: then it waits for the next quiet moment.
-        if (wantsToAsk && hasFocus) {
-            wantsToAsk = false
-            isAsking = true
-        }
+        if (hasFocus && trials == 0) inquiry.quiet()
         pace()
     }
 
     // -- is it too much for this device ---------------------------------------------------------------------------
 
-    private var judge = LookJudge()
-    private var judged = LookPattern.NONE
     private val watch by lazy { LookWatch(main) }
 
     private fun measure(window: Window?) {
@@ -293,13 +282,8 @@ internal class LookMotion(private val preferences: LookPreferences) {
         val choice = preferences.choice.value
         // Only what the user has chosen, not what the settings page shows for a moment.
         if (window == null || trials > 0 || preferences.isAnswered || !choice.moves || claim.request.choice.pattern != choice.pattern) return
-        if (judged != choice.pattern) {
-            judged = choice.pattern
-            judge = LookJudge()
-            isComparing = false
-            isAsking = false
-            wantsToAsk = false
-        }
+        inquiry.turnTo(choice)
+        val judge = inquiry.judge
         if (judge.isDone || watch.isRunning) return
         // The stretch must be what it says it is: open and moving, or closed with no surface left.
         if (if (judge.wantsStill) renderer != null || !claim.isReady else claim.open != 1f) return
@@ -307,11 +291,9 @@ internal class LookMotion(private val preferences: LookPreferences) {
         val pictureMs = renderer?.pictureMs ?: 0f
         watch.start(window) { frames, late ->
             // The user may have gone somewhere else in this second.
-            if (judge.step != step || (renderer == null) != judge.wantsStill) return@start
-            judge.burst(frames, late, pictureMs)
+            if (inquiry.judge !== judge || judge.step != step || (renderer == null) != judge.wantsStill) return@start
+            inquiry.burst(frames, late, pictureMs)
             if (judge.step != step) Log.i(LOOK_TAG, "moving picture: $step, then ${judge.step} ($pictureMs ms a picture)")
-            isComparing = judge.wantsStill
-            if (judge.step == LookJudge.Step.SLOWED) wantsToAsk = true
             if (judge.isDone) watch.end()
         }
     }
@@ -322,19 +304,21 @@ internal class LookMotion(private val preferences: LookPreferences) {
     fun tryOut(on: Boolean) {
         trials += if (on) 1 else -1
         if (on) watch.end()
+        // What was found out before says nothing about another pattern that was chosen there.
+        if (!on && trials == 0) inquiry.turnTo(preferences.choice.value)
     }
 
     /** The picture has to stand still for the comparison. */
-    val standsForComparing get() = isComparing && trials == 0
+    val standsForComparing get() = inquiry.isComparing && trials == 0
 
     fun answer(movement: LookMovement) {
-        isAsking = false
+        inquiry.answered()
         preferences.answer(movement)
     }
 
     /** Nothing moves for now, so there is nothing to measure either; unless that is what is being compared. */
     fun stopWatching() {
-        if (!isComparing) watch.end()
+        if (!inquiry.isComparing) watch.end()
     }
 
     /** No screen with a moving picture is left. */
@@ -414,7 +398,7 @@ fun LookMotionRest(on: Boolean) {
 @Composable
 fun LookMotionQuestion(enabled: Boolean) {
     val motion = koinInject<LookMotion>()
-    if (!enabled || !motion.isAsking || !LocalLook.current.moves) return
+    if (!enabled || !motion.inquiry.isAsking || !LocalLook.current.moves) return
     StageConfirm(
         title = stringResource(R.string.look_motion_slow_title),
         body = stringResource(R.string.look_motion_slow_body),

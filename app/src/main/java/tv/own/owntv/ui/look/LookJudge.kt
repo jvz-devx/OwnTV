@@ -4,6 +4,9 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.view.FrameMetrics
 import android.view.Window
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 /**
  * Decides whether the moving picture makes the interface slow on this device. Plain numbers, no clock and no Android.
@@ -100,6 +103,54 @@ internal class LookJudge {
 
         /** After this many good stretches it is good for as long as the app runs. */
         const val GOOD_STRETCHES = 8
+    }
+}
+
+/**
+ * What [LookJudge] finds out about the look of the app, and whether the user has to be asked for a still picture. It is
+ * about one pattern: for another one everything starts again, so nobody is asked about a pattern that was not measured.
+ */
+internal class LookInquiry {
+    var judge = LookJudge()
+        private set
+    private var pattern = LookPattern.NONE
+    private var wantsToAsk = false
+
+    /** The still picture is wanted, to see whether the app is faster with it. */
+    var isComparing by mutableStateOf(false)
+        private set
+
+    /** Ask whether a still picture is better. */
+    var isAsking by mutableStateOf(false)
+        private set
+
+    /** The look of the app is [choice] now. */
+    fun turnTo(choice: LookChoice) {
+        val next = if (choice.moves) choice.pattern else LookPattern.NONE
+        if (next == pattern) return
+        pattern = next
+        judge = LookJudge()
+        wantsToAsk = false
+        isComparing = false
+        isAsking = false
+    }
+
+    /** See [LookJudge.burst]. */
+    fun burst(frames: Int, late: Int, pictureMs: Float) {
+        judge.burst(frames, late, pictureMs)
+        isComparing = judge.wantsStill
+        if (judge.step == LookJudge.Step.SLOWED) wantsToAsk = true
+    }
+
+    /** A moment in which a question does not get in the way. */
+    fun quiet() {
+        if (!wantsToAsk) return
+        wantsToAsk = false
+        isAsking = true
+    }
+
+    fun answered() {
+        isAsking = false
     }
 }
 

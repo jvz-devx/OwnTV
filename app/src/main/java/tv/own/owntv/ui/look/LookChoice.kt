@@ -1,6 +1,7 @@
 package tv.own.owntv.ui.look
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /** The pattern behind the screens. [NONE] is the flat page color and costs nothing. */
@@ -73,5 +74,8 @@ val LocalLookScreen = staticCompositionLocalOf<LookScreen?> { null }
  */
 val LocalLookOnSurface = staticCompositionLocalOf { true }
 
-/** The look of the app, provided by OwnTVTheme. */
-val LocalLook = staticCompositionLocalOf { LookChoice() }
+/**
+ * The look of the app, provided by OwnTVTheme. Not a static one: that would compose the whole app again for every color
+ * the user tries, and only a few places read this.
+ */
+val LocalLook = compositionLocalOf { LookChoice() }
