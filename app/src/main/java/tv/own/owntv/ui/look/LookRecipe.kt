@@ -51,6 +51,9 @@ enum class LookScreen {
 
     /** Details and programmes are a window on top of the app and the panel lies over a video: they have the still picture. */
     val canMove: Boolean get() = this != DETAILS && this != PROGRAMMES && this != PLAYER
+
+    /** The page of a film can be an example in the main window. Its picture comes from that of the last one, and then stays. */
+    internal val canGlide: Boolean get() = canMove || this == DETAILS
 }
 
 internal enum class LookArea {
