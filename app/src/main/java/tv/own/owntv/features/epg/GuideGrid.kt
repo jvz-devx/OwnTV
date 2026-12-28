@@ -138,7 +138,8 @@ internal fun GuideGrid(
     now: Long,
     requester: FocusRequester,
     actions: GuideGridActions,
-    description: String,
+    /** Read by the semantics only, as it changes with every key press. */
+    description: () -> String,
     onFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
@@ -188,7 +189,7 @@ internal fun GuideGrid(
             }
             .guideGridKeys(state, { latestNow }, { latest })
             // The programmes are no focus stops of their own, so a screen reader hears them from here.
-            .semantics { contentDescription = description; liveRegion = LiveRegionMode.Polite }
+            .semantics { contentDescription = description(); liveRegion = LiveRegionMode.Polite }
             .focusRequester(requester)
             .onFocusChanged { onFocusChanged(it.isFocused) }
             .focusable(),

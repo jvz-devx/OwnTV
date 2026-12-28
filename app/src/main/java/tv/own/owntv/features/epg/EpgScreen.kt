@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -218,12 +220,7 @@ fun EpgScreen(
     }
     // Switching the Guide's own preview off stops what is already playing, not only the next channel.
     LaunchedEffect(guidePreview) { if (!guidePreview && previewEnabled) liveVm.stopPreview() }
-    LaunchedEffect(previewChannel?.id, effectivePreview, previewArmed) {
-        if (!effectivePreview || !previewArmed) return@LaunchedEffect
-        val ch = previewChannel ?: return@LaunchedEffect
-        if (!previewOnOk) delay(700) // following the highlight: only once it settles
-        liveVm.playPreview(ch)
-    }
+    GuidePreviewPlayer(liveVm, enabled = effectivePreview, follows = !previewOnOk)
 
     val scope = rememberCoroutineScope()
 
@@ -288,12 +285,16 @@ fun EpgScreen(
     // Back returns to now first, and only then leaves the grid.
     BackHandler(enabled = gridFocused && !grid.onNow && state.channels.isNotEmpty()) { grid.showNow(liveNow) }
 
-    // What the cursor is on is the channel the Favorite key and the preview work with.
-    LaunchedEffect(grid.channel?.id, gridFocused, restoreFocus) {
+    // What the cursor is on is the channel the Favorite key and the preview work with. Collected here and not a
+    // key of the effect: a key is read by the whole screen, which then runs again for every row.
+    val followsCursor by rememberUpdatedState(!effectivePreview || !previewOnOk)
+    LaunchedEffect(gridFocused, restoreFocus) {
         if (!gridFocused || restoreFocus) return@LaunchedEffect
-        val channel = grid.channel
-        vm.focusedChannel = channel
-        if (channel != null && (!effectivePreview || !previewOnOk)) liveVm.onChannelFocused(channel)
+        snapshotFlow { grid.channel?.id }.collect {
+            val channel = grid.channel
+            vm.focusedChannel = channel
+            if (channel != null && followsCursor) liveVm.onChannelFocused(channel)
+        }
     }
 
     // --- Overlays --------------------------------------------------------------------------------------
@@ -335,7 +336,7 @@ fun EpgScreen(
         onPlayCatchup(ch, p)
     }
     /** What has been on and can be replayed. OK plays it from the archive, anything else is the channel. */
-    fun fromArchive(ch: ChannelEntity, p: EpgProgrammeEntity?): Boolean = p != null && p.stopMs <= liveNow && vm.canCatchup(ch, p, liveNow)
+    fun fromArchive(ch: ChannelEntity, p: EpgProgrammeEntity?): Boolean = vm.fromArchive(ch, p, liveNow)
 
     val toast = rememberInAppToast()
     val sayFavourite = rememberFavouriteToast(toast)
@@ -517,6 +518,8 @@ fun EpgScreen(
         val span = with(density) { (cellsWidth.toPx() / px / GuideSize.PX_PER_MIN * 60_000f).toLong() }
         // Here and not in an effect: the rows below must be drawn with the focus already in its new place.
         grid.update(state.category, state.channels, visibleRows, span, state.windowStart, state.windowEnd, liveNow, state.query)
+        // Nothing here reads the cursor itself: what follows it is in parts of its own, and the rest stays as it is.
+        val day by remember(liveNow) { derivedStateOf { localMidnight(if (grid.cursor > 0L) grid.cursor else liveNow) } }
 
         if (besides) {
             StageHeader(
@@ -527,7 +530,7 @@ fun EpgScreen(
         } else {
             GuideHeader(
                 tools = tools, liveMode = liveMode,
-                day = localMidnight(if (grid.cursor > 0L) grid.cursor else liveNow),
+                day = day,
                 group = groupName, sort = sortGuide, query = query, onQueryChange = vm::setQuery,
                 onDay = { returnTo = tools.day; dayOpen = true },
                 onNow = { grid.showNow(liveNow); focusGrid() },
@@ -537,41 +540,12 @@ fun EpgScreen(
             )
         }
 
-        val channel = grid.channel
-        val programme = grid.programme
-        val full by produceState<EpgProgrammeEntity?>(null, programme?.id) {
-            value = null
-            value = programme?.id?.takeIf { it > 0 }?.let { vm.programmeFull(it) }
-        }
-        fun channelLine(ch: ChannelEntity) = listOfNotNull(ch.number?.takeIf { showChannelNumbers }?.toString(), shownChannelName(ch.name)).joinToString(" ")
-        var spoken = nothing?.title.orEmpty()
-        Row(
-            Modifier.padding(start = start, end = StageFrame.End, top = BAND_TOP.mpx).fillMaxWidth().height(bandHeight.mpx),
-            horizontalArrangement = Arrangement.spacedBy(40.mpx),
-        ) {
-            if (channel != null) {
-                val shown = full?.takeIf { it.id == programme?.id }?.copy(startMs = programme!!.startMs, stopMs = programme.stopMs) ?: programme
-                val title = shown?.title ?: shownChannelName(channel.name)
-                val times = if (shown != null) programmeEyebrow(shown, null, liveNow) else stringResource(R.string.content_epg_no_programme)
-                val by = if (shown != null) channelLine(channel) else null
-                spoken = listOfNotNull(title, times, by).joinToString(", ")
-                GuideBand(
-                    title = title, times = times, channel = by, facts = shown?.let { programmeDetailsLine(it) }, description = shown?.description,
-                    tall = withVideo, modifier = Modifier.weight(1f),
-                )
-            } else Spacer(Modifier.weight(1f))
-            if (withVideo) {
-                val video = if (effectivePreview) previewChannel ?: channel else channel
-                GuideVideo(
-                    channel = video,
-                    channelLine = video?.let(::channelLine),
-                    nowTitle = video?.let { ch -> programmeAt(vm.cachedProgrammes(ch), liveNow)?.title },
-                    previewEngine = liveVm.previewEngine,
-                    showVideo = effectivePreview && previewArmed,
-                    modifier = Modifier.height(VIDEO_HEIGHT.mpx),
-                )
-            }
-        }
+        var spoken by remember { mutableStateOf("") }
+        GuideCursorBand(
+            vm = vm, liveVm = liveVm, grid = grid, now = liveNow, nothing = nothing?.title.orEmpty(),
+            withVideo = withVideo, preview = effectivePreview, showChannelNumbers = showChannelNumbers, onSpoken = { spoken = it },
+            modifier = Modifier.padding(start = start, end = StageFrame.End, top = BAND_TOP.mpx).fillMaxWidth().height(bandHeight.mpx),
+        )
 
         if (state.channels.isNotEmpty()) {
             GuideTimeLine(
@@ -580,7 +554,7 @@ fun EpgScreen(
             )
         }
         GuideGrid(
-            state = grid, now = liveNow, requester = gridFocus, actions = actions, description = spoken,
+            state = grid, now = liveNow, requester = gridFocus, actions = actions, description = { spoken },
             onFocusChanged = { gridFocused = it },
             modifier = Modifier
                 .padding(start = start - GuideSize.CHANNEL_OUT.mpx, top = gridTop.mpx, bottom = StageFrame.BodyBottom)
@@ -619,26 +593,7 @@ fun EpgScreen(
         val hintsAt = Modifier.padding(start = start)
         if (besides) GuideGroupHints(column, hintsAt)
         else {
-            val hints = if (gridFocused && channel != null) {
-                val okLabel = when {
-                    fromArchive(channel, programme) -> R.string.content_epg_watch_start
-                    okPreviews(channel) -> R.string.guide_key_preview
-                    else -> R.string.content_key_watch
-                }
-                val leaves = grid.leavesEarlier(grid.programmesOf(grid.row), liveNow)
-                listOf(
-                    stringResource(R.string.common_ok) to stringResource(okLabel),
-                    stringResource(R.string.content_key_hold_ok) to stringResource(R.string.guide_key_more),
-                    "◀" to stringResource(if (leaves) R.string.content_live_groups else R.string.content_programmes_earlier),
-                    "▶" to stringResource(R.string.content_programmes_later),
-                )
-            } else if (gridFocused) {
-                listOfNotNull(
-                    nothing?.action?.let { stringResource(R.string.common_ok) to it },
-                    "◀" to stringResource(R.string.content_live_groups),
-                )
-            } else listOf(stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open))
-            StageHintLine(hints, hintsAt)
+            GuideHints(vm, grid, gridFocused, action = nothing?.action, now = liveNow, previews = okPreviews, modifier = hintsAt)
             GuideMatchStatus(
                 matching = matching, summary = matchSummary?.takeIf { review.isEmpty() },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = StageFrame.End, bottom = StageFrame.HintBottom - MATCH_OUT.mpx),
@@ -823,6 +778,123 @@ fun EpgScreen(
         }
     }
     InAppToast(toast)
+}
+
+/** What has been on and can be replayed. */
+private fun EpgViewModel.fromArchive(ch: ChannelEntity, p: EpgProgrammeEntity?, now: Long): Boolean = p != null && p.stopMs <= now && canCatchup(ch, p, now)
+
+/** Plays the preview's channel. Apart from the screen, because that channel can follow the cursor. */
+@Composable
+private fun GuidePreviewPlayer(liveVm: LiveViewModel, enabled: Boolean, follows: Boolean) {
+    val channel by liveVm.previewChannel.collectAsStateWithLifecycle()
+    val armed by liveVm.previewArmed.collectAsStateWithLifecycle()
+    LaunchedEffect(channel?.id, enabled, armed) {
+        if (!enabled || !armed) return@LaunchedEffect
+        val ch = channel ?: return@LaunchedEffect
+        if (follows) delay(700) // following the highlight: only once it settles
+        liveVm.playPreview(ch)
+    }
+}
+
+/**
+ * The band about what is under the cursor, with the video beside it. Apart from the screen, because it changes with
+ * every key press and the screen does not. [onSpoken] gets the line a screen reader says, [nothing] in an empty grid.
+ */
+@Composable
+private fun GuideCursorBand(
+    vm: EpgViewModel,
+    liveVm: LiveViewModel,
+    grid: GuideGridState,
+    now: Long,
+    nothing: String,
+    withVideo: Boolean,
+    preview: Boolean,
+    showChannelNumbers: Boolean,
+    onSpoken: (String) -> Unit,
+    modifier: Modifier,
+) {
+    val channel = grid.channel
+    val programme = grid.programme
+    val full by produceState<EpgProgrammeEntity?>(null, programme?.id) {
+        value = null
+        value = programme?.id?.takeIf { it > 0 }?.let { vm.programmeFull(it) }
+    }
+    fun channelLine(ch: ChannelEntity) = listOfNotNull(ch.number?.takeIf { showChannelNumbers }?.toString(), shownChannelName(ch.name)).joinToString(" ")
+    var spoken = nothing
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(40.mpx)) {
+        if (channel != null) {
+            val shown = full?.takeIf { it.id == programme?.id }?.copy(startMs = programme!!.startMs, stopMs = programme.stopMs) ?: programme
+            val title = shown?.title ?: shownChannelName(channel.name)
+            val times = if (shown != null) programmeEyebrow(shown, null, now) else stringResource(R.string.content_epg_no_programme)
+            val by = if (shown != null) channelLine(channel) else null
+            spoken = listOfNotNull(title, times, by).joinToString(", ")
+            GuideBand(
+                title = title, times = times, channel = by, facts = shown?.let { programmeDetailsLine(it) }, description = shown?.description,
+                tall = withVideo, modifier = Modifier.weight(1f),
+            )
+        } else Spacer(Modifier.weight(1f))
+        if (withVideo) {
+            val previewChannel by liveVm.previewChannel.collectAsStateWithLifecycle()
+            val armed by liveVm.previewArmed.collectAsStateWithLifecycle()
+            val video = if (preview) previewChannel ?: channel else channel
+            // The cache says nothing when it gets the programmes of a channel. Its row does, so that is a key too.
+            val loaded by remember(video?.id) { derivedStateOf { video?.let { grid.programmesOfChannel(it.id) } } }
+            val nowTitle = remember(video, loaded, channel, programme, now) { video?.let { programmeAt(vm.cachedProgrammes(it), now)?.title } }
+            GuideVideo(
+                channel = video,
+                channelLine = video?.let(::channelLine),
+                nowTitle = nowTitle,
+                previewEngine = liveVm.previewEngine,
+                showVideo = preview && armed,
+                modifier = Modifier.height(VIDEO_HEIGHT.mpx),
+            )
+        }
+    }
+    SideEffect { onSpoken(spoken) }
+}
+
+/** What the keys do in the grid. Apart from the screen for the same reason; the line is only new when a word is. */
+@Composable
+private fun BoxScope.GuideHints(
+    vm: EpgViewModel,
+    grid: GuideGridState,
+    focused: Boolean,
+    /** The button of an empty grid. */
+    action: String?,
+    now: Long,
+    /** OK brings this channel into the preview first. */
+    previews: (ChannelEntity) -> Boolean,
+    modifier: Modifier,
+) {
+    val channel = grid.channel
+    val leaves by remember(now) { derivedStateOf { grid.leavesEarlier(grid.programmesOf(grid.row), now) } }
+    val ok = stringResource(
+        when {
+            !focused || channel == null -> R.string.settings_key_open
+            vm.fromArchive(channel, grid.programme, now) -> R.string.content_epg_watch_start
+            previews(channel) -> R.string.guide_key_preview
+            else -> R.string.content_key_watch
+        },
+    )
+    val rows = focused && channel != null
+    GuideHintLine(rows, empty = focused && !rows, ok = if (focused && !rows) action else ok, leaves = !rows || leaves, modifier)
+}
+
+@Composable
+private fun BoxScope.GuideHintLine(rows: Boolean, empty: Boolean, ok: String?, leaves: Boolean, modifier: Modifier) {
+    val okKey = stringResource(R.string.common_ok)
+    val earlier = "◀" to stringResource(if (leaves) R.string.content_live_groups else R.string.content_programmes_earlier)
+    val hints = when {
+        rows -> listOf(
+            okKey to ok.orEmpty(),
+            stringResource(R.string.content_key_hold_ok) to stringResource(R.string.guide_key_more),
+            earlier,
+            "▶" to stringResource(R.string.content_programmes_later),
+        )
+        empty -> listOfNotNull(ok?.let { okKey to it }, earlier)
+        else -> listOf(okKey to ok.orEmpty())
+    }
+    StageHintLine(hints, modifier)
 }
 
 /** Sizes of the parts above the grid, in design pixels. */

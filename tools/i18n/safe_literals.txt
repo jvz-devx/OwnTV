@@ -86,12 +86,12 @@
 1	technical	app/src/main/java/tv/own/owntv/features/downloads/DownloadsScreen.kt	jm
 1	technical	app/src/main/java/tv/own/owntv/features/downloads/DownloadsScreen.kt	primary
 1	empty	app/src/main/java/tv/own/owntv/features/downloads/DownloadsViewModel.kt	\0
-3	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	\0
+4	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	,
 1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	·
 3	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	…
 1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	▶
-2	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	◀
+1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	◀
 5	empty	app/src/main/java/tv/own/owntv/features/epg/EpgViewModel.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgViewModel.kt	$channelId|
 1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgViewModel.kt	${channel.id}|$shift|${currentEpgMatch(channel) ?: channel.epgChannelId.orEmpty()}
