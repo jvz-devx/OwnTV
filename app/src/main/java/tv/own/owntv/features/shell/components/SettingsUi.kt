@@ -43,7 +43,7 @@ internal enum class SettingsTab(val group: SettingsGroup?, rowKey: String? = nul
 
 /** What a row or a search result opens over the page. One at a time. */
 internal enum class SettingsDialog {
-    LANGUAGES, THEME, ACCENT, POPUP_SIZE, ZOOM, ANIMATIONS, APP_ICON, EPG_OFFSET, GUIDE_DAYS, CATCHUP,
+    LANGUAGES, THEME, ACCENT, LOOK_COLOR, LOOK_SECOND, POPUP_SIZE, ZOOM, ANIMATIONS, APP_ICON, EPG_OFFSET, GUIDE_DAYS, CATCHUP,
     CATCHUP_SOURCES, CATCHUP_SOURCE_VALUE, LIVE_OPENS_IN, REMINDERS, REMINDER_LEAD, STARTUP, STARTUP_CHANNEL,
     UPDATE,
 }

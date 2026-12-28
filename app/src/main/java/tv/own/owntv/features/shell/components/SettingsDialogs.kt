@@ -83,6 +83,8 @@ internal fun SettingsDialogHost(vm: SettingsViewModel, ui: SettingsUi, look: Set
                 onDismiss = close,
             )
         }
+        SettingsDialog.LOOK_COLOR -> LookHueDialog(second = false, onClose = close)
+        SettingsDialog.LOOK_SECOND -> LookHueDialog(second = true, onClose = close)
         SettingsDialog.POPUP_SIZE -> PopupSizeDialog(
             current = look.font.popupSizePercent,
             onSet = { look.onSetFont(look.font.copy(popupSizePercent = it)) },

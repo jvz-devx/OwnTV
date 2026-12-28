@@ -15,6 +15,7 @@ import tv.own.owntv.core.theme.PopupSizeScale
 import tv.own.owntv.core.theme.ThemeMode
 import tv.own.owntv.ui.look.LocalLook
 import tv.own.owntv.ui.look.LookChoice
+import tv.own.owntv.ui.look.on
 
 /**
  * Available OwnTV themes. Persisted via DataStore and selectable from Settings → Theme.
@@ -100,7 +101,7 @@ fun OwnTVTheme(
 
     CompositionLocalProvider(
         LocalOwnTVColors provides colors,
-        LocalStagePalette provides if (useDark) StagePalette.Dark else StagePalette.Light,
+        LocalStagePalette provides (if (useDark) StagePalette.Dark else StagePalette.Light).on(look.pattern),
         LocalAnimationLevel provides animationLevel,
         LocalMainFontFamily provides mainFontFamily.asComposeFamily(),
         LocalPopupFontFamily provides popupFontFamily.asComposeFamily(),

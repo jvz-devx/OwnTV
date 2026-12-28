@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
@@ -50,6 +51,8 @@ import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.ui.components.BrandMark
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberAppliedIcon
+import tv.own.owntv.ui.look.LocalLook
+import tv.own.owntv.ui.look.LookPattern
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.stageSelectedBar
@@ -206,11 +209,13 @@ private val MainSection.stageIcon: OwnTVIcon
 @Composable
 private fun RailItem(icon: OwnTVIcon, label: String, active: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val a = stageAccent
+    // On ribbed glass the accent needs the flat page behind it to be read.
+    val onGlass = if (LocalLook.current.pattern == LookPattern.RIBBED) Modifier.background(StageColors.Page, RoundedCornerShape(StageRadii.Nav)) else Modifier
     StageSurface(
         onClick = onClick,
         radius = StageRadii.Nav,
         modifier = modifier.width(132.mpx),
-        idle = if (active) Modifier.stageSelectedBar(a.accent, 18.mpx) else Modifier,
+        idle = if (!active) Modifier else onGlass.stageSelectedBar(a.accent, 18.mpx),
         contentAlignment = Alignment.Center,
     ) { focused ->
         val color = if (focused) a.onAccent else if (active) a.accent else StageColors.NavText

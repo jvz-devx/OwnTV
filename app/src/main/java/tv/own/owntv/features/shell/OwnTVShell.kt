@@ -93,6 +93,11 @@ import androidx.compose.ui.res.stringResource
 import tv.own.owntv.player.alignment
 import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.rememberShownTitles
+import tv.own.owntv.ui.look.LocalLook
+import tv.own.owntv.ui.look.LocalLookScreen
+import tv.own.owntv.ui.look.LookChoice
+import tv.own.owntv.ui.look.LookScreen
+import tv.own.owntv.ui.look.lookBackdrop
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.LocalRemoteShortcuts
@@ -1123,7 +1128,9 @@ fun OwnTVShell(
         }
     }
 
-    val shellBase = tv.own.owntv.ui.theme.LocalStagePalette.current.page
+    // Nothing but the flat page under a video or the music player that fills the screen.
+    val look = LocalLook.current
+    val lookScreen = if (playerMode == PlayerMode.FULLSCREEN || playerMode == PlayerMode.AUDIO_HUD) null else selectedSection.lookScreen
 
     // Long-press Back (the second way in). Deliberately timed from the FIRST KeyDown rather than counted from
     // key repeats: several TVs re-fire KeyDown while a key is held, so a repeat-counting version fires
@@ -1150,9 +1157,10 @@ fun OwnTVShell(
         LocalShowChannelNumbers provides directTuneEnabled,
         tv.own.owntv.features.shell.components.LocalClockWeather provides (weatherInfo to weatherFahrenheit),
         tv.own.owntv.ui.stage.LocalMenuHints provides menuHints.takeIf { menuFocused },
+        LocalLookScreen provides lookScreen,
     ) {
     Box(
-        modifier = modifier.fillMaxSize().background(shellBase)
+        modifier = modifier.fillMaxSize().lookBackdrop(lookScreen ?: LookScreen.LISTS, if (lookScreen == null) LookChoice() else look)
             .onFocusChanged { shellHasFocus[0] = it.hasFocus }
             .onPreviewKeyEvent { e ->
                 if (e.key != Key.Back) return@onPreviewKeyEvent false
@@ -2314,3 +2322,11 @@ private const val GOAL_TOAST_MS = 8_000L
 /** Long enough to read "Auto-matched 12 channels. 40 channels need review." from the sofa. */
 private const val EPG_MATCH_TOAST_MS = 6_000L
 
+/** Which picture of the chosen look lies behind a section. */
+private val MainSection.lookScreen: LookScreen
+    get() = when (this) {
+        MainSection.HOME -> LookScreen.HOME
+        MainSection.LIVE_TV -> LookScreen.LIVE
+        MainSection.SETTINGS -> LookScreen.SETTINGS
+        else -> LookScreen.LISTS
+    }

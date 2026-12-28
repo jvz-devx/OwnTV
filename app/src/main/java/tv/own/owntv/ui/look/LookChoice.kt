@@ -51,5 +51,11 @@ data class LookChoice(
     }
 }
 
+/**
+ * The screen the shell draws the picture for, so its column knows whether it lies in the picture. Null where the
+ * flat page is, as over a video.
+ */
+val LocalLookScreen = staticCompositionLocalOf<LookScreen?> { null }
+
 /** The look of the app, provided by OwnTVTheme. */
 val LocalLook = staticCompositionLocalOf { LookChoice() }

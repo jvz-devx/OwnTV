@@ -23,6 +23,15 @@ import tv.own.owntv.ui.theme.StagePalette
  * tool that makes the patterns. All of it is in OKLab and OKLCH, where a change of hue leaves the lightness alone.
  */
 
+/** The text colors that stay readable on the pictures of [pattern]. LookColorsTest counts on these. */
+internal fun StagePalette.on(pattern: LookPattern): StagePalette = when {
+    pattern == LookPattern.NONE -> this
+    else -> copy(
+        dim = if (isLight) muted else dim,
+        navText = if (pattern == LookPattern.RIBBED) body else navText,
+    )
+}
+
 /** The tokens a look is calculated from, as ARGB. */
 @Immutable
 data class LookTokens(val isLight: Boolean, val page: Int, val panel: Int, val cream: Int, val accent: Int) {

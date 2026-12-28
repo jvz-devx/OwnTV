@@ -34,6 +34,8 @@ import tv.own.owntv.R
 import tv.own.owntv.core.categorylock.PinDoor
 import tv.own.owntv.core.database.entity.ProfileEntity
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.look.LookScreen
+import tv.own.owntv.ui.look.lookBackdrop
 import tv.own.owntv.ui.stage.StageFocus
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.theme.LocalStagePalette
@@ -67,7 +69,7 @@ fun ProfileGate(onEnter: (Long) -> Unit, onAddProfile: () -> Unit, modifier: Mod
     }
 
     Column(
-        modifier = modifier.fillMaxSize().background(LocalStagePalette.current.page),
+        modifier = modifier.fillMaxSize().lookBackdrop(LookScreen.PROFILES),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

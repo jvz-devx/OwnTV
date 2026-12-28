@@ -50,6 +50,10 @@ import tv.own.owntv.R
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVPopup
 import tv.own.owntv.ui.components.trapAllFocusExit
+import tv.own.owntv.ui.look.LocalLook
+import tv.own.owntv.ui.look.LookScreen
+import tv.own.owntv.ui.look.coversColumn
+import tv.own.owntv.ui.look.lookBackdrop
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHintLine
@@ -122,8 +126,9 @@ fun MediaDetailsScreen(details: MediaDetailsUi, onExit: () -> Unit, modifier: Mo
             }
         }
         val reading = if (actions.isEmpty()) Modifier.focusRequester(focus).focusable() else Modifier
-        Box(modifier.fillMaxSize().background(StageColors.Page).trapAllFocusExit().onPreviewKeyEvent(onKey).then(reading)) {
-            Box(Modifier.width(StageFrame.Nav + StageFrame.Column).fillMaxHeight().background(StageColors.Panel)) {
+        Box(modifier.fillMaxSize().lookBackdrop(LookScreen.DETAILS).trapAllFocusExit().onPreviewKeyEvent(onKey).then(reading)) {
+            val inPicture = LocalLook.current.pattern.coversColumn(LookScreen.DETAILS)
+            Box(Modifier.width(StageFrame.Nav + StageFrame.Column).fillMaxHeight().then(if (inPicture) Modifier else Modifier.background(StageColors.Panel))) {
                 DetailsArt(details.posterUrl?.takeIf { it.isNotBlank() } ?: details.backdropUrl)
             }
             Column(Modifier.padding(start = StageFrame.Nav + StageFrame.Main, end = StageFrame.End, top = StageFrame.HeadTop, bottom = StageFrame.BodyBottom).fillMaxSize()) {
