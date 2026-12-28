@@ -49,6 +49,7 @@ import tv.own.owntv.features.live.edgeScrollSpec
 import tv.own.owntv.ui.components.BrandMark
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberAppliedIcon
+import tv.own.owntv.ui.stage.LocalBrandHidden
 import tv.own.owntv.ui.stage.StageColumn
 import tv.own.owntv.ui.stage.StageFocus
 import tv.own.owntv.ui.stage.StageFrame
@@ -184,7 +185,9 @@ internal fun WizardFrame(
 /** The brand mark in the space the menu has everywhere else. */
 @Composable
 internal fun SetupBrand(modifier: Modifier = Modifier) {
-    Box(modifier.width(StageFrame.Nav), contentAlignment = Alignment.TopCenter) { BrandMark(rememberAppliedIcon(), 60.mpx) }
+    Box(modifier.width(StageFrame.Nav), contentAlignment = Alignment.TopCenter) {
+        if (!LocalBrandHidden.current) BrandMark(rememberAppliedIcon(), 60.mpx)
+    }
 }
 
 /** The column of a setup page: the steps done with a check, the open one in the accent, later ones dim. Only to read. */

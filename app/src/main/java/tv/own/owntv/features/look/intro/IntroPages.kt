@@ -27,6 +27,7 @@ import tv.own.owntv.features.look.LookExample
 import tv.own.owntv.features.look.LookExampleArt
 import tv.own.owntv.features.look.LookExampleScreen
 import tv.own.owntv.ui.look.LookLightPanels
+import tv.own.owntv.ui.stage.LocalBrandHidden
 import tv.own.owntv.ui.stage.LocalHintLineHidden
 import tv.own.owntv.ui.theme.mpx
 import kotlin.math.max
@@ -138,6 +139,8 @@ internal fun IntroApp(show: IntroShow?, content: @Composable BoxScope.() -> Unit
             CompositionLocalProvider(
                 LocalFocusHeld provides (intro != null && !intro.hasLetGo),
                 LocalHintLineHidden provides (intro != null && intro.isTelling),
+                // The icon of the introduction goes to that place, and there cannot be two.
+                LocalBrandHidden provides (over?.realPage == IntroPage.REAL_SETUP),
             ) {
                 // The light lies behind these pages until the introduction has gone, and then it goes on as their own.
                 // Only a channel over the whole screen has nothing behind it.

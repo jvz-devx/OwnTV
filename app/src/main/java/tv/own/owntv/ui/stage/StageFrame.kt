@@ -156,6 +156,9 @@ val LocalHintLineTaken = staticCompositionLocalOf { mutableIntStateOf(0) }
 /** True while something else stands in the place of the hint line for a moment. */
 val LocalHintLineHidden = compositionLocalOf { false }
 
+/** True while the icon of the app is still on its way to its place on the page. */
+val LocalBrandHidden = compositionLocalOf { false }
+
 /** The keys of the menu while it has the focus, for the hint line of the page beside it. Null while it does not. */
 val LocalMenuHints = compositionLocalOf<List<Pair<String, String>>?> { null }
 
