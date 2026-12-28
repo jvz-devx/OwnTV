@@ -56,10 +56,10 @@ import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.core.live.CatchupJumps
 import tv.own.owntv.core.live.CatchupWindow
-import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.core.parser.EpgDetails
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.format.rememberBestDateFormatter
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
@@ -392,7 +392,7 @@ private fun PageHeader(channel: ChannelEntity, showNumber: Boolean) {
         LivePlate(channel.displayLogoUrl, 84.mpx, 60.mpx)
         Column(Modifier.weight(1f)) {
             Text(
-                listOfNotNull(channel.number?.takeIf { showNumber }?.toString(), ProviderTags.parse(channel.name).name).joinToString(" · "),
+                listOfNotNull(channel.number?.takeIf { showNumber }?.toString(), shownChannelName(channel.name)).joinToString(" · "),
                 style = stageText(40, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(stringResource(R.string.content_programme_details), style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
