@@ -10,7 +10,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,6 +39,7 @@ import tv.own.owntv.features.setup.Onboarding
 import tv.own.owntv.features.shell.OwnTVShell
 import tv.own.owntv.features.shell.ShellViewModel
 import tv.own.owntv.ui.look.lookKeys
+import tv.own.owntv.ui.stage.stageBackground
 import tv.own.owntv.ui.theme.LocalUiFontScaleFactor
 import tv.own.owntv.ui.theme.OwnTVTheme
 import tv.own.owntv.core.theme.UiFontScale
@@ -387,12 +387,14 @@ open class MainActivity : ComponentActivity() {
                     // trigger the single documented Activity.recreate() across a script-family switch.
                     // Same-script switches apply instantly here. See docs/internationalization.md 0b.
                     tv.own.owntv.core.i18n.LocalizedContent(localeStore) {
-                    Box(Modifier.fillMaxSize().background(tv.own.owntv.ui.theme.LocalStagePalette.current.page).lookKeys()) {
+                    // No page color here: every branch paints the page itself, once, so the moving picture is not covered.
+                    Box(Modifier.fillMaxSize().lookKeys()) {
                         // First, so everything else lies on top of it.
                         tv.own.owntv.ui.look.LookMotionSurface()
                         val profile = activeProfileId
                         when {
-                            profile == null || !profilesLoaded -> Unit // active id / Room list loading
+                            // The active id or the list of profiles is still loading.
+                            profile == null || !profilesLoaded -> Box(Modifier.fillMaxSize().stageBackground())
                             // Adding a profile from the gate → onboard the new profile.
                             addingProfile -> Onboarding(
                                 firstRun = false,
@@ -464,7 +466,7 @@ open class MainActivity : ComponentActivity() {
                             // No unexpected combination of asynchronous state may fall through to
                             // the shell. The known loading/onboarding/gate cases are above; a blank
                             // frame is safer than rendering protected content if a new state is added.
-                            else -> Unit
+                            else -> Box(Modifier.fillMaxSize().stageBackground())
                         }
                     }
                     } // end LocalizedContent

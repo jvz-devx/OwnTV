@@ -54,7 +54,6 @@ import tv.own.owntv.ui.stage.StageFocus
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageKeyHints
 import tv.own.owntv.ui.stage.StageSurface
-import tv.own.owntv.ui.stage.stageBackground
 import tv.own.owntv.ui.stage.stageControl
 import tv.own.owntv.ui.stage.stageSelectedBar
 import tv.own.owntv.ui.theme.StageColors
@@ -103,7 +102,8 @@ internal fun WizardFrame(
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    BoxWithConstraints(Modifier.fillMaxSize().stageBackground()) {
+    // The wizard around it paints the page.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         // From the pixels at today's density: after a zoom change the scope's own Dp values are still the old ones.
         val density = LocalDensity.current
         val screenHeight = with(density) { constraints.maxHeight.toDp() }

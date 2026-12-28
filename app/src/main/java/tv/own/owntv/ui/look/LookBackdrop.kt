@@ -42,7 +42,8 @@ import tv.own.owntv.ui.theme.OwnTVTheme
  * the player, which shows the bottom of its picture. Until the picture is made, or when it cannot be, there is the
  * flat page. A picture that comes later than the page fades in once, unless animations are off.
  *
- * When the picture may move (see LookMotion.kt) this draws nothing where the moving one shows through.
+ * When the picture may move (see LookMotion.kt) this draws nothing where the moving one shows through. In a popup and in
+ * the panel of the player it is always the still picture.
  */
 @Composable
 fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.current): Modifier {
@@ -67,7 +68,8 @@ fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.cur
             columnTo = if (inColumn) (side * DESIGN_WIDTH / screenWidth).roundToInt() else 0,
         )
     }
-    val claim = if (choice.moves && screen != LookScreen.PLAYER) lookClaim(request, LookFit(spot, menu, side, screenWidth)) else null
+    val moves = choice.moves && screen != LookScreen.PLAYER && LocalLookOnSurface.current
+    val claim = if (moves) lookClaim(request, LookFit(spot, menu, side, screenWidth)) else null
     val first = remember(request) { pictures.ready(request) }
     val shown = remember { ShownLook(first?.let { ShownPicture(it, spot) }) }
     val fadeMs by rememberUpdatedState(LocalAnimationLevel.current.scale(LOOK_FADE_MS))

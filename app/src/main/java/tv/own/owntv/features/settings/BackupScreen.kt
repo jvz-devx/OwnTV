@@ -48,6 +48,9 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.style.TextOverflow
+import tv.own.owntv.ui.look.LocalLook
+import tv.own.owntv.ui.look.LookPattern
+import tv.own.owntv.ui.stage.stageBackground
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.StageTile
@@ -449,9 +452,12 @@ fun BackupScreen(
         )
     }
 
+    // Behind the two full-screen panels: the flat page, or the page as it is when there is a picture behind it.
+    val underPanel = if (LocalLook.current.pattern == LookPattern.NONE) Modifier.stageBackground() else Modifier
+
     // Remote export: full-screen panel with PIN + QR while the file is served for download.
     if (showRemoteExport) {
-        Box(Modifier.fillMaxSize().background(tv.own.owntv.ui.theme.LocalStagePalette.current.page)) {
+        Box(Modifier.fillMaxSize().then(underPanel)) {
             RemoteBackupExportScreen(
                 state = remoteState,
                 preparing = state == BackupViewModel.State.Working,
@@ -466,7 +472,7 @@ fun BackupScreen(
     // Remote restore: full-screen companion panel (PIN + QR). An uploaded file feeds the normal
     // inspect → section-picker flow; the panel closes itself when a file arrives.
     if (showRemoteRestore) {
-        Box(Modifier.fillMaxSize().background(tv.own.owntv.ui.theme.LocalStagePalette.current.page)) {
+        Box(Modifier.fillMaxSize().then(underPanel)) {
             RemoteBackupRestoreScreen(
                 state = remoteState,
                 backups = vm.remoteBackups,

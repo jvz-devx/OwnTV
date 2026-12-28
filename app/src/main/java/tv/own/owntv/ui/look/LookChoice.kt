@@ -67,5 +67,11 @@ data class LookChoice(
  */
 val LocalLookScreen = staticCompositionLocalOf<LookScreen?> { null }
 
+/**
+ * True in the main window, which has the surface of the moving picture under it. A popup is a window of its own on top:
+ * leaving its page empty would show the screen behind it, so it always draws the still picture.
+ */
+val LocalLookOnSurface = staticCompositionLocalOf { true }
+
 /** The look of the app, provided by OwnTVTheme. */
 val LocalLook = staticCompositionLocalOf { LookChoice() }

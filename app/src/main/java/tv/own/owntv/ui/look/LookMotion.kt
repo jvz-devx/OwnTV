@@ -233,7 +233,8 @@ internal class LookMotion(private val preferences: LookPreferences) {
             return
         }
         keys.value = false
-        if (wantsToAsk) {
+        // Not over a popup that the last key opened: then it waits for the next quiet moment.
+        if (wantsToAsk && hasFocus) {
             wantsToAsk = false
             isAsking = true
         }

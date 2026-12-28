@@ -1163,6 +1163,7 @@ fun OwnTVShell(
         LocalLookScreen provides lookScreen,
     ) {
     Box(
+        // The only page under all sections: nothing between this and their content may fill the screen again.
         modifier = modifier.fillMaxSize().lookBackdrop(lookScreen ?: LookScreen.LISTS, if (lookScreen == null) LookChoice() else look)
             .onFocusChanged { shellHasFocus[0] = it.hasFocus }
             .onPreviewKeyEvent { e ->

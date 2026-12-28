@@ -57,7 +57,14 @@ fun OwnTVPopup(
     // so Stage menus, drawn in design pixels, would come out at 100% zoom whatever the user chose.
     val appDensity = LocalDensity.current
     // The menu keeps its focus in the window behind this one. The keys belong to the popup now.
-    val inner: @Composable () -> Unit = { CompositionLocalProvider(tv.own.owntv.ui.stage.LocalMenuHints provides null, content = content) }
+    // The surface of the moving picture lies under the main window, so a page in here has the still one.
+    val inner: @Composable () -> Unit = {
+        CompositionLocalProvider(
+            tv.own.owntv.ui.stage.LocalMenuHints provides null,
+            tv.own.owntv.ui.look.LocalLookOnSurface provides false,
+            content = content,
+        )
+    }
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
