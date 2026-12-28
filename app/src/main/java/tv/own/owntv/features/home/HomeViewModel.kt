@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -148,8 +149,8 @@ class HomeViewModel(
      * shell runs its own refresh as soon as Home is the selected section. Measured on a TCL, that put
      * two full loads — ~15 dependent queries each — on the database concurrently at the single most
      * contended moment of launch, and the two completion stamps landed 6ms apart, so the second one was
-     * pure duplicated work. Conflating buffer + debounce collapses that burst into one load, and
-     * collectLatest keeps a genuine post-sync invalidation from queueing behind a stale in-flight pass.
+     * pure duplicated work. The observers below therefore skip their first emission, the buffer keeps only
+     * the newest request, and collectLatest stops a load that a newer request makes stale.
      */
     private val reloadRequests = MutableSharedFlow<Long?>(
         replay = 1, // the first request is emitted before the collector below is running — don't lose it
@@ -198,6 +199,8 @@ class HomeViewModel(
                         progressDao.observeMovieProgress(pid).map { rows -> rows.mapTo(HashSet()) { it.itemId } },
                         progressDao.observeLatestEpisodeProgressPerSeries(pid).map { rows -> rows.mapTo(HashSet()) { it.seriesId } },
                     ) { films, shows -> Triple(pid, films, shows) }
+                        // Read again on each saved position, so every few seconds while something plays.
+                        .flowOn(Dispatchers.Default)
                 }
                 .distinctUntilChanged()
                 .collect { titles ->
