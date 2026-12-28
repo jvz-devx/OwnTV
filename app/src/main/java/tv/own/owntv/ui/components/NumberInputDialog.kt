@@ -7,7 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.tv.material3.Text
 import tv.own.owntv.ui.theme.mpx
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,10 +52,10 @@ fun NumberInputDialog(
             onDone = onDismiss,
             preview = if (showWarn || suffix.isNotBlank()) ({
                 androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth()) {
-                    if (suffix.isNotBlank()) Text(suffix, style = tv.own.owntv.ui.theme.stageText(15, 600), color = tv.own.owntv.ui.theme.StageColors.Muted)
+                    if (suffix.isNotBlank()) Text(suffix, style = tv.own.owntv.ui.theme.stageText(22, 600), color = tv.own.owntv.ui.theme.StageColors.Muted)
                     if (showWarn) Text(
-                        warningText.orEmpty(), style = tv.own.owntv.ui.theme.stageText(15, 600), color = tv.own.owntv.ui.theme.StageColors.Warn,
-                        modifier = Modifier.padding(top = 8.mpx).fillMaxWidth().background(tv.own.owntv.ui.theme.StageColors.Warn.copy(alpha = 0.12f), RoundedCornerShape(14.mpx)).padding(horizontal = 16.mpx, vertical = 10.mpx),
+                        warningText.orEmpty(), style = tv.own.owntv.ui.theme.stageText(22, 600), color = tv.own.owntv.ui.theme.StageColors.Warn,
+                        modifier = Modifier.padding(top = 8.mpx).fillMaxWidth().background(tv.own.owntv.ui.theme.StageColors.Warn.copy(alpha = 0.12f), RoundedCornerShape(tv.own.owntv.ui.theme.StageRadii.Row)).padding(horizontal = 16.mpx, vertical = 10.mpx),
                     )
                 }
             }) else null,

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -351,8 +352,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
         if (view == null) return@LaunchedEffect
         for (attempt in 0 until 10) {
             withFrameNanos { }
-            if (runCatching { focusOf(key).requestFocus() }.getOrDefault(false)) break
+            if (runCatching { focusOf(key).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
         }
+        runCatching { paneFocus.requestFocus() }
     }
     var focusedRow by remember { mutableStateOf<String?>(null) }
     RefocusWhenGone(focusedRow, view?.let { v -> (v.onBoard + v.fixtures + v.results).map { it.key } }.orEmpty()) { runCatching { paneFocus.requestFocus() } }
@@ -398,15 +400,23 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
         val myTeamIds = config.teams.filter { it.sport == league.sport }.map { it.id }.toSet()
         when (pane) {
             LeaguePane.TABLE -> {
-                LazyColumn(left.focusRestorer().focusGroup(), contentPadding = PaddingValues(bottom = 24.mpx)) {
+                val groups = view.board.standings[league.key]?.groups.orEmpty()
+                // The column heads are the first row, then each group, with its name above it when there are more.
+                val opened = groups.map { it.rows }.let { rows ->
+                    if (rows.size > 1) indexUnderHeadings(rows) { teamKey(it.team.id) == restoreKey }.let { if (it > 0) it + 1 else 0 }
+                    else indexUnderHeadings(rows) { teamKey(it.team.id) == restoreKey }
+                }
+                LazyColumn(left.focusRestorer().focusGroup(), state = rememberLazyListState(opened), contentPadding = PaddingValues(bottom = 24.mpx)) {
                     item { StandingsHeader(league.sport) }
-                    val groups = view.board.standings[league.key]?.groups.orEmpty()
                     groups.forEach { g ->
                         if (groups.size > 1) item { Heading(g.name) }
                         items(g.rows, key = { "t:${g.name}:${it.team.id}" }) { r ->
                             val mine = r.team.id in myTeamIds
                             val ref = teamRefOf(league, r.team)
-                            StandingsLine(r, league.sport, highlight = mine, star = mine, onClick = ref?.let { { onOpenTeam(it) } })
+                            StandingsLine(
+                                r, league.sport, highlight = mine, star = mine, modifier = Modifier.focusRequester(focusOf(teamKey(r.team.id))),
+                                onClick = ref?.let { { onOpenTeam(it.copy(from = teamKey(r.team.id))) } },
+                            )
                         }
                     }
                 }
@@ -418,8 +428,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
             }
             LeaguePane.FIXTURES, LeaguePane.RESULTS -> {
                 val list = if (pane == LeaguePane.FIXTURES) view.fixtures else view.results
-                LazyColumn(left.focusRestorer().focusGroup(), contentPadding = PaddingValues(bottom = 24.mpx)) {
-                    byRound(list, locale).forEach { (heading, ms) ->
+                val rounds = byRound(list, locale)
+                val state = rememberLazyListState(indexUnderHeadings(rounds.map { it.second }) { it.key == restoreKey })
+                LazyColumn(left.focusRestorer().focusGroup(), state = state, contentPadding = PaddingValues(bottom = 24.mpx)) {
+                    rounds.forEach { (heading, ms) ->
                         item(key = "w:$heading") { Heading(heading) }
                         items(ms, key = { it.key }) { m -> rowOf(m, true) }
                     }
@@ -454,7 +466,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
             LeaguePane.RACES -> {
                 val events = raceWeekends(view.fixtures + view.results)
                 val next = events.firstOrNull { e -> e.sessions.any { it.state != MatchState.POST } }
-                LazyColumn(left.focusRestorer().focusGroup(), contentPadding = PaddingValues(bottom = 24.mpx)) {
+                val state = rememberLazyListState(events.indexOfFirst { it.main.key == restoreKey }.coerceAtLeast(0))
+                LazyColumn(left.focusRestorer().focusGroup(), state = state, contentPadding = PaddingValues(bottom = 24.mpx)) {
                     items(events, key = { "e:${it.name}:${it.sessions.first().key}" }) { e ->
                         RaceRow(e, isNext = e === next, locale = locale, onClick = { onOpenMatch(e.main) }, modifier = Modifier.focusRequester(focusOf(e.main.key)))
                     }
@@ -462,7 +475,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
             }
             LeaguePane.MATCHES -> {
                 val list = view.onBoard.ifEmpty { view.fixtures.take(30) }
-                LazyColumn(left.focusRestorer().focusGroup(), contentPadding = PaddingValues(bottom = 24.mpx)) {
+                val state = rememberLazyListState(list.indexOfFirst { it.key == restoreKey }.coerceAtLeast(0))
+                LazyColumn(left.focusRestorer().focusGroup(), state = state, contentPadding = PaddingValues(bottom = 24.mpx)) {
                     items(list, key = { it.key }) { m -> rowOf(m, true) }
                 }
             }
@@ -481,6 +495,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
         )
     }
 }
+
+/** What a team's row in the table is remembered by, next to the keys of the matches. */
+private fun teamKey(id: String) = "team:$id"
 
 /** A heading between the parts of a list. */
 @Composable

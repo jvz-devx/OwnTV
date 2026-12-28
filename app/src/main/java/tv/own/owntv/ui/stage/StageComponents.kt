@@ -436,7 +436,7 @@ fun StagePlaylistMark(mark: PlaylistMark) {
             .padding(horizontal = 6.mpx),
         contentAlignment = Alignment.Center,
     ) {
-        Text(mark.text, style = stageText(16, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(mark.text, style = stageText(18, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -814,33 +814,6 @@ fun StagePoster(
             overflow = TextOverflow.Ellipsis,
         )
         if (line != null) Text(line, style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** A 16:9 card (Keep watching): the still with its progress, then the title and a muted line ("S1 · E2 · 31 min left"). */
-@Composable
-fun StageStill(
-    title: String,
-    line: String?,
-    onClick: () -> Unit,
-    width: Dp,
-    height: Dp,
-    modifier: Modifier = Modifier,
-    titleSize: Int = 28,
-    lineSize: Int = 22,
-    progress: Float? = null,
-    onLongClick: (() -> Unit)? = null,
-    artwork: @Composable BoxScope.() -> Unit,
-) {
-    val accent = stageAccent.accent
-    PictureCard(onClick, onLongClick, width, modifier) {
-        Box(Modifier.size(width, height).clip(RoundedCornerShape(StageRadii.Poster))) {
-            artwork()
-            PictureProgress(progress, accent)
-        }
-        Spacer(Modifier.height(10.mpx))
-        Text(title, style = stageText(titleSize, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (line != null) Text(line, style = stageText(lineSize, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

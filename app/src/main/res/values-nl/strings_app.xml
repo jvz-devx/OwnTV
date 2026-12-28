@@ -7,9 +7,7 @@
     <string name="groups_languages_choose">Kies je talen</string>
     <string name="groups_languages_change">Talen wijzigen</string>
     <string name="groups_languages_title">In welke talen kijk je?</string>
-    <string name="groups_languages_body">Die groepen staan vooraan in Live-tv, de gids, Films en Series. De rest vind je onder Andere talen.</string>
     <string name="groups_languages_none">Niets gekozen: de volgorde van je playlist</string>
-    <string name="groups_languages_order">Eerst: <xliff:g id="languages" example="Nederlands › Engels">%1$s</xliff:g></string>
     <plurals name="groups_count">
         <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> groep</item>
         <item quantity="other"><xliff:g id="count" example="12">%1$s</xliff:g> groepen</item>

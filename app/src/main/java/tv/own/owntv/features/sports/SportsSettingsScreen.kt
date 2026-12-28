@@ -377,8 +377,8 @@ private fun MovePopup(list: MoveList, title: String, onDone: () -> Unit, onCance
         // Opened by a held OK: the guard keeps its repeats from dropping the item it opens carrying.
         modifier = Modifier.longPressMenuGuard(),
         buttons = {
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onCancel, height = 56.mpx, textSize = 19)
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_save), height = 56.mpx, textSize = 19, tinted = true,
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onCancel)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_save), tinted = true,
                 onClick = { list.commit(order.map { list.keys[it] }); onDone() })
         },
     ) {

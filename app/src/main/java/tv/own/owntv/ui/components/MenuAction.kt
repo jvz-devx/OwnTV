@@ -27,7 +27,6 @@ data class MenuAction(
     val key: String,
     val label: String,
     val icon: OwnTVIcon? = null,
-    val destructive: Boolean = false,
     val group: Int = 0,
     val onClick: () -> Unit,
 )

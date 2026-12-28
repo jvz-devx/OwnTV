@@ -72,17 +72,19 @@ fun SportsScreen(
     var returnTo by remember { mutableStateOf<ChannelEntity?>(null) }
     // The row or card a match was opened from, so Back lands on it.
     var lastKey by remember { mutableStateOf<String?>(null) }
+    var focusTabs by remember { mutableIntStateOf(0) }
     val open: (Match) -> Unit = { m -> lastKey = m.key; stack.add(SportsPage.MatchPage(m)); vm.open(m) }
     val openTeam: (TeamRef) -> Unit = { ref -> ref.from?.let { lastKey = it }; stack.add(SportsPage.TeamPage(ref)) }
     val back: () -> Unit = {
         stack.removeLastOrNull()
         vm.open((stack.lastOrNull() as? SportsPage.MatchPage)?.match)
+        // Nothing on the tab to go back to (a page opened from Settings or the player): the open tab takes the focus.
+        if (stack.isEmpty() && lastKey == null) focusTabs++
     }
     // A league from a match page or the Calendar: that league in the Leagues tab, the pages closed.
     // Each tab draws its own header, so after a switch the new header's open tab takes focus.
     val tab by vm.tab.collectAsStateWithLifecycle()
     val tabFocus = remember { FocusRequester() }
-    var focusTabs by remember { mutableIntStateOf(0) }
     val openLeague: (String) -> Unit = { key ->
         stack.clear()
         vm.open(null)

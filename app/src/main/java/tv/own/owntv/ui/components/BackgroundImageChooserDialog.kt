@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,7 +17,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.tv.material3.Text
 import tv.own.owntv.R
@@ -26,12 +24,12 @@ import tv.own.owntv.ui.theme.mpx
 import java.io.File
 
 /**
- * Background image picker chooser — mirrors Backup's Local/Remote chooser UX:
+ * Where a profile's own picture comes from:
  * - **From device**: opens the StorageBrowser to pick an image file, which is then copied into
  *   app-private storage (so a USB unplug / source-folder delete can't blank it).
  * - **Remote**: opens the LAN companion upload flow (PIN + QR, same as Remote backup restore)
- *   so another device on the same Wi-Fi — phone, tablet or PC — can send a photo to the TV.
- * - **Clear**: removes the current background (panels return to solid).
+ *   so another device on the same Wi-Fi (phone, tablet or PC) can send a photo to the TV.
+ * - **Clear**: removes the picture.
  *
  * @param onPickLocal invoked when the user taps "From device" (the host opens the StorageBrowser).
  * @param onPickRemote invoked when the user taps "Remote" (the host opens [RemoteBackgroundDialog]).
@@ -51,8 +49,7 @@ fun BackgroundImageChooserDialog(
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { first.requestFocus() } }
     tv.own.owntv.ui.stage.StagePopup(
         onDismiss = onDismiss,
-        title = stringResource(R.string.setup_background_image),
-        body = stringResource(R.string.setup_background_image_description),
+        title = stringResource(R.string.profiles_avatar_own_picture),
         width = 760.mpx,
     ) {
         tv.own.owntv.ui.stage.StagePopupOption(
@@ -100,13 +97,13 @@ fun RemoteBackgroundDialog(
         buttons = {
             when (state) {
                 is tv.own.owntv.core.companion.CompanionServerState.Failed ->
-                    tv.own.owntv.ui.stage.StageButton(stringResource(R.string.setup_try_again), onClick = restart, height = 56.mpx, textSize = 19)
+                    tv.own.owntv.ui.stage.StageButton(stringResource(R.string.setup_try_again), onClick = restart)
                 // Restarting mints a fresh PIN, so this is the recovery path — not a retry of a failure.
                 tv.own.owntv.core.companion.CompanionServerState.Locked ->
-                    tv.own.owntv.ui.stage.StageButton(stringResource(R.string.setup_start_again_new_pin), onClick = restart, height = 56.mpx, textSize = 19)
+                    tv.own.owntv.ui.stage.StageButton(stringResource(R.string.setup_start_again_new_pin), onClick = restart)
                 else -> Unit
             }
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19, modifier = Modifier.focusRequester(firstFocus))
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, modifier = Modifier.focusRequester(firstFocus))
         },
     ) {
         StageCompanionStatus(state)
@@ -123,7 +120,7 @@ internal fun StageCompanionStatus(state: tv.own.owntv.core.companion.CompanionSe
     val text = tv.own.owntv.ui.theme.StageColors.Text
     val muted = tv.own.owntv.ui.theme.StageColors.Muted
     val danger = tv.own.owntv.ui.theme.StageColors.Danger
-    val body = tv.own.owntv.ui.theme.stageText(18, 500)
+    val body = tv.own.owntv.ui.theme.stageText(24, 500)
     when (state) {
         tv.own.owntv.core.companion.CompanionServerState.Idle,
         tv.own.owntv.core.companion.CompanionServerState.Starting,
@@ -133,7 +130,7 @@ internal fun StageCompanionStatus(state: tv.own.owntv.core.companion.CompanionSe
                 androidx.compose.foundation.Image(
                     bitmap = qr.asImageBitmap(),
                     contentDescription = stringResource(R.string.common_qr_code_companion_url),
-                    // White backing like the backup screens — a QR on a dark/glass panel may not scan.
+                    // White backing like the backup screens — a QR on a dark panel may not scan.
                     modifier = Modifier.size(200.mpx).clip(RoundedCornerShape(16.mpx)).background(Color.White).padding(12.mpx),
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 )
@@ -145,31 +142,10 @@ internal fun StageCompanionStatus(state: tv.own.owntv.core.companion.CompanionSe
                     color = tv.own.owntv.ui.theme.stageAccent.accent,
                 )
                 Text(stringResource(R.string.setup_open_url), style = body, color = muted, modifier = Modifier.padding(top = 12.mpx))
-                state.urls.forEach { url -> Text(url, style = tv.own.owntv.ui.theme.stageText(20, 700), color = text) }
+                state.urls.forEach { url -> Text(url, style = tv.own.owntv.ui.theme.stageText(24, 700), color = text) }
             }
         }
         is tv.own.owntv.core.companion.CompanionServerState.Failed -> Text(state.failure.displayText(), style = body, color = danger)
         tv.own.owntv.core.companion.CompanionServerState.Locked -> Text(companionLockedText(), style = body, color = danger)
     }
-}
-
-/**
- * Copy a user-picked image [source] File into app-private storage under
- * [dir]/`background_<timestamp>.<ext>`, returning the new absolute path. The copy is what gets
- * persisted — the original may live on a USB stick / removable folder that could vanish, so owning
- * our own copy guarantees the background survives.
- *
- * The timestamp makes every ingest a NEW path. A fixed `background.<ext>` name meant picking a
- * second image of the same type produced an identical path: the settings Flow deduplicates, so
- * nothing recomposed, and Coil keyed its cache on the path and served the old bitmap — the
- * background only changed after an app restart.
- */
-fun ingestBackgroundImage(source: File, dir: File): String {
-    if (!dir.exists()) dir.mkdirs()
-    // Wipe any previous ingest so the folder never accumulates old backgrounds.
-    dir.listFiles()?.forEach { runCatching { it.delete() } }
-    val ext = source.extension.ifBlank { "png" }.lowercase()
-    val dest = File(dir, "background_${System.currentTimeMillis()}.$ext")
-    source.inputStream().use { input -> dest.outputStream().use { output -> input.copyTo(output) } }
-    return dest.absolutePath
 }

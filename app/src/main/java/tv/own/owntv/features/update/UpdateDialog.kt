@@ -2,7 +2,6 @@ package tv.own.owntv.features.update
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -27,13 +26,14 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import org.koin.compose.koinInject
 import tv.own.owntv.R
-import androidx.compose.ui.unit.em
 import tv.own.owntv.ui.stage.StageButton
+import tv.own.owntv.ui.stage.StagePopupLabel
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.mpxSp
@@ -41,10 +41,7 @@ import tv.own.owntv.ui.theme.stageText
 import tv.own.owntv.core.update.UpdateManager
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.launch
 
 /**
@@ -88,20 +85,20 @@ fun UpdateDialog(onDismiss: () -> Unit, checkOnOpen: Boolean = false) {
         buttons = if (busy) null else ({
             when (val s = state) {
                 UpdateManager.State.UpToDate ->
-                    StageButton(stringResource(R.string.settings_close), onClick = onDismiss, height = 56.mpx, textSize = 19, tinted = true, modifier = Modifier.focusRequester(focus))
+                    StageButton(stringResource(R.string.settings_close), onClick = onDismiss, tinted = true, modifier = Modifier.focusRequester(focus))
                 is UpdateManager.State.Available -> {
-                    StageButton(stringResource(R.string.update_later), onClick = onDismiss, height = 56.mpx, textSize = 19)
-                    StageButton(stringResource(R.string.update_now), onClick = { manager.downloadAndInstall() }, icon = OwnTVIcon.DOWNLOADS, height = 56.mpx, textSize = 19, tinted = true, modifier = Modifier.focusRequester(focus))
+                    StageButton(stringResource(R.string.update_later), onClick = onDismiss)
+                    StageButton(stringResource(R.string.update_now), onClick = { manager.downloadAndInstall() }, icon = OwnTVIcon.DOWNLOADS, tinted = true, modifier = Modifier.focusRequester(focus))
                 }
                 is UpdateManager.State.Failed -> {
-                    StageButton(stringResource(R.string.settings_close), onClick = onDismiss, height = 56.mpx, textSize = 19)
-                    StageButton(stringResource(R.string.update_try_again), onClick = { manager.retry() }, height = 56.mpx, textSize = 19, tinted = true, modifier = Modifier.focusRequester(focus))
+                    StageButton(stringResource(R.string.settings_close), onClick = onDismiss)
+                    StageButton(stringResource(R.string.update_try_again), onClick = { manager.retry() }, tinted = true, modifier = Modifier.focusRequester(focus))
                 }
                 else -> Unit
             }
         }),
     ) {
-        val body = stageText(18, 400).copy(lineHeight = (18 * 1.45f).mpxSp)
+        val body = stageText(24, 500).copy(lineHeight = (24 * 1.4f).mpxSp)
         when (val s = state) {
             UpdateManager.State.Idle, UpdateManager.State.Checking -> Row(verticalAlignment = Alignment.CenterVertically) {
                 OwnTVSpinner(sizeDp = 28)
@@ -110,16 +107,15 @@ fun UpdateDialog(onDismiss: () -> Unit, checkOnOpen: Boolean = false) {
             }
             UpdateManager.State.UpToDate -> Text(stringResource(R.string.update_latest, manager.currentVersion), style = body, color = StageColors.Muted)
             is UpdateManager.State.Available -> {
-                Text(stringResource(R.string.update_available_version, s.info.version, manager.currentVersion), style = stageText(19, 600), color = StageColors.Text)
+                Text(stringResource(R.string.update_available_version, s.info.version, manager.currentVersion), style = stageText(26, 600), color = StageColors.Text)
                 if (s.info.notes.isNotBlank()) {
-                    Text(
-                        stringResource(R.string.update_whats_new).uppercase(),
-                        style = stageText(14, 800, 0.12.em), color = StageColors.Dim,
-                        modifier = Modifier.padding(top = 22.mpx, bottom = 10.mpx),
+                    StagePopupLabel(
+                        stringResource(R.string.update_whats_new).uppercase(LocalConfiguration.current.locales[0]),
+                        Modifier.padding(top = 16.mpx),
                     )
                     Text(
                         renderReleaseNotes(s.info.notes, headingColor = StageColors.Text),
-                        style = stageText(17, 400).copy(lineHeight = (17 * 1.5f).mpxSp),
+                        style = body,
                         color = StageColors.Muted,
                         // The notes scroll; the buttons under them stay on screen.
                         modifier = Modifier.weight(1f, fill = false).verticalScroll(notesScroll),

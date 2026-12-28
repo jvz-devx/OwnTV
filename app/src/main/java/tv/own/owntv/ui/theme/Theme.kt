@@ -3,8 +3,6 @@ package tv.own.owntv.ui.theme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ColorScheme
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
@@ -21,18 +19,6 @@ import tv.own.owntv.core.theme.ThemeMode
  * SYSTEM follows the platform dark/light setting.
  */
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
-
-val LocalThemeMode = staticCompositionLocalOf { ThemeMode.DARK }
-
-/**
- * Width of the focus ring the user picks in Settings, to make the selection prominent.
- * A CompositionLocal rather than a [Dimens] constant because every surface that draws it has to
- * follow the same choice.
- */
-val LocalFocusBorderWidth = staticCompositionLocalOf { Dimens.FocusBorderWidth }
-
-/** The offered ring widths in dp — thin, normal, thick, extra thick. 2 dp is the shipped default. */
-val FocusBorderWidthChoices = listOf(1, 2, 4, 6)
 
 /** Map the resolved OwnTV tokens onto a tv-material3 M3 [ColorScheme]. */
 private fun schemeFrom(c: OwnTVColors): ColorScheme =
@@ -90,8 +76,6 @@ fun OwnTVTheme(
     accent: AccentColor,
     systemInDarkTheme: Boolean,
     customAccent: String = "",
-    focusHighlight: String = "",
-    focusBorderWidthDp: Int = 2,
     animationLevel: AnimationLevel = AnimationLevel.FULL,
     mainFontFamily: AppFontFamily = AppFontFamily.PLUS_JAKARTA_SANS,
     popupFontFamily: AppFontFamily = AppFontFamily.PLUS_JAKARTA_SANS,
@@ -109,14 +93,11 @@ fun OwnTVTheme(
         isDark = useDark,
         accent = accent,
         customAccent = customAccent,
-        focusHighlight = focusHighlight,
     )
 
     CompositionLocalProvider(
         LocalOwnTVColors provides colors,
         LocalStagePalette provides if (useDark) StagePalette.Dark else StagePalette.Light,
-        LocalThemeMode provides themeMode,
-        LocalFocusBorderWidth provides focusBorderWidthDp.dp,
         LocalAnimationLevel provides animationLevel,
         LocalMainFontFamily provides mainFontFamily.asComposeFamily(),
         LocalPopupFontFamily provides popupFontFamily.asComposeFamily(),
@@ -131,7 +112,7 @@ fun OwnTVTheme(
     }
 }
 
-/** Convenience accessor: `OwnTVTheme.colors.focusBorder`. */
+/** Convenience accessor: `OwnTVTheme.colors.primary`. */
 object OwnTVTheme {
     val colors: OwnTVColors
         @Composable

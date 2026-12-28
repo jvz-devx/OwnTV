@@ -69,11 +69,6 @@ data class StagePalette(
     val navText: Color,
     /** `.scrim`: the wash behind a sheet or popup. */
     val scrim: Color,
-    /** `--wash-rgb`: what a backdrop photo fades into. */
-    val wash: Color,
-    /** The tint of every drop shadow on the page; light shadows are a third as strong ([shadow]). */
-    val shadowTint: Color,
-    val shadowScale: Float,
     /** The chosen part of a segmented control. */
     val segmentOn: Color,
     /** A switch's knob when off. */
@@ -84,8 +79,7 @@ data class StagePalette(
     /** True for the palette [onFocus] returns. */
     val focused: Boolean = false,
 ) {
-    /** Title and second line of a focused row. */
-    val fxText: Color get() = focusInk
+    /** The second line of a focused row. */
     val fxLine: Color get() = focusInk2
 
     /**
@@ -107,9 +101,6 @@ data class StagePalette(
 
     /** The one "idle control fill" everywhere: tools, search fields, segmented. */
     val controlFill: Color get() = ink.copy(alpha = 0.06f)
-
-    /** A drop shadow of the dark theme's [alpha], in this palette. */
-    fun shadow(alpha: Float): Color = shadowTint.copy(alpha = alpha * shadowScale)
 
     companion object {
         val Dark = StagePalette(
@@ -137,9 +128,6 @@ data class StagePalette(
             body = Color(0xFFCDD2CC),
             navText = Color(0xFFA6AFAC),
             scrim = Color(4, 6, 6).copy(alpha = 0.55f),
-            wash = Color(10, 13, 13),
-            shadowTint = Color.Black,
-            shadowScale = 1f,
             segmentOn = Color.White.copy(alpha = 0.13f),
             knobOff = Color(0xFFCFD8D4),
             chipWarnText = Color(0xFFFFD27A),
@@ -171,10 +159,6 @@ data class StagePalette(
             body = Color(0xFF38443F),
             navText = Color(0xFF55635D),
             scrim = Color(20, 28, 25).copy(alpha = 0.40f),
-            wash = Color(243, 244, 238),
-            // 0 24 60 rgb(20,40,32) 16% where dark has black 45%.
-            shadowTint = Color(20, 40, 32),
-            shadowScale = 0.36f,
             segmentOn = Color.White,
             knobOff = Color.White,
             chipWarnText = Color(0xFF9A5A08),
@@ -205,12 +189,10 @@ object StageColors {
     val Danger: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.danger
     val Body: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.body
     val NavText: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.navText
-    val FxText: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.fxText
     val FxLine: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.fxLine
     /** Flat surfaces: the dark theme's white, at the same alphas. */
     val Ink: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.ink
     val Scrim: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.scrim
-    val Wash: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.wash
     val Page: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.page
     val Panel: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.panel
     val Raised: Color @Composable @ReadOnlyComposable get() = LocalStagePalette.current.raised
@@ -237,23 +219,10 @@ val hudInk: Color
 fun hudShade(alpha: Float): Color =
     if (LocalStagePalette.current.isLight) Color(244, 247, 245).copy(alpha = (alpha * 1.15f).coerceAtMost(0.92f)) else Color.Black.copy(alpha = alpha)
 
-/** The accent on player chrome: dark keeps the brightened on-video accent, light uses the accent itself. */
-val hudAccent: Color
-    @Composable @ReadOnlyComposable
-    get() = LocalStagePalette.current.let { if (it.focused) it.text else if (it.isLight) OwnTVTheme.colors.primary else OwnTVTheme.colors.accentOnVideo }
-val hudOnAccent: Color
-    @Composable @ReadOnlyComposable
-    get() = LocalStagePalette.current.let { if (it.focused) it.text else if (it.isLight) OwnTVTheme.colors.onPrimary else OwnTVTheme.colors.onAccentOnVideo }
-
 /** A one-off dark shade kept exactly as it is, with its [light] counterpart: dark stays pixel-identical. */
 @Composable
 @ReadOnlyComposable
 fun stageTone(dark: Color, light: Color): Color = if (LocalStagePalette.current.isLight) light else dark
-
-/** A drop shadow of the dark theme's [alpha] in the current palette (black → a soft green-grey in light). */
-@Composable
-@ReadOnlyComposable
-fun stageShadow(alpha: Float): Color = LocalStagePalette.current.shadow(alpha)
 
 /** Corner radii, in design pixels (rail, video, guide cell…). */
 object StageRadii {
