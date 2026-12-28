@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -91,6 +92,7 @@ import tv.own.owntv.features.sports.SportsSettingsScreen
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.restoreAfterDialogClose
 import tv.own.owntv.ui.stage.ArrivingPage
+import tv.own.owntv.ui.stage.InTurn
 import tv.own.owntv.ui.stage.StageColumn
 import tv.own.owntv.ui.stage.StageGroupItem
 import tv.own.owntv.ui.stage.StageSearchField
@@ -252,22 +254,25 @@ private fun SettingsColumn(ui: SettingsUi, panel: SettingsPanelState, typeAtOnce
             },
     ) {
         Column(Modifier.fillMaxSize().padding(horizontal = 12.mpx)) {
-            StageSearchField(
-                query = ui.query,
-                onQueryChange = ui::type,
-                placeholder = stringResource(R.string.common_search),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.mpx),
-                height = 60.mpx,
-                autoEdit = typeAtOnce,
-                onEditingChange = { if (it) onTyping() },
-                onEnd = {
-                    if (ui.tab != SettingsTab.ROOT || !toRows()) focusManager.moveFocus(if (direction == LayoutDirection.Rtl) FocusDirection.Left else FocusDirection.Right)
-                },
-                fieldModifier = Modifier
-                    .focusRequester(ui.searchField)
-                    // With something typed the results are what comes next, not the groups.
-                    .onPreviewKeyEvent { e -> e.key == Key.DirectionDown && ui.searching && (e.type != KeyEventType.KeyDown || toRows()) },
-            )
+            // Not the first thing anyone uses here, and the most work of all.
+            InTurn(Modifier.fillMaxWidth().padding(bottom = 16.mpx).height(60.mpx), enabled = !ui.searching) {
+                StageSearchField(
+                    query = ui.query,
+                    onQueryChange = ui::type,
+                    placeholder = stringResource(R.string.common_search),
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 60.mpx,
+                    autoEdit = typeAtOnce,
+                    onEditingChange = { if (it) onTyping() },
+                    onEnd = {
+                        if (ui.tab != SettingsTab.ROOT || !toRows()) focusManager.moveFocus(if (direction == LayoutDirection.Rtl) FocusDirection.Left else FocusDirection.Right)
+                    },
+                    fieldModifier = Modifier
+                        .focusRequester(ui.searchField)
+                        // With something typed the results are what comes next, not the groups.
+                        .onPreviewKeyEvent { e -> e.key == Key.DirectionDown && ui.searching && (e.type != KeyEventType.KeyDown || toRows()) },
+                )
+            }
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 40.mpx),
                 verticalArrangement = Arrangement.spacedBy(2.mpx),
