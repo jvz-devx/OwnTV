@@ -2,6 +2,7 @@
 
 package tv.own.owntv.features.series
 
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -418,6 +419,7 @@ class SeriesViewModel(
 
     private var playingEpisodeRef: PlayingEpisodeRef? = null
     private val resumeSaver = tv.own.owntv.core.player.ResumePositionSaver(progressDao)
+    private val launcherProgress = LauncherProgressGate(SystemClock::elapsedRealtime)
 
     /** The episode in the player, for the remote's Download shortcut. */
     fun playingEpisode(): EpisodeEntity? = playingEpisodeRef?.episode
@@ -437,7 +439,7 @@ class SeriesViewModel(
         viewModelScope.launch {
             while (isActive) {
                 delay(10_000)
-                saveEpisodeProgressNow()
+                saveEpisodeProgress(tick = true)
             }
         }
         // Save on pause too — pausing and walking away otherwise loses up to 10s, and everything
@@ -512,7 +514,10 @@ class SeriesViewModel(
 
     /** Saves the position of the episode the player is actually on — including one the player itself
      *  switched to via prev/next or auto-advance, which re-pins the ref in [init]. */
-    fun saveEpisodeProgressNow() {
+    fun saveEpisodeProgressNow() = saveEpisodeProgress(tick = false)
+
+    /** [tick] is the save of every ten seconds, which is not always one for the launcher. */
+    private fun saveEpisodeProgress(tick: Boolean) {
         val ref = playingEpisodeRef ?: return
         val ep = ref.episode
         if (player.isLiveContent || !playerIsOn(ref)) return
@@ -533,7 +538,10 @@ class SeriesViewModel(
                 }.getOrDefault(true)
                 if (!moved) return@launch // paused where it was last saved
                 Log.d(TAG, "saveEpisodeProgressNow episodeId=${ep.id} profile=$pid positionMs=$pos durationMs=$dur")
+                val due = launcherProgress.isDue(pid, ep.id, pos, dur)
+                if (tick && !due) return@launch
                 launcherIntegrationRepository.publishEpisodeProgress(pid, ep.id, pos, dur)
+                if (due) launcherProgress.offered(pid, ep.id, pos, dur)
             }
         }
     }
