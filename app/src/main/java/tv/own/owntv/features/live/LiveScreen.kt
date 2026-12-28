@@ -109,6 +109,7 @@ import tv.own.owntv.features.groups.rememberShownKey
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHintLine
 import androidx.compose.foundation.layout.BoxScope
+import tv.own.owntv.features.look.intro.LocalFocusHeld
 
 /** Live TV: the group column, the channels of the open group with their hearts, and what is on beside them. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -498,8 +499,9 @@ fun LiveScreen(
     // Also used by "Startup → Live · Favorites": there's no remembered channel yet, so land on the first row
     // (not the nav panel).
     val nothingHere = sealed || (channels.itemCount == 0 && channels.loadState.refresh is LoadState.NotLoading)
-    LaunchedEffect(restoreFocus, channels.itemCount, nothingHere) {
-        if (!restoreFocus) return@LaunchedEffect
+    val focusHeld = LocalFocusHeld.current
+    LaunchedEffect(restoreFocus, channels.itemCount, nothingHere, focusHeld) {
+        if (!restoreFocus || focusHeld) return@LaunchedEffect
         if (nothingHere) {
             // Wait for a list that is still being chosen, then settle for the groups.
             delay(1_500)

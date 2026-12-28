@@ -114,10 +114,12 @@ fun Modifier.lookExampleBackdrop(example: LookExample, look: LookChoice = LocalL
  * while the menu, the column and the content come in one after the other; it is only read when that is drawn, so nothing
  * is composed or measured for a step. Without it everything is there. [cover]: something lies over the lower part.
  *
+ * [layers] can let every part of it come and go by itself.
+ *
  * With an [art] that has [LookExampleArt.prepare]d this example, its drawings are there from the first frame.
  */
 @Composable
-fun LookExampleScreen(
+internal fun LookExampleScreen(
     example: LookExample,
     modifier: Modifier = Modifier,
     focus: Boolean = false,
@@ -125,6 +127,7 @@ fun LookExampleScreen(
     art: LookExampleArt = rememberLookExampleArt(),
     arrive: () -> Float = Arrived,
     cover: LookCover? = null,
+    layers: ExampleLayers = ExampleLayers.None,
 ) {
     val cut = remember(cover) { cover?.let(::ExampleCut) }
     val nothingTaken = remember { mutableIntStateOf(0) }
@@ -137,11 +140,11 @@ fun LookExampleScreen(
     ) {
         Box(modifier.fillMaxSize().then(cut?.screen ?: Modifier).clipToBounds().clearAndSetSemantics {}) {
             when (example) {
-                LookExample.HOME -> Home(focus, keys, art, arrive, cut)
-                LookExample.LIVE -> Live(focus, keys, art, arrive, cut)
-                LookExample.DETAILS -> Details(focus, keys, art, arrive)
+                LookExample.HOME -> Home(focus, keys, art, arrive, cut, layers)
+                LookExample.LIVE -> Live(focus, keys, art, arrive, cut, layers)
+                LookExample.DETAILS -> Details(focus, keys, art, arrive, layers)
                 LookExample.PLAYER -> Player(focus, keys, art, arrive)
-                LookExample.PROFILES -> Profiles(focus, arrive)
+                LookExample.PROFILES -> Profiles(focus, arrive, layers)
             }
         }
     }
@@ -187,10 +190,10 @@ private fun timeLeft(minutes: Int) = stringResource(R.string.home_time_left, min
 private fun towards(direction: HorizontalDirection) = direction.arrow(LocalLayoutDirection.current)
 
 @Composable
-private fun BoxScope.Home(focus: Boolean, keys: Boolean, art: LookExampleArt, arrive: () -> Float, cut: ExampleCut?) {
-    ExampleMenu(MainSection.HOME, Modifier.arrives(ExamplePart.MENU, arrive))
-    ExampleGroups(stringResource(R.string.common_nav_home), open = false, cut, Modifier.padding(start = StageFrame.Nav).arrives(ExamplePart.COLUMN, arrive))
-    Box(Modifier.padding(start = StageFrame.Nav + StageFrame.Main).fillMaxSize().arrives(ExamplePart.CONTENT, arrive)) {
+private fun BoxScope.Home(focus: Boolean, keys: Boolean, art: LookExampleArt, arrive: () -> Float, cut: ExampleCut?, layers: ExampleLayers) {
+    if (layers.hasMenu) ExampleMenu(MainSection.HOME, Modifier.arrives(ExamplePart.MENU, arrive))
+    ExampleGroups(stringResource(R.string.common_nav_home), open = false, cut, Modifier.padding(start = StageFrame.Nav).then(layers.column).arrives(ExamplePart.COLUMN, arrive))
+    Box(Modifier.padding(start = StageFrame.Nav + StageFrame.Main).fillMaxSize().then(layers.row(0)).arrives(ExamplePart.CONTENT, arrive)) {
         StageHeader(rememberBestDateFormatter("EEEEdMMMM")(remember { exampleMoment(20, 41) }))
         ExampleClock()
         if (keys) StageHintLine(
@@ -208,32 +211,42 @@ private fun BoxScope.Home(focus: Boolean, keys: Boolean, art: LookExampleArt, ar
             .fillMaxSize().arrives(ExamplePart.CONTENT, arrive).clipToBounds()
             .wrapContentSize(Alignment.TopStart, unbounded = true),
     ) {
-        HomeHeading(stringResource(R.string.home_favorites_on_now))
-        Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.TILE_GAP.mpx)) {
-            FAVORITES.forEachIndexed { i, channel ->
-                Tile(focus && i == 0, channel.name, channel.programme, channel.at) {
-                    ExamplePicture(art, channel.logo, Modifier.align(Alignment.Center).size(118.mpx, 74.mpx).clip(RoundedCornerShape(StageRadii.Tag)))
+        if (layers.hasFavorites) Column(layers.row(1)) {
+            HomeHeading(stringResource(R.string.home_favorites_on_now))
+            Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.TILE_GAP.mpx)) {
+                FAVORITES.forEachIndexed { i, channel ->
+                    val isFirst = i == 0
+                    Tile(isFirst && (focus || layers.isFirstOn), channel.name, channel.programme, channel.at, modifier = if (isFirst) layers.first else Modifier, hasFill = focus) {
+                        ExamplePicture(art, channel.logo, Modifier.align(Alignment.Center).size(118.mpx, 74.mpx).clip(RoundedCornerShape(StageRadii.Tag)))
+                    }
                 }
             }
+            Spacer(Modifier.height(HomeSize.SECTION_GAP.mpx))
         }
-        Spacer(Modifier.height(HomeSize.SECTION_GAP.mpx))
-        HomeHeading(stringResource(R.string.home_group_on_now, EXAMPLE_GROUP))
-        Column(verticalArrangement = Arrangement.spacedBy(HomeSize.CELL_LINE_GAP.mpx)) {
-            CHANNELS.filter { !it.isFavorite }.chunked(3).forEach { line ->
-                Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.CELL_GAP.mpx)) {
-                    line.forEach { channel ->
-                        Box(Modifier.size(HomeSize.CELL.mpx, HomeSize.CELL_HEIGHT.mpx)) {
-                            ChannelCellFace(channel.name, channel.programme, favorite = null) {
-                                ExamplePicture(art, channel.logo, it.clip(RoundedCornerShape(StageRadii.Plate)))
+        val next = if (layers.hasFavorites) 2 else 1
+        Column(layers.row(next)) {
+            HomeHeading(stringResource(R.string.home_group_on_now, EXAMPLE_GROUP))
+            Column(verticalArrangement = Arrangement.spacedBy(HomeSize.CELL_LINE_GAP.mpx)) {
+                CHANNELS.filter { !it.isFavorite }.chunked(3).forEachIndexed { i, line ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.CELL_GAP.mpx)) {
+                        line.forEachIndexed { j, channel ->
+                            val isFirst = !layers.hasFavorites && i + j == 0
+                            ExampleItem(
+                                isFirst && layers.isFirstOn, 14.mpx, Modifier.size(HomeSize.CELL.mpx, HomeSize.CELL_HEIGHT.mpx).then(if (isFirst) layers.first else Modifier),
+                                alignment = Alignment.TopStart, hasFill = false,
+                            ) {
+                                ChannelCellFace(channel.name, channel.programme, favorite = null) {
+                                    ExamplePicture(art, channel.logo, it.clip(RoundedCornerShape(StageRadii.Plate)))
+                                }
                             }
                         }
                     }
                 }
             }
+            Spacer(Modifier.height(HomeSize.SECTION_GAP.mpx))
         }
-        Spacer(Modifier.height(HomeSize.SECTION_GAP.mpx))
         val fontScale = LocalDensity.current.fontScale
-        Column(Modifier.givesWay(cut, seenBottom(fontScale, wholeTile = false))) {
+        Column(layers.row(next + 1).givesWay(cut, seenBottom(fontScale, wholeTile = false))) {
             HomeHeading(stringResource(R.string.home_row_keep_watching))
             val line = Modifier.givesWay(cut, seenBottom(fontScale, wholeTile = true))
             Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.TILE_GAP.mpx)) {
@@ -260,17 +273,20 @@ private fun seenBottom(fontScale: Float, wholeTile: Boolean): Float {
 }
 
 @Composable
-private fun Tile(on: Boolean, name: String, line: String, at: Float, lineModifier: Modifier = Modifier, picture: @Composable BoxScope.() -> Unit) {
-    ExampleItem(on, 16.mpx, Modifier.size(HomeSize.TILE.mpx, HomeSize.TILE_HEIGHT.mpx), alignment = Alignment.TopStart) {
+private fun Tile(
+    on: Boolean, name: String, line: String, at: Float, lineModifier: Modifier = Modifier, modifier: Modifier = Modifier, hasFill: Boolean = true,
+    picture: @Composable BoxScope.() -> Unit,
+) {
+    ExampleItem(on, 16.mpx, Modifier.size(HomeSize.TILE.mpx, HomeSize.TILE_HEIGHT.mpx).then(modifier), alignment = Alignment.TopStart, hasFill = hasFill) {
         HomeTileFace(name, line, at, favorite = null, lineModifier, picture)
     }
 }
 
 @Composable
-private fun BoxScope.Live(focus: Boolean, keys: Boolean, art: LookExampleArt, arrive: () -> Float, cut: ExampleCut?) {
-    ExampleMenu(MainSection.LIVE_TV, Modifier.arrives(ExamplePart.MENU, arrive))
-    ExampleGroups(stringResource(R.string.common_nav_live_tv), open = true, cut, Modifier.padding(start = StageFrame.Nav).arrives(ExamplePart.COLUMN, arrive))
-    Box(Modifier.padding(start = StageFrame.Nav + StageFrame.Main).fillMaxSize().arrives(ExamplePart.CONTENT, arrive)) {
+private fun BoxScope.Live(focus: Boolean, keys: Boolean, art: LookExampleArt, arrive: () -> Float, cut: ExampleCut?, layers: ExampleLayers) {
+    if (layers.hasMenu) ExampleMenu(MainSection.LIVE_TV, Modifier.arrives(ExamplePart.MENU, arrive))
+    ExampleGroups(stringResource(R.string.common_nav_live_tv), open = true, cut, Modifier.padding(start = StageFrame.Nav).then(layers.column).arrives(ExamplePart.COLUMN, arrive))
+    Box(Modifier.padding(start = StageFrame.Nav + StageFrame.Main).fillMaxSize().then(layers.row(0)).arrives(ExamplePart.CONTENT, arrive)) {
         StageHeader(EXAMPLE_GROUP, count = LocalResources.current.channelCount(CHANNELS.size), tools = {
             Tool(OwnTVIcon.SEARCH)
             Tool(OwnTVIcon.SORT, stringResource(R.string.content_epg_sort_provider), isValue = true)
@@ -293,12 +309,16 @@ private fun BoxScope.Live(focus: Boolean, keys: Boolean, art: LookExampleArt, ar
         // An interface that is made much larger has no room for it.
         val hasPreview = maxWidth > 900.mpx
         Row(horizontalArrangement = Arrangement.spacedBy(44.mpx)) {
-            Column(Modifier.weight(1f).fillMaxHeight().clipToBounds().wrapContentHeight(Alignment.Top, unbounded = true), verticalArrangement = Arrangement.spacedBy(ROW_GAP.mpx)) {
+            Column(Modifier.weight(1f).fillMaxHeight().then(layers.row(1)).clipToBounds().wrapContentHeight(Alignment.Top, unbounded = true), verticalArrangement = Arrangement.spacedBy(ROW_GAP.mpx)) {
                 CHANNELS.forEachIndexed { i, channel ->
-                    ChannelRow(FIRST_NUMBER + i, channel, focus && i == 0, art, Modifier.givesWay(cut, LIVE_TOP + i * (ROW_HEIGHT + ROW_GAP) + ROW_HEIGHT - ROW_FREE))
+                    val isFirst = i == 0
+                    ChannelRow(
+                        FIRST_NUMBER + i, channel, isFirst && (focus || layers.isFirstOn), art, Modifier.givesWay(cut, LIVE_TOP + i * (ROW_HEIGHT + ROW_GAP) + ROW_HEIGHT - ROW_FREE),
+                        item = if (isFirst) layers.first else Modifier, hasFill = focus,
+                    )
                 }
             }
-            if (hasPreview) Preview(CHANNELS[0], art, Modifier.width(364.mpx))
+            if (hasPreview) Preview(CHANNELS[0], art, Modifier.width(364.mpx).then(layers.row(2)))
         }
     }
 }
@@ -323,9 +343,9 @@ private const val ROW_GAP = 8f
 private const val ROW_FREE = 5f
 
 @Composable
-private fun ChannelRow(number: Int, channel: Channel, on: Boolean, art: LookExampleArt, modifier: Modifier) {
+private fun ChannelRow(number: Int, channel: Channel, on: Boolean, art: LookExampleArt, modifier: Modifier, item: Modifier, hasFill: Boolean) {
     Row(modifier.height(ROW_HEIGHT.mpx), horizontalArrangement = Arrangement.spacedBy(8.mpx)) {
-        ExampleItem(on, StageRadii.Row, Modifier.weight(1f).fillMaxHeight()) {
+        ExampleItem(on, StageRadii.Row, Modifier.weight(1f).fillMaxHeight().then(item), hasFill = hasFill) {
             Row(Modifier.fillMaxWidth().padding(end = 20.mpx), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     number.toString(), style = stageText(24, 500).copy(fontFeatureSettings = "tnum"), color = StageColors.Dim, textAlign = TextAlign.Center,
@@ -387,7 +407,7 @@ private fun Preview(channel: Channel, art: LookExampleArt, modifier: Modifier) {
 }
 
 @Composable
-private fun BoxScope.Details(focus: Boolean, keys: Boolean, art: LookExampleArt, arrive: () -> Float) {
+private fun BoxScope.Details(focus: Boolean, keys: Boolean, art: LookExampleArt, arrive: () -> Float, layers: ExampleLayers) {
     val inPicture = LocalLook.current.pattern.coversColumn(LookScreen.DETAILS)
     val inLight = lookPanelIsInLight()
     Box(
@@ -397,33 +417,39 @@ private fun BoxScope.Details(focus: Boolean, keys: Boolean, art: LookExampleArt,
         if (inPicture && !inLight && LocalLookOnSurface.current) LookColumnLeaves()
         ExamplePicture(
             art, ExampleDrawings.poster,
-            Modifier.padding(start = StageFrame.Nav + 28.mpx, top = StageFrame.HeadTop).width(392.mpx).aspectRatio(2f / 3f).clip(RoundedCornerShape(StageRadii.Poster)),
+            Modifier.padding(start = StageFrame.Nav + 28.mpx, top = StageFrame.HeadTop).width(392.mpx).aspectRatio(2f / 3f).then(layers.film(FilmPart.POSTER)).clip(RoundedCornerShape(StageRadii.Poster)),
         )
     }
     val content = Modifier.arrives(ExamplePart.CONTENT, arrive)
     Column(Modifier.padding(start = StageFrame.Nav + StageFrame.Main, end = StageFrame.End, top = StageFrame.HeadTop, bottom = StageFrame.BodyBottom).fillMaxSize().then(content)) {
-        Text(FILM, style = stageText(48, 700, (-0.9).mpxSp), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            FILM, style = stageText(48, 700, (-0.9).mpxSp), color = StageColors.Text,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = layers.film(FilmPart.TITLE),
+        )
         Text(
             "2025" + stringResource(R.string.content_metadata_separator) + minutes(112), style = stageText(26, 500), color = StageColors.ItemText,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.mpx),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = layers.film(FilmPart.YEAR).padding(top = 12.mpx),
         )
-        Text("Drama", style = stageText(26, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.mpx))
+        Text(
+            "Drama", style = stageText(26, 500), color = StageColors.Muted,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = layers.film(FilmPart.GENRE).padding(top = 6.mpx),
+        )
         Row(Modifier.padding(top = 30.mpx).wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(16.mpx)) {
-            ExampleButton(OwnTVIcon.PLAY, stringResource(R.string.common_resume), focus, trailing = "· " + timeLeft(74))
-            ExampleButton(OwnTVIcon.FAVORITE, stringResource(R.string.content_favorite), on = false)
-            ExampleButton(OwnTVIcon.REFRESH, stringResource(R.string.content_play_from_start), on = false)
+            ExampleButton(OwnTVIcon.PLAY, stringResource(R.string.common_resume), focus, layers.film(FilmPart.BUTTON_1), trailing = "· " + timeLeft(74))
+            ExampleButton(OwnTVIcon.FAVORITE, stringResource(R.string.content_favorite), on = false, layers.film(FilmPart.BUTTON_2))
+            ExampleButton(OwnTVIcon.REFRESH, stringResource(R.string.content_play_from_start), on = false, layers.film(FilmPart.BUTTON_3))
         }
         Text(
             stringResource(R.string.look_example_plot), style = stageText(28, 400).copy(lineHeight = 42.mpxSp), color = StageColors.Body,
-            maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 36.mpx),
+            maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = layers.film(FilmPart.PLOT).padding(top = 36.mpx),
         )
         Text(
             stringResource(R.string.content_media_cast), style = stageText(26, 600), color = StageColors.Text,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 36.mpx, bottom = 14.mpx),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = layers.film(FilmPart.CAST).padding(top = 36.mpx, bottom = 14.mpx),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(28.mpx)) {
-            listOf("Wout Berk", "Lise Veen", "Tijn Duin", "Noor Mees", "Sanne Brink").forEach { name ->
-                Column(Modifier.width(150.mpx), horizontalAlignment = Alignment.CenterHorizontally) {
+            listOf("Wout Berk", "Lise Veen", "Tijn Duin", "Noor Mees", "Sanne Brink").forEachIndexed { i, name ->
+                Column(layers.film(FilmPart.entries[FilmPart.CAST_1.ordinal + i]).width(150.mpx), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(112.mpx).background(StageColors.Raised, CircleShape), contentAlignment = Alignment.Center) {
                         Text(name.split(' ').joinToString("") { it.take(1) }, style = stageText(26, 800), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -493,23 +519,23 @@ private fun BoxScope.Player(focus: Boolean, keys: Boolean, art: LookExampleArt, 
 }
 
 @Composable
-private fun BoxScope.Profiles(focus: Boolean, arrive: () -> Float) {
+private fun BoxScope.Profiles(focus: Boolean, arrive: () -> Float, layers: ExampleLayers) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             stringResource(R.string.profiles_gate_title), style = stageText(54, 700), color = StageColors.Text,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 64.mpx).arrives(ExamplePart.COLUMN, arrive),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 64.mpx).then(layers.row(0)).arrives(ExamplePart.COLUMN, arrive),
         )
         Row(Modifier.padding(top = 64.mpx).arrives(ExamplePart.CONTENT, arrive), horizontalArrangement = Arrangement.spacedBy(40.mpx)) {
-            Profile(EXAMPLE_PROFILE, focus) { ProfilePicture(avatarId = -1, imagePath = "", name = EXAMPLE_PROFILE, size = 180) }
-            Profile(OTHER_PROFILE, on = false) { ProfilePicture(avatarId = -1, imagePath = "", name = OTHER_PROFILE, size = 180) }
-            Profile(stringResource(R.string.profiles_add), on = false) { OwnTVIcon(OwnTVIcon.ADD, StageColors.Muted, Modifier.size(76.mpx)) }
+            Profile(EXAMPLE_PROFILE, focus, layers.row(1)) { ProfilePicture(avatarId = -1, imagePath = "", name = EXAMPLE_PROFILE, size = 180) }
+            Profile(OTHER_PROFILE, on = false, layers.row(2)) { ProfilePicture(avatarId = -1, imagePath = "", name = OTHER_PROFILE, size = 180) }
+            Profile(stringResource(R.string.profiles_add), on = false, layers.row(3)) { OwnTVIcon(OwnTVIcon.ADD, StageColors.Muted, Modifier.size(76.mpx)) }
         }
     }
 }
 
 @Composable
-private fun Profile(name: String, on: Boolean, picture: @Composable BoxScope.() -> Unit) {
-    Column(Modifier.width(236.mpx), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Profile(name: String, on: Boolean, modifier: Modifier, picture: @Composable BoxScope.() -> Unit) {
+    Column(modifier.width(236.mpx), horizontalAlignment = Alignment.CenterHorizontally) {
         ExampleItem(on, 28.mpx, Modifier.size(236.mpx), alignment = Alignment.Center, content = picture)
         Text(
             name, style = stageText(28, 600), color = StageColors.Text, textAlign = TextAlign.Center,

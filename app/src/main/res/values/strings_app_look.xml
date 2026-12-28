@@ -11,4 +11,23 @@
     <string name="look_example_plot">When the water rises, an old farmer refuses to leave his land. His daughter comes back to the village to fetch him, and finds out why he stays.</string>
     <!-- About the made-up programme "Reis door Friesland". -->
     <string name="look_example_programme_about">By boat past the eleven towns. Today from Sneek to Stavoren, with the wind behind us.</string>
+    <!-- The introduction, where the user chooses the background once: its questions, at an update, at a first installation and when it is opened from Settings. -->
+    <string name="look_intro_ask_update">New: choose your own background.</string>
+    <string name="look_intro_ask_first">Welcome to OwnTV. Choose your background.</string>
+    <string name="look_intro_ask">Choose your background.</string>
+    <string name="look_intro_ask_color">Choose a color.</string>
+    <!-- About each background: none, Silk, Glow and Ribbed glass. One short line. -->
+    <string name="look_intro_none_about">A plain screen.</string>
+    <string name="look_intro_silk_about">A cloth with wide folds.</string>
+    <string name="look_intro_glow_about">A band of light with grain.</string>
+    <string name="look_intro_ribbed_about">Light behind ribbed glass.</string>
+    <!-- What the keys do there. -->
+    <string name="look_intro_key_pattern">Another pattern</string>
+    <string name="look_intro_key_color">Another color</string>
+    <string name="look_intro_key_to_color">Choose a color</string>
+    <string name="look_intro_key_yes">Use this</string>
+    <string name="look_intro_key_skip">Skip</string>
+    <!-- %1$s is the name of Settings in the menu, %2$s the name of the group Appearance in it. -->
+    <string name="look_intro_later">You can change this later in %1$s, %2$s.</string>
+    <string name="look_intro_skipped">You can choose a background later in %1$s, %2$s.</string>
 </resources>

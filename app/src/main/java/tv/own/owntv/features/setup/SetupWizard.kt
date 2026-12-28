@@ -44,6 +44,8 @@ import tv.own.owntv.core.setup.SourceImporter
 import tv.own.owntv.core.sync.importProgressDisplay
 import tv.own.owntv.core.theme.UiFontScale
 import tv.own.owntv.core.theme.UiZoom
+import tv.own.owntv.features.look.intro.LocalFocusHeld
+import tv.own.owntv.features.look.intro.introGoal
 import tv.own.owntv.features.profiles.ProfilePicture
 import tv.own.owntv.features.settings.EpgSyncDialog
 import tv.own.owntv.features.settings.FirstRunLanguageSelector
@@ -63,9 +65,10 @@ import tv.own.owntv.ui.components.primaryText
 import tv.own.owntv.ui.components.remainderText
 import tv.own.owntv.ui.components.summaryText
 import tv.own.owntv.ui.components.warningText
+import tv.own.owntv.ui.look.LookScreen
+import tv.own.owntv.ui.look.lookBackdrop
 import tv.own.owntv.ui.stage.StageStepper
 import tv.own.owntv.ui.stage.StageSwitch
-import tv.own.owntv.ui.stage.stageBackground
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -120,7 +123,7 @@ private fun OnboardingSteps(firstRun: Boolean, onDone: (Long?) -> Unit, onCancel
     // Refresh the "existing playlists" availability whenever we land on the add-content step.
     LaunchedEffect(step) { if (step == Step.ADD_CONTENT) existing = runCatching { vm.availableExistingSources() }.getOrDefault(emptyList()) }
 
-    Box(Modifier.fillMaxSize().stageBackground()) {
+    Box(Modifier.fillMaxSize().lookBackdrop(LookScreen.LISTS)) {
         when (step) {
             Step.WELCOME -> WelcomeStep(onNext = { step = Step.DISPLAY_SIZE })
             // Before the disclaimer, which is the first screen with a paragraph of real text on it:
@@ -314,7 +317,8 @@ private fun OnboardingSteps(firstRun: Boolean, onDone: (Long?) -> Unit, onCancel
 @Composable
 private fun rememberFirstFocus(): FocusRequester {
     val fr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { fr.requestFocus() } }
+    val focusHeld = LocalFocusHeld.current
+    LaunchedEffect(focusHeld) { if (!focusHeld) { kotlinx.coroutines.delay(60); runCatching { fr.requestFocus() } } }
     return fr
 }
 
@@ -323,12 +327,12 @@ private fun rememberFirstFocus(): FocusRequester {
 private fun WelcomeStep(onNext: () -> Unit) {
     WizardFrame(
         step = WizardStep.LANGUAGE,
-        title = stringResource(R.string.setup_welcome_title),
-        sub = stringResource(R.string.setup_welcome_sub),
+        title = stringResource(R.string.setup_language_title),
+        sub = stringResource(R.string.setup_language_sub),
         back = null,
         next = WizardAction(stringResource(R.string.setup_get_started), onNext),
     ) {
-        FirstRunLanguageSelector(Modifier.focusRequester(rememberFirstFocus()))
+        FirstRunLanguageSelector(Modifier.focusRequester(rememberFirstFocus()).introGoal(StageRadii.Row))
     }
 }
 

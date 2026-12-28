@@ -77,6 +77,8 @@ import tv.own.owntv.features.live.LiveViewModel
 import tv.own.owntv.features.look.LookChooser
 import tv.own.owntv.features.look.LookChooserPage
 import tv.own.owntv.features.look.LookExample
+import tv.own.owntv.features.look.intro.LocalFocusHeld
+import tv.own.owntv.features.look.intro.LocalIntroGoals
 import tv.own.owntv.features.look.rememberLookExampleArt
 import tv.own.owntv.features.movies.MoviesScreen
 import tv.own.owntv.features.movies.MovieViewModel
@@ -173,6 +175,8 @@ fun OwnTVShell(
     onSwitchProfile: () -> Unit,
     // Called once the profile's start-up choice has been applied; the splash waits for it.
     onStartupSettled: () -> Unit = {},
+    // Settings opens the introduction over all of this; it gives the focus back to its row.
+    onOpenIntroduction: () -> Unit = {},
 ) {
     val noSourceLabel = stringResource(R.string.shell_no_source)
     tv.own.owntv.features.downloads.DownloadDestinationDialogs()
@@ -209,7 +213,11 @@ fun OwnTVShell(
         }
     }
     // One-shot: set when leaving the player so the returning browse screen re-focuses the item you played.
-    var restoreFocus by remember { mutableStateOf(false) }
+    // Under the introduction the focus is still elsewhere. It ends on the first item of the page and not on the menu.
+    val focusHeld = LocalFocusHeld.current
+    val opensUnderIntro = remember { focusHeld }
+    val introGoals = LocalIntroGoals.current
+    var restoreFocus by remember { mutableStateOf(opensUnderIntro) }
     var searchReturn by remember { mutableStateOf<MainSection?>(null) }
     var restoreTrendingSearchFocus by remember { mutableStateOf(false) }
     var trendingSearchActive by remember { mutableStateOf(false) }
@@ -1053,7 +1061,19 @@ fun OwnTVShell(
     LaunchedEffect(sidebarFocus) {
         tv.own.owntv.core.util.Perf.stamp("shell-composed")
         withFrameNanos { }
-        focusRail()
+        if (!opensUnderIntro) focusRail()
+    }
+    val wasHeld = remember { booleanArrayOf(false) }
+    LaunchedEffect(focusHeld) {
+        if (focusHeld || !wasHeld[0]) {
+            wasHeld[0] = focusHeld
+            return@LaunchedEffect
+        }
+        wasHeld[0] = false
+        // Back on the row that opened it, or on what the page takes the focus with; and else on the menu.
+        if (!opensUnderIntro || selectedSection == MainSection.SETTINGS) runCatching { introGoals?.focus?.requestFocus() }
+        kotlinx.coroutines.delay(FOCUS_AFTER_INTRO_MS)
+        if (!shellHasFocus[0]) focusRail()
     }
 
     LaunchedEffect(pendingDeepLink, activeProfileId) {
@@ -1476,6 +1496,7 @@ fun OwnTVShell(
                             look = tv.own.owntv.features.shell.components.SettingsLook(
                                 themeMode, uiZoomPercent, onSetZoom, fontCustomization, onSetFontCustomization,
                                 onNearBackground = { scope.launch { lookArt.prepare(LookExample.HOME, lookDensity) } },
+                                onOpenIntroduction = onOpenIntroduction,
                             ) { place ->
                                 settingsPlace = place
                                 openedLookChooser = LookChooser(lookPreferences.choice.value, onLook = lookPreferences::set)
@@ -2301,7 +2322,7 @@ fun OwnTVShell(
     // The marker as this launch found it, not live: every local auto-sync import sets and clears it too.
     val incompleteRestore by produceState<String?>(null) { value = restoreSettings.restoreMarkerAtLaunch() }
     var restoreNoticeDismissed by remember { mutableStateOf(false) }
-    incompleteRestore?.takeIf { !restoreNoticeDismissed }?.let { description ->
+    incompleteRestore?.takeIf { !restoreNoticeDismissed && !focusHeld }?.let { description ->
         val dismissRestoreNotice: () -> Unit = {
             restoreNoticeDismissed = true
             scope.launch { restoreSettings.dismissLaunchRestoreMarker() }
@@ -2317,12 +2338,12 @@ fun OwnTVShell(
     tv.own.owntv.ui.look.LookMotionOff(on = multiview != null || inPip)
     tv.own.owntv.ui.look.LookMotionQuestion(
         enabled = !playerFillsScreen && multiview == null && !inPip && lookChooser == null &&
-            !showExit && incompleteRestore == null,
+            !showExit && incompleteRestore == null && !focusHeld,
     )
 
     // Once per profile, when its playlist is in: which languages go first in the group lists.
     tv.own.owntv.features.groups.GroupLanguagesQuestion(
-        enabled = playerMode == PlayerMode.NONE && multiview == null && incompleteRestore == null && lookChooser == null,
+        enabled = playerMode == PlayerMode.NONE && multiview == null && incompleteRestore == null && lookChooser == null && !focusHeld,
         // The question comes right after the start, with the focus in the menu. Asking the whole page for it
         // then put it on Search, the first item, instead of on the page that is open.
         onClosed = { if (focusedLayer == ShellLayer.SIDEBAR) focusRail() else runCatching { shellContentFocus.requestFocus() } },
@@ -2358,7 +2379,7 @@ fun OwnTVShell(
             // Full "What's New" changelog (same dialog the manual Settings check uses), shown when
             // the startup card's "What's New" is pressed. No second check: the release is already loaded.
             UpdateDialog(onDismiss = closeUpdateCard, checkOnOpen = false)
-        } else if (showStartupToast && selectedSection != MainSection.SETTINGS && playerMode == PlayerMode.NONE) {
+        } else if (showStartupToast && !focusHeld && selectedSection != MainSection.SETTINGS && playerMode == PlayerMode.NONE) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
                 tv.own.owntv.features.shell.components.UpdateCard(
                     onDone = { showStartupToast = false; updateManager.reset() },
@@ -2370,6 +2391,9 @@ fun OwnTVShell(
     }
     }
 }
+
+/** A page that opens under the introduction has so long to take the focus. */
+private const val FOCUS_AFTER_INTRO_MS = 1_000L
 
 /** How long the focus rests on the guide in the menu before its list is read. Passing by takes less. */
 private const val GUIDE_READ_AHEAD_MS = 300L

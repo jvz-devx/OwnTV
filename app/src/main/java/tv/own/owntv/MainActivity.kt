@@ -20,11 +20,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
 import org.koin.android.ext.android.get
 import org.koin.android.ext.android.inject
 import org.koin.androidx.compose.koinViewModel
@@ -39,6 +44,22 @@ import tv.own.owntv.features.setup.Onboarding
 import tv.own.owntv.features.shell.OwnTVShell
 import tv.own.owntv.features.shell.ShellViewModel
 import tv.own.owntv.ui.look.lookKeys
+import tv.own.owntv.features.look.ExamplePerson
+import tv.own.owntv.features.look.intro.IntroApp
+import tv.own.owntv.features.look.intro.IntroBehind
+import tv.own.owntv.features.look.intro.IntroEnd
+import tv.own.owntv.features.look.intro.IntroGate
+import tv.own.owntv.features.look.intro.IntroGoals
+import tv.own.owntv.features.look.intro.IntroKeys
+import tv.own.owntv.features.look.intro.IntroLaunch
+import tv.own.owntv.features.look.intro.IntroSituation
+import tv.own.owntv.features.look.intro.Introduction
+import tv.own.owntv.features.look.intro.IntroductionScreen
+import tv.own.owntv.features.look.intro.LocalIntroGoals
+import tv.own.owntv.features.look.intro.introductionOpens
+import tv.own.owntv.features.look.intro.rememberIntroduction
+import tv.own.owntv.features.look.intro.rememberProfileEnd
+import tv.own.owntv.features.shell.PlayerMode
 import tv.own.owntv.ui.stage.stageBackground
 import tv.own.owntv.ui.theme.LocalUiFontScaleFactor
 import tv.own.owntv.ui.theme.OwnTVTheme
@@ -68,6 +89,9 @@ open class MainActivity : ComponentActivity() {
          * took 2.2–3.3 s from launch, and a shorter wait showed Home for a moment before Live TV or the Guide.
          */
         private const val STARTUP_SETTLE_TIMEOUT_MS = 3_000L
+
+        /** How long the icon of the launch image moves. */
+        private const val LAUNCH_ICON_MS = 800L
     }
 
     /**
@@ -98,6 +122,52 @@ open class MainActivity : ComponentActivity() {
     // The sole locale authority (SharedPreferences-backed; see docs/internationalization.md 0b).
     private val localeStore: tv.own.owntv.core.i18n.LocaleStore by inject()
     private var pendingDeepLink by mutableStateOf<LauncherDeepLink?>(null)
+
+    /** The introduction, which gets every key before the pages of the app while it is open. */
+    private var introduction: IntroGate? = null
+    private val introKeys = IntroKeys(
+        intro = { introduction?.open },
+        isRtl = { resources.configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL },
+        press = { key, isHeld -> introduction?.clock?.press(key, isHeld) },
+    )
+
+    /** Whether Android still shows its launch image; the introduction goes on from that. */
+    private val launch = IntroLaunch()
+
+    /** Also when there never was one, because Android only made this activity again. */
+    @Volatile
+    private var launchReleased = false
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val isDown = event.action == android.view.KeyEvent.ACTION_DOWN
+        if (!introKeys.take(event.keyCode, isDown, event.repeatCount)) return super.dispatchKeyEvent(event)
+        if (isDown) get<tv.own.owntv.ui.look.LookMotion>().keyPressed(window)
+        return true
+    }
+
+    /** The key that ended the introduction early does its work on the page that has the focus now. */
+    private fun giveKeyToPage() {
+        val code = introKeys.takePending() ?: return
+        super.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
+        super.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+    }
+
+    /** The launch image stays until its icon has come to rest, and then goes at once: the introduction has the same picture. */
+    private fun leaveLaunchImageTo(splash: androidx.core.splashscreen.SplashScreen) {
+        if (launchReleased) {
+            launch.left = false
+            return
+        }
+        splash.setOnExitAnimationListener { image ->
+            // From Android 12 on this is a time of the clock; before it there is no animation.
+            val rest = if (image.iconAnimationDurationMillis <= 0) 0L
+            else image.iconAnimationStartMillis + image.iconAnimationDurationMillis - System.currentTimeMillis()
+            image.view.postDelayed({
+                image.remove()
+                launch.left = true
+            }, rest.coerceIn(0L, LAUNCH_ICON_MS))
+        }
+    }
 
     /**
      * Wrap the Activity base with the selected locale so its own `Resources` resolve correctly —
@@ -205,14 +275,22 @@ open class MainActivity : ComponentActivity() {
         visibility.addListener(onVisibility)
         val splashDeadline = SystemClock.uptimeMillis() + SPLASH_TIMEOUT_MS
         var readyAt = 0L
+        @Suppress("DEPRECATION")
+        if (lastNonConfigurationInstance != null) launchReleased = true
         splash.setKeepOnScreenCondition {
             val now = SystemClock.uptimeMillis()
             // A database migration can run for a minute or more; its own screen explains the wait.
-            if (DatabaseUpgrade.running.value) return@setKeepOnScreenCondition false
-            if (!contentReady) return@setKeepOnScreenCondition now < splashDeadline
-            if (readyAt == 0L) readyAt = now
-            // Then until the shell is on the start-up screen, so Home does not flash first.
-            !startupSettled && now < readyAt + STARTUP_SETTLE_TIMEOUT_MS
+            val keeps = when {
+                DatabaseUpgrade.running.value -> false
+                !contentReady -> now < splashDeadline
+                else -> {
+                    if (readyAt == 0L) readyAt = now
+                    // Then until the shell is on the start-up screen, so Home does not flash first.
+                    !startupSettled && now < readyAt + STARTUP_SETTLE_TIMEOUT_MS
+                }
+            }
+            if (!keeps) launchReleased = true
+            keeps
         }
         pendingDeepLink = LauncherDeepLink.parse(intent.data)
         Log.d(TAG, "onCreate deepLinkHost=${intent.data?.host} deepLinkType=${pendingDeepLink?.javaClass?.simpleName ?: "none"}")
@@ -346,12 +424,33 @@ open class MainActivity : ComponentActivity() {
                 if (profilesLoaded) Perf.stamp("profiles-loaded")
             }
             val destinationReady = loadedProfileId != null && profilesLoaded
-            // A profile or PIN gate is the destination itself; the shell's start-up choice comes after it.
-            LaunchedEffect(destinationReady, shellReady) {
-                if (destinationReady && !shellReady) startupSettled = true
+            // The introduction goes before all of that: the background is of the television, not of a profile.
+            val lookPreferences = org.koin.compose.koinInject<tv.own.owntv.ui.look.LookPreferences>()
+            val introGate = rememberSaveable(saver = IntroGate.Saver) { IntroGate() }
+            introduction = introGate
+            if (destinationReady) introGate.decide(isFirst = loadedProfileId < 0L && profiles.isEmpty()) {
+                introductionOpens(
+                    lookPreferences.introductionSeen, isUpgrading = DatabaseUpgrade.running.value, hasLink = pendingDeepLink != null,
+                    isPlaying = shellViewModel.playerMode.value != PlayerMode.NONE || get<tv.own.owntv.features.pip.PictureInPicture>().inWindow.value,
+                )
             }
-            LaunchedEffect(destinationReady) {
-                if (destinationReady && !contentReady) {
+            val introSituation = introGate.situation
+            val opensWithIntro = introSituation == IntroSituation.UPDATE || introSituation == IntroSituation.FIRST
+            var introReady by remember { mutableStateOf(false) }
+            LaunchedEffect(opensWithIntro) { if (opensWithIntro) leaveLaunchImageTo(splash) }
+            // Who follows a link wants that, and not a question. It comes back at the next start.
+            LaunchedEffect(pendingDeepLink) {
+                if (pendingDeepLink != null) {
+                    introGate.open?.leave()
+                    introGate.clock?.wake()
+                }
+            }
+            // A profile or PIN gate is the destination itself; the shell's start-up choice comes after it.
+            LaunchedEffect(destinationReady, shellReady, opensWithIntro) {
+                if (destinationReady && (!shellReady || opensWithIntro)) startupSettled = true
+            }
+            LaunchedEffect(destinationReady, opensWithIntro, introReady) {
+                if (destinationReady && !contentReady && (!opensWithIntro || introReady)) {
                     contentReady = true
                     Perf.stamp("destination-ready") // splash hand-off — the number startup work moves
                 }
@@ -388,10 +487,23 @@ open class MainActivity : ComponentActivity() {
                     // Same-script switches apply instantly here. See docs/internationalization.md 0b.
                     tv.own.owntv.core.i18n.LocalizedContent(localeStore) {
                     // No page color here: every branch paints the page itself, once, so the moving picture is not covered.
-                    Box(Modifier.fillMaxSize().lookKeys()) {
+                    val introGoals = remember { IntroGoals() }
+                    val intro = introSituation?.let {
+                        val end = when {
+                            it == IntroSituation.SETTINGS -> IntroEnd.SETTINGS
+                            loadedProfileId == null || loadedProfileId < 0L || !activeProfileKnown -> IntroEnd.SETUP
+                            gateRequired && !authenticatedForActiveProfile -> IntroEnd.PROFILES
+                            else -> rememberProfileEnd(loadedProfileId)
+                        }
+                        rememberIntroduction(introGate, introGoals, end, visibleSections)
+                    }
+                    Box(Modifier.fillMaxSize().lookKeys().onPlaced { introGoals.root = it }) {
                         // First, so everything else lies on top of it.
                         tv.own.owntv.ui.look.LookMotionSurface()
+                        if (intro != null) IntroBehind(intro)
                         val profile = activeProfileId
+                        CompositionLocalProvider(LocalIntroGoals provides introGoals) {
+                        IntroApp(intro?.intro) {
                         when {
                             // The active id or the list of profiles is still loading.
                             profile == null || !profilesLoaded -> Box(Modifier.fillMaxSize().stageBackground())
@@ -452,7 +564,12 @@ open class MainActivity : ComponentActivity() {
                                 onDeepLinkConsumed = { pendingDeepLink = null },
                                 isOffline = !isOnline,
                                 onExitApp = { finish() },
-                                onStartupSettled = { startupSettled = true },
+                                onStartupSettled = {
+                                    startupSettled = true
+                                    introGate.open?.appIsReady()
+                                    introGate.clock?.wake()
+                                },
+                                onOpenIntroduction = introGate::openFromSettings,
                                 onSwitchProfile = {
                                     // Stop playback and return to the "Who's watching?" gate — no app restart.
                                     tv.own.owntv.features.profiles.stopPlaybackForProfileGate(shellViewModel, engines)
@@ -467,6 +584,25 @@ open class MainActivity : ComponentActivity() {
                             // the shell. The known loading/onboarding/gate cases are above; a blank
                             // frame is safer than rendering protected content if a new state is added.
                             else -> Box(Modifier.fillMaxSize().stageBackground())
+                        }
+                        } // end IntroApp
+                        }
+                        if (intro != null) {
+                            IntroductionScreen(
+                                intro, introGoals, launch,
+                                remember(profileName, avatarId, avatarPath, opensWithIntro) {
+                                    if (introSituation == IntroSituation.FIRST) ExamplePerson() else ExamplePerson(profileName, avatarId, avatarPath)
+                                },
+                                onReady = { introReady = true },
+                            )
+                            LaunchedEffect(intro.intro) {
+                                snapshotFlow { intro.intro.mode == Introduction.Mode.OVER }.first { it }
+                                // The page has the focus from this picture on.
+                                withFrameNanos { }
+                                giveKeyToPage()
+                                snapshotFlow { intro.intro.isGone }.first { it }
+                                introGate.close()
+                            }
                         }
                     }
                     } // end LocalizedContent

@@ -19,6 +19,7 @@
 # category protocol: Stable protocol or comparison identifier.
 # category technical: Reviewed non-user-facing technical literal.
 
+1	technical	app/src/main/java/tv/own/owntv/MainActivity.kt	DEPRECATION
 1	log	app/src/main/java/tv/own/owntv/MainActivity.kt	OwnTVHome
 1	compiler	app/src/main/java/tv/own/owntv/MainActivity.kt	RememberReturnType
 1	log	app/src/main/java/tv/own/owntv/MainActivity.kt	database probe failed: $error
@@ -317,6 +318,9 @@
 1	technical	app/src/main/java/tv/own/owntv/features/look/LookExampleParts.kt	nl
 1	technical	app/src/main/java/tv/own/owntv/features/look/LookExampleParts.kt	tnum
 1	empty	app/src/main/java/tv/own/owntv/features/look/LookStrip.kt	\0
+1	empty	app/src/main/java/tv/own/owntv/features/look/intro/IntroStripView.kt	\0
+1	technical	app/src/main/java/tv/own/owntv/features/look/intro/IntroStripView.kt	▲
+1	preference-key	app/src/main/java/tv/own/owntv/features/look/intro/IntroductionScreen.kt	.
 1	technical	app/src/main/java/tv/own/owntv/features/more/ErrorLogPage.kt	dMMM
 1	technical	app/src/main/java/tv/own/owntv/features/more/FavoritesPage.kt	heading
 2	technical	app/src/main/java/tv/own/owntv/features/more/FavoritesPage.kt	live
@@ -563,6 +567,7 @@
 3	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	fonts
 2	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	guide_days
 2	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	live_opens_in
+1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	look_introduction
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	look_pattern
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	pb_dpad_up_down
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	pb_hold_ok
@@ -828,6 +833,7 @@
 2	technical	app/src/main/java/tv/own/owntv/features/shell/components/SettingsRows.kt	guide_days
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/SettingsRows.kt	https://
 3	technical	app/src/main/java/tv/own/owntv/features/shell/components/SettingsRows.kt	live_opens_in
+1	technical	app/src/main/java/tv/own/owntv/features/shell/components/SettingsRows.kt	look_introduction
 2	technical	app/src/main/java/tv/own/owntv/features/shell/components/SettingsRows.kt	look_pattern
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/SettingsRows.kt	online_covers
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/SettingsRows.kt	online_lyrics
@@ -1221,6 +1227,7 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no memory for a picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	answered_for
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	introduction_seen
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	owntv_look
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero-dark
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero-dark.look
