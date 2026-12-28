@@ -2,7 +2,6 @@
 
 package tv.own.owntv.features.series
 
-import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -419,7 +418,7 @@ class SeriesViewModel(
 
     private var playingEpisodeRef: PlayingEpisodeRef? = null
     private val resumeSaver = tv.own.owntv.core.player.ResumePositionSaver(progressDao)
-    private val launcherProgress = LauncherProgressGate(SystemClock::elapsedRealtime)
+    private val watchNextPace = tv.own.owntv.features.vod.WatchNextPace()
 
     /** The episode in the player, for the remote's Download shortcut. */
     fun playingEpisode(): EpisodeEntity? = playingEpisodeRef?.episode
@@ -439,7 +438,7 @@ class SeriesViewModel(
         viewModelScope.launch {
             while (isActive) {
                 delay(10_000)
-                saveEpisodeProgress(tick = true)
+                saveEpisodeProgressNow(passing = true)
             }
         }
         // Save on pause too — pausing and walking away otherwise loses up to 10s, and everything
@@ -513,11 +512,9 @@ class SeriesViewModel(
         _playingSeries.value?.categoryId?.takeIf { playingEpisodeRef?.let { !player.isLiveContent && playerIsOn(it) } == true }
 
     /** Saves the position of the episode the player is actually on — including one the player itself
-     *  switched to via prev/next or auto-advance, which re-pins the ref in [init]. */
-    fun saveEpisodeProgressNow() = saveEpisodeProgress(tick = false)
-
-    /** [tick] is the save of every ten seconds, which is not always one for the launcher. */
-    private fun saveEpisodeProgress(tick: Boolean) {
+     *  switched to via prev/next or auto-advance, which re-pins the ref in [init]. [passing] is the save every
+     *  ten seconds while it plays on; the launcher does not need each of those. */
+    fun saveEpisodeProgressNow(passing: Boolean = false) {
         val ref = playingEpisodeRef ?: return
         val ep = ref.episode
         if (player.isLiveContent || !playerIsOn(ref)) return
@@ -538,10 +535,9 @@ class SeriesViewModel(
                 }.getOrDefault(true)
                 if (!moved) return@launch // paused where it was last saved
                 Log.d(TAG, "saveEpisodeProgressNow episodeId=${ep.id} profile=$pid positionMs=$pos durationMs=$dur")
-                val due = launcherProgress.isDue(pid, ep.id, pos, dur)
-                if (tick && !due) return@launch
-                launcherIntegrationRepository.publishEpisodeProgress(pid, ep.id, pos, dur)
-                if (due) launcherProgress.offered(pid, ep.id, pos, dur)
+                watchNextPace.publish(pid, ep.id, pos, dur, atOnce = !passing) {
+                    launcherIntegrationRepository.publishEpisodeProgress(pid, ep.id, pos, dur)
+                }
             }
         }
     }

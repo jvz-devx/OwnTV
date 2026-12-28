@@ -86,12 +86,12 @@
 1	technical	app/src/main/java/tv/own/owntv/features/downloads/DownloadsScreen.kt	jm
 1	technical	app/src/main/java/tv/own/owntv/features/downloads/DownloadsScreen.kt	primary
 1	empty	app/src/main/java/tv/own/owntv/features/downloads/DownloadsViewModel.kt	\0
-3	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	\0
+4	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	,
 1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	·
 3	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	…
 1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	▶
-2	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	◀
+1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	◀
 5	empty	app/src/main/java/tv/own/owntv/features/epg/EpgViewModel.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgViewModel.kt	$channelId|
 1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgViewModel.kt	${channel.id}|$shift|${currentEpgMatch(channel) ?: channel.epgChannelId.orEmpty()}
@@ -1044,6 +1044,8 @@
 1	technical	app/src/main/java/tv/own/owntv/player/PlayerHudDialogs.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/player/PlayerHudDialogs.kt	programme
 2	empty	app/src/main/java/tv/own/owntv/player/PlayerHudSheet.kt	\0
+1	technical	app/src/main/java/tv/own/owntv/ui/components/FailedPictures.kt	http
+1	technical	app/src/main/java/tv/own/owntv/ui/components/FailedPictures.kt	this picture failed a moment ago
 1	technical	app/src/main/java/tv/own/owntv/ui/components/FavouriteToast.kt	favourite
 1	empty	app/src/main/java/tv/own/owntv/ui/components/NumberInputDialog.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/ui/components/OwnTVAvatar.kt	\0

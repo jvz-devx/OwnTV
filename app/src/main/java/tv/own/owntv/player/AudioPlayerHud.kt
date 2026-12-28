@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
@@ -66,8 +67,9 @@ import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.ui.components.DANCE_STEP_MS
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.formatTimestamp
-import tv.own.owntv.ui.components.rememberStepClock
-import tv.own.owntv.ui.components.thereAndBack
+import tv.own.owntv.ui.components.loop
+import tv.own.owntv.ui.components.rememberSteppedMillis
+import tv.own.owntv.ui.components.swing
 import tv.own.owntv.ui.format.localizedDecimal
 import tv.own.owntv.ui.theme.OwnTVTheme
 import tv.own.owntv.ui.theme.StagePalette
@@ -602,9 +604,9 @@ private fun AudioDetail(label: String, value: String) {
 
 @Composable
 private fun AudioEqualizer(accent: Color, playing: Boolean) {
-    val clock = if (playing && animationsOn) rememberStepClock(DANCE_STEP_MS) else null
+    val elapsed = if (playing && animationsOn) rememberSteppedMillis(DANCE_STEP_MS) else null
     Canvas(Modifier.size(21.dp, 16.dp)) {
-        val phase = clock?.let { 2f * FastOutSlowInEasing.transform(it.longValue % 1000 / 1000f) }
+        val phase = elapsed?.let { 2f * FastOutSlowInEasing.transform(loop(it.longValue, 1000)) }
         for (index in 0..3) {
             val height = size.height * (phase?.let { 0.58f + 0.38f * sin((it + index * 0.28) * PI).toFloat() } ?: 0.18f)
             drawRoundRect(accent, Offset(index * 6.dp.toPx(), size.height - height),
@@ -620,20 +622,21 @@ private fun AudioAmbient(
     title: String, artist: String?, artwork: Bitmap?, accent: Color, lyrics: AudioLyrics?, line: Int,
     position: Long, duration: Long, modifier: Modifier,
 ) {
-    // Slow enough to be about a pixel a second. It also moves with the animations off, so no text burns in.
-    val clock = rememberStepClock(DRIFT_STEP_MS)
-    val picture = remember(artwork) { artwork?.asImageBitmap() }
+    // The text and cover wander about a pixel a second, so two steps a second look the same. They keep doing so
+    // with Animations off: this page stays up for hours, and it must not burn into the screen.
+    val elapsed = rememberSteppedMillis(DRIFT_STEP_MS)
+    val cover = remember(artwork) { artwork?.asImageBitmap() }
     Box(modifier.fillMaxSize()) {
         Row(
             Modifier.align(Alignment.BottomStart).padding(start = 70.dp, end = 70.dp, bottom = 80.dp)
                 .offset {
-                    val drift = -7f + 14f * FastOutSlowInEasing.transform(thereAndBack(clock.longValue, 40_000))
+                    val drift = lerp(-7f, 7f, FastOutSlowInEasing.transform(swing(elapsed.longValue, 40_000)))
                     IntOffset(drift.dp.roundToPx(), (drift * 0.6f).dp.roundToPx())
                 },
             horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.Bottom,
         ) {
-            if (picture != null) Image(
-                picture, null,
+            if (cover != null) Image(
+                cover, null,
                 Modifier.size(150.dp).clip(RoundedCornerShape(12.dp)),
                 contentScale = ContentScale.Crop,
             )

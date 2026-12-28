@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Alignment
@@ -47,11 +48,14 @@ import tv.own.owntv.core.epg.displayLogoUrl
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.i18n.HorizontalDirection
@@ -318,7 +322,8 @@ fun OwnTVShell(
     val customizeForLogos = koinInject<tv.own.owntv.core.customize.CustomizationStore>()
     val logoScope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
-        tv.own.owntv.core.epg.EpgLogoStore.start(logoScope, settingsRepo, epgDaoForLogos, customizeForLogos)
+        // Off the main thread: with a feed's logos on, each write of a guide sync builds the whole map again.
+        tv.own.owntv.core.epg.EpgLogoStore.start(logoScope + Dispatchers.Default, settingsRepo, epgDaoForLogos, customizeForLogos)
     }
     // Live rewind / timeshift: whether the live channel supports catch-up, and how far behind live we are.
     val canRewindLive by liveVm.canRewindLive.collectAsStateWithLifecycle()
@@ -596,17 +601,6 @@ fun OwnTVShell(
         onStartupSettled()
     }
 
-    // Movies/Series/Live load on first open via their reactive Paging flows — their indexed first page is
-    // cheap, so they need NO preloading (a Live-TV-only user pays nothing for them). The TV Guide is the ONE
-    // exception: load() pulls every guide channel + a programme window, which is heavy enough that doing it on
-    // open felt slow. So warm EPG in the background shortly after the shell renders — opening the Guide is then
-    // instant, matching how it behaved before. (EpgScreen also calls load() on mount, so this is a pure pre-warm
-    // and is skipped if the user is already on EPG.)
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(1_200)
-        if (selectedSection != MainSection.EPG) { tv.own.owntv.core.util.Perf.stamp("epg-preload"); epgVm.load() }
-    }
-
     /** Puts the Multiview grid away, its streams with it. Nothing when none is open. */
     fun closeMultiview() {
         multiview?.releaseAll()
@@ -622,6 +616,24 @@ fun OwnTVShell(
     LaunchedEffect(selectedSection) { if (selectedSection != MainSection.LIVE_TV) listThisVisit = false }
     /** Live TV shows the guide, or would when it is opened. */
     fun liveInGuide(): Boolean = !listThisVisit && liveVm.liveView.value == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE
+
+    // Movies/Series/Live load on first open via their reactive Paging flows — their indexed first page is
+    // cheap, so they need NO preloading (a Live-TV-only user pays nothing for them). The TV Guide is the ONE
+    // exception: it reads every guide channel, up to 20,000, which is heavy enough that doing it on open felt
+    // slow. So it is read when the focus rests on it in the menu, one press before it opens. Not at every start,
+    // where most users pay for a guide they do not open, and not while something plays.
+    val menuItem = remember { mutableStateOf<MainSection?>(null) }
+    LaunchedEffect(epgVm, liveVm) {
+        snapshotFlow { menuItem.value.takeIf { playerMode == PlayerMode.NONE } }.collectLatest { item ->
+            if (item != MainSection.EPG && !(item == MainSection.LIVE_TV && liveInGuide())) return@collectLatest
+            kotlinx.coroutines.delay(GUIDE_READ_AHEAD_MS)
+            tv.own.owntv.core.util.Perf.stamp("epg-preload")
+            epgVm.readAhead {
+                if (item == MainSection.LIVE_TV) liveVm.selectedKey.value
+                else epgVm.openingCategory({ liveVm.guideOpeningKey() }, { liveVm.completeRail() }, liveVm::openingKey) ?: epgVm.categoryFilter.value
+            }
+        }
+    }
     fun openFullscreen(source: MainSection = selectedSection) {
         // A link or shortcut can open something while the grid is up, which draws over the player.
         closeMultiview()
@@ -1641,6 +1653,9 @@ fun OwnTVShell(
                 profileName = profileName.ifBlank { stringResource(R.string.common_own_tv_user) },
                 onSwitchProfile = onSwitchProfile,
                 onPickAvatar = { showAvatarPicker = true },
+                onItemFocus = { section, focused ->
+                    if (focused) menuItem.value = section else if (menuItem.value == section) menuItem.value = null
+                },
                 modifier = Modifier.onFocusChanged { menuFocused = it.hasFocus },
                 avatarId = avatarId,
                 avatarPath = avatarPath,
@@ -2167,9 +2182,10 @@ fun OwnTVShell(
     // there the line beside the button, or the review window, already says it.
     val epgMatchToast = tv.own.owntv.ui.components.rememberInAppToast()
     val shellLiveView by liveVm.liveView.collectAsStateWithLifecycle()
-    val guideOnScreen = playerMode != PlayerMode.FULLSCREEN && multiview == null &&
-        (selectedSection == MainSection.EPG ||
-            (selectedSection == MainSection.LIVE_TV && !listThisVisit && shellLiveView == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE))
+    val inGuide = selectedSection == MainSection.EPG ||
+        (selectedSection == MainSection.LIVE_TV && !listThisVisit && shellLiveView == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE)
+    LaunchedEffect(inGuide) { epgVm.keepList(inGuide) }
+    val guideOnScreen = playerMode != PlayerMode.FULLSCREEN && multiview == null && inGuide
     val currentGuideOnScreen by rememberUpdatedState(guideOnScreen)
     var finishedMatch by remember { mutableStateOf<tv.own.owntv.features.epg.EpgMatchSummary?>(null) }
     LaunchedEffect(epgVm) {
@@ -2291,6 +2307,9 @@ fun OwnTVShell(
     }
     }
 }
+
+/** How long the focus rests on the guide in the menu before its list is read. Passing by takes less. */
+private const val GUIDE_READ_AHEAD_MS = 300L
 
 /** A goal toast stays this long. */
 private const val GOAL_TOAST_MS = 8_000L

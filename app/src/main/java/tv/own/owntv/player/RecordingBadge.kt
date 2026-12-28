@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import org.koin.compose.koinInject
@@ -23,9 +24,9 @@ import tv.own.owntv.R
 import tv.own.owntv.core.recording.RecordingActivityTracker
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.theme.AnimationLevel
-import tv.own.owntv.ui.components.PULSE_STEP_MS
-import tv.own.owntv.ui.components.rememberStepClock
-import tv.own.owntv.ui.components.thereAndBack
+import tv.own.owntv.ui.components.MARK_STEP_MS
+import tv.own.owntv.ui.components.rememberSteppedMillis
+import tv.own.owntv.ui.components.swing
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.stageGlass
 import tv.own.owntv.ui.theme.StageColors
@@ -56,9 +57,9 @@ fun RecordingBadge(modifier: Modifier = Modifier) {
     // The pulse is what makes a red dot read as "recording" rather than as an error marker — but with
     // Animations off nothing runs at all.
     //
-    // It goes in steps, because a transition draws the screen over the playing video again on every frame
-    // for as long as something is recording. The value is read only while drawing the dot's own layer.
-    val clock = if (animation == AnimationLevel.OFF) null else rememberStepClock(PULSE_STEP_MS)
+    // The time is read only while drawing the dot's own layer, and moves in steps. Read during composition, it
+    // rebuilt the badge on every frame, over playing video, for as long as something was recording.
+    val elapsed = if (animation == AnimationLevel.OFF) null else rememberSteppedMillis(MARK_STEP_MS)
 
     Row(
         modifier = modifier
@@ -71,7 +72,7 @@ fun RecordingBadge(modifier: Modifier = Modifier) {
         Box(
             Modifier
                 .size(14.mpx)
-                .graphicsLayer { alpha = clock?.let { 1f - 0.75f * thereAndBack(it.longValue, PULSE_MS) } ?: 1f }
+                .graphicsLayer { alpha = elapsed?.let { lerp(1f, 0.25f, swing(it.longValue, PULSE_MS)) } ?: 1f }
                 .clip(CircleShape)
                 .background(RecordingRed),
         )

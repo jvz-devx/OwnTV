@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import androidx.tv.material3.Text
@@ -77,10 +78,10 @@ import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.ui.components.DANCE_STEP_MS
+import tv.own.owntv.ui.components.MARK_STEP_MS
 import tv.own.owntv.ui.components.OwnTVIcon
-import tv.own.owntv.ui.components.PULSE_STEP_MS
-import tv.own.owntv.ui.components.rememberStepClock
-import tv.own.owntv.ui.components.thereAndBack
+import tv.own.owntv.ui.components.rememberSteppedMillis
+import tv.own.owntv.ui.components.swing
 import tv.own.owntv.ui.theme.animationsOn
 
 /**
@@ -392,10 +393,11 @@ private fun StationDot(color: Color) {
 @Composable
 private fun LiveRow() {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.mpx)) {
-        // Animations Off: a steady dot.
-        val clock = if (animationsOn) rememberStepClock(PULSE_STEP_MS) else null
+        // Animations Off: a steady dot. The pulse is not run at all.
+        val elapsed = if (animationsOn) rememberSteppedMillis(MARK_STEP_MS) else null
         Box(
-            Modifier.size(10.mpx).graphicsLayer { alpha = clock?.let { 0.35f + 0.65f * thereAndBack(it.longValue, 700) } ?: 1f }
+            Modifier.size(10.mpx)
+                .graphicsLayer { alpha = elapsed?.let { lerp(0.35f, 1f, swing(it.longValue, 700)) } ?: 1f }
                 .clip(CircleShape).background(LiveRed),
         )
         Text(stringResource(R.string.player_live), style = stageText(22, 700), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -414,8 +416,8 @@ internal fun Equalizer(playing: Boolean, color: Color, modifier: Modifier) {
 
 @Composable
 private fun DancingEqualizer(color: Color, modifier: Modifier) {
-    val clock = rememberStepClock(DANCE_STEP_MS)
-    EqualizerBars(color, modifier) { 0.25f + 0.75f * thereAndBack(clock.longValue, 420 + it * 90) }
+    val elapsed = rememberSteppedMillis(DANCE_STEP_MS)
+    EqualizerBars(color, modifier) { bar -> lerp(0.25f, 1f, swing(elapsed.longValue, 420 + bar * 90)) }
 }
 
 private const val EQ_BARS = 5

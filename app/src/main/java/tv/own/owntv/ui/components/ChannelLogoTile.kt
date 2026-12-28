@@ -52,7 +52,7 @@ fun ChannelLogoTile(
 ) {
     // Only a failure is noted: a logo that loads changes nothing here, so the tile is not drawn again for it.
     // Keyed on the URL so a recycled row re-evaluates rather than inheriting the previous channel's outcome.
-    var failed by remember(logoUrl) { mutableStateOf(false) }
+    var failed by remember(logoUrl) { mutableStateOf(logoUrl in FailedPictures.shared) }
     var ink by remember(logoUrl) { mutableIntStateOf(logoUrl?.let(logoInk::get) ?: LOGO_INK_NONE) }
     var pending by remember(logoUrl) { mutableStateOf<Bitmap?>(null) }
     val showLogo = !logoUrl.isNullOrBlank() && !failed

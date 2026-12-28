@@ -98,6 +98,8 @@ fun StageRail(
     profileName: String,
     onSwitchProfile: () -> Unit,
     onPickAvatar: () -> Unit,
+    /** A section got the focus, or lost it. */
+    onItemFocus: (MainSection, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     /** The profile's drawn avatar (-1 = none) and its own picture (blank = none). */
     avatarId: Int = -1,
@@ -176,7 +178,7 @@ fun StageRail(
                     label = stringResource(if (section == MainSection.MORE) R.string.nav_library else section.labelRes),
                     active = section == open,
                     onClick = { onSelect(section) },
-                    modifier = Modifier.height(itemHeight).then(if (section == open) Modifier.focusRequester(selectedItemFocusRequester) else Modifier),
+                    modifier = Modifier.height(itemHeight).onFocusChanged { onItemFocus(section, it.isFocused) }.then(if (section == open) Modifier.focusRequester(selectedItemFocusRequester) else Modifier),
                 )
             }
             Spacer(Modifier.weight(1f))

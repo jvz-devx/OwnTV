@@ -252,6 +252,24 @@ class GuideGridStateTest {
     }
 
     @Test
+    fun `the programme under the cursor follows the row, the time and what is loaded`() {
+        val s = state()
+        assertNull(s.programme)
+        s.loaded(2, hourly)
+        assertNull(s.programme)
+        s.loaded(1, hourly)
+        assertEquals(21 * h, s.programme?.startMs)
+        s.later(hourly, now)
+        assertEquals(22 * h, s.programme?.startMs)
+        s.step(+1)
+        assertEquals(22 * h, s.programme?.startMs)
+        s.step(+1)
+        assertNull(s.programme)
+        s.reload(emptyList())
+        assertNull(s.programme)
+    }
+
+    @Test
     fun `only whole rows are counted`() {
         assertEquals(10, rowsThatFit(720f, 64f, 4f))
         assertEquals(9, rowsThatFit(628f, 64f, 4f))
