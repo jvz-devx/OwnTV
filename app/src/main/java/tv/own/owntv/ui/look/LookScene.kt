@@ -4,6 +4,7 @@ import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /*
  * A moving picture, prepared on the processor: everything the renderer hands to the graphics chip once. Nothing here
@@ -63,6 +64,8 @@ private class LookPin(val left: Int, val top: Int, val right: Int, val bottom: I
 private val PINS: Map<LookPicture, List<LookPin>> = mapOf(
     LookRecipes.grainStart to listOf(LookPin(1220, 990, 1380, 1034)),
     LookRecipes.grainLow to listOf(LookPin(1610, 890, 1810, 945)),
+    // Lists go on over the corner: its bright ribs stand still, and only the light goes through them.
+    RIBBED_BOTH to listOf(LookPin(1640, 840, 1920, 980)),
 )
 
 private const val PIN_SOFT = 180f
@@ -143,7 +146,7 @@ internal class LookScene(
             val look = request.choice.pattern
             val isLight = request.tokens.isLight
             val grain = if (isLight) picture.lightGrain else picture.darkGrain
-            val pattern = pattern(picture, isLight, read)
+            val pattern = pattern(picture, isLight, read, request.menu)
             val (values, columns, rows) = pattern.texture.run { Triple(values, width, height) }
             check()
 
@@ -153,7 +156,7 @@ internal class LookScene(
             }
             val mesh = LookMesh.around(
                 picture.width, picture.height, look.reachX, look.reachY,
-                request.columnFrom, request.columnTo,
+                request.columnFrom, request.columnTo, line = pattern.pixelsDown,
             ) { mark ->
                 for (y in 0 until rows) for (x in 0 until columns) {
                     if (!isEmpty(values[y * columns + x])) mark(x * pattern.pixelsAcross, y * pattern.pixelsDown)
@@ -178,12 +181,17 @@ internal class LookScene(
         /** A pattern ready to be read by the graphics chip, and how a place in the picture becomes one in it. */
         class Pattern(val texture: LookTexture, val toPattern: FloatArray, val pixelsAcross: Int, val pixelsDown: Int)
 
-        fun pattern(picture: LookPicture, isLight: Boolean, read: (String) -> ByteArray): Pattern {
+        /** [menu]: how wide the menu is on the screen, for a picture that has a piece behind it. */
+        fun pattern(picture: LookPicture, isLight: Boolean, read: (String) -> ByteArray, menu: Int = LOOK_MENU): Pattern {
+            if (picture.pieces.size > 1) return together(picture, picture.pieces.map { pattern(it, isLight, read) }, menu, LookTable.pageAt(isLight) * 4)
             val shape = LookShape.read(read(if (isLight) picture.light else picture.dark))
             val across = shape.planes.minOf { it.across }
-            val down = shape.planes.minOf { it.down }
+            // Only ribs are stored at every pixel across. Down they are so smooth that every other row is enough, and half
+            // of the memory: the largest part of such a picture is bare page.
+            val thinner = if (across == 0) 1 else 0
+            val down = shape.planes.minOf { it.down } + thinner
             val columns = shape.planes.maxOf { it.columns }
-            val rows = shape.planes.maxOf { it.rows }
+            val rows = (shape.planes.maxOf { it.rows } - 1 shr thinner) + 1
             // Some pictures are stored at half size: a pixel of the picture is half a pixel of the file.
             val scale = picture.width / shape.width
             val values = packed(shape, columns, rows, across, down, if (isLight) picture.lightGrain else picture.darkGrain)
@@ -193,6 +201,38 @@ internal class LookScene(
                 (0.5f - 0.5f / (1 shl across)) / columns, (0.5f - 0.5f / (1 shl down)) / rows,
             )
             return Pattern(LookTexture(values, columns, rows), toPattern, scale shl across, scale shl down)
+        }
+
+        /** The [patterns] of the pieces in one, each at its place on the screen. They all have the same steps, and no grain. */
+        private fun together(picture: LookPicture, patterns: List<Pattern>, menu: Int, page: Int): Pattern {
+            val first = patterns.first()
+            val columns = (picture.width - 2) / first.pixelsAcross + 2
+            val rows = (picture.height - 2) / first.pixelsDown + 2
+            val values = IntArray(columns * rows) { page }
+            picture.pieces.zip(patterns) { piece, pattern ->
+                val from = pattern.texture
+                val left = piece.left / pattern.pixelsAcross
+                val top = piece.top / pattern.pixelsDown
+                val width = if (piece.fillsMenu) menu / pattern.pixelsAcross else from.width
+                for (row in 0 until minOf(from.height, rows - top)) for (column in 0 until minOf(width, columns - left)) {
+                    values[(top + row) * columns + left + column] = from.at((column + 0.5f) * from.width / width - 0.5f, row)
+                }
+            }
+            val (timesX, timesY, plusX, plusY) = first.toPattern
+            val across = first.texture.width.toFloat() / columns
+            val down = first.texture.height.toFloat() / rows
+            return Pattern(LookTexture(values, columns, rows), floatArrayOf(timesX * across, timesY * down, plusX * across, plusY * down), first.pixelsAcross, first.pixelsDown)
+        }
+
+        /** What is at [x] in a row, in a straight line between two values. */
+        private fun LookTexture.at(x: Float, row: Int): Int {
+            val left = x.toInt().coerceIn(0, width - 1)
+            val share = (x - left).coerceIn(0f, 1f)
+            val one = values[row * width + left]
+            if (share == 0f) return one
+            val other = values[row * width + minOf(left + 1, width - 1)]
+            fun part(shift: Int) = (one shr shift and 1023).let { (it + ((other shr shift and 1023) - it) * share).roundToInt() } shl shift
+            return part(0) or part(10) or part(20)
         }
 
         private fun corners(points: FloatArray, picture: LookPicture): FloatArray {
@@ -266,17 +306,19 @@ internal class LookMesh private constructor(
     companion object {
         private const val CELL = LookScene.CELL
 
-        /** [marks] calls back with every place that has something in it. [reachX] and [reachY]: how far that can move. */
+        /**
+         * [marks] calls back with every place that has something in it. [reachX] and [reachY]: how far that can move.
+         * [line]: how far the line that is drawn between a value and the one under it goes.
+         */
         fun around(
-            width: Int, height: Int, reachX: Float, reachY: Float, columnFrom: Int, columnTo: Int,
+            width: Int, height: Int, reachX: Float, reachY: Float, columnFrom: Int, columnTo: Int, line: Int,
             marks: (mark: (x: Int, y: Int) -> Unit) -> Unit,
         ): LookMesh? {
             val across = (width + CELL - 1) / CELL
             val down = (height + CELL - 1) / CELL
             val used = BooleanArray(across * down)
-            // One more for the line that is drawn between a value and the next.
             val aroundX = ceil(reachX).toInt() + 4
-            val aroundY = ceil(reachY).toInt() + 4
+            val aroundY = ceil(reachY).toInt() + line
             marks { x, y ->
                 val firstX = ((x - aroundX) / CELL).coerceAtLeast(0)
                 val lastX = ((x + aroundX) / CELL).coerceAtMost(across - 1)

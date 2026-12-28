@@ -12,7 +12,6 @@ import tv.own.owntv.ui.look.LookChoice
 import tv.own.owntv.ui.look.LookHue
 import tv.own.owntv.ui.look.LookPattern
 import tv.own.owntv.ui.look.LookScreen
-import tv.own.owntv.ui.look.showsSecond
 import kotlin.math.abs
 
 /** What the introduction leaves out. */
@@ -79,10 +78,6 @@ internal class Introduction(
 
     /** The examples that have to be there: the one on the screen and the one that is next. Never more than two. */
     var examples by mutableStateOf(setOf(IntroPage.FILM))
-        private set
-
-    /** The question about the color stands beside the icon, over the film page: this pattern hardly shows on Home. */
-    var isColorBesideIcon by mutableStateOf(false)
         private set
 
     /** The first item of the example has its fill under it, so its text turns. */
@@ -445,7 +440,7 @@ internal class Introduction(
     // ---- choosing ----
 
     /** What the focus is on, as the strip is drawn. */
-    fun focusOnStrip(): IntroBox = if (mode == Mode.COLOR) places.color(hue.place, isColorBesideIcon) else places.pattern(pattern.ordinal)
+    fun focusOnStrip(): IntroBox = if (mode == Mode.COLOR) places.color(hue.place) else places.pattern(pattern.ordinal)
     private fun focusOnScreen() = places.onScreen(focusOnStrip())
 
     /** A front begins on the top edge of the strip, over the value: under the strip nobody would see it begin. */
@@ -459,7 +454,7 @@ internal class Introduction(
     }
 
     private fun backBeside() =
-        if (mode == Mode.COLOR) places.backBesideColor(isColorBesideIcon) else places.backBesidePattern(pattern == LookPattern.NONE)
+        if (mode == Mode.COLOR) places.backBesideColor() else places.backBesidePattern(pattern == LookPattern.NONE)
 
     private fun choose(by: Int, isHeld: Boolean) {
         val isColor = mode == Mode.COLOR
@@ -505,12 +500,7 @@ internal class Introduction(
 
     private fun toColor() {
         follow()
-        isColorBesideIcon = !pattern.showsSecond(LookScreen.HOME)
-        if (isColorBesideIcon) {
-            if (page != IntroPage.FILM) turn(IntroPage.FILM)
-        } else {
-            turn(homePage(), climbs = true)
-        }
+        turn(homePage(), climbs = true)
         question(Mode.COLOR)
     }
 

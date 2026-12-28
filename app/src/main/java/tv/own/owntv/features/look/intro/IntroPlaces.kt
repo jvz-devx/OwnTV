@@ -86,20 +86,19 @@ internal class IntroPlaces(
     val inStrip = IntroSpot(screenX(236f), screenY(910f), 96f * scale)
     val inMenu = IntroSpot(74f, 74f, 60f)
 
-    fun textStart(besideIcon: Boolean) = if (besideIcon) IntroStrip.BESIDE_ICON else IntroStrip.WITHOUT_ICON
 
     /** Where a value lies on the strip. */
     fun pattern(place: Int) = IntroBox(
         IntroStrip.BESIDE_ICON - IntroStrip.VALUE_EDGE + values.take(place).sum(), IntroStrip.VALUES_TOP, values[place], IntroStrip.VALUES_HEIGHT, 14f,
     )
 
-    fun color(place: Int, besideIcon: Boolean) = IntroBox(
-        textStart(besideIcon) - IntroStrip.COLOR_EDGE + place * IntroStrip.COLOR, IntroStrip.VALUES_TOP, IntroStrip.COLOR, IntroStrip.VALUES_HEIGHT, 14f,
+    fun color(place: Int) = IntroBox(
+        IntroStrip.WITHOUT_ICON - IntroStrip.COLOR_EDGE + place * IntroStrip.COLOR, IntroStrip.VALUES_TOP, IntroStrip.COLOR, IntroStrip.VALUES_HEIGHT, 14f,
     )
 
     /** Where the hint for Back begins on the strip: after the others. */
     fun backBesidePattern(isNone: Boolean) = IntroStrip.BESIDE_ICON + (if (isNone) keys.none else keys.pattern) + IntroStrip.HINT_GAP
-    fun backBesideColor(besideIcon: Boolean) = textStart(besideIcon) + keys.color + IntroStrip.HINT_GAP
+    fun backBesideColor() = IntroStrip.WITHOUT_ICON + keys.color + IntroStrip.HINT_GAP
 
     /** The same hint in the opening, at the end of the screen. It is on the strip already, so that is what these count from. */
     val backAloneX = onStripX(width - 64f) - keys.back

@@ -56,6 +56,28 @@ class LookSceneTest {
         }
     }
 
+    /** Ribs are read at every pixel across but only every eighth one down, and nobody may see that. */
+    @Test
+    fun `ribbed glass takes little memory and still looks like the still picture`() = everyScene { scene, screen, name ->
+        if (scene.request.choice.pattern != LookPattern.RIBBED) return@everyScene
+        val kit = LookKit.make(LookStyle(scene.request.choice, scene.request.tokens, LOOK_MENU, 596), scene.paint, ::asset) {}
+        val bytes = 4 * (scene.pattern.size + kit.textures.sumOf { it.values.size })
+        assertTrue("$name: $bytes bytes", bytes < 3_200_000)
+
+        val still = painted(scene.request.choice, scene.request.tokens, screen)
+        val used = usedCells(scene)
+        val off = ArrayList<Float>()
+        for (y in 0 until 1080 step 3) for (x in 0 until 1920 step 5) {
+            if (cellOf(x, y) !in used) continue
+            val there = still[y * 1920 + x]
+            val here = scene.colorAt(x + 0.5f, y + 0.5f)
+            off += intArrayOf(16, 8, 0).withIndex().maxOf { (i, shift) -> abs(here[i] - (there shr shift and 255)) }
+        }
+        off.sort()
+        assertTrue("$name: ${off.average()} on average", off.average() < 0.7)
+        assertTrue("$name: ${off[off.size * 99 / 100]} for one in a hundred", off[off.size * 99 / 100] < 2f)
+    }
+
     @Test
     fun `nothing of a pattern can move out of what is drawn`() = everyScene { scene, _, name ->
         val used = usedCells(scene)
@@ -70,6 +92,32 @@ class LookSceneTest {
                 val toX = (x + dx).toInt().coerceIn(0, scene.left + scene.width - 1)
                 val toY = (y + dy).toInt().coerceIn(0, scene.request.picture.height - 1)
                 if (x < scene.left + scene.width) assertTrue("$name: $x,$y to $toX,$toY", cellOf(toX, toY) in used)
+            }
+        }
+    }
+
+    @Test
+    fun `the menu and the corner are at their own places with bare page between them`() {
+        for (isLight in listOf(false, true)) for (menu in listOf(LOOK_MENU, 99, 240)) {
+            val both = LookScene.pattern(RIBBED_BOTH, isLight, ::asset, menu)
+            val (strip, foot) = RIBBED_BOTH.pieces.map { LookScene.pattern(it, isLight, ::asset) }
+            fun LookScene.Companion.Pattern.at(x: Float, y: Float) =
+                readTexture(texture.values, texture.width, texture.height, x * toPattern[0] + toPattern[2], y * toPattern[1] + toPattern[3])
+            val page = LookTable.pageAt(isLight) * 4f
+            for (y in 2 until 1078 step 9) {
+                // In the middle of a pixel of the menu, so also when that is wider or smaller than its picture.
+                for (x in 0 until menu step 5) {
+                    val there = strip.at((x + 0.5f) * LOOK_MENU / menu, y.toFloat())
+                    both.at(x + 0.5f, y.toFloat()).zip(there) { one, other -> assertEquals("light=$isLight menu=$menu $x,$y", other, one, 1f) }
+                }
+                for (x in LookRecipes.ribbedFoot.left until 1920 step 7) {
+                    val top = LookRecipes.ribbedFoot.top
+                    val here = both.at(x + 0.5f, y.toFloat())
+                    if (y > top + 4) here.zip(foot.at(x + 0.5f - LookRecipes.ribbedFoot.left, y - top.toFloat())) { one, other -> assertEquals("light=$isLight $x,$y", other, one, 1f) }
+                    // Between the last row of page and the first of the corner a line is drawn.
+                    if (y <= top - both.pixelsDown) assertEquals("light=$isLight $x,$y", page, here[0], 0f)
+                }
+                for (x in menu + 1 until LookRecipes.ribbedFoot.left step 31) assertEquals("light=$isLight $x,$y", page, both.at(x + 0.5f, y.toFloat())[0], 0f)
             }
         }
     }

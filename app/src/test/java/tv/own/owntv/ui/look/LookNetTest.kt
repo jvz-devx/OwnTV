@@ -59,12 +59,11 @@ class LookNetTest {
             val picture = place.spot.picture
             val rest = LookScene.pattern(picture, isLight, ::asset)
             val glide = kit.textures[place.texture]
-            val across = if (place.spot.area == LookArea.MENU) picture.width / 148f else 1f
             var sum = 0.0
             var count = 0
             var most = 0f
             for (y in place.spot.top until minOf(place.spot.top + picture.height, 1080) step 9) for (x in 0 until picture.width step 11) {
-                val screenX = picture.left + x / across
+                val screenX = picture.left + x
                 val still = readTexture(rest.texture.values, rest.texture.width, rest.texture.height, x * rest.toPattern[0] + rest.toPattern[2], (y - place.spot.top) * rest.toPattern[1] + rest.toPattern[3])
                 val here = readTexture(glide.values, glide.width, glide.height, screenX * place.toPattern[0] + place.toPattern[2], (if (pattern == LookPattern.RIBBED) y - place.spot.top else y) * place.toPattern[1] + place.toPattern[3])
                 val off = abs(still[0] - here[0]) / 4

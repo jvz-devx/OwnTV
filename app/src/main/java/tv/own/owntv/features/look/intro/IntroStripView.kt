@@ -273,8 +273,7 @@ private fun Value(intro: Introduction, name: String, box: IntroBox, size: Int) {
 private fun ColorQuestion(intro: Introduction, texts: IntroTexts, fit: IntroFit, isRtl: Boolean) {
     val words = intro.stage.color
     val places = intro.places
-    val besideIcon = intro.isColorBesideIcon
-    val start = places.textStart(besideIcon)
+    val start = IntroStrip.WITHOUT_ICON
     Ask(texts.askColor, start, Modifier.moves(words.ask, isRtl))
     if (texts.later != null && fit.laterFits) {
         // It ends where the strip does, so it is laid out from there.
@@ -285,7 +284,7 @@ private fun ColorQuestion(intro: Introduction, texts: IntroTexts, fit: IntroFit,
     }
     val isLight = LocalStagePalette.current.isLight
     val accent = stageAccent.accent
-    val first = places.color(0, besideIcon)
+    val first = places.color(0)
     val count = LookHue.entries.size + 1
     Box(
         Modifier.at(first.x, first.y).moves(words.values, isRtl).size((first.width * count).mpx, first.height.mpx).drawBehind {

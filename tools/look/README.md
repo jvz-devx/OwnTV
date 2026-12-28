@@ -28,6 +28,10 @@ The page and panel colors come from `StageTokens.kt`. Run the command again when
 
 When text moves to another place on a screen, change `app/src/test/resources/look/texts.txt` as well.
 
+A picture can be put together from others (`LookPicture.of`). Ribbed glass does that for every page with a menu: `strip`
+lies in the menu and `foot` in the corner at the bottom, with bare page between them. So there is no file for it, the still
+picture is two small ones, and the panel of the player uses the same `foot`.
+
 ## Compare with drawn pictures
 
 ```
@@ -54,7 +58,7 @@ never changes its size when a page changes. Only cells of 40 pixels with somethi
 | Glow, home | 1920 x 1080 | 0.43 million |
 | Glow, profiles | 1920 x 1080 | 0.96 million |
 | Glow, lists | 1920 x 1080 | 0.34 million |
-| Ribbed, menu | 1920 x 270 | 0.04 million |
+| Ribbed, menu and corner | 1920 x 270 | 0.09 million |
 | Ribbed, profiles | 1920 x 270 | 0.52 million |
 
 Film details are a window on top of the app and the panel of the player lies over a video, so those two always have the
@@ -63,8 +67,14 @@ still picture.
 Every pixel takes three texture reads and twenty to twenty-five simple operations. Glow has a surface as fine as the screen,
 because its grain is; a rib is only fine across, so ribbed glass has a quarter of the lines.
 
+For the same reason the graphics chip gets only every other row of the ribbed files. Each of its patterns is as large as the
+screen, mostly bare page, and there are three: the page that moves, the same page for the way to other screens, and the
+whole screen. That is 3.1 MB of patterns together, at 1 MB each. One silk pattern is 0.5 MB, because it is half as fine
+across.
+
 Some text stands close to a bright part. `PINS` in `LookScene.kt` keeps the picture still there. When `LookColorsTest` fails
-on a moving picture after a recipe has changed, add the place it names, or give the waves a shorter reach.
+on a moving picture after a recipe has changed, add the place it names, or give the waves a shorter reach. In the corner of
+ribbed glass, where lists go on over it, the bright ribs stand still like that, and only the light goes through them.
 
 ## From one screen to the next
 
@@ -77,7 +87,7 @@ When the next screen has another picture of the same look, the one changes its s
 
 The shader reads the pattern of both pictures, each at its own place, and mixes them before they get their color. That is
 why there is one band all the time and never two. Ribbed glass needs no files for this: its ribs stay where they are, the
-glass comes in from the menu and the light behind it rises.
+glass comes in from the menu and the light behind it rises, while the light in the corner goes down.
 
 The column beside the menu is part of some pictures. On other screens it has a fill of its own or is not there at all, so at
 rest the surface shows the panel color only where the picture has it. When a screen with a fill goes, the surface takes over

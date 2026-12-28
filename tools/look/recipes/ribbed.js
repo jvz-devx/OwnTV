@@ -17,8 +17,8 @@
       // the bottom right corner of the list pages and of the player panel; it ends in the bare page colour at the left and the top
       foot: { recipe: { seed: 8, view: [1360, 840, 560, 240], palette, surface: { ...glass, slant: 1.5 }, shape: { type: 'mesh', base: [0, 0.3], warp: { amount: 0.04, scale: 0.8 }, points: [
         { x: 1.03, y: 1.12, r: 0.13, at: 1, weight: 3 }, { x: 0.9, y: 1.1, r: 0.12, at: 0.4, weight: 0.8 }, { x: 0.45, y: 0.85, r: 0.35, at: 0, weight: 1.6 }] },
-        // bare page at the edges of the picture, and quiet under the last film title (to y 968)
-        calmShine: 0, calm: [{ rect: [0, 700, 1920, 144], amount: 1, feather: 110 }, { rect: [0, 700, 1840, 250], amount: 0.75, feather: 80 }, { rect: [0, 700, 1440, 400], amount: 1, feather: 220 }] } },
+        // bare page at the edges of the picture, and quiet under the last line of a list or a film title (to y 980), up to the edge of the screen
+        calmShine: 0, calm: [{ rect: [0, 700, 1920, 144], amount: 1, feather: 110 }, { rect: [0, 700, 1920, 250], amount: 0.75, feather: 80 }, { rect: [0, 700, 1440, 400], amount: 1, feather: 220 }] } },
     },
     screens: { profiles: 'wide', details: 'wide' },
     vars: ({ theme, t, grad }) => {

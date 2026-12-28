@@ -168,17 +168,14 @@ class IntroductionTest {
     }
 
     @Test
-    fun ribbedGlassIsColoredOnTheFilmPageAndTheOthersOnHome() {
-        val silk = IntroTestScreen().toColor()
-        assertEquals(IntroPage.HOME, silk.intro.page)
-        assertEquals(PLACES.inMenu.y, silk.stage.iconY.value)
-        val ribbed = IntroTestScreen(stored = LookChoice(LookPattern.RIBBED)).toColor()
-        assertEquals(IntroPage.FILM, ribbed.intro.page)
-        assertEquals("the icon stays in the strip", PLACES.inStrip.y, ribbed.stage.iconY.value)
-        assertEquals("so the colors begin after it", 300f, ribbed.stage.focusX.value)
-        ribbed.press(LookKey.OK).pass(3000)
-        assertEquals(IntroPage.HOME, ribbed.intro.page)
-        assertEquals(PLACES.inMenu.y, ribbed.stage.iconY.value)
+    fun everyPatternIsColoredOnHome() {
+        for (pattern in LookPattern.entries - LookPattern.NONE) {
+            val screen = IntroTestScreen(stored = LookChoice(pattern)).toColor()
+            assertEquals("$pattern", IntroPage.HOME, screen.intro.page)
+            assertEquals("$pattern: the icon is in the menu", PLACES.inMenu.y, screen.stage.iconY.value)
+            screen.press(LookKey.OK).pass(3000)
+            assertEquals("$pattern", IntroPage.HOME, screen.intro.page)
+        }
     }
 
     @Test

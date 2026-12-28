@@ -33,6 +33,7 @@ import tv.own.owntv.ui.look.LookColumnFill
 import tv.own.owntv.ui.look.LookColumnLeaves
 import tv.own.owntv.ui.look.lookPanelIsInLight
 import tv.own.owntv.ui.look.LookPattern
+import tv.own.owntv.ui.look.clearOfRibs
 import tv.own.owntv.ui.look.coversColumn
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
@@ -173,7 +174,7 @@ fun BoxScope.StageHintLine(hints: List<Pair<String, String>>, modifier: Modifier
             .padding(bottom = StageFrame.HintBottom, end = StageFrame.End + if (taken > 0.dp) taken + 34.mpx else 0.dp)
             .height(StageFrame.HintHeight),
         contentAlignment = Alignment.CenterStart,
-    ) { StageKeyHints(LocalMenuHints.current ?: hints, maxLines = 1) }
+    ) { StageKeyHints(LocalMenuHints.current ?: hints, Modifier.clearOfRibs(), maxLines = 1) }
 }
 
 /**

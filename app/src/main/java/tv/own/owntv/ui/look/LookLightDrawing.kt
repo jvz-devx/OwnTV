@@ -324,18 +324,19 @@ private class DrawnShape(private val chip: LookChip, kit: LookKit) {
     }
 
     private fun ribbed(program: LookProgram, pass: LookPass): Mesh {
-        val menu = places.indexOfFirst { it.spot.area == LookArea.MENU }
-        val whole = places.indexOfFirst { it.spot.area == LookArea.SCREEN }
+        // The place with ribs in the menu and in the corner; the other ones have them everywhere.
+        val menu = places.indexOfFirst { it.spot.picture.pieces.size > 1 }
+        val whole = places.indexOfFirst { it.spot.picture.pieces.size == 1 }
         for ((i, at) in listOf(menu, whole).withIndex()) {
             LookChip.select(textures[places[at].texture], i)
             GLES30.glUniform1i(program["pattern$i"], i)
         }
         GLES30.glUniform1f(program["share"], places.indices.filter { it != menu }.sumOf { pass.shares[it].toDouble() }.toFloat())
         GLES30.glUniform1f(program["lift"], LIFT * pass.shares[places.lastIndex])
-        GLES30.glUniform1f(program["across"], places[menu].spot.picture.width.toFloat() / columnFrom)
+        GLES30.glUniform1f(program["across"], 1f)
         places(program, listOf(places[menu], places[whole]))
         return meshes.getOrPut(0) {
-            val (points, triangles) = wholeScreen(columnFrom)
+            val (points, triangles) = wholeScreen(columnFrom, places[menu].spot.picture)
             LookChip.corners(corners[0], points)
             mesh(triangles, 0, IntArray(0)) { GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, 0) }
         }

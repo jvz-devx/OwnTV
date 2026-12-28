@@ -84,6 +84,7 @@ import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.rememberFavouriteToast
 import tv.own.owntv.ui.components.rememberInAppToast
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
+import tv.own.owntv.ui.look.clearOfRibs
 import tv.own.owntv.ui.stage.LocalPageColumn
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeader
@@ -943,7 +944,7 @@ private fun GuideMatchStatus(matching: Boolean, summary: EpgMatchSummary?, modif
                 else -> epgMatchSummaryText(summary)
             },
             style = style, color = StageColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = MATCH_WIDTH.mpx),
+            modifier = Modifier.widthIn(max = MATCH_WIDTH.mpx).clearOfRibs(),
         )
     }
 }

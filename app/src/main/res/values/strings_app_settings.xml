@@ -53,8 +53,6 @@
     <string name="settings_look_still_player">Still in the player</string>
     <string name="settings_look_still_details">Still on the film page</string>
     <string name="settings_look_still_now">Standing still now</string>
-    <!-- Under the choices for "Second color", when the example on the screen does not have that color. -->
-    <string name="settings_look_second_elsewhere">The second color shows on the film page</string>
     <!-- Keys on that page: OK shows the example without the choices, Back closes the page. -->
     <string name="settings_look_full">Full screen</string>
     <string name="settings_look_close">Close</string>

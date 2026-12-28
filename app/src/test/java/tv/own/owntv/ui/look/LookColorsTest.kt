@@ -51,7 +51,12 @@ class LookColorsTest {
                 val (pattern, spot) = place
                 val picture = spot.picture
                 // Text beside the picture stands on the flat page.
-                val grounds = texts.map { it.above(spot) }.filter { it.liesOn(picture) }.map { it to cellsUnder(it, picture, isLight, if (moving) reachAt(it, pattern, picture) else 0f to 0f) }
+                val grounds = texts.map { it.above(spot) }.flatMap { if (picture.pieces.size > 1) it.inCells() else listOf(it) }.flatMap { text ->
+                    val reach = if (moving) reachAt(text, pattern, picture) else 0f to 0f
+                    // A piece can also move over the empty page around it, but no picture goes over its own edge.
+                    val near = if (picture.pieces.size > 1) reach.second.roundToInt() else 0
+                    picture.pieces.filter { text.liesOn(it, near) }.map { text to cellsUnder(text, it, isLight, reach, moving) }
+                }
                 val choices = choicesOf(pattern).map { it to tokensOf(isLight) } +
                     ACCENTS.drop(1).flatMap { accent -> choicesOf(pattern, listOf(null)).map { it to tokensOf(isLight, accent) } }
                 choices.parallelStream().forEach { (choice, tokens) ->
@@ -80,8 +85,14 @@ class LookColorsTest {
         /** The same text on the picture at its own place, for one that is drawn lower. */
         fun above(spot: LookSpot) = copy(box = listOf(box[0], box[1] - spot.lower, box[2], box[3] - spot.lower))
 
-        fun liesOn(picture: LookPicture) = box[0] < picture.left + picture.width && box[2] > picture.left &&
-            box[1] < picture.top + picture.height && box[3] > picture.top
+        /** A place as large as a whole list, in parts: how far the picture can move differs from cell to cell. */
+        fun inCells(): List<TextPlace> {
+            fun parts(from: Int, to: Int) = (from / LookScene.CELL..(to - 1) / LookScene.CELL).map { maxOf(from, it * LookScene.CELL) to minOf(to, (it + 1) * LookScene.CELL) }
+            return parts(box[1], box[3]).flatMap { (top, bottom) -> parts(box[0], box[2]).map { (left, right) -> copy(box = listOf(left, top, right, bottom)) } }
+        }
+
+        fun liesOn(picture: LookPicture, near: Int) = box[0] < picture.left + picture.width && box[2] > picture.left &&
+            box[1] - near < picture.top + picture.height && box[3] + near > picture.top
 
         val inColumn get() = box[0] >= 148 && box[2] <= 596
 
@@ -133,7 +144,7 @@ class LookColorsTest {
     }
 
     /** What lies under a text. Grain counts as patches of 3 by 3 pixels: one dark pixel hides no letter. */
-    private fun cellsUnder(text: TextPlace, picture: LookPicture, isLight: Boolean, reach: Pair<Float, Float>): Set<Cell> {
+    private fun cellsUnder(text: TextPlace, picture: LookPicture, isLight: Boolean, reach: Pair<Float, Float>, moving: Boolean): Set<Cell> {
         val shape = shapes.getOrPut(if (isLight) picture.light else picture.dark) { LookShape.read(asset(if (isLight) picture.light else picture.dark)) }
         val gain = (if (isLight) picture.lightGrain else picture.darkGrain)?.let(LookPainter::gainOf)
         // Some pictures are stored at half size.
@@ -162,8 +173,9 @@ class LookColorsTest {
                 sums.fill(0)
             }
         }
-        // The light that goes through a moving picture takes the pattern a part of the way to the page.
-        if (reach.first + reach.second > 0f) {
+        // The light that goes through a moving picture takes the pattern a part of the way to the page, also where that
+        // is pinned and stands still.
+        if (moving) {
             val page = if (gain == null) LookTable.pageAt(isLight) else 0
             for (cell in cells.toList()) for (part in listOf(DIM / 2, DIM)) {
                 val row = (cell.at shr 8).let { it + (page - it) * part }.roundToInt()

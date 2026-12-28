@@ -27,17 +27,27 @@ internal fun choicesOf(pattern: LookPattern, hues: List<LookHue?> = LookHue.entr
 
 internal fun asset(name: String): ByteArray = File("src/main/assets/look/$name").readBytes()
 
-/** The picture of [choice] on [screen] as ARGB, the way the app makes it. */
+/** The picture of [choice] on [screen] as ARGB, the way the app makes it, with the page around its pieces. */
 internal fun painted(choice: LookChoice, tokens: LookTokens, screen: LookScreen, half: Boolean = false): IntArray {
     val spot = choice.pattern.spotOn(screen)!!
-    val picture = spot.picture
+    val whole = spot.picture
+    if (whole.pieces.size == 1) return painted(choice, tokens, spot, whole, half)
+    val out = IntArray(whole.width * whole.height) { tokens.page }
+    for (piece in whole.pieces) {
+        val pixels = painted(choice, tokens, spot, piece, half = false)
+        for (y in 0 until piece.height) pixels.copyInto(out, (piece.top + y) * whole.width + piece.left, y * piece.width, (y + 1) * piece.width)
+    }
+    return out
+}
+
+private fun painted(choice: LookChoice, tokens: LookTokens, spot: LookSpot, picture: LookPicture, half: Boolean): IntArray {
     val shape = LookShape.read(asset(if (tokens.isLight) picture.light else picture.dark))
     val grain = if (tokens.isLight) picture.lightGrain else picture.darkGrain
     val column = if (picture.column > 0) 148 to 596 else 0 to 0
     val parts = lookParts(LookRequest(picture, choice, tokens, column.first, column.second, spot.lower), shape.width)
     val width = if (half) shape.width / 2 else shape.width
     val out = IntArray(width * if (half) shape.height / 2 else shape.height)
-    LookPainter().paint(shape, parts, grain?.let { asset("grain.tile") }, grain?.let(LookPainter::gainOf), half, picture.left, spot.top, {}) { first, count, pixels ->
+    LookPainter().paint(shape, parts, grain?.let { asset("grain.tile") }, grain?.let(LookPainter::gainOf), half, picture.left, picture.top + spot.lower, {}) { first, count, pixels ->
         pixels.copyInto(out, first * width, 0, count * width)
     }
     return out

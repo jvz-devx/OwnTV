@@ -419,9 +419,6 @@ private class DrawnScene(private val chip: LookChip, private val scene: LookScen
     private val buffers = IntArray(2)
     private val list = IntArray(1)
 
-    // The menu can be wider than the picture of it.
-    private val across = if (spot.area == LookArea.MENU) fit.columnFrom.toFloat() / spot.picture.width else 1f
-
     init {
         GLES30.glGenTextures(1, texture, 0)
         LookChip.select(texture[0], 0, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
@@ -443,7 +440,7 @@ private class DrawnScene(private val chip: LookChip, private val scene: LookScen
         GLES30.glUniform1i(program["pattern"], 0)
         chip.colors(program, scene.paint, unit = 1)
         chip.waves(program, frame)
-        GLES30.glUniform4f(program["area"], -picture.left / across, -spot.top.toFloat(), SCREEN_WIDTH / across, SCREEN_HEIGHT.toFloat())
+        GLES30.glUniform4f(program["area"], -picture.left.toFloat(), -spot.top.toFloat(), SCREEN_WIDTH.toFloat(), SCREEN_HEIGHT.toFloat())
         GLES30.glUniform2f(program["picture"], picture.width.toFloat(), picture.height.toFloat())
         GLES30.glUniform2f(program["origin"], picture.left.toFloat(), spot.top.toFloat())
         GLES30.glUniform1f(program["page"], LookTable.pageAt(style.tokens.isLight) * 4 / 1023f)
@@ -490,6 +487,9 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
 
     /** Which place each of the four parts of the shader is, the ones that are not needed last. */
     private var slots = IntArray(LookShares.MOST)
+
+    /** The place with ribs in the menu and in the corner; the other one has them everywhere. */
+    private val ribbedPage = places.indexOfFirst { it.spot.picture.pieces.size > 1 }
     private val page = (if (isGlow) 0 else LookTable.pageAt(style.tokens.isLight) * 4) / 1023f
 
     init {
@@ -512,7 +512,7 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
         GLES30.glBindVertexArray(list[0])
         GLES30.glGenBuffers(buffers.size, buffers, 0)
         if (isRibbed) {
-            val (points, triangles) = wholeScreen(style.columnFrom)
+            val (points, triangles) = wholeScreen(style.columnFrom, places[ribbedPage].spot.picture)
             LookChip.corners(buffers[0], points)
             GLES30.glEnableVertexAttribArray(0)
             GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, 0)
@@ -581,15 +581,15 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
     }
 
     private fun ribbed(shares: LookShares) {
-        val menu = places.indexOfFirst { it.spot.area == LookArea.MENU }
-        val whole = places.indexOfFirst { it.spot.area == LookArea.SCREEN }
-        for ((i, at) in listOf(menu, whole).withIndex()) {
+        val whole = places.indices.first { it != ribbedPage }
+        for ((i, at) in listOf(ribbedPage, whole).withIndex()) {
             LookChip.select(textures[places[at].texture], i)
             GLES30.glUniform1i(program["pattern$i"], i)
         }
         GLES30.glUniform1f(program["share"], shares.now[whole])
-        GLES30.glUniform1f(program["across"], places[menu].spot.picture.width.toFloat() / style.columnFrom)
-        places(listOf(places[menu], places[whole]))
+        // The ribs of the menu are as wide in the pattern as they are on the screen.
+        GLES30.glUniform1f(program["across"], 1f)
+        places(listOf(places[ribbedPage], places[whole]))
     }
 
     private fun places(of: List<LookPlace>) {
@@ -605,21 +605,30 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
     }
 }
 
-/** Cells over the whole screen, with the edge of the menu between two of them. Three numbers per corner: see look_glide_ribs.vert. */
-internal fun wholeScreen(menu: Int): Pair<FloatArray, ShortArray> {
+/**
+ * Cells over the whole screen. The menu and the part that the corner can reach stand apart, because only there
+ * [picture], which has those two, is read. Three numbers per corner of a cell: see look_glide_ribs.vert.
+ */
+internal fun wholeScreen(menu: Int, picture: LookPicture): Pair<FloatArray, ShortArray> {
+    val foot = picture.pieces.last()
     val cell = LookScene.CELL
     val points = ArrayList<Float>()
     val triangles = ArrayList<Short>()
-    fun part(from: Int, to: Int, isMenu: Boolean) {
+    fun part(from: Int, to: Int, top: Int, bottom: Int, isFilled: Boolean) {
         val across = (from until to step cell).toList() + to
         val first = points.size / 3
-        for (y in 0..SCREEN_HEIGHT step cell) for (x in across) points += listOf(x.toFloat(), y.toFloat(), if (isMenu) 1f else 0f)
-        for (row in 0 until SCREEN_HEIGHT / cell) for (column in 0 until across.size - 1) {
+        for (y in top..bottom step cell) for (x in across) {
+            points += listOf(x.toFloat(), y.toFloat(), if (isFilled) 1 + picture.freedom(x.toFloat(), y.toFloat()) else 0f)
+        }
+        for (row in 0 until (bottom - top) / cell) for (column in 0 until across.size - 1) {
             val at = first + row * across.size + column
             for (corner in intArrayOf(at, at + across.size, at + 1, at + 1, at + across.size, at + across.size + 1)) triangles += corner.toShort()
         }
     }
-    part(0, menu, isMenu = true)
-    part(menu, SCREEN_WIDTH, isMenu = false)
+    val top = (foot.top - LookPattern.RIBBED.reachY.toInt() - 2 * cell) / cell * cell
+    part(0, menu, 0, SCREEN_HEIGHT, isFilled = true)
+    part(menu, foot.left, 0, SCREEN_HEIGHT, isFilled = false)
+    part(foot.left, SCREEN_WIDTH, 0, top, isFilled = false)
+    part(foot.left, SCREEN_WIDTH, top, SCREEN_HEIGHT, isFilled = true)
     return points.toFloatArray() to triangles.toShortArray()
 }
