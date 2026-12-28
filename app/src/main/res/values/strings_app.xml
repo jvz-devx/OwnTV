@@ -17,6 +17,7 @@
     <string name="groups_languages_choose">Choose your languages</string>
     <string name="groups_languages_change">Change your languages</string>
     <string name="groups_languages_title">Which languages do you watch?</string>
+    <string name="groups_languages_body">Their groups come first in Live TV, the guide, Movies and Series. The rest stays available under Other languages.</string>
     <string name="groups_languages_none">Nothing picked: your playlist\'s own order</string>
     <plurals name="groups_count">
         <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> group</item>

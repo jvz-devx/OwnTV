@@ -1,6 +1,5 @@
 package tv.own.owntv.features.setup
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -44,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
 import tv.own.owntv.R
+import tv.own.owntv.features.settings.SettingsBackHandler
 import tv.own.owntv.core.theme.UiZoom
 import tv.own.owntv.features.live.edgeScrollSpec
 import tv.own.owntv.ui.components.BrandMark
@@ -96,7 +96,8 @@ internal fun WizardFrame(
     extraLeft: List<WizardAction> = emptyList(),
     body: @Composable ColumnScope.() -> Unit = {},
 ) {
-    if (onBack != null) BackHandler { onBack() }
+    // Inside Settings, where the add form uses this too, Back belongs to the menu while the focus is there.
+    if (onBack != null) SettingsBackHandler { onBack() }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current

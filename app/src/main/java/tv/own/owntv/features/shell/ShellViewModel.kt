@@ -228,7 +228,7 @@ class ShellViewModel(
     val selectedSection: StateFlow<MainSection> = _selectedSection.asStateFlow()
 
     // The section Settings was opened from, for Back out of its PIN prompt.
-    private var sectionBeforeSettings = MainSection.MORE
+    private var sectionBeforeSettings = MainSection.HOME
 
     fun selectSection(section: MainSection) {
         if (section == MainSection.SETTINGS && _selectedSection.value != MainSection.SETTINGS) {

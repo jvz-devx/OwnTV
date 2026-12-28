@@ -162,7 +162,7 @@ private fun StagePopupHeading(title: String?, eyebrow: String?, accent: Boolean,
             if (icon != null) OwnTVIcon(icon, if (accent) a.accent else StageColors.Dim, Modifier.size(26.mpx))
             Text(
                 eyebrow,
-                style = if (accent) stageText(24, 600) else stageText(18, 700, 0.06.em),
+                style = if (accent) stageText(24, 600) else stageText(20, 700, 0.06.em),
                 color = if (accent) a.accent else StageColors.Dim,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
@@ -286,7 +286,7 @@ fun StagePopupDivider() {
 @Composable
 fun StagePopupLabel(text: String, modifier: Modifier = Modifier) {
     Text(
-        text, style = stageText(18, 700, 0.06.em), color = StageColors.Dim,
+        text, style = stageText(20, 700, 0.06.em), color = StageColors.Dim,
         maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = modifier.padding(top = 6.mpx, bottom = 10.mpx),
     )

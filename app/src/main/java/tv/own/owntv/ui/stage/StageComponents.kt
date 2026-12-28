@@ -413,7 +413,7 @@ fun StageSegmented(
 fun StageTag(text: String, onAccent: Color? = null, tint: Color? = null) {
     Text(
         text,
-        style = if (tint == null) stageText(22, 500) else stageText(18, 700),
+        style = if (tint == null) stageText(22, 500) else stageText(20, 700),
         color = if (onAccent != null) StageColors.Muted else tint ?: StageColors.TagText,
         maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = if (tint == null) Modifier else {
@@ -436,7 +436,7 @@ fun StagePlaylistMark(mark: PlaylistMark) {
             .padding(horizontal = 6.mpx),
         contentAlignment = Alignment.Center,
     ) {
-        Text(mark.text, style = stageText(18, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(mark.text, style = stageText(20, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -519,7 +519,7 @@ fun StageMenuHeader(title: String, subtitle: String?, leading: (@Composable () -
 fun StageGroupLabel(text: String, sheet: Boolean = false) {
     Text(
         text,
-        style = stageText(18, 700, 0.06.em),
+        style = stageText(20, 700, 0.06.em),
         color = StageColors.Dim,
         maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = if (sheet) {

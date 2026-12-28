@@ -294,7 +294,7 @@ fun StageLiveBadge(text: String) {
 fun StageSpecChip(text: String) {
     Text(
         text,
-        style = stageText(18, 600),
+        style = stageText(20, 600),
         color = Color(0xFFF1EEE6),
         maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(StageRadii.Plate)).padding(horizontal = 10.mpx, vertical = 4.mpx),

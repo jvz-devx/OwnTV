@@ -1,5 +1,6 @@
 package tv.own.owntv.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
@@ -24,6 +25,8 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun EndTypingWithKeyboard(editing: Boolean, end: () -> Unit) {
     val onEnd by rememberUpdatedState(end)
+    // A keyboard that lets Back through (a real one, plugged in): that press only ends the typing.
+    BackHandler(enabled = editing) { onEnd() }
     val measured = when (LocalTvImeMetrics.current.source) {
         TvImeMetrics.Source.IME_INSET, TvImeMetrics.Source.VISIBLE_FRAME -> true
         TvImeMetrics.Source.NONE, TvImeMetrics.Source.ESTIMATE -> false
