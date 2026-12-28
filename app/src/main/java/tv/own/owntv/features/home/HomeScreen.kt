@@ -125,6 +125,7 @@ fun HomeScreen(
     liveVm: LiveViewModel = koinViewModel(),
 ) {
     val state by vm.uiState.collectAsStateWithLifecycle()
+    val backdrops = vm.heroBackdrops.collectAsStateWithLifecycle()
     // Asked for only while the row is switched on; off costs nothing.
     val matches = if (HomeRow.LIVE_SPORTS in state.config.hidden) emptyList() else sportsVm.homeRow.collectAsStateWithLifecycle().value
     val sportsConfig by sportsVm.sportsConfig.collectAsStateWithLifecycle()
@@ -271,7 +272,7 @@ fun HomeScreen(
             sections.isNotEmpty() -> HomePage(focus, onStart = { column.focus() }) {
                 itemsIndexed(sections, key = { _, section -> section.id }, contentType = { _, section -> section::class }) { i, section ->
                     HomeSectionView(
-                        section, focus, actions, facts, state, preview, sportsConfig, favoriteTitle,
+                        section, focus, actions, facts, backdrops, preview, sportsConfig, favoriteTitle,
                         group = startName,
                         groupTitle = groupTitle,
                         first = firstRowFocusRequester.takeIf { i == 0 },

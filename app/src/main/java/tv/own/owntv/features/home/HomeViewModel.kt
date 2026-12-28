@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
@@ -87,8 +88,6 @@ data class HomeUiState(
     val heroItems: List<HeroItem> = emptyList(),
     val continueMovies: List<LauncherContinuationItem> = emptyList(),
     val continueSeries: List<LauncherContinuationItem> = emptyList(),
-    /** The TMDB picture of each Keep watching title, by [HeroItem.homeKey]. */
-    val heroBackdrops: Map<String, String> = emptyMap(),
     val recentLive: List<ChannelEntity> = emptyList(),
     val favoriteLive: List<ChannelEntity> = emptyList(),
     val favoriteMovies: List<MovieEntity> = emptyList(),
@@ -141,6 +140,10 @@ class HomeViewModel(
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    private val _heroBackdrops = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** The TMDB picture of each Keep watching title, by [HeroItem.homeKey]. Apart from [uiState]: they come one by one, and only their own tile has to be drawn again for it. */
+    val heroBackdrops: StateFlow<Map<String, String>> = _heroBackdrops.asStateFlow()
 
     /**
      * Single entry point for "rebuild the Home rails". Every trigger goes through here rather than
@@ -412,7 +415,6 @@ class HomeViewModel(
      * stays here is what only a television does with it: the pictures found in the previous pass.
      */
     private suspend fun loadHomeData(profileId: Long) {
-        val previous = _uiState.value
         val data = feed.load(profileId)
         val favoriteLive = inFavoritesOrder(profileId, data.favoriteLive)
         val heroItems = heroItemsOf(data)
@@ -422,7 +424,6 @@ class HomeViewModel(
             heroItems = heroItems,
             continueMovies = data.continueMovies,
             continueSeries = data.continueSeries,
-            heroBackdrops = previous.heroBackdrops.filterKeys { key -> heroItems.any { it.homeKey == key } },
             recentLive = data.recentLive,
             favoriteLive = favoriteLive,
             favoriteMovies = data.favoriteMovies,
@@ -432,6 +433,7 @@ class HomeViewModel(
             favoriteGuide = data.favoriteGuide,
             isLoading = false,
         )
+        _heroBackdrops.update { found -> found.filterKeys { key -> heroItems.any { it.homeKey == key } } }
         tv.own.owntv.core.util.Perf.stamp("home-data")
         // Keep watching shows every tile as a still, so each needs its artwork up front, not on focus.
         heroItems.forEach(::resolveBackdrop)
@@ -472,7 +474,7 @@ class HomeViewModel(
     private fun resolveBackdrop(item: HeroItem) {
         if (item is HeroItem.LiveHero) return
         val key = item.homeKey
-        if (key in _uiState.value.heroBackdrops || !resolvingHeroKeys.add(key)) return
+        if (key in _heroBackdrops.value || !resolvingHeroKeys.add(key)) return
 
         viewModelScope.launch {
             try {
@@ -480,7 +482,7 @@ class HomeViewModel(
                 delay(250)
                 if (_uiState.value.heroItems.none { it.homeKey == key }) return@launch
                 val url = withContext(Dispatchers.IO) { backdropOf(item) } ?: return@launch
-                _uiState.value = _uiState.value.copy(heroBackdrops = _uiState.value.heroBackdrops + (key to url))
+                _heroBackdrops.update { it + (key to url) }
             } finally {
                 resolvingHeroKeys.remove(key)
             }

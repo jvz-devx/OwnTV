@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -231,7 +232,7 @@ internal fun HomeSectionView(
     focus: HomeFocus,
     actions: HomeActions,
     facts: HomeChannelFacts,
-    state: HomeUiState,
+    backdrops: State<Map<String, String>>,
     preview: HomePreview,
     sportsConfig: SportsConfig,
     favoriteTitles: (TrendingHomeItem) -> Boolean,
@@ -309,7 +310,7 @@ internal fun HomeSectionView(
                         progress = item.durationMs.takeIf { it > 0 }?.let { item.positionMs.toFloat() / it },
                         onClick = { actions.onKeepWatching(item) },
                         modifier = item(i),
-                    ) { KeepWatchingPicture(item, state.heroBackdrops[item.homeKey], preview) }
+                    ) { KeepWatchingPicture(item, backdrops.value[item.homeKey], preview) }
                 }
             }
             is HomeSection.Sports -> {
