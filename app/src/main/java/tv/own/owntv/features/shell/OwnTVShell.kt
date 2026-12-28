@@ -213,8 +213,6 @@ fun OwnTVShell(
     // The guide's entry hook: the TV Guide, or Live TV in Guide view (null while Live TV shows its list).
     var guideEntry by remember { mutableStateOf<(() -> Boolean)?>(null) }
     var vodEntry by remember { mutableStateOf<(() -> Boolean)?>(null) }
-    var downloadsEntry by remember { mutableStateOf<(() -> Boolean)?>(null) }
-    var filesEntry by remember { mutableStateOf<(() -> Boolean)?>(null) }
     var filesLastPlayed by remember { mutableStateOf<String?>(null) }
     var searchEntry by remember { mutableStateOf<(() -> Boolean)?>(null) }
     // Search opened from the rail leaves focus there, like every section; the remote's Search key,
@@ -1273,26 +1271,79 @@ fun OwnTVShell(
                         ),
                 ) {
                     when {
-                        // Library: what is yours, and the way to Downloads and My Files.
-                        selectedSection == MainSection.MORE -> tv.own.owntv.features.more.MoreScreen(
-                            profileName = profileName.ifBlank { stringResource(R.string.common_own_tv_user) },
-                            playlistLabel = playlistLabel,
-                            avatarId = avatarId,
-                            avatarPath = avatarPath,
-                            onSwitchProfile = onSwitchProfile,
-                            onPickAvatar = { showAvatarPicker = true },
-                            onOpenSettings = { group, search ->
-                                settingsStart = tv.own.owntv.features.shell.components.SettingsStart(group, search)
-                                onSelectSection(MainSection.SETTINGS)
-                            },
+                        // The Library: one call for its three sections, so its column and the focus in it stay while
+                        // the page beside it changes from one section to another.
+                        selectedSection == MainSection.MORE || selectedSection == MainSection.DOWNLOADS || selectedSection == MainSection.FILES -> tv.own.owntv.features.more.LibraryScreen(
+                            section = selectedSection,
+                            onSection = onSelectSection,
+                            visibleSections = visibleSections,
                             // The same paths Home uses, so the engine ladder, resume and Continue all apply.
                             onPlayChannel = { id -> scope.launch { if (liveVm.ensurePlayingByIdAsync(id)) openFullscreen(MainSection.LIVE_TV) } },
                             onPlayMovie = { id, pos -> scope.launch { movieVm.playByIdAsync(id, pos) { openFullscreen(MainSection.MOVIES) } } },
                             onPlayEpisode = { seriesId, epId, pos -> scope.launch { seriesVm.playFromHomeAsync(seriesId, epId, pos) { openFullscreen(MainSection.SERIES) } } },
                             onOpenSeries = { id -> seriesVm.openSeriesById(id); restoreFocus = true; onSelectSection(MainSection.SERIES) },
-                            onOpenDownloads = { openShortcutSection(MainSection.DOWNLOADS) },
-                            onOpenFiles = { openShortcutSection(MainSection.FILES) },
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
+                            downloads = { hook ->
+                                DownloadsScreen(
+                                    onFullscreen = { openFullscreen() },
+                                    onChildFocused = { focusedLayer = ShellLayer.CONTENT },
+                                    onOpenGuide = { onSelectSection(MainSection.EPG) },
+                                    restoreFocus = restoreFocus,
+                                    onRestored = { restoreFocus = false },
+                                    onEntryHook = hook,
+                                    contentStart = tv.own.owntv.ui.stage.StageFrame.Main,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            },
+                            files = { hook ->
+                                tv.own.owntv.features.files.FilesScreen(
+                                    contentStart = tv.own.owntv.ui.stage.StageFrame.Main,
+                                    active = playerMode != PlayerMode.FULLSCREEN,
+                                    restoreFocus = restoreFocus,
+                                    lastPlayedPath = filesLastPlayed,
+                                    onRestored = { restoreFocus = false },
+                                    onChildFocused = { focusedLayer = ShellLayer.CONTENT },
+                                    onEntryHook = hook,
+                                    player = player,
+                                    onMusicPlay = { source, tracks, selected, position ->
+                                        openFullscreen(MainSection.FILES)
+                                        liveVm.stopPreview()
+                                        player.playJellyfinMusic(source, tracks, selected, position)
+                                        playerMode = PlayerMode.AUDIO_HUD
+                                    },
+                                    onPlayJellyfin = { source, entries, file, position ->
+                                        openFullscreen(MainSection.FILES)
+                                        liveVm.stopPreview()
+                                        player.playJellyfinFiles(source.id, entries, file, position)
+                                        if (file.kind == tv.own.owntv.core.files.LocalFileKind.AUDIO) playerMode = PlayerMode.AUDIO_HUD
+                                    },
+                                    onPlayWebdav = { server, listing, entries, file, position, profile ->
+                                        scope.launch {
+                                            val headers = remoteFiles.webdavHeaders(server)
+                                            openFullscreen(MainSection.FILES)
+                                            liveVm.stopPreview()
+                                            player.playLocalFiles(context, listing, entries, file, position, profile, headers) { subtitle ->
+                                                remoteFiles.webdavSidecar(server, subtitle, java.io.File(context.cacheDir, "webdav_subtitles"))
+                                            }
+                                            if (file.kind == tv.own.owntv.core.files.LocalFileKind.AUDIO) {
+                                                player.enterAudioOnly()
+                                                playerMode = PlayerMode.AUDIO_HUD
+                                            }
+                                        }
+                                    },
+                                    onAddPlaylist = { openSourceAdd = true; onSelectSection(MainSection.SETTINGS) },
+                                    onPlay = { listing, entries, file, position, profile ->
+                                        filesLastPlayed = file.location
+                                        openFullscreen(MainSection.FILES)
+                                        liveVm.stopPreview()
+                                        player.playLocalFiles(context, listing, entries, file, position, profile)
+                                        if (file.kind == tv.own.owntv.core.files.LocalFileKind.AUDIO) {
+                                            player.enterAudioOnly()
+                                            playerMode = PlayerMode.AUDIO_HUD
+                                        }
+                                    },
+                                )
+                            },
                             onEntryHook = { moreEntry = it },
                             restoreFocus = restoreFocus,
                             onRestored = { restoreFocus = false },
@@ -1467,65 +1518,6 @@ fun OwnTVShell(
                             modifier = Modifier.fillMaxSize(),
                         )
 
-                        selectedSection == MainSection.DOWNLOADS -> DownloadsScreen(
-                            onFullscreen = { openFullscreen() },
-                            onChildFocused = { focusedLayer = ShellLayer.CONTENT },
-                            onOpenGuide = { onSelectSection(MainSection.EPG) },
-                            restoreFocus = restoreFocus,
-                            onRestored = { restoreFocus = false },
-                            onEntryHook = { downloadsEntry = it },
-                            contentStart = tv.own.owntv.ui.stage.StageFrame.Start,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-
-                        selectedSection == MainSection.FILES -> tv.own.owntv.features.files.FilesScreen(
-                            contentStart = tv.own.owntv.ui.stage.StageFrame.Start,
-                            active = playerMode != PlayerMode.FULLSCREEN,
-                            restoreFocus = restoreFocus,
-                            lastPlayedPath = filesLastPlayed,
-                            onRestored = { restoreFocus = false },
-                            onChildFocused = { focusedLayer = ShellLayer.CONTENT },
-                            onEntryHook = { filesEntry = it },
-                            player = player,
-                            onMusicPlay = { source, tracks, selected, position ->
-                                openFullscreen(MainSection.FILES)
-                                liveVm.stopPreview()
-                                player.playJellyfinMusic(source, tracks, selected, position)
-                                playerMode = PlayerMode.AUDIO_HUD
-                            },
-                            onPlayJellyfin = { source, entries, file, position ->
-                                openFullscreen(MainSection.FILES)
-                                liveVm.stopPreview()
-                                player.playJellyfinFiles(source.id, entries, file, position)
-                                if (file.kind == tv.own.owntv.core.files.LocalFileKind.AUDIO) playerMode = PlayerMode.AUDIO_HUD
-                            },
-                            onPlayWebdav = { server, listing, entries, file, position, profile ->
-                                scope.launch {
-                                    val headers = remoteFiles.webdavHeaders(server)
-                                    openFullscreen(MainSection.FILES)
-                                    liveVm.stopPreview()
-                                    player.playLocalFiles(context, listing, entries, file, position, profile, headers) { subtitle ->
-                                        remoteFiles.webdavSidecar(server, subtitle, java.io.File(context.cacheDir, "webdav_subtitles"))
-                                    }
-                                    if (file.kind == tv.own.owntv.core.files.LocalFileKind.AUDIO) {
-                                        player.enterAudioOnly()
-                                        playerMode = PlayerMode.AUDIO_HUD
-                                    }
-                                }
-                            },
-                            onAddPlaylist = { openSourceAdd = true; onSelectSection(MainSection.SETTINGS) },
-                            onPlay = { listing, entries, file, position, profile ->
-                                filesLastPlayed = file.location
-                                openFullscreen(MainSection.FILES)
-                                liveVm.stopPreview()
-                                player.playLocalFiles(context, listing, entries, file, position, profile)
-                                if (file.kind == tv.own.owntv.core.files.LocalFileKind.AUDIO) {
-                                    player.enterAudioOnly()
-                                    playerMode = PlayerMode.AUDIO_HUD
-                                }
-                            },
-                        )
-
                         selectedSection == MainSection.SPORTS -> tv.own.owntv.features.sports.SportsScreen(
                             onPlayChannel = { ch, zap -> scope.launch { if (liveVm.ensurePlayingByIdAsync(ch.id, zap)) openFullscreen(MainSection.LIVE_TV) } },
                             onAddPlaylist = { onSelectSection(MainSection.SETTINGS) },
@@ -1605,10 +1597,8 @@ fun OwnTVShell(
                     MainSection.HOME -> homeEntry
                     MainSection.EPG, MainSection.LIVE_TV -> guideEntry
                     MainSection.MOVIES, MainSection.SERIES -> vodEntry
-                    MainSection.DOWNLOADS -> downloadsEntry
-                    MainSection.FILES -> filesEntry
+                    MainSection.MORE, MainSection.DOWNLOADS, MainSection.FILES -> moreEntry
                     MainSection.SEARCH -> searchEntry
-                    MainSection.MORE -> moreEntry
                     MainSection.SPORTS -> sportsEntry
                     MainSection.SETTINGS -> settingsEntry
                 },

@@ -25,4 +25,6 @@
         <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> group</item>
         <item quantity="other"><xliff:g id="count" example="12">%1$s</xliff:g> groups</item>
     </plurals>
+    <!-- Shown while a playlist is being imported or refreshed. -->
+    <string name="sync_slow_notice">Your playlist is still loading. The app can be slow until it is done.</string>
 </resources>

@@ -5,12 +5,16 @@ package tv.own.owntv.features.groups
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -21,6 +25,7 @@ import tv.own.owntv.core.database.dao.SourceDao
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.repository.activeProfileSources
 import tv.own.owntv.core.settings.SettingsRepository
+import tv.own.owntv.core.sync.SyncActivityTracker
 
 /** The languages in the profile's playlists, how much each has, and the ones the user watches. */
 data class GroupLanguagesState(
@@ -37,7 +42,12 @@ class GroupLanguagesViewModel(
     categoryDao: CategoryDao,
     channelDao: ChannelDao,
     private val preferences: GroupPreferencesStore,
+    syncs: SyncActivityTracker,
 ) : ViewModel() {
+
+    /** A playlist is coming in now: the lists are not complete, and the app has little time left for the screen. */
+    val loading: StateFlow<Boolean> = syncs.active.map { it.isNotEmpty() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, syncs.active.value.isNotEmpty())
 
     val state: StateFlow<GroupLanguagesState> = activeProfileSources(settings, sourceDao)
         .flatMapLatest { active ->
@@ -51,7 +61,12 @@ class GroupLanguagesViewModel(
                 categoryDao.observe(active.sourceIdsFor(type), type).map { groups -> groups.map { NamedGroup(it.name) } }
             }
             // The channel groups first: they are the ones the page shows as an example.
-            val groups: Flow<List<NamedGroup>> = combine(listOf(live) + vod) { it.toList().flatten() }
+            val all: Flow<List<NamedGroup>> = combine(listOf(live) + vod) { it.toList().flatten() }
+            // An import writes in many small steps. Counting everything again after each one took the time the
+            // remote needed, so until it is done this only looks now and then.
+            val groups = loading.flatMapLatest { busy ->
+                if (busy) flow { while (true) { emit(all.first()); delay(LOADING_LOOK_MS) } } else all
+            }
             combine(groups.map(::languagesFound), preferences.observe(active.profileId)) { found, prefs ->
                 // A chosen language the playlists no longer have stays listed, so it can be taken out.
                 val gone = prefs.languages.filter { code -> found.none { it.code == code } }.map { LanguageFound(it, groups = 0) }
@@ -63,11 +78,14 @@ class GroupLanguagesViewModel(
 
     /**
      * True when the profile has not been asked yet and there is something to choose between. It waits until
-     * the groups stop coming in: a playlist still importing would offer half of its languages.
+     * the channels are in: before that it would offer half of the languages. Films and series that still
+     * follow do not hold it up, because at a large provider they can take many minutes.
      */
-    val ask: StateFlow<Boolean> = state
-        .debounce(SETTLE_MS)
-        .map { !it.answered && it.found.size > 1 }
+    val ask: StateFlow<Boolean> = syncs.active.map { active -> active.values.any { it.channelsComing } }
+        .distinctUntilChanged()
+        .flatMapLatest { coming ->
+            if (coming) flowOf(false) else state.debounce(SETTLE_MS).map { !it.answered && it.found.size > 1 }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     fun save(profileId: Long, languages: List<String>) {
@@ -76,5 +94,10 @@ class GroupLanguagesViewModel(
 
     private companion object {
         const val SETTLE_MS = 2_500L
+        const val LOADING_LOOK_MS = 5_000L
     }
 }
+
+/** The channels of this playlist are not all in yet. A sync that has not said what it is doing may still bring them. */
+internal val SyncActivityTracker.ActiveSync.channelsComing: Boolean
+    get() = stage?.let { it.liveActive || it.moviesProcessed + it.seriesProcessed == 0 && !it.moviesActive && !it.seriesActive } ?: true

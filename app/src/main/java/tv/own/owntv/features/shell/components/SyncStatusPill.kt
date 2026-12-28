@@ -176,6 +176,15 @@ fun SyncStatusPill(modifier: Modifier = Modifier) {
                 )
             }
         }
+        if (activeCatalog.isNotEmpty()) {
+            Text(
+                stringResource(R.string.sync_slow_notice),
+                style = stageText(22, 500),
+                color = StageColors.Muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (hidden > 0) {
             Text(
                 pluralStringResource(R.plurals.sync_status_more, hidden, hidden),

@@ -429,6 +429,7 @@ private fun sectionName(section: GroupSection): String {
         GroupSection.Favourites -> stringResource(R.string.groups_favourites)
         GroupSection.Own -> stringResource(R.string.groups_own)
         is GroupSection.Language -> GroupLanguage.label(section.code, locale)
+        is GroupSection.OtherLanguage -> GroupLanguage.label(section.code, locale)
         GroupSection.General -> stringResource(R.string.groups_general)
         GroupSection.Others -> stringResource(R.string.groups_others)
     }

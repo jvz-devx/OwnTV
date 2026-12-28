@@ -1,7 +1,11 @@
 package tv.own.owntv.features.groups
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.own.owntv.core.sync.ImportStage
+import tv.own.owntv.core.sync.SyncActivityTracker
 
 class GroupLanguagesPreviewTest {
     private val groups = listOf(
@@ -38,5 +42,21 @@ class GroupLanguagesPreviewTest {
         assertEquals(listOf("nl"), languagesPicked(asked, "nl"))
         assertEquals(emptyList<String>(), languagesPicked(asked, "fr"))
         assertEquals(listOf("de"), languagesPicked(asked.copy(chosen = listOf("de"), answered = true), "nl"))
+    }
+
+    @Test
+    fun `a language that was shown keeps its place while the playlist comes in`() {
+        val now = listOf(LanguageFound("ar", 90), LanguageFound("nl", 40), LanguageFound("en", 30))
+        assertEquals(listOf("nl", "en", "ar"), steadyOrder(listOf("nl", "en"), now).map { it.code })
+        assertEquals(listOf("ar", "nl", "en"), steadyOrder(emptyList(), now).map { it.code })
+        assertEquals(listOf("en"), steadyOrder(listOf("nl", "en"), listOf(LanguageFound("en", 1))).map { it.code })
+    }
+
+    @Test
+    fun `the question waits for the channels and not for the films`() {
+        fun sync(stage: ImportStage?) = SyncActivityTracker.ActiveSync(1L, "Test", stage)
+        assertTrue(sync(null).channelsComing)
+        assertTrue(sync(ImportStage(liveProcessed = 10, liveActive = true)).channelsComing)
+        assertFalse(sync(ImportStage(liveProcessed = 10, moviesProcessed = 5, moviesActive = true)).channelsComing)
     }
 }

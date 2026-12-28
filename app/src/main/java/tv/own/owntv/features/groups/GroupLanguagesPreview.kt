@@ -40,5 +40,14 @@ internal fun groupListPreview(picked: List<String>, found: List<LanguageFound>):
 internal fun languagesPicked(state: GroupLanguagesState, appLanguage: String): List<String> =
     if (state.answered) state.chosen else listOf(appLanguage).filter { code -> state.found.any { it.code == code } }
 
+/**
+ * [found] with the languages that were [shown] already in the places they had, and new ones after them. While a
+ * playlist comes in the counts change all the time, and a row must not move away under the focus.
+ */
+internal fun steadyOrder(shown: List<String>, found: List<LanguageFound>): List<LanguageFound> {
+    val place = shown.withIndex().associate { (i, code) -> code to i }
+    return found.sortedBy { place[it.code] ?: Int.MAX_VALUE }
+}
+
 private const val PREVIEW_LANGUAGES = 3
 private const val PREVIEW_GROUPS = 3

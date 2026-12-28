@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Size
@@ -56,6 +57,7 @@ import tv.own.owntv.features.setup.WizardAction
 import tv.own.owntv.features.setup.WizardStep
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVPopup
+import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.components.formatCount
 import tv.own.owntv.ui.components.longPressMenuGuard
 import tv.own.owntv.ui.components.trapAllFocusExit
@@ -96,6 +98,11 @@ internal fun GroupLanguagesQuestion(enabled: Boolean, onClosed: () -> Unit) {
 internal fun GroupLanguagesPage(onDismiss: () -> Unit, question: Boolean = false) {
     val vm: GroupLanguagesViewModel = koinViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
+    val loading by vm.loading.collectAsStateWithLifecycle()
+    val shown = remember(state.profileId) { mutableListOf<String>() }
+    val found = remember(state.profileId, state.found) {
+        steadyOrder(shown, state.found).also { now -> shown.clear(); now.mapTo(shown) { it.code } }
+    }
     val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
     var picked by rememberSaveable(state.profileId) { mutableStateOf(languagesPicked(state, locale.language)) }
     val close = { vm.save(state.profileId, picked); onDismiss() }
@@ -106,12 +113,12 @@ internal fun GroupLanguagesPage(onDismiss: () -> Unit, question: Boolean = false
     var focused by remember { mutableStateOf<String?>(null) }
     BackHandler { close() }
     OwnTVPopup(onDismissRequest = close, stageLayout = true, stageScaled = false) {
-        LaunchedEffect(state.found.isNotEmpty()) {
+        LaunchedEffect(found.isNotEmpty()) {
             withFrameNanos { }
-            runCatching { (if (state.found.isEmpty() || picked.isNotEmpty()) button else firstRow).requestFocus() }
+            runCatching { (if (found.isEmpty() || picked.isNotEmpty()) button else firstRow).requestFocus() }
         }
         // A sync can take the language in focus off the list; the button is always there.
-        LaunchedEffect(state.found) {
+        LaunchedEffect(found) {
             withFrameNanos { }
             withFrameNanos { }
             if (!hasFocus) runCatching { button.requestFocus() }
@@ -151,17 +158,29 @@ internal fun GroupLanguagesPage(onDismiss: () -> Unit, question: Boolean = false
                     stringResource(R.string.setup_languages_ask), style = stageText(27, 400), color = StageColors.Body,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = StageFrame.RowInset, top = 8.mpx),
                 )
+                if (loading) Row(
+                    Modifier.padding(start = StageFrame.RowInset, top = 16.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OwnTVSpinner(sizeDp = 16)
+                    Text(
+                        stringResource(R.string.sync_slow_notice), style = stageText(25, 600), color = StageColors.Text,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Row(Modifier.padding(top = 32.mpx).fillMaxSize(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f, fill = false).widthIn(max = SetupRowWidth)) {
                         CompositionLocalProvider(LocalBringIntoViewSpec provides edgeScrollSpec) {
                             LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.mpx)) {
-                                itemsIndexed(state.found, key = { _, it -> it.code }) { i, language ->
+                                itemsIndexed(found, key = { _, it -> it.code }) { i, language ->
                                     LanguageRow(
                                         language, locale,
                                         place = picked.indexOf(language.code) + 1,
                                         onClick = { picked = if (language.code in picked) picked - language.code else picked + language.code },
                                         modifier = Modifier
                                             .then(if (i == 0) Modifier.focusRequester(firstRow) else Modifier)
+                                            // The button is below a list that can be long, so Left and Right are a short way to it.
+                                            .focusProperties { left = button; right = button }
                                             .onFocusChanged { if (it.isFocused) focused = language.code },
                                     )
                                 }
@@ -178,7 +197,7 @@ internal fun GroupLanguagesPage(onDismiss: () -> Unit, question: Boolean = false
                             SetupButton(WizardAction(label, close, button))
                         }
                     }
-                    if (withPreview) GroupListPreviewPanel(groupListPreview(picked, state.found), locale)
+                    if (withPreview) GroupListPreviewPanel(groupListPreview(picked, found), locale)
                 }
             }
             StageHintLine(

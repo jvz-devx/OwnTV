@@ -15,4 +15,5 @@
         <item quantity="other"><xliff:g id="count" example="12">%1$s</xliff:g> groepen</item>
     </plurals>
     <string name="nav_library">Bibliotheek</string>
+    <string name="sync_slow_notice">Je afspeellijst wordt nog geladen. Tot dat klaar is, kan de app traag zijn.</string>
 </resources>
