@@ -1440,9 +1440,22 @@ class LiveViewModel(
     fun enterPeekCategory(key: LiveKey) { if (!peek.staysOn(key)) peekCategory(key) }
 
     private suspend fun channelsOf(key: LiveKey): List<ChannelEntity> = when (key) {
-        is LiveKey.Folder -> channelsInCategory(key.id)
-        is LiveKey.Custom -> channelsInCustom(key)
+        is LiveKey.Folder -> {
+            val top = channelsInCategory(key.id)
+            if (playingChannel?.categoryId == key.id) withPlaying(top, key, folderKey = folderContextKeys.value[key.id] ?: "") else top
+        }
+        is LiveKey.Custom -> withPlaying(channelsInCustom(key), key)
         LiveKey.Favorites, LiveKey.History, LiveKey.Catchup, LiveKey.All -> channelsInRail(key)
+    }
+
+    /** [top] is the start of a group. In a group longer than a list can be, the channel that plays may come after it: then the part around that channel. */
+    private suspend fun withPlaying(top: List<ChannelEntity>, key: LiveKey, folderKey: String? = null): List<ChannelEntity> {
+        val playing = playingChannel?.id ?: return top
+        if (top.isEmpty() || top.any { it.id == playing }) return top
+        val around = withContext(Dispatchers.IO) {
+            pagingSource(key, ctx.value, "", sortMode.value).windowAround(ZAP_LIST_LIMIT) { it.id == playing }
+        }.asListed(key, custom.value, hiddenCategoryIds.value, folderKey = folderKey)
+        return around.takeIf { list -> list.any { it.id == playing } } ?: top
     }
 
     fun rememberPeekFocus(channelId: Long) = peek.rememberFocus(channelId)

@@ -91,6 +91,7 @@ import tv.own.owntv.features.more.LibraryTabs
 import tv.own.owntv.features.more.libraryBackHint
 import tv.own.owntv.features.recordings.RecordingsViewModel
 import tv.own.owntv.features.recordings.recordingItems
+import tv.own.owntv.features.recordings.shownTitle
 import tv.own.owntv.features.shell.components.vodRuntime
 import tv.own.owntv.ui.components.BrowseMode
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -362,7 +363,7 @@ fun DownloadsScreen(
                             onStop = { r -> recVm.stop(r) },
                             onCancel = { r -> acted(r.id); recVm.cancel(r) },
                             onRetry = { r -> recVm.retry(r) },
-                            onDelete = { r -> confirmDelete = PendingDelete(r.id, r.title, recording = true,
+                            onDelete = { r -> confirmDelete = PendingDelete(r.id, r.shownTitle(), recording = true,
                                 remote = tv.own.owntv.core.download.RemoteFileRelay.isRemote(r.filePath) ||
                                     tv.own.owntv.core.download.isServerDownload(r.filePath)) { recVm.delete(r) } },
                             onStopSeries = { rule -> acted(tv.own.owntv.features.recordings.seriesRowId(rule)); recVm.stopSeries(rule) },

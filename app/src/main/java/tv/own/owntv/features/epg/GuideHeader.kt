@@ -22,6 +22,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -75,12 +76,18 @@ internal data class GuideHeaderFit(
     val title: Boolean,
 ) {
     companion object {
-        /** [room] is what the line has up to the clock, in design pixels. A search needs a field to type in. */
-        fun of(room: Float, searching: Boolean): GuideHeaderFit {
-            val narrow = room < NARROW
+        /**
+         * [room] is what the line has up to the clock, in design pixels. A search needs a field to type in. Only the
+         * words grow with the size of the text the user chose, [textScale].
+         */
+        fun of(room: Float, searching: Boolean, textScale: Float = 1f): GuideHeaderFit {
+            val more = textScale - 1f
+            val wide = WIDE + 600f * more
+            val icons = ICONS + 130f * more
+            val narrow = room < NARROW + 360f * more
             return when {
-                narrow -> GuideHeaderFit(group = (room - ICONS).coerceIn(120f, 280f), sortLabel = false, labels = false, title = !searching)
-                room < WIDE || searching -> GuideHeaderFit(group = 280f, sortLabel = false, labels = !(searching && room < WIDE), title = true)
+                narrow -> GuideHeaderFit(group = (room - icons).coerceIn(120f, 280f), sortLabel = false, labels = false, title = !searching)
+                room < wide || searching -> GuideHeaderFit(group = 280f, sortLabel = false, labels = !(searching && room < wide), title = true)
                 else -> GuideHeaderFit(group = 360f, sortLabel = true, labels = true, title = true)
             }
         }
@@ -113,7 +120,7 @@ internal fun GuideHeader(
     modifier: Modifier = Modifier,
 ) {
     val searching = tools.searchOpen || query.isNotEmpty()
-    val fit = GuideHeaderFit.of(width - StageFrame.ClockRoom / 1.mpx, searching)
+    val fit = GuideHeaderFit.of(width - StageFrame.ClockRoom / 1.mpx, searching, LocalDensity.current.fontScale)
     Row(
         modifier.padding(top = StageFrame.HeadTop, end = StageFrame.ClockRoom).fillMaxWidth().height(StageFrame.HeadHeight),
         horizontalArrangement = Arrangement.spacedBy(8.mpx),

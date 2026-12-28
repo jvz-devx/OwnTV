@@ -23,6 +23,7 @@ import androidx.tv.material3.Text
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.RecordingEntity
 import tv.own.owntv.core.recording.RecordingSchedule
+import tv.own.owntv.features.recordings.shownTitle
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.TimeWheel
 import tv.own.owntv.ui.components.twoDigits
@@ -108,7 +109,7 @@ internal fun ScheduleRecordingDialog(
         val nextDay = endMin <= startMin
         val note = when {
             window == null -> stringResource(R.string.recording_schedule_past)
-            clashes.isNotEmpty() -> stringResource(R.string.recording_clash_with, clashes.first().title)
+            clashes.isNotEmpty() -> stringResource(R.string.recording_clash_with, clashes.first().shownTitle())
             else -> null
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.mpx), horizontalArrangement = Arrangement.spacedBy(20.mpx)) {

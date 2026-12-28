@@ -25,6 +25,9 @@ class GuideRulesTest {
         assertEquals(GuideHeaderFit(280f, sortLabel = false, labels = true, title = true), GuideHeaderFit.of(1522f, searching = true))
         assertEquals(GuideHeaderFit(280f, sortLabel = false, labels = true, title = true), GuideHeaderFit.of(1300f, searching = false))
         assertEquals(GuideHeaderFit(280f, sortLabel = false, labels = false, title = true), GuideHeaderFit.of(984f, searching = false))
+        // Larger text needs more room for the same words.
+        assertEquals(GuideHeaderFit(280f, sortLabel = false, labels = true, title = true), GuideHeaderFit.of(1522f, searching = false, textScale = 1.2f))
+        assertEquals(GuideHeaderFit(280f, sortLabel = false, labels = false, title = true), GuideHeaderFit.of(1300f, searching = false, textScale = 1.4f))
         // The largest zoom: the name of the group gives way too, so the last tool stays on the line.
         assertEquals(GuideHeaderFit(234f, sortLabel = false, labels = false, title = false), GuideHeaderFit.of(754f, searching = true))
     }

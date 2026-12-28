@@ -104,7 +104,7 @@ internal fun LazyListScope.recordingItems(
             val delete = StageAction(stringResource(R.string.common_delete), OwnTVIcon.TRASH) { onDelete(r) }
             val gone = r.status == RecordingStatus.COMPLETED && r.filePath in missing
             StageDownloadRow(
-                title = r.title,
+                title = r.shownTitle(),
                 line = recordingLine(r),
                 path = r.filePath?.takeUnless { tv.own.owntv.core.download.isServerDownload(it) || tv.own.owntv.core.download.RemoteFileRelay.isRemote(it) },
                 onFocused = { onFocused(r.id) },
@@ -137,6 +137,9 @@ internal fun LazyListScope.recordingItems(
         }
     }
 }
+
+/** The program, or without one the channel, which then has the name the lists show. */
+internal fun RecordingEntity.shownTitle(): String = if (title == channelName) shownChannelName(title) else title
 
 /** "Sky Cinema · 95 minutes · 840.2 MB" — the channel, and for a finished one how long it ran and what it cost. */
 @Composable

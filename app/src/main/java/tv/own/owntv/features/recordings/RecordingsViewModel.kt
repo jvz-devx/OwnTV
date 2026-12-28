@@ -129,11 +129,11 @@ class RecordingsViewModel(
             if (customize.sealsItem(settings.activeProfileId.first(), category)) return@launch
             val categoryId = (category as? ItemCategory.Found)?.id
             if (!tv.own.owntv.core.download.RemoteFileRelay.isRemote(path) && settings.externalPlayerFor(MediaType.LIVE).first()) {
-                externalPlayerLauncher.launch(path, recording.title)
+                externalPlayerLauncher.launch(path, recording.shownTitle())
                 return@launch
             }
             playingFiles.started(path, categoryId)
-            player.play(path, title = recording.title, isLive = false)
+            player.play(path, title = recording.shownTitle(), isLive = false)
         }
     }
 

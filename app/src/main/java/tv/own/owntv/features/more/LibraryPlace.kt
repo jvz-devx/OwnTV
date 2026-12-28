@@ -167,7 +167,9 @@ class RowFocus<K>(private val place: ListPlace<K>, private val list: LazyListSta
             // A row that is only out of sight still has the focus, so asking for it would not bring it back.
             val item = itemOf(target)
             if (list != null && item >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == item }) list.scrollToItem(item)
-            reveal(target, cell)
+            // Only the row itself for sure has the heart that had the focus. Its neighbor can be a poster without one.
+            if (cell && target == key && reveal(target, cell = true)) return@LaunchedEffect
+            if (!reveal(target)) otherwise()
         }
     }
 }

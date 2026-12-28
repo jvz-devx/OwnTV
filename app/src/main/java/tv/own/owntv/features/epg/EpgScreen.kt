@@ -880,7 +880,9 @@ private fun noMatchText(channel: String, style: TextStyle): String {
     val width = with(LocalDensity.current) { MATCH_WIDTH.mpx.roundToPx() }
     return remember(channel, style, resources, measurer, width) {
         val text = { name: String -> resources.getString(R.string.content_epg_no_match, name) }
-        text(longestFit(channel) { measurer.measure(text(it), style, constraints = Constraints(maxWidth = width)).lineCount <= 2 })
+        val fits = { name: String -> measurer.measure(text(name), style, constraints = Constraints(maxWidth = width)).lineCount <= 2 }
+        // With large text even the sentence alone can be too long. Then the name stays and the end is cut.
+        text(if (fits("…")) longestFit(channel, fits) else channel)
     }
 }
 

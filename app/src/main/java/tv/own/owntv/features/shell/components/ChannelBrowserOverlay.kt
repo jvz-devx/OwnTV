@@ -114,7 +114,13 @@ fun ChannelBrowserOverlay(
             railCounts = railCounts,
             openKey = shownKey,
             playlistMarks = playlistMarks,
-            onOpen = { entering = null; onPickCategory(it.key) },
+            // The rest on a group also ends while it is being entered. Reading it again then would lose the way in.
+            onOpen = {
+                if (entering != it.key) {
+                    entering = null
+                    onPickCategory(it.key)
+                }
+            },
             onEnter = { item ->
                 entering = item.key
                 onEnterCategory(item.key)
