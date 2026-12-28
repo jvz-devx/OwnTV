@@ -17,15 +17,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -41,9 +42,9 @@ import tv.own.owntv.core.database.entity.MovieEntity
 import tv.own.owntv.core.database.entity.SeriesEntity
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
-import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.features.home.ChannelPlate
+import tv.own.owntv.features.home.shownName
 import tv.own.owntv.features.home.timeLeftText
 import tv.own.owntv.ui.components.MoveOrderOverlay
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -59,6 +60,9 @@ import tv.own.owntv.ui.theme.stageText
 
 /** A favourite's place in the page: its type and its id there. */
 internal typealias FavouriteKey = Pair<MediaType, Long>
+
+/** What the focus is on, as far as the key hints care. [removed]: its heart was taken away. */
+private data class FavouriteSpot(val type: MediaType, val onHeart: Boolean, val removed: Boolean)
 
 /** A film or show, as one kind of card. */
 private data class PosterItem(val key: FavouriteKey, val name: String, val art: String?)
@@ -83,9 +87,11 @@ internal fun FavoritesPage(
     val counts by vm.favorites.collectAsStateWithLifecycle()
     val stored by vm.favouriteLists.collectAsStateWithLifecycle()
     val move by vm.move.collectAsStateWithLifecycle()
-    var filter by rememberSaveable { mutableStateOf<MediaType?>(null) }
+    val place = vm.place.favorites
+    val filter = place.tab
     val tabFocus = remember { FocusRequester() }
-    val rows = rememberRowFocus<FavouriteKey>()
+    val list = rememberListState(place)
+    val rows = rememberRowFocus(place, list)
 
     // Touched here means its heart was pressed since this tab opened: it stays listed whatever the heart says.
     var touched by remember(filter) { mutableStateOf(emptySet<FavouriteKey>()) }
@@ -126,7 +132,8 @@ internal fun FavoritesPage(
         val target = returnTo
         if (menu == null && move == null && target != null) {
             withFrameNanos { }
-            rows.request(target)
+            // A favorite that was moved can be out of sight now.
+            rows.reveal(target)
             returnTo = null
         }
     }
@@ -136,7 +143,12 @@ internal fun FavoritesPage(
     val series = if (filter == null || filter == MediaType.SERIES) lists.series.map(::posterOf) else emptyList()
     val posters = movies + series
     val keys = live.map { MediaType.LIVE to it.id } + posters.map { it.key }
-    SideEffect { setEntry { rows.enter(keys) || runCatching { tabFocus.requestFocus() }.getOrDefault(false) } }
+    rows.Follow(keys) { favouriteItemOf(keys.indexOf(it), channels = live.size, perRow = POSTERS_PER_ROW) }
+    SideEffect { setEntry { rows.enter(keys) { runCatching { tabFocus.requestFocus() }.getOrDefault(false) } } }
+    // Derived, so a step to the next row of the same kind does not draw the page again.
+    val spot by remember(rows, filter) {
+        derivedStateOf { rows.focused?.let { FavouriteSpot(it.first, rows.onCell, it in removed) } }
+    }
 
     val add = stringResource(R.string.content_add_favourite)
     val remove = stringResource(R.string.content_remove_favourite)
@@ -144,12 +156,23 @@ internal fun FavoritesPage(
     LibraryPageFrame(
         title = stringResource(R.string.content_category_favorites),
         count = counts.total.toString(),
-        hints = listOf(
-            stringResource(R.string.common_ok) to stringResource(R.string.content_key_watch),
-            end to stringResource(R.string.library_key_heart),
-            stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_key_options),
-            stringResource(R.string.common_back) to stringResource(R.string.nav_library),
-        ),
+        hints = buildList {
+            val on = spot
+            add(
+                stringResource(R.string.common_ok) to when {
+                    on == null -> stringResource(R.string.content_key_select)
+                    on.onHeart -> if (on.removed) add else remove
+                    on.type == MediaType.SERIES -> stringResource(R.string.settings_key_open)
+                    else -> stringResource(R.string.content_key_watch)
+                },
+            )
+            if (on != null && !on.onHeart) {
+                // Beside a poster is the next poster: its heart is in the menu.
+                if (on.type == MediaType.LIVE) add(end to stringResource(R.string.library_key_heart))
+                add(stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_key_options))
+            }
+            add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
+        },
         tools = {
             LibraryTabs(
                 tabs = listOf(
@@ -159,8 +182,9 @@ internal fun FavoritesPage(
                     LibraryTab(stringResource(R.string.common_nav_series), counts.series),
                 ),
                 selected = FilterTypes.indexOf(filter),
-                onSelect = { filter = FilterTypes[it]; rows.forget() },
+                onSelect = { place.open(FilterTypes[it]) },
                 focus = tabFocus,
+                modifier = Modifier.onFocusChanged { if (it.hasFocus) rows.left() },
             )
         },
     ) {
@@ -168,15 +192,16 @@ internal fun FavoritesPage(
             LibraryNote(stringResource(R.string.more_fav_empty_title), stringResource(R.string.more_fav_empty_body))
             return@LibraryPageFrame
         }
-        LazyColumn(Modifier.fillMaxSize().focusGroup(), contentPadding = PaddingValues(bottom = 24.mpx)) {
+        LazyColumn(Modifier.fillMaxSize().focusGroup(), state = list, contentPadding = PaddingValues(bottom = 24.mpx)) {
             items(live, key = { "live" + it.id }, contentType = { "live" }) { channel ->
                 val key = MediaType.LIVE to channel.id
                 val favourite = key !in removed
+                val name = channel.shownName()
                 ChannelRow(
-                    channel, lists, onPlayChannel, rows.modifier(key),
-                    onLongClick = { returnTo = key; menu = key to channel.name },
+                    channel, name, lists, onPlayChannel, rows.modifier(key),
+                    onLongClick = { returnTo = key; menu = key to name },
                 ) { rowFocused ->
-                    StageHeartCell(favourite, if (favourite) remove else add, onToggle = { toggle(key) }, visible = favourite || rowFocused)
+                    StageHeartCell(favourite, if (favourite) remove else add, onToggle = { toggle(key) }, visible = favourite || rowFocused, modifier = rows.cellModifier(key))
                 }
             }
             if (posters.isNotEmpty()) {
@@ -252,6 +277,7 @@ private fun LazyListScope.posterRows(posters: List<PosterItem>, card: @Composabl
 @Composable
 private fun ChannelRow(
     channel: ChannelEntity,
+    name: String,
     lists: FavouriteLists,
     onPlay: (Long) -> Unit,
     rowModifier: Modifier,
@@ -262,7 +288,7 @@ private fun ChannelRow(
     LibraryRow(onClick = { onPlay(channel.id) }, onLongClick = onLongClick, rowModifier = rowModifier, cell = { heart(it) }) {
         ChannelPlate(channel, Modifier.size(96.mpx, 60.mpx))
         LibraryRowText(
-            remember(channel.name) { ProviderTags.parse(channel.name).name },
+            name,
             programme?.title ?: stringResource(R.string.library_nothing_on),
         )
         if (programme != null) {

@@ -261,32 +261,6 @@ fun LibraryMenu(title: String, onDismiss: () -> Unit, content: @Composable Colum
 }
 
 /**
- * The focus of a list's rows by key. Remembers the row that had it last, so entering the list again lands
- * there; when that row is gone, or scrolled out of the list, on the first one that is on screen.
- */
-class RowFocus<K> {
-    private val targets = HashMap<K, FocusRequester>()
-    private var last: K? = null
-
-    fun of(key: K): FocusRequester = targets.getOrPut(key) { FocusRequester() }
-
-    fun modifier(key: K): Modifier = Modifier.focusRequester(of(key)).onFocusChanged { if (it.hasFocus) last = key }
-
-    fun request(key: K): Boolean = runCatching { of(key).requestFocus() }.getOrDefault(false)
-
-    fun enter(keys: List<K>): Boolean {
-        val previous = last
-        if (previous != null && previous in keys && request(previous)) return true
-        return keys.any(::request)
-    }
-
-    fun forget() { last = null }
-}
-
-@Composable
-fun <K> rememberRowFocus(): RowFocus<K> = remember { RowFocus() }
-
-/**
  * Whether the focus is on a page of the Library. A page's own Back (one folder up) counts only then: with the
  * focus in the column or the menu, Back belongs to those.
  */

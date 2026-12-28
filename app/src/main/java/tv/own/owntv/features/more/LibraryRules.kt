@@ -1,5 +1,6 @@
 package tv.own.owntv.features.more
 
+import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.nav.MainSection
 
 /** The pages of the Library, top to bottom. [DEVELOPER] exists only in local builds (BuildConfig.DEV_TOOLS). */
@@ -45,6 +46,16 @@ internal fun <T> keepListed(before: List<T>, now: List<T>, kept: Set<Long>, id: 
 
 /** Where focus goes when the item at [index] leaves a list: the next one, or the one before it at the end. */
 internal fun <T> neighbourOf(list: List<T>, index: Int): T? = list.getOrNull(index + 1) ?: list.getOrNull(index - 1)
+
+/**
+ * Which item of the Favorites list shows entry [index]. Every channel is an item of its own. The posters after
+ * them are [perRow] to an item, and have a heading above them when there are channels. Below zero stays below zero.
+ */
+internal fun favouriteItemOf(index: Int, channels: Int, perRow: Int): Int =
+    if (index < channels) index else channels + (if (channels > 0) 1 else 0) + (index - channels) / perRow
+
+/** OK on this entry plays it. A show without a watched episode has nothing to go on with, so OK opens its page. */
+internal val HistoryEntry.plays: Boolean get() = type != MediaType.SERIES || episode != null
 
 /** Everything watched, newest first, whatever it is. */
 internal fun HistoryLists.newestFirst(): List<HistoryEntry> = (live + movies + series).sortedByDescending { it.watchedAt }

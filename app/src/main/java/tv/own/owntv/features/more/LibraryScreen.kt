@@ -19,7 +19,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -97,8 +97,7 @@ fun LibraryScreen(
     val pinLock by pinVm.lock.collectAsStateWithLifecycle()
     var pinPagesUnlocked by remember(pinLock.profileId) { mutableStateOf(false) }
     var askPinFor by remember { mutableStateOf<LibraryPage?>(null) }
-    var chosen by rememberSaveable { mutableStateOf(LibraryPage.FAVORITES) }
-    val page = libraryPageFor(section, chosen)
+    val page = libraryPageFor(section, vm.place.page)
     val shut = page in LibraryPinPages && pinLock.guardsPage(pinPagesUnlocked)
 
     val layoutDirection = LocalLayoutDirection.current
@@ -115,7 +114,7 @@ fun LibraryScreen(
     val open: (LibraryPage) -> Unit = { item ->
         if (item != page) {
             pageEntry = null
-            if (item.section() == MainSection.MORE) chosen = item
+            if (item.section() == MainSection.MORE) vm.place.page = item
             if (item.section() != section) onSection(item.section())
         }
     }
@@ -151,11 +150,17 @@ fun LibraryScreen(
         onEntryHook?.invoke(toColumn)
         onDispose { onEntryHook?.invoke(null) }
     }
+    val restore by rememberUpdatedState { if (!enterPage()) toColumn() }
     LaunchedEffect(restoreFocus) {
         // Downloads and Files find the row that was played by themselves.
         if (!restoreFocus || section != MainSection.MORE) return@LaunchedEffect
         repeat(2) { withFrameNanos { } }
-        if (!enterPage()) toColumn()
+        restore()
+        // The shell can still be putting the screen together, and a focus that got lost in that is asked for again.
+        repeat(RESTORE_CHECKS) {
+            delay(RESTORE_CHECK_MS)
+            if (!pageFocused && !columnFocused) restore()
+        }
         onRestored()
     }
     // Composed before the page, so a page's own Back (an open folder, a popup) still wins over it.
@@ -256,6 +261,10 @@ fun LibraryScreen(
 }
 
 private const val PREVIEW_DELAY_MS = 150L
+
+/** How often, and how far apart, coming back from the player looks whether the page really has the focus. */
+private const val RESTORE_CHECKS = 4
+private const val RESTORE_CHECK_MS = 100L
 
 /** How long going into a page may wait for it, in frames. */
 private const val ENTER_FRAMES = 30

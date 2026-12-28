@@ -13,23 +13,24 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.input.key.type
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import tv.own.owntv.R
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
@@ -49,6 +50,9 @@ import tv.own.owntv.ui.theme.mpx
 private val HistoryTabs = listOf(null, MediaType.LIVE, MediaType.MOVIE, MediaType.SERIES)
 private val HistoryRowHeight = 104.mpx
 
+/** What the focus is on, as far as the key hints care. [plays]: OK on the row starts it, and does not only open it. */
+private data class HistorySpot(val plays: Boolean, val onCell: Boolean)
+
 /** What was watched, newest first. OK plays on from where it stopped; the cell beside a row takes it off the list. */
 @Composable
 internal fun HistoryPage(
@@ -62,7 +66,8 @@ internal fun HistoryPage(
 ) {
     val counts by vm.history.collectAsStateWithLifecycle()
     val lists by vm.historyLists.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf<MediaType?>(null) }
+    val place = vm.place.history
+    val tab = place.tab
     val entries = remember(lists, tab) {
         when (tab) {
             null -> lists.newestFirst()
@@ -73,8 +78,17 @@ internal fun HistoryPage(
     }
     var showClear by remember { mutableStateOf(false) }
     val tabFocus = remember { FocusRequester() }
-    val rows = rememberRowFocus<String>()
-    val keys = entries.map(::rowKey)
+    val scope = rememberCoroutineScope()
+    val list = rememberListState(place)
+    val rows = rememberRowFocus(place, list)
+    val keys = remember(entries) { entries.map(::rowKey) }
+    rows.Follow(keys, keys::indexOf)
+    // Derived, so a step to the next row of the same kind does not draw the page again.
+    val spot by remember(rows, entries) {
+        derivedStateOf {
+            rows.focused?.let { key -> entries.firstOrNull { rowKey(it) == key } }?.let { HistorySpot(it.plays, rows.onCell) }
+        }
+    }
 
     val play: (HistoryEntry) -> Unit = { e ->
         when (e.type) {
@@ -84,17 +98,27 @@ internal fun HistoryPage(
         }
     }
     val toTabs: () -> Boolean = { runCatching { tabFocus.requestFocus() }.getOrDefault(false) }
-    SideEffect { setEntry { rows.enter(keys) || toTabs() } }
+    SideEffect { setEntry { rows.enter(keys, toTabs) } }
 
     val remove = stringResource(R.string.settings_customize_remove)
     LibraryPageFrame(
         title = stringResource(R.string.content_category_history),
         count = counts.total.toString(),
-        hints = listOf(
-            stringResource(R.string.common_ok) to stringResource(R.string.content_key_watch),
-            HorizontalDirection.END.arrow(LocalLayoutDirection.current) to remove,
-            stringResource(R.string.common_back) to stringResource(R.string.nav_library),
-        ),
+        hints = buildList {
+            val on = spot
+            add(
+                stringResource(R.string.common_ok) to stringResource(
+                    when {
+                        on == null -> R.string.content_key_select
+                        on.onCell -> R.string.content_remove_history
+                        on.plays -> R.string.content_key_watch
+                        else -> R.string.settings_key_open
+                    },
+                ),
+            )
+            if (on != null && !on.onCell) add(HorizontalDirection.END.arrow(LocalLayoutDirection.current) to remove)
+            add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
+        },
         tools = {
             LibraryTabs(
                 tabs = listOf(
@@ -104,12 +128,13 @@ internal fun HistoryPage(
                     LibraryTab(stringResource(R.string.common_nav_series), counts.series),
                 ),
                 selected = HistoryTabs.indexOf(tab),
-                onSelect = { tab = HistoryTabs[it]; rows.forget() },
+                onSelect = { place.open(HistoryTabs[it]) },
                 focus = tabFocus,
+                modifier = Modifier.onFocusChanged { if (it.hasFocus) rows.left() },
             )
             Spacer(Modifier.weight(1f))
             if (counts.total > 0) {
-                StageTool(stringResource(R.string.settings_clear_history), onClick = { showClear = true }, icon = OwnTVIcon.TRASH, danger = true)
+                StageTool(stringResource(R.string.settings_clear_history), onClick = { showClear = true }, icon = OwnTVIcon.TRASH, danger = true, modifier = Modifier.onFocusChanged { if (it.hasFocus) rows.left() })
             }
         },
     ) {
@@ -117,18 +142,20 @@ internal fun HistoryPage(
             LibraryNote(stringResource(R.string.more_history_empty))
             return@LibraryPageFrame
         }
-        LazyColumn(Modifier.fillMaxSize().focusGroup(), contentPadding = PaddingValues(bottom = 24.mpx)) {
+        LazyColumn(Modifier.fillMaxSize().focusGroup(), state = list, contentPadding = PaddingValues(bottom = 24.mpx)) {
             itemsIndexed(entries, key = { _, e -> rowKey(e) }) { i, e ->
                 LibraryRow(
                     onClick = { play(e) },
                     height = HistoryRowHeight,
                     rowModifier = rows.modifier(rowKey(e)),
                     cell = { rowFocused ->
-                        LibraryCell(OwnTVIcon.CLOSE, remove, visible = rowFocused, onClick = {
+                        LibraryCell(OwnTVIcon.CLOSE, remove, visible = rowFocused, modifier = rows.cellModifier(rowKey(e)), onClick = {
                             // The removed row takes its focus with it, so the one beside it gets it first.
                             val next = neighbourOf(entries, i)
-                            if (next == null || !rows.request(rowKey(next))) toTabs()
-                            vm.removeHistory(e)
+                            scope.launch {
+                                if (next == null || !rows.reveal(rowKey(next))) toTabs()
+                                vm.removeHistory(e)
+                            }
                         })
                     },
                 ) {

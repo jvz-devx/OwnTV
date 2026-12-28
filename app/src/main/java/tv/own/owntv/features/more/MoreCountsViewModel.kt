@@ -1,5 +1,8 @@
 package tv.own.owntv.features.more
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,6 +40,7 @@ import tv.own.owntv.core.database.entity.MovieEntity
 import tv.own.owntv.core.database.entity.SeriesEntity
 import tv.own.owntv.core.live.GuideReader
 import tv.own.owntv.core.live.GuideSlot
+import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.repository.ActiveProfileSources
 import tv.own.owntv.core.repository.activeProfileSources
@@ -45,6 +49,7 @@ import tv.own.owntv.core.sync.local.LocalSyncManager
 import tv.own.owntv.core.sync.local.PairedDevice
 import tv.own.owntv.core.categorylock.lockAwareCount
 import tv.own.owntv.core.categorylock.sealedCategoryIds
+import tv.own.owntv.features.profiles.onProfileSwitch
 
 /** How many channels, films and shows a list holds, one number per type. */
 data class TypeCounts(val live: Int = 0, val movies: Int = 0, val series: Int = 0) {
@@ -113,6 +118,10 @@ class MoreCountsViewModel(
     localSync: LocalSyncManager,
 ) : ViewModel() {
 
+    /** Where the user was. Here and not in the screen, because the player takes the screen away. */
+    var place by mutableStateOf(LibraryPlace())
+        private set
+
     /** Local sync, read-only: the page's own view model owns hosting (see LocalSyncScreen). */
     val sync: StateFlow<SyncSnapshot> = combine(localSync.hostState, localSync.pairedDevices) { host, devices ->
         SyncSnapshot(listening = host is CompanionServerState.Listening, devices = devices)
@@ -156,10 +165,22 @@ class MoreCountsViewModel(
 
     private class Sealed(private val visible: Map<MediaType, SectionCustomizations>) {
         fun holds(type: MediaType, categoryId: Long?) = visible[type]?.sealsItemIn(categoryId) == true
+
+        // The names the user gave in Customize, as the lists of Live TV, Movies and Series show them.
+        fun named(ch: ChannelEntity) = visible[MediaType.LIVE]?.let { ch.copy(name = it.displayName(ch)) } ?: ch
+        fun named(m: MovieEntity) = visible[MediaType.MOVIE]?.let { m.copy(name = it.displayName(m)) } ?: m
+        fun named(s: SeriesEntity) = visible[MediaType.SERIES]?.let { s.copy(name = it.displayName(s)) } ?: s
     }
 
     private val _move = MutableStateFlow<FavouriteMove?>(null)
     val move: StateFlow<FavouriteMove?> = _move.asStateFlow()
+
+    init {
+        viewModelScope.onProfileSwitch(settings.activeProfileId) {
+            place = LibraryPlace()
+            _move.value = null
+        }
+    }
 
     private fun ids(c: ActiveProfileSources, type: MediaType) = c.sourceIdsFor(type).ifEmpty { listOf(-1L) }
 
@@ -178,12 +199,12 @@ class MoreCountsViewModel(
             lookAheadMs = 60 * 60_000L,
         )
         return FavouriteLists(
-            live = live,
+            live = live.map(sealed::named),
             onNow = onNow,
             movies = movieDao.snapshotFavoritesManual(c.profileId, key, ids(c, MediaType.MOVIE), LIST_LIMIT)
-                .filterNot { sealed.holds(MediaType.MOVIE, it.categoryId) },
+                .filterNot { sealed.holds(MediaType.MOVIE, it.categoryId) }.map(sealed::named),
             series = seriesDao.snapshotFavoritesManual(c.profileId, key, ids(c, MediaType.SERIES), LIST_LIMIT)
-                .filterNot { sealed.holds(MediaType.SERIES, it.categoryId) },
+                .filterNot { sealed.holds(MediaType.SERIES, it.categoryId) }.map(sealed::named),
             now = now,
         )
     }
@@ -194,12 +215,12 @@ class MoreCountsViewModel(
         fun watched(type: MediaType) = suspend { historyDao.getForProfileType(pid, type).associate { it.itemId to it.watchedAt } }
         val live = channelDao.recentlyWatchedWithTimestampFiltered(pid, ids(c, MediaType.LIVE), LIST_LIMIT).first()
             .filterNot { sealed.holds(MediaType.LIVE, it.channel.categoryId) }.map {
-            HistoryEntry(MediaType.LIVE, it.channel.id, it.channel.name, null, it.channel, null, null, it.watchedAt, 0L, 0L)
+            HistoryEntry(MediaType.LIVE, it.channel.id, ProviderTags.parse(sealed.named(it.channel).name).name, null, it.channel, null, null, it.watchedAt, 0L, 0L)
         }
         val movieAt = watched(MediaType.MOVIE)()
         val movieProgress = progressDao.getForProfileType(pid, MediaType.MOVIE).associateBy { it.itemId }
         val movies = movieDao.recentlyWatchedSnapshot(pid, ids(c, MediaType.MOVIE), LIST_LIMIT)
-            .filterNot { sealed.holds(MediaType.MOVIE, it.categoryId) }.map { m ->
+            .filterNot { sealed.holds(MediaType.MOVIE, it.categoryId) }.map(sealed::named).map { m ->
             val p = movieProgress[m.id]
             HistoryEntry(
                 MediaType.MOVIE, m.id, m.name, m.backdropUrl ?: m.posterUrl, null, m.year ?: m.parsedYear, null,
@@ -208,7 +229,7 @@ class MoreCountsViewModel(
         }
         val seriesAt = watched(MediaType.SERIES)()
         val series = seriesDao.recentlyWatchedSnapshot(pid, ids(c, MediaType.SERIES), LIST_LIMIT)
-            .filterNot { sealed.holds(MediaType.SERIES, it.categoryId) }.map { s ->
+            .filterNot { sealed.holds(MediaType.SERIES, it.categoryId) }.map(sealed::named).map { s ->
             val episode = progressDao.lastWatchedEpisodeId(pid, s.id)?.let { seriesDao.getEpisodeById(it) }
             val p = episode?.let { progressDao.get(pid, MediaType.EPISODE, it.id) }
             HistoryEntry(
@@ -252,7 +273,7 @@ class MoreCountsViewModel(
     fun startMove(type: MediaType, id: Long) {
         val lists = favouriteLists.value
         val pairs = when (type) {
-            MediaType.LIVE -> lists.live.map { it.id to it.name }
+            MediaType.LIVE -> lists.live.map { it.id to ProviderTags.parse(it.name).name }
             MediaType.MOVIE -> lists.movies.map { it.id to it.name }
             else -> lists.series.map { it.id to it.name }
         }
