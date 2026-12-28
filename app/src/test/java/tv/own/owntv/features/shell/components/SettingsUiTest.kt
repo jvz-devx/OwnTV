@@ -158,4 +158,23 @@ class SettingsUiTest {
         assertEquals("NL, EN", languagesValue(listOf("nl", "en"), Locale.US))
         assertEquals("4", languagesValue(listOf("nl", "en", "de", "fr"), Locale.US))
     }
+
+    @Test
+    fun aPageInThePlaceOfSettingsComesBackToItsRow() {
+        val ui = SettingsUi(SettingsGroup.APPEARANCE)
+        val back = SettingsUi.at(ui.placeOf("look_pattern"))
+        assertEquals(SettingsGroup.APPEARANCE, back.group)
+        assertEquals(SettingsTab.ROOT, back.tab)
+        assertEquals(SettingsFocus.Row("look_pattern", 0), back.focus)
+    }
+
+    @Test
+    fun aPageInThePlaceOfSettingsComesBackToItsSearchResult() {
+        val ui = SettingsUi()
+        ui.type("back")
+        ui.pressResult(2)
+        val back = SettingsUi.at(ui.placeOf("look_pattern"))
+        assertEquals("back", back.query)
+        assertEquals(SettingsFocus.Row(resultKey(2), 0), back.focus)
+    }
 }

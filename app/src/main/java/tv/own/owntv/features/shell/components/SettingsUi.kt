@@ -43,7 +43,7 @@ internal enum class SettingsTab(val group: SettingsGroup?, rowKey: String? = nul
 
 /** What a row or a search result opens over the page. One at a time. */
 internal enum class SettingsDialog {
-    LANGUAGES, THEME, ACCENT, LOOK_COLOR, LOOK_SECOND, POPUP_SIZE, ZOOM, ANIMATIONS, APP_ICON, EPG_OFFSET, GUIDE_DAYS, CATCHUP,
+    LANGUAGES, THEME, ACCENT, POPUP_SIZE, ZOOM, ANIMATIONS, APP_ICON, EPG_OFFSET, GUIDE_DAYS, CATCHUP,
     CATCHUP_SOURCES, CATCHUP_SOURCE_VALUE, LIVE_OPENS_IN, REMINDERS, REMINDER_LEAD, STARTUP, STARTUP_CHANNEL,
     UPDATE,
 }
@@ -77,6 +77,7 @@ internal class SettingsUi(
     tab: SettingsTab = SettingsTab.ROOT,
     returnKey: String? = null,
     pinReturnKey: String? = null,
+    query: String = "",
 ) {
     /** The page that is open, [SettingsTab.ROOT] for the rows of [group]. */
     var tab by mutableStateOf(tab)
@@ -84,7 +85,7 @@ internal class SettingsUi(
     var group by mutableStateOf(group)
         private set
     var dialog by mutableStateOf<SettingsDialog?>(null)
-    var query by mutableStateOf("")
+    var query by mutableStateOf(query)
         private set
     val searching: Boolean get() = query.isNotBlank()
 
@@ -187,6 +188,12 @@ internal class SettingsUi(
         savedScroll = scroll.value
     }
 
+    /** For a page that takes the place of Settings, opened from the row with this key or its search result: how to come back. */
+    fun placeOf(key: String): SettingsPlace {
+        remember(key)
+        return SettingsPlace(group, query, pinReturnKey, openerKey.orEmpty(), savedScroll)
+    }
+
     /** Called when the last popup closed. */
     fun returnToOpener() {
         focus = SettingsFocus.Row(openerKey ?: return, savedScroll)
@@ -218,6 +225,11 @@ internal class SettingsUi(
     }
 
     companion object {
+        /** As it was at [place], with the focus on its way to the row. */
+        fun at(place: SettingsPlace) = SettingsUi(place.group, pinReturnKey = place.pinReturnKey, query = place.query).apply {
+            focus = SettingsFocus.Row(place.key, place.scroll)
+        }
+
         /** A language change recreates the activity; the open page stays open across it. */
         val Saver: Saver<SettingsUi, Any> = listSaver(
             save = { listOf(it.group.name, it.tab.name, it.returnKey, it.pinReturnKey) },
@@ -228,10 +240,13 @@ internal class SettingsUi(
     }
 }
 
-/** [start] opens on its group at once: opened after the first frame, Quick was drawn for a moment. */
+/** What was on the screen when a row opened a page that takes the place of Settings: its rows or the search, and the row. */
+internal class SettingsPlace(val group: SettingsGroup, val query: String, val pinReturnKey: String?, val key: String, val scroll: Int)
+
+/** [start] and [place] open it like that at once: opened after the first frame, Quick was drawn for a moment. */
 @Composable
-internal fun rememberSettingsUi(start: SettingsStart?): SettingsUi = rememberSaveable(saver = SettingsUi.Saver) {
-    SettingsUi(group = start?.group?.let(SettingsGroup.entries::getOrNull) ?: SettingsGroup.QUICK)
+internal fun rememberSettingsUi(start: SettingsStart?, place: SettingsPlace?): SettingsUi = rememberSaveable(saver = SettingsUi.Saver) {
+    if (place != null) SettingsUi.at(place) else SettingsUi(group = start?.group?.let(SettingsGroup.entries::getOrNull) ?: SettingsGroup.QUICK)
 }
 
 /** The way into this screen from elsewhere: a group to open at, or the search field. */
@@ -244,4 +259,6 @@ internal class SettingsLook(
     val onSetZoom: (Int) -> Unit,
     val font: FontCustomization,
     val onSetFont: (FontCustomization) -> Unit,
+    /** Opens the page that chooses the background, in the place of Settings. */
+    val onChooseBackground: (SettingsPlace) -> Unit,
 )

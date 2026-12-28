@@ -116,11 +116,14 @@ internal fun SettingsScreen(
     /** Open at a group, or in the search field. */
     start: SettingsStart? = null,
     onStartConsumed: () -> Unit = {},
+    /** Open as it was left for a page that took its place, on the row that opened it. */
+    place: SettingsPlace? = null,
+    onPlaceConsumed: () -> Unit = {},
     /** Sports, My teams: OK on a followed team opens its page in the Sports section. */
     onOpenSportsTeam: (FollowedTeam) -> Unit = {},
 ) {
     val vm: SettingsViewModel = koinViewModel()
-    val ui = rememberSettingsUi(start)
+    val ui = rememberSettingsUi(start, place)
     val lock = rememberSettingsLockState()
     val app = SettingsAppState(rememberAutoStartSettingsState(), lock, koinViewModel())
     val panel = remember { SettingsPanelState() }
@@ -139,6 +142,7 @@ internal fun SettingsScreen(
         }
         onStartConsumed()
     }
+    LaunchedEffect(Unit) { onPlaceConsumed() }
     LaunchedEffect(openEpgAdd) {
         if (openEpgAdd) { addEpg = true; ui.openFromOutside(SettingsTab.EPG); onEpgAddConsumed() }
     }

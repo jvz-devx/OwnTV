@@ -84,6 +84,7 @@ private fun rowEntries(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook
                 path, words.title, row.icon,
                 chip = resultValue(extra?.value ?: row.value) ?: row.chip,
                 otherTitle = row.title,
+                words = row.searchWords,
                 onClick = extra?.onClick ?: row.onClick,
             )
         }

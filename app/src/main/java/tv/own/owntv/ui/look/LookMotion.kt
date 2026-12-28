@@ -292,7 +292,7 @@ internal class LookMotion(private val preferences: LookPreferences) {
         val claim = claim ?: return
         val choice = preferences.choice.value
         // Only what the user has chosen, not what the settings page shows for a moment.
-        if (window == null || preferences.isAnswered || !choice.moves || claim.request.choice.pattern != choice.pattern) return
+        if (window == null || trials > 0 || preferences.isAnswered || !choice.moves || claim.request.choice.pattern != choice.pattern) return
         if (judged != choice.pattern) {
             judged = choice.pattern
             judge = LookJudge()
@@ -315,6 +315,17 @@ internal class LookMotion(private val preferences: LookPreferences) {
             if (judge.isDone) watch.end()
         }
     }
+
+    /** Pages that try looks out: what they do says nothing about how fast the app is, and the picture moves on them. */
+    private var trials by mutableIntStateOf(0)
+
+    fun tryOut(on: Boolean) {
+        trials += if (on) 1 else -1
+        if (on) watch.end()
+    }
+
+    /** The picture has to stand still for the comparison. */
+    val standsForComparing get() = isComparing && trials == 0
 
     fun answer(movement: LookMovement) {
         isAsking = false
@@ -358,6 +369,16 @@ fun Modifier.lookKeys(): Modifier {
     return onPreviewKeyEvent {
         if (it.type == KeyEventType.KeyDown) motion.keyPressed(window)
         false
+    }
+}
+
+/** While this is there: it is not measured whether the movement makes the app slow. For a page where looks are tried out. */
+@Composable
+fun LookNotMeasured() {
+    val motion = koinInject<LookMotion>()
+    DisposableEffect(motion) {
+        motion.tryOut(true)
+        onDispose { motion.tryOut(false) }
     }
 }
 
@@ -406,22 +427,44 @@ fun LookMotionQuestion(enabled: Boolean) {
     )
 }
 
-/** Whether a picture may move now: the user's animations, those of the system, battery saver, and somebody watching. */
+/** Why no picture moves on this device, for as long as that is not changed. */
+enum class LookStillness {
+    /** Those of the app or those of the system are off. */
+    ANIMATIONS,
+
+    /** Battery saver, or a device that cannot draw it. */
+    OTHER,
+}
+
+/** Null when a picture can move. */
 @Composable
-private fun mayMove(motion: LookMotion): Boolean {
+fun lookStillness(): LookStillness? {
+    val motion = koinInject<LookMotion>()
     val context = LocalContext.current
-    fun systemAllows() = ValueAnimator.areAnimatorsEnabled() && context.getSystemService(PowerManager::class.java)?.isPowerSaveMode != true
-    var system by remember { mutableStateOf(systemAllows()) }
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { system = systemAllows() }
+    fun animators() = ValueAnimator.areAnimatorsEnabled()
+    fun saves() = context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+    var animators by remember { mutableStateOf(animators()) }
+    var saves by remember { mutableStateOf(saves()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        animators = animators()
+        saves = saves()
+    }
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                system = systemAllows()
+                saves = saves()
             }
         }
         context.registerReceiver(receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
         onDispose { context.unregisterReceiver(receiver) }
     }
+    return if (!animationsOn || !animators) LookStillness.ANIMATIONS else if (saves || motion.isBroken) LookStillness.OTHER else null
+}
+
+/** Whether a picture may move now: the user's animations, those of the system, battery saver, and somebody watching. */
+@Composable
+private fun mayMove(motion: LookMotion): Boolean {
+    val can = lookStillness() == null
     // A television that is switched off while the app keeps running.
     val visibility = koinInject<PlaybackVisibilityWatch>()
     var visible by remember { mutableStateOf(visibility.visible) }
@@ -431,7 +474,7 @@ private fun mayMove(motion: LookMotion): Boolean {
         visible = visibility.visible
         onDispose { visibility.removeListener(listener) }
     }
-    return animationsOn && system && visible && motion.closed == 0 && !motion.isBroken && !motion.isComparing
+    return can && visible && motion.closed == 0 && !motion.standsForComparing
 }
 
 @Composable

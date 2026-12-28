@@ -15,15 +15,16 @@ import tv.own.owntv.features.profiles.PinLockedScreen
 /**
  * Shows [content] (Settings) only once the profile's Settings PIN has been entered, when its
  * Settings lock is on. Back from the PIN prompt calls [onDismiss] without opening Settings.
+ * [comesBack]: from a page that Settings opened, so this is the same visit and the PIN was entered.
  */
 @Composable
-fun SettingsPinGate(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+fun SettingsPinGate(onDismiss: () -> Unit, comesBack: Boolean = false, content: @Composable () -> Unit) {
     val vm = koinViewModel<SettingsPinViewModel>()
     val lock by vm.lock.collectAsState()
     if (!lock.loaded) return
     // Decided when the visit starts, per profile: leaving Settings or switching profile locks it
     // again, and turning the lock on from inside Settings does not throw the user out.
-    var unlocked by remember(lock.profileId) { mutableStateOf(!lock.requiresPin(unlocked = false)) }
+    var unlocked by remember(lock.profileId) { mutableStateOf(comesBack || !lock.requiresPin(unlocked = false)) }
     val pin = lock.pin
     if (pin != null && lock.requiresPin(unlocked)) {
         PinLockedScreen(

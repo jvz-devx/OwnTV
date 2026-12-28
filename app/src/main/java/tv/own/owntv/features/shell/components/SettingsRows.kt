@@ -28,6 +28,8 @@ import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import tv.own.owntv.R
+import tv.own.owntv.features.look.labelRes
+import tv.own.owntv.ui.look.LocalLook
 import tv.own.owntv.core.i18n.SupportedLocales
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.theme.AccentColor
@@ -75,6 +77,8 @@ internal class RootRow(
     val heading: String? = null,
     /** What the row shows at its end when the chip alone does not say (a switch). */
     val value: SettingValue? = null,
+    /** What the search finds it by as well, besides its name. */
+    val searchWords: List<String> = emptyList(),
     val onClick: () -> Unit,
 ) {
     /** An arrow promises a page, so only the rows that open one carry it: those with a [SettingsTab] key. */
@@ -194,7 +198,14 @@ private fun appearanceRows(vm: SettingsViewModel, ui: SettingsUi, look: Settings
             chip = if (customAccent.isNotBlank()) customAccent.uppercase() else stringResource(accent.labelRes),
             onClick = { ui.open(SettingsDialog.ACCENT, "accent") },
         ),
-        *lookRows(ui).toTypedArray(),
+        RootRow(
+            "look_pattern", OwnTVIcon.IMAGE,
+            title = stringResource(R.string.settings_look_pattern), desc = stringResource(R.string.settings_look_pattern_line),
+            chip = stringResource(LocalLook.current.pattern.labelRes),
+            chevron = true,
+            searchWords = stringResource(R.string.settings_look_search_words).split(',').map(String::trim),
+            onClick = { look.onChooseBackground(ui.placeOf("look_pattern")) },
+        ),
         RootRow(
             "fonts", OwnTVIcon.TEXT_SIZE,
             title = stringResource(R.string.settings_font_customization),
@@ -651,7 +662,7 @@ internal fun rowExtras(vm: SettingsViewModel, look: SettingsLook): Map<String, R
         "brand_accent" to RowExtra(SettingValue.Switch(brandAccent), onClick = { vm.setBrandAccentTriangle(!brandAccent) }),
         "check_updates" to RowExtra(SettingValue.Action(stringResource(R.string.settings_check_now))),
         "tab_LANGUAGE" to RowExtra(help = pluralStringResource(R.plurals.settings_help_language, languages, languages)),
-    ) + lookExtras() + serviceExtras(vm)
+    ) + serviceExtras(vm)
 }
 
 /** What EPG sources, the metadata services, proxy and DNS are set to. */
