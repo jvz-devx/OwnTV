@@ -16,7 +16,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -24,6 +26,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import org.koin.compose.koinInject
 import tv.own.owntv.core.home.HeroItem
 import tv.own.owntv.core.home.homeKey
@@ -42,21 +46,26 @@ internal class HomePreview(val engine: HeroPreviewEngine) {
 /**
  * Plays [focused] in its tile after three seconds on it, so moving along the row never starts a video.
  * [enabled] is off while something lies over Home: a second picture nobody sees still costs a decoder.
+ * [focused] is read here and not by the screen, which would be drawn again on each step.
  */
 @Composable
-internal fun rememberHomePreview(vm: HomeViewModel, focused: HeroItem?, enabled: Boolean): HomePreview {
+internal fun rememberHomePreview(vm: HomeViewModel, enabled: Boolean, focused: () -> HeroItem?): HomePreview {
     val engine = koinInject<HeroPreviewEngine>()
     val preview = remember(engine) { HomePreview(engine) }
     val on by vm.previewsOn.collectAsStateWithLifecycle()
-    LaunchedEffect(focused?.homeKey, on && enabled) {
-        engine.stop()
-        preview.key = null
-        if (focused == null || !on || !enabled) return@LaunchedEffect
-        delay(DWELL_MS)
-        preview.key = focused.homeKey
-        // The surface comes with the next frames; the engine needs it when it starts.
-        delay(SURFACE_MS)
-        vm.startPreview(focused)
+    val current by rememberUpdatedState(focused)
+    val play = on && enabled
+    LaunchedEffect(play) {
+        snapshotFlow { current() }.distinctUntilChangedBy { it?.homeKey }.collectLatest { item ->
+            engine.stop()
+            preview.key = null
+            if (item == null || !play) return@collectLatest
+            delay(DWELL_MS)
+            preview.key = item.homeKey
+            // The surface comes with the next frames; the engine needs it when it starts.
+            delay(SURFACE_MS)
+            vm.startPreview(item)
+        }
     }
     // The engine belongs to the app, so it must not play on after Home is gone.
     DisposableEffect(engine) { onDispose { engine.stop() } }
