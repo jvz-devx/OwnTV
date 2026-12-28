@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.features.look.FilmPart
+import tv.own.owntv.ui.look.LookScreen
 
 /** Why the introduction is open. */
 enum class IntroSituation { UPDATE, FIRST, SETTINGS }
@@ -29,15 +30,15 @@ enum class IntroEnd {
 }
 
 /** The pages behind the strip. Those with [isReal] are drawn by the app itself; the others are examples. */
-internal enum class IntroPage(val place: IntroPlace, val menu: MainSection? = null, val isReal: Boolean = false) {
-    FILM(IntroPlace.DETAILS),
-    HOME(IntroPlace.HOME, MainSection.HOME),
-    HOME_PLAIN(IntroPlace.HOME, MainSection.HOME),
-    LIVE(IntroPlace.LISTS, MainSection.LIVE_TV),
-    PROFILES(IntroPlace.PROFILES),
-    REAL_PROFILES(IntroPlace.PROFILES, isReal = true),
-    REAL_SETUP(IntroPlace.LISTS, isReal = true),
-    REAL_SETTINGS(IntroPlace.LISTS, isReal = true),
+internal enum class IntroPage(val screen: LookScreen, val menu: MainSection? = null, val isReal: Boolean = false) {
+    FILM(LookScreen.DETAILS),
+    HOME(LookScreen.HOME, MainSection.HOME),
+    HOME_PLAIN(LookScreen.HOME, MainSection.HOME),
+    LIVE(LookScreen.LIVE, MainSection.LIVE_TV),
+    PROFILES(LookScreen.PROFILES),
+    REAL_PROFILES(LookScreen.PROFILES, isReal = true),
+    REAL_SETUP(LookScreen.LISTS, isReal = true),
+    REAL_SETTINGS(LookScreen.SETTINGS, isReal = true),
 }
 
 /** How far to the right each part of the film page is: they come in along the way of the light. */

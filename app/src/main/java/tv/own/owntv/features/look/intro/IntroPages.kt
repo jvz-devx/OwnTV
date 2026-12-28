@@ -26,6 +26,7 @@ import tv.own.owntv.features.look.FilmPart
 import tv.own.owntv.features.look.LookExample
 import tv.own.owntv.features.look.LookExampleArt
 import tv.own.owntv.features.look.LookExampleScreen
+import tv.own.owntv.ui.look.LookLightPanels
 import tv.own.owntv.ui.stage.LocalHintLineHidden
 import tv.own.owntv.ui.theme.mpx
 import kotlin.math.max
@@ -86,10 +87,7 @@ private class IntroLayers(private val intro: Introduction, private val page: Int
     }
 
     override fun row(place: Int) = rows.getOrElse(place) { Modifier }
-    override fun film(part: FilmPart) = film[part.ordinal]
-
-    override val filmPanel = Modifier.graphicsLayer { alpha = intro.covers.flatShare }
-}
+    override fun film(part: FilmPart) = film[part.ordinal]}
 
 private val IntroPage.example: LookExample?
     get() = when (this) {
@@ -102,7 +100,8 @@ private val IntroPage.example: LookExample?
 
 /** The examples that have to be there now: the one on the screen, and the next one while nobody sees it yet. */
 @Composable
-internal fun IntroExamples(intro: Introduction, art: LookExampleArt, goals: IntroGoals) {
+internal fun IntroExamples(show: IntroShow, art: LookExampleArt, goals: IntroGoals) = LookLightPanels(show.light) {
+    val intro = show.intro
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val pixel = with(LocalDensity.current) { 1.mpx.toPx() }
     // Always in this order, so one that stays is not made again when another comes or goes.
@@ -121,7 +120,8 @@ internal fun IntroExamples(intro: Introduction, art: LookExampleArt, goals: Intr
  * they come in as one layer; without an introduction this adds nothing.
  */
 @Composable
-internal fun IntroApp(intro: Introduction?, content: @Composable BoxScope.() -> Unit) {
+internal fun IntroApp(show: IntroShow?, content: @Composable BoxScope.() -> Unit) {
+    val intro = show?.intro
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val over = intro?.takeIf { it.hasKeys }
     val layer = if (over == null) Modifier else Modifier.graphicsLayer {
@@ -138,7 +138,11 @@ internal fun IntroApp(intro: Introduction?, content: @Composable BoxScope.() -> 
             CompositionLocalProvider(
                 LocalFocusHeld provides (intro != null && !intro.hasLetGo),
                 LocalHintLineHidden provides (intro != null && intro.isTelling),
-            ) { content() }
+            ) {
+                // The light lies behind these pages until the introduction has gone, and then it goes on as their own.
+                // Only a channel over the whole screen has nothing behind it.
+                LookLightPanels(show?.light?.takeIf { intro?.endsInPlayer == false }) { content() }
+            }
         }
     }
 }

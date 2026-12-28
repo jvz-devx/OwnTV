@@ -22,7 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -142,13 +142,18 @@ fun Modifier.lookLight(light: LookLight): Modifier {
 }
 
 /**
- * Around the examples that lie over [light]. In the light the panel of a column is part of the picture, because it comes
+ * Around the pages that lie over [light]; null is the same as without this. In the light the panel of a column is part of the picture, because it comes
  * and goes with that; in here the columns draw it themselves only when the light is not there.
  */
 @Composable
-fun LookLightPanels(light: LookLight, content: @Composable () -> Unit) = CompositionLocalProvider(LocalLookLight provides light, content = content)
+fun LookLightPanels(light: LookLight?, content: @Composable () -> Unit) = CompositionLocalProvider(LocalLookLight provides light, content = content)
 
-private val LocalLookLight = staticCompositionLocalOf<LookLight?> { null }
+/** What reads this is composed again when the light goes, and nothing else. */
+private val LocalLookLight = compositionLocalOf<LookLight?> { null }
+
+/** True when the page is drawn by [lookLight] behind this, so a page here paints nothing. */
+@Composable
+internal fun lookIsBehind(): Boolean = LocalLookLight.current != null
 
 /** True when the panel of a column is in the light, so nothing may be drawn there. */
 @Composable

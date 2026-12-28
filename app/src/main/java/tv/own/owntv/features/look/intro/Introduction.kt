@@ -41,7 +41,7 @@ internal data class IntroSaved(val isColor: Boolean, val pattern: LookPattern, v
 /**
  * The introduction without a screen: what every key does at every moment, when something moves and where to, and when
  * something is stored. It asks for a pattern and then for its color, and ends on the page the app opens with. [stage] has
- * everything that is drawn, [covers] what lies behind that, and [clock] has to be advanced for every picture.
+ * everything that is drawn, [light] is told what has to happen behind that, and [clock] has to be advanced for every picture.
  *
  * [trial] shows a look without storing it; it is stored with the key that says yes, before anything moves. [onSeen] is
  * called with the same key, and when it is skipped. [end] says what the app opens on.
@@ -51,6 +51,7 @@ internal class Introduction(
     val situation: IntroSituation,
     val trial: LookTrial,
     places: IntroPlaces,
+    private val light: IntroLight,
     private val isLight: Boolean,
     private val options: IntroOptions = IntroOptions(),
     private val end: () -> IntroEnd,
@@ -63,7 +64,6 @@ internal class Introduction(
 
     val clock = IntroClock(options.pace)
     val stage = IntroStage(places.menu.size)
-    val covers = IntroCovers()
     private val before = trial.look
 
     var places = places
@@ -101,9 +101,11 @@ internal class Introduction(
     var isTelling by mutableStateOf(false)
         private set
 
-    /** What can be chosen next, the nearest first: to be made ready while nothing moves. Empty as soon as something does. */
+    /** What can be chosen next, the nearest first, so that it can be made ready. */
     var next by mutableStateOf<List<LookChoice>>(emptyList())
         private set
+
+    val endsInPlayer: Boolean get() = ending == IntroEnd.PLAYER
 
     /** Nothing of the introduction is on the screen any more. */
     var isGone by mutableStateOf(false)
@@ -123,6 +125,9 @@ internal class Introduction(
         private set
 
     private var hasBegun = false
+
+    /** The light came out of the icon. From Settings it is there already. */
+    private var isLit = situation == IntroSituation.SETTINGS
     private var isIconUp = false
     private var isTouring = false
     private var hasToured = false
@@ -133,7 +138,7 @@ internal class Introduction(
     private var isRested = false
     private var isAppReady = false
     private var isChanging = false
-    private var ending = IntroEnd.HOME
+    private var ending by mutableStateOf(IntroEnd.HOME)
 
     val look: LookChoice get() = before.copy(pattern = pattern, hue = hue)
     val saved: IntroSaved? get() = if (hasBegun && mode != Mode.ENDING && mode != Mode.OVER) IntroSaved(mode == Mode.COLOR, pattern, hue) else null
@@ -146,14 +151,11 @@ internal class Introduction(
         clock.put(stage.iconLit, if (situation == IntroSituation.SETTINGS) 1f else 0f)
         clock.put(stage.iconAlpha, 1f)
         iconAt(if (situation == IntroSituation.SETTINGS) places.inMenu else places.launch)
-        covers.place = if (situation == IntroSituation.SETTINGS) IntroPlace.LISTS else IntroPlace.DETAILS
         if (situation == IntroSituation.SETTINGS) {
             page = IntroPage.REAL_SETTINGS
             stage.pages.getValue(page).rows[0].set(clock, 1f)
-            covers.all += cover(before, places.width / 2, places.height / 2, isWhole = true)
         } else {
             clock.put(stage.launch, 1f)
-            covers.all += IntroCover(null, isLight = false, places.width / 2, places.height / 2, isWhole = true)
         }
     }
 
@@ -203,40 +205,22 @@ internal class Introduction(
         s.pages.getValue(IntroPage.FILM).all!!.set(clock, 1f)
         clock.put(s.backX, places.backAloneX)
         clock.put(s.backY, places.backAloneY)
-        trial.show(look)
-
         val middle = places.launch
-        val lightY = middle.y + 8f
-        val top: IntroCover
+        shine(middle.x to middle.y + 8f)
         if (start.isLate) {
-            top = cover(look, middle.x, lightY, place = IntroPlace.DETAILS, isWhole = true)
-            clock.put(top.shown, 0f)
-            covers.all += top
-            clock.to(top.shown, 1f, LATE_GO, first, IntroEase.Even)
+            clock.later(first) { lightUp(middle.x to middle.y + 8f) }
             clock.to(s.iconLit, 1f, LATE_GO, first)
         } else {
             clock.to(s.iconSize, middle.size * 270 / 299, 180, first + 40)
             clock.also(s.iconSize, middle.size * 311 / 299, 240, first + LIGHT)
             clock.also(s.iconSize, middle.size, 480, first + 460)
             clock.to(s.iconLit, 1f, 380, first + LIGHT + 60)
-            // From black to white in one step is a hard round hole. So in the light theme the evening goes first.
-            if (isLight) dawn(cover(look, middle.x, lightY, isLight = false, place = IntroPlace.OPEN), first + LIGHT, 1300, 110f)
-            top = if (isLight) {
-                cover(look, middle.x, lightY, soft = 1500f, early = 700f, place = IntroPlace.OPEN, isDawn = true)
-            } else {
-                cover(look, middle.x, lightY, place = IntroPlace.OPEN)
-            }
-            dawn(top, first + if (isLight) LIGHT + 240 else LIGHT, if (isLight) 960 else 1460, if (isLight) 0f else 110f, hasCrest = !isLight)
-        }
-        whenDrawn(first + if (start.isLate) LATE_GO else LIGHT + 1500) {
-            top.isWhole = true
-            top.isDawn = false
-            only(top)
+            clock.later(first + LIGHT) { lightUp(middle.x to middle.y + 8f) }
         }
         clock.to(s.backAlpha, 1f, 250, first + if (start.isLate) 0 else 300)
         clock.to(s.backLit, 1f, if (isLight) 140 else 200, first + if (start.isLate) 0 else LIGHT + if (isLight) 590 else 560)
 
-        lay(top, IntroPlace.DETAILS, 1300, go)
+        clock.later(go) { travel(LookScreen.DETAILS, 1300) }
         FilmPart.entries.forEachIndexed { i, part ->
             s.film[i].come(clock, 640, go + 40 + (part.at * 0.36f).toInt(), x = -44f, scale = if (part == FilmPart.POSTER) 0.965f else 1f)
         }
@@ -247,19 +231,6 @@ internal class Introduction(
         openStrip(go + 640)
         clock.later(go + 1040) { ask() }
     }
-
-    /** One look grows out of the icon. */
-    private fun dawn(cover: IntroCover, start: Int, ms: Int, radius: Float, hasCrest: Boolean = true) {
-        clock.put(cover.radius, -cover.early)
-        clock.put(cover.crest, if (hasCrest) 0.6f else 0f)
-        covers.all += cover
-        clock.later(start - 10) { clock.put(cover.radius, radius); growOn(cover, ms, IntroEase.Dawn) }
-        clock.to(cover.shown, 1f, LATE_LIGHT, start)
-        clock.to(cover.crest, 0f, 700, start + 670)
-    }
-
-    private fun growOn(cover: IntroCover, ms: Int, ease: Easing) =
-        clock.to(cover.radius, places.reach(cover.x, cover.y, cover.soft), ms, 10, ease)
 
     /** The row lets go of the focus, and that goes to the pattern the user has. */
     private fun fromSettings() {
@@ -280,7 +251,7 @@ internal class Introduction(
         clock.to(s.focusAlpha, 1f, 120, 500)
         clock.to(s.outlineAlpha, 0f, 120, 540)
         clock.later(680) { ask() }
-        if (look != before) shine(look, above(focusOnStrip()), CHANGE)
+        shine(above(focusOnStrip()))
     }
 
     private fun openStrip(at: Int, isFromRow: Boolean = false) {
@@ -321,105 +292,24 @@ internal class Introduction(
 
     // ---- what lies behind ----
 
-    private fun cover(
-        look: LookChoice, x: Float, y: Float, soft: Float = IntroCover.SOFT, early: Float = IntroCover.EARLY,
-        place: IntroPlace = covers.place, isLight: Boolean = this.isLight, isWhole: Boolean = false, isDawn: Boolean = false,
-    ) = IntroCover(look, isLight, x, y, soft, early, isWhole, isDawn).also { clock.put(it.shares[place.ordinal], 1f) }
-
-    private fun lay(cover: IntroCover, place: IntroPlace, ms: Int, delay: Int = 0) =
-        cover.shares.forEachIndexed { i, share -> clock.to(share, if (i == place.ordinal) 1f else 0f, ms, delay) }
-
-    /** For what changes in the list when a look has come or gone. A hurried movement then still gets to its end first. */
-    private fun whenDrawn(ms: Int, run: () -> Unit) = clock.later((ms * clock.scale).toInt(), isWait = true, run = run)
-
-    private fun stop(cover: IntroCover) = (cover.shares + cover.radius + cover.crest + cover.shown).forEach(clock::stop)
-
-    /** [cover] fills the screen, so what lies under it can go. */
-    private fun only(cover: IntroCover) {
-        val at = covers.all.indexOf(cover)
-        if (at < 0 || cover.isLeaving) return
-        clock.put(cover.shown, 1f)
-        repeat(at) { stop(covers.all.removeAt(0)) }
-    }
-
-    /** Everything goes to where it lies on another page. */
-    private fun glide(place: IntroPlace, ms: Int) {
-        covers.place = place
-        covers.all.forEach { if (!it.isLaunch) lay(it, place, ms) }
-    }
-
-    /** Lets [look] in from [from]; a flat page is the other way around: what is there goes back into that place. */
-    private fun shine(look: LookChoice, from: Pair<Float, Float>, ms: Int, isColor: Boolean = false) {
+    /** The look of now comes out of [from]. With None what is there goes back into that place. */
+    private fun shine(from: Pair<Float, Float>, look: LookChoice = this.look) {
         trial.show(look)
-        val (x, y) = from
-        val all = covers.all
-        if (look.pattern == LookPattern.NONE) return empty(look, x, y, ms)
-        // Another color starts wide: on Home the pattern can be far from the strip.
-        val new = if (isColor) cover(look, x, y, soft = 1400f) else cover(look, x, y)
-        clock.put(new.radius, if (isColor) 800f else 280f)
-        clock.put(new.crest, if (look.pattern == LookPattern.GLOW) 0.12f else 0.4f)
-        if (!isColor && clock.scale > 0f) {
-            val own = new.shares[covers.place.ordinal]
-            val open = new.shares[IntroPlace.OPEN.ordinal]
-            clock.put(open, SWELL)
-            clock.put(own, 1f - SWELL)
-            clock.to(open, 0f, ms, 0, IntroEase.Wide)
-            clock.to(own, 1f, ms, 0, IntroEase.Wide)
-        }
-        all += new
-        while (all.size > MOST) stop(all.removeAt(0))
-        clock.to(new.radius, places.reach(x, y, new.soft), ms, 0, IntroEase.Front)
-        clock.to(new.crest, 0f, ms * 6 / 10, ms * 35 / 100)
-        clock.to(new.shown, 1f, ms)
-        whenDrawn(ms + 20) {
-            if (!new.isLeaving && new in all) new.isWhole = true
-            only(new)
-        }
+        light.show(look, from.first, from.second)
     }
 
-    private fun empty(look: LookChoice, x: Float, y: Float, ms: Int) {
-        val all = covers.all
-        val night = all.firstOrNull { it.isLaunch }
-        if (isLight && (night != null || all.any { !it.isLight })) {
-            // Skipped while it was still evening: the day comes over everything. What lies under it keeps its shape; a
-            // cloth that is half gone and also travels shows holes.
-            all.forEach(::stop)
-            val day = cover(look, x, y, soft = 1100f, early = 0f, isDawn = true)
-            all += day
-            clock.to(day.radius, places.reach(x, y, day.soft), ms * 3 / 4)
-            clock.to(day.shown, 1f, ms * 3 / 4)
-            whenDrawn(ms * 3 / 4) {
-                day.isWhole = true
-                day.isDawn = false
-                only(day)
-            }
-            return
-        }
-        val flat = if (night != null) cover(look, x, y, soft = 900f, early = 0f) else cover(look, x, y, isWhole = true)
-        val old = all.filter { !it.isLaunch && !it.isFlat }
-        all.filter { it.isFlat }.forEach { stop(it); all -= it }
-        all.add(if (night != null) 1 else 0, flat)
-        if (night != null) {
-            clock.to(flat.radius, places.reach(x, y, flat.soft), ms * 8 / 10)
-            clock.to(flat.shown, 1f, ms * 8 / 10)
-            whenDrawn(ms * 8 / 10) {
-                flat.isWhole = true
-                all -= night
-            }
-        }
-        old.forEach { cover ->
-            if (cover.leavesFrom == null) cover.leavesFrom = cover.shown.value.coerceAtLeast(0.01f)
-            if (cover.isWhole) {
-                cover.x = x
-                cover.y = y
-                clock.put(cover.radius, places.reach(x, y, cover.soft) - 200f)
-                cover.isWhole = false
-            }
-            clock.put(cover.crest, cover.crest.value.coerceAtLeast(0.35f))
-            clock.to(cover.radius, -cover.early, ms, 0, IntroEase.Front)
-            clock.to(cover.shown, 0f, ms)
-        }
-        whenDrawn(ms + 20) { old.forEach { stop(it); all -= it } }
+    private fun lightUp(from: Pair<Float, Float>) {
+        if (isLit) return
+        isLit = true
+        light.open(from.first, from.second)
+    }
+
+    private fun travel(to: LookScreen, ms: Int = CHANGE) = light.travel(to, (ms * clock.scale).toInt())
+
+    /** Everything that is on its way, in front and behind, arrives within [ms]. */
+    private fun hurry(ms: Int) {
+        clock.hurry(ms)
+        light.hurry(ms)
     }
 
     // ---- pages ----
@@ -500,9 +390,10 @@ internal class Introduction(
         coming.column?.come(clock, 360, delay + column + if (leaving.all != null) 40 else 50, x = -30f)
         val rises = to == IntroPage.PROFILES || to == IntroPage.REAL_PROFILES
         coming.rows.forEachIndexed { i, row ->
-            row.come(clock, 420, delay + fromFilm + i * 40, x = if (rises) 0f else 40f, y = if (rises) 30f else 0f)
+            // Not before the text that stood in the same place has gone.
+            row.come(clock, 420, (delay + fromFilm + i * 40).coerceAtLeast(100 + i * 20), x = if (rises) 0f else 40f, y = if (rises) 30f else 0f)
         }
-        glide(to.place, CHANGE)
+        travel(to.screen)
     }
 
     private fun homePage() = if (situation == IntroSituation.UPDATE && end() == IntroEnd.HOME_PLAIN) IntroPage.HOME_PLAIN else IntroPage.HOME
@@ -532,9 +423,8 @@ internal class Introduction(
     /** Makes the page that comes next, when nothing has moved for a moment. */
     private fun prepareNext() {
         clock.callOff(Wait.NEXT)
-        next = emptyList()
+        next = neighbors()
         clock.later(QUIET_MS, Wait.NEXT, isWait = true) {
-            next = neighbors()
             if (isTouring) return@later
             if (mode == Mode.PATTERN && page == IntroPage.FILM) examples = setOf(IntroPage.FILM, homePage())
             val last = exampleOf(end())
@@ -589,7 +479,7 @@ internal class Introduction(
         clock.callOff(Wait.HELD)
         if (!isAhead) return
         isAhead = false
-        shine(look, above(focusOnStrip()), CHANGE, isColor = mode == Mode.COLOR)
+        shine(above(focusOnStrip()))
     }
 
     private fun question(next: Mode) {
@@ -652,6 +542,9 @@ internal class Introduction(
             trial.drop()
         }
         if (situation != IntroSituation.SETTINGS) onSeen()
+        // The page that comes has the same look as what is stored now, so the light can go on under it.
+        shine(from, trial.look)
+        if (wasOpening) lightUp(from)
         mode = Mode.ENDING
         isTouring = false
 
@@ -678,6 +571,7 @@ internal class Introduction(
                 iconUp()
                 menuComes(20, icon)
             }
+            travel(LookScreen.LISTS)
             clock.later(440) { wantApp(0) }
         } else {
             outlineFrom = { box }
@@ -690,10 +584,6 @@ internal class Introduction(
             clock.later(440) { arrive(to) }
             if (!wasColor || to != page) turn(to, climbs = !isIconUp && ending != IntroEnd.PROFILES, column = if (wasOpening) 130 else 0)
             if (ending == IntroEnd.PROFILES) clock.to(s.iconAlpha, 0f, 130)
-        }
-        if (!yes) {
-            val top = covers.all.lastOrNull()
-            if (top?.look != before || top.isLeaving) shine(before, from, CHANGE)
         }
         if (!yes && situation == IntroSituation.UPDATE && ending != IntroEnd.PLAYER) {
             isTelling = true
@@ -712,7 +602,6 @@ internal class Introduction(
     private fun stopOpening() {
         clock.stopAll()
         hasBegun = true
-        covers.all.forEach { if (!it.isLaunch) it.isDawn = false }
         clock.to(stage.launch, 0f, 100)
         clock.to(stage.iconLit, 1f, 200)
         clock.to(stage.iconAlpha, 1f, 100)
@@ -811,7 +700,7 @@ internal class Introduction(
     private fun comeEarly() {
         if (isEarly) return
         isEarly = true
-        clock.hurry(EARLY_MS)
+        hurry(EARLY_MS)
         if (isChanging || realPage != null && hasLetGo) landIn(EARLY_MS)
     }
 
@@ -857,7 +746,7 @@ internal class Introduction(
 
     private fun cutShort() {
         if (!hasBegun) begin()
-        clock.hurry(CUT_MS)
+        hurry(CUT_MS)
         ask()
         guard()
         // The arrow that did this says nothing about a pattern, however long it is held.
@@ -888,10 +777,8 @@ internal class Introduction(
         private const val LIGHT = 220
         private const val GO = 1240
         private const val LATE_GO = 200
-        private const val LATE_LIGHT = 400
         private const val ICON_COMES = 200
         private const val CHANGE = 600
-        private const val SWELL = 0.7f
         private const val ICON_MS = 480
         private const val CUT_MS = 240
         private const val EARLY_MS = 120
@@ -904,11 +791,8 @@ internal class Introduction(
         const val TOLD_MS = 5000
         const val LATEST_MS = 3000
 
-        /** The opening waits so long for the light, and then goes on without. */
-        const val LIGHT_MS = 700L
         private const val MAKE_MS = 1000
         private const val QUIET_MS = 700
-        private const val MOST = 3
 
         private fun exampleOf(end: IntroEnd): IntroPage? = when (end) {
             IntroEnd.HOME -> IntroPage.HOME

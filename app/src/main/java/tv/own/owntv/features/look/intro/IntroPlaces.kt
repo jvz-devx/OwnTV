@@ -1,8 +1,6 @@
 package tv.own.owntv.features.look.intro
 
 import androidx.compose.runtime.Immutable
-import kotlin.math.hypot
-import kotlin.math.max
 import kotlin.math.min
 
 /** A place on the screen in pixels of the design; [x] is from the side where a line of text begins. */
@@ -106,9 +104,6 @@ internal class IntroPlaces(
     /** The same hint in the opening, at the end of the screen. It is on the strip already, so that is what these count from. */
     val backAloneX = onStripX(width - 64f) - keys.back
     val backAloneY = onStripY(height - 90f)
-
-    /** How far the farthest corner is from a place, with the soft edge of a front around it. */
-    fun reach(x: Float, y: Float, soft: Float) = hypot(max(x, width - x), max(y, height - y)) + soft + 4f
 
     private companion object {
         const val LEAST_EDGE = 24f

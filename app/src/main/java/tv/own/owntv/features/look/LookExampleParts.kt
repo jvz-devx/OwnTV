@@ -167,9 +167,6 @@ internal open class ExampleLayers {
     open fun row(place: Int): Modifier = Modifier
     open fun film(part: FilmPart): Modifier = Modifier
 
-    /** On the panel under the poster. Null draws it as the app does: only where it is not in the picture. */
-    open val filmPanel: Modifier? get() = null
-
     companion object {
         val None = ExampleLayers()
     }

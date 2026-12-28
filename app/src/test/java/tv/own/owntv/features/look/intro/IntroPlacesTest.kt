@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.features.look.LookKey
-import tv.own.owntv.ui.look.LookPattern
 
 class IntroPlacesTest {
     private val full = IntroTestScreen.PLACES
@@ -30,44 +29,6 @@ class IntroPlacesTest {
             assertEquals("$percent", places.height - 28f, box.y + box.height, 0.01f)
             assertEquals("the hint starts in the corner at $percent", places.width - 64f, places.screenX(places.backAloneX + full.keys.back), if (places.scale == 1f) 0.01f else 40f)
         }
-    }
-
-    @Test
-    fun aFrontReachesEveryCorner() {
-        for (x in listOf(0f, 500f, 1920f)) for (y in listOf(0f, 832f)) {
-            val reach = full.reach(x, y, 0f)
-            for (cornerX in listOf(0f, 1920f)) for (cornerY in listOf(0f, 1080f)) assertTrue(kotlin.math.hypot(cornerX - x, cornerY - y) < reach)
-        }
-    }
-
-    @Test
-    fun aFadingLightIsNeverEmptyAndNeverJumps() {
-        for (key in LookKey.entries) for (at in 0..2700 step 90) {
-            val screen = IntroTestScreen()
-            screen.intro.begin()
-            var last = 1f
-            var flat = 0f
-            repeat(500) { step ->
-                if (step == at / 10) screen.press(key)
-                screen.pass(10)
-                val covers = screen.intro.covers
-                val name = "$key at $at, ${step * 10}"
-                assertTrue(name, covers.launchShare in 0f..1f && covers.leftShare in 0f..1f && covers.flatShare in 0f..1f)
-                assertTrue("$name: from $last to ${covers.launchShare}", kotlin.math.abs(covers.launchShare - last) < 0.2f)
-                assertTrue("$name: panel from $flat to ${covers.flatShare}", kotlin.math.abs(covers.flatShare - flat) < 0.2f)
-                last = covers.launchShare
-                flat = covers.flatShare
-            }
-            assertEquals("$key at $at", 0f, last)
-            assertEquals("$key at $at", if (screen.intro.trial.look.pattern == LookPattern.NONE) 1f else 0f, flat)
-        }
-    }
-
-    @Test
-    fun withoutAFrontTheRestIsReadyBeforeTheQuestion() {
-        val screen = IntroTestScreen()
-        screen.intro.begin()
-        assertEquals("gone in the first moments of the light", 0f, screen.pass(650).intro.covers.launchShare)
     }
 
     @Test

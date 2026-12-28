@@ -54,10 +54,13 @@ import tv.own.owntv.ui.theme.StageColors
  * flat page. A picture that comes later than the page fades in once, unless animations are off.
  *
  * When the picture may move (see LookMotion.kt), or while it changes into this one, this draws nothing: the surface under
- * the window shows through. In a popup and in the panel of the player it is always the still picture.
+ * the window shows through. In a popup and in the panel of the player it is always the still picture. While the page
+ * lies over the light of the introduction (see [LookLightPanels]) that is behind it and this draws nothing either.
  */
 @Composable
 fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.current): Modifier {
+    // The control panel of the player has its own picture, over the video.
+    if (screen != LookScreen.PLAYER && lookIsBehind()) return this
     val palette = LocalStagePalette.current
     val still = lookStillOf(screen, choice) ?: return background(palette.page)
     val pictures = koinInject<LookPictures>()

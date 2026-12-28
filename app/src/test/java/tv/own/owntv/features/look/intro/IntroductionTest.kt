@@ -11,6 +11,7 @@ import tv.own.owntv.features.look.intro.Introduction.Mode
 import tv.own.owntv.ui.look.LookChoice
 import tv.own.owntv.ui.look.LookHue
 import tv.own.owntv.ui.look.LookPattern
+import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.LookStrength
 
 class IntroductionTest {
@@ -125,11 +126,11 @@ class IntroductionTest {
         screen.press(LookKey.END)
         repeat(6) {
             screen.pass(50).intro.press(LookKey.END, isHeld = true)
-            looks += screen.intro.covers.all.last().look
+            looks += screen.light.look
         }
         assertEquals("only the first press is shown", 1, looks.distinct().size)
         assertEquals(LookHue.CYAN, screen.intro.hue)
-        assertEquals(LookHue.CYAN, screen.pass(150).intro.covers.all.last().look?.hue)
+        assertEquals(LookHue.CYAN, screen.pass(150).light.look?.hue)
     }
 
     @Test
@@ -138,7 +139,23 @@ class IntroductionTest {
         screen.intro.press(LookKey.END, isHeld = true)
         screen.press(LookKey.OK)
         assertEquals(LookHue.ORANGE, screen.stored.hue)
-        assertEquals(screen.stored, screen.intro.covers.all.last().look)
+        assertEquals(screen.stored, screen.light.look)
+    }
+
+    @Test
+    fun theLightComesOutOfTheIconAndDrawsAside() {
+        val screen = IntroTestScreen()
+        screen.intro.begin()
+        assertEquals(listOf("show SILK from 960, 548"), screen.pass(210).light.asked)
+        assertEquals("open at 960, 548", screen.pass(20).light.asked.last())
+        assertEquals("travel to DETAILS in 1300", screen.pass(1020).light.asked.last())
+        assertEquals("nothing more until a key", 3, screen.pass(2000).light.asked.size)
+        val short = IntroTestScreen()
+        short.intro.begin()
+        assertEquals(listOf("open at 960, 548", "travel to DETAILS in 1300", "hurry in 240"), short.pass(100).press(LookKey.OK).light.asked.drop(1))
+        val skipped = IntroTestScreen()
+        skipped.intro.begin()
+        assertEquals(listOf("show NONE from 960, 540", "open at 960, 540", "travel to HOME in 600"), skipped.pass(30).press(LookKey.BACK).light.asked.drop(1))
     }
 
     @Test
@@ -170,7 +187,7 @@ class IntroductionTest {
         assertEquals(Mode.PATTERN, screen.intro.mode)
         assertEquals(IntroPage.FILM, screen.intro.page)
         assertEquals(PLACES.inStrip.x, screen.stage.iconX.value)
-        assertEquals(IntroPlace.DETAILS, screen.intro.covers.place)
+        assertEquals(LookScreen.DETAILS, screen.light.screen)
     }
 
     @Test
@@ -258,7 +275,7 @@ class IntroductionTest {
         screen.intro.begin()
         assertEquals(Mode.PATTERN, screen.intro.mode)
         assertEquals(1f, screen.stage.stripOpen.value)
-        assertEquals(1, screen.intro.covers.all.size)
+        assertEquals(1, screen.light.opened)
         screen.pass(400).press(LookKey.OK)
         assertEquals(PLACES.inMenu.y, screen.stage.iconY.value)
         assertEquals("the time to read stays", Mode.COLOR, screen.press(LookKey.OK).intro.mode)
@@ -385,6 +402,8 @@ class IntroductionTest {
         assertEquals("$name: accent", 1f, s.iconLit.value)
         if (intro.mode == Mode.OVER) {
             assertTrue("$name: gone", intro.isGone)
+            assertEquals("$name: the page goes on with the light", screen.stored, screen.light.look)
+            assertEquals("$name: out of the dark once", if (screen.situation == IntroSituation.SETTINGS) 0 else 1, screen.light.opened)
             assertEquals("$name: strip", 0f, s.stripAlpha.value)
             assertEquals("$name: focus", 0f, s.focusAlpha.value)
             assertEquals("$name: hint", 0f, s.backAlpha.value)
@@ -403,12 +422,8 @@ class IntroductionTest {
         assertEquals("$name: question", if (isColor) 1f else 0f, s.color.values.alpha.value)
         assertEquals("$name: icon", if (intro.page == IntroPage.FILM) PLACES.inStrip.x else PLACES.inMenu.x, s.iconX.value)
         for ((page, parts) in s.pages) for (part in parts.every) assertEquals("$name: $page", if (page == intro.page) 1f else 0f, part.alpha.value)
-        val covers = intro.covers.all
-        assertEquals("$name: ${covers.map { it.look }}", 1, covers.size)
-        assertEquals(name, intro.look.pattern, covers[0].look?.pattern)
-        assertTrue(name, covers[0].isWhole)
-        assertEquals("$name: where the pattern lies", 1f, covers[0].shares[intro.page.place.ordinal].value)
-        assertEquals(name, 1f, covers[0].shares.map { it.value }.sum())
+        assertEquals(name, intro.look, screen.light.look)
+        assertEquals("$name: where the pattern lies", intro.page.screen, screen.light.screen)
         assertTrue("$name: the page is there", intro.page in intro.examples)
     }
 

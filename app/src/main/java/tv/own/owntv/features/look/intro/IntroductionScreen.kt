@@ -65,7 +65,8 @@ import tv.own.owntv.features.shell.components.RailTop
 import tv.own.owntv.features.shell.components.railItemHeight
 import tv.own.owntv.features.shell.components.railSections
 import tv.own.owntv.ui.components.formatCount
-import tv.own.owntv.ui.look.LookNotMeasured
+import tv.own.owntv.ui.look.LookLight
+import tv.own.owntv.ui.look.LookLightState
 import tv.own.owntv.ui.look.LookPattern
 import tv.own.owntv.ui.look.LookPreferences
 import tv.own.owntv.ui.look.isSmallDevice
@@ -86,7 +87,10 @@ internal class IntroLaunch {
 /** Everything the introduction needs from this screen, made when it opens. */
 @Stable
 internal class IntroShow(
-    val intro: Introduction, val clock: IntroRunner, val light: IntroLight, val texts: IntroTexts, val fit: IntroFit, val sections: List<MainSection>,
+    val intro: Introduction, val clock: IntroRunner,
+    /** Null once the page of the app has taken over what lies behind it. */
+    val light: LookLight?,
+    val texts: IntroTexts, val fit: IntroFit, val sections: List<MainSection>,
 )
 
 /** Runs the clock of an introduction on the pictures of the screen, and lets it stand while nothing moves. */
@@ -155,14 +159,15 @@ internal fun rememberIntroduction(gate: IntroGate, goals: IntroGoals, end: Intro
         val places = introPlaces(fit, sections.size + 1)
         val isLight = LocalStagePalette.current.isLight
         val pace = pageMotionMs(PACE) / PACE.toFloat()
+        val behind = remember { ScreenLight() }
         val intro = remember {
             Introduction(
-                situation, LookTrial({ preferences.choice.value }, preferences::set), places, isLight,
+                situation, LookTrial({ preferences.choice.value }, preferences::set), places, behind, isLight,
                 IntroOptions(pace, isSpoken = isReadAloud(context), hasTour = !isSmallDevice(context)),
                 end = { lastEnd.value }, onSeen = { preferences.introductionSeen = LOOK_INTRODUCTION },
             ).also { intro -> gate.takeSaved()?.let(intro::beginStill) }
         }
-        val light = remember { FadingLight() }
+        val light = if (intro.hasKeys) rememberIntroLight(intro, behind) else null
         gate.open = intro
         LaunchedEffect(places) { intro.layOut(places) }
         val clock = remember { IntroRunner(intro) }
@@ -197,25 +202,28 @@ private fun introPlaces(fit: IntroFit, menuItems: Int): IntroPlaces {
     }
 }
 
-/** What lies behind everything. The first thing on the root of the window. */
-@Composable
-internal fun IntroBehind(show: IntroShow) = LookOnTrial(show.intro.trial.look) { show.light.Behind(show.intro.covers) }
-
 /**
  * The introduction over the pages of the app: the examples, the menu, the strip with the question, the icon and the
- * outline of the focus. [launch] tells when the launch image of Android is gone, and [onReady] is called when that may go.
+ * outline of the focus. [launch] tells when the launch image of Android is gone, and [onReady] is called when that may go:
+ * when what comes after it can begin at once.
  */
 @Composable
 internal fun IntroductionScreen(show: IntroShow, goals: IntroGoals, launch: IntroLaunch, person: ExamplePerson, onReady: () -> Unit) {
     val intro = show.intro
+    val light by rememberUpdatedState(show.light)
     val art = rememberLookExampleArt()
     val density = LocalDensity.current
     val focus = remember { FocusRequester() }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
+    var isReady by remember { mutableStateOf(false) }
+    // It says so itself when it takes too long.
+    suspend fun awaitLight(): LookLightState? = snapshotFlow { light?.state }.first { it != LookLightState.COMING }
     LaunchedEffect(intro) {
         withTimeoutOrNull(DRAWINGS_MS) { art.prepare(LookExample.DETAILS, density) }
+        awaitLight()
         onReady()
+        isReady = true
         art.prepare(LookExample.DETAILS, density)
         art.prepare(LookExample.HOME, density)
         art.prepare(LookExample.LIVE, density)
@@ -227,23 +235,25 @@ internal fun IntroductionScreen(show: IntroShow, goals: IntroGoals, launch: Intr
         }
         // The clock runs on its own, so a wait here does not hold it up.
         if (intro.situation != IntroSituation.SETTINGS && !intro.isStill) {
+            snapshotFlow { isReady }.first { it }
             val hadImage = withTimeoutOrNull(LAUNCH_MS) { snapshotFlow { launch.left }.first { it != null } } == true
-            val hasLight = withTimeoutOrNull(Introduction.LIGHT_MS) { snapshotFlow { show.light.isReady }.first { it } } != null
-            intro.begin(IntroStart(hasLaunchImage = hadImage, hasName = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S, isLate = !hasLight))
+            // Until then the icon stands where the launch image had it.
+            val isLate = awaitLight() == LookLightState.STILL
+            intro.begin(IntroStart(hasLaunchImage = hadImage, hasName = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S, isLate = isLate))
         } else {
+            withTimeoutOrNull(LIGHT_MS) { awaitLight() }
             intro.begin()
         }
         show.clock.wake()
     }
     LaunchedEffect(intro) { show.clock.run() }
-    LaunchedEffect(intro.next, show.light) { if (intro.next.isNotEmpty()) show.light.prepare(intro.next) }
+    LaunchedEffect(intro.next, light) { if (intro.next.isNotEmpty()) light?.prepare(intro.next) }
     LaunchedEffect(intro) {
         repeat(FOCUS_FRAMES) {
             withFrameNanos { }
             if (runCatching { focus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
         }
     }
-    LookNotMeasured()
 
     LookOnTrial(intro.trial.look) {
         Box(Modifier.fillMaxSize()) {
@@ -251,7 +261,7 @@ internal fun IntroductionScreen(show: IntroShow, goals: IntroGoals, launch: Intr
                 BackHandler { show.clock.press(LookKey.BACK, isHeld = false) }
                 val fill = LocalStagePalette.current.focusFill
                 Box(Modifier.fillMaxSize().drawBehind { introBox(fill, intro.goal(intro.page), intro.stage.landing.value) })
-                IntroExamples(intro, art, goals)
+                IntroExamples(show, art, goals)
                 ExampleMenu(
                     intro.stage.open, Modifier.clearAndSetSemantics {}, show.sections, person, icon = Modifier.moves(intro.stage.menuIcon, isRtl),
                 ) { Modifier.moves(intro.stage.menu[it], isRtl) }
@@ -325,5 +335,8 @@ private const val FOCUS_FRAMES = 10
 /** The launch image stays at most so long for the drawings of the film page. */
 private const val DRAWINGS_MS = 300L
 
-/** When nobody says that the launch image is gone, there was none. */
-private const val LAUNCH_MS = 3000L
+/** From Settings the picture is there already, so it can also begin without the light. */
+private const val LIGHT_MS = 700L
+
+/** When nobody says within this time that the launch image is gone, there was none. */
+private const val LAUNCH_MS = 1500L
