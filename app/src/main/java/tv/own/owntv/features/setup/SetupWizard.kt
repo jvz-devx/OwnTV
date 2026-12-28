@@ -122,7 +122,7 @@ private fun OnboardingSteps(firstRun: Boolean, onDone: (Long?) -> Unit, onCancel
     LaunchedEffect(step) { if (step == Step.ADD_CONTENT) existing = runCatching { vm.availableExistingSources() }.getOrDefault(emptyList()) }
 
     val accent = stageAccent.accent
-    Box(Modifier.fillMaxSize().stageBackground(accent)) {
+    Box(Modifier.fillMaxSize().stageBackground()) {
         when (step) {
             Step.WELCOME -> WelcomeStep(onNext = { step = Step.DISPLAY_SIZE })
             // Before the disclaimer, which is the first screen with a paragraph of real text on it:

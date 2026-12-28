@@ -91,10 +91,6 @@ internal fun mmss(sec: Int): String = tv.own.owntv.ui.components.formatTimestamp
 
 // ---------------- Buttons ----------------
 
-/** Focus on the player's chrome: the accent that reads over video, ringed in [ring]. */
-@Composable
-internal fun hudFocus(ring: Color) = tv.own.owntv.ui.theme.StageAccent(hudAccent, hudOnAccent, ring)
-
 @Composable
 internal fun CircleButton(icon: OwnTVIcon, size: Int, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
     // Focus fills the button with the accent and rings it in a white hairline. The glyph takes
@@ -106,13 +102,12 @@ internal fun CircleButton(icon: OwnTVIcon, size: Int, modifier: Modifier = Modif
         modifier = modifier.size(size.dp),
         focusStyle = StageFocus.FILLED,
         idle = Modifier.background(if (primary) hudInk.copy(alpha = 0.95f) else hudInk.copy(alpha = 0.10f), CircleShape),
-        accent = hudFocus(ring = hudInk),
         contentAlignment = Alignment.Center,
     ) { focused ->
         OwnTVIcon(
             icon,
             tint = when {
-                focused -> hudOnAccent
+                focused -> tv.own.owntv.ui.theme.stageAccent.onAccent
                 primary -> tv.own.owntv.ui.theme.stageTone(Color(0xFF0E1513), Color.White)
                 else -> hudInk
             },
@@ -230,7 +225,6 @@ internal fun GoLivePill(enabled: Boolean, modifier: Modifier = Modifier, onClick
         modifier = modifier.width(GO_LIVE_SLOT_DP.dp).heightIn(min = 44.dp),
         focusStyle = StageFocus.FILLED,
         idle = Modifier.background(Color(0xFFDC3232).copy(alpha = 0.85f), RoundedCornerShape(12.dp)),
-        accent = hudFocus(ring = hudInk),
         contentAlignment = Alignment.Center,
     ) { focused ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -290,7 +284,6 @@ internal fun SpeedButton(label: String, active: Boolean, toolLabel: String, onCl
         modifier = Modifier.heightIn(min = 44.dp),
         // Focus as light: the accent rim, a wash of it and a soft glow, all from the accent that reads over video.
         focusStyle = StageFocus.FX,
-        accent = hudFocus(ring = hudAccent),
         contentAlignment = Alignment.Center,
     ) { focused ->
         // The rate itself is the icon — the extra ">>" glyph read as a seek control next to the real
@@ -321,7 +314,6 @@ internal fun EngineToggle(label: String, active: Boolean, toolLabel: String, onC
         modifier = Modifier.heightIn(min = 44.dp),
         // Focus as light: the accent rim, a wash of it and a soft glow, all from the accent that reads over video.
         focusStyle = StageFocus.FX,
-        accent = hudFocus(ring = hudAccent),
         contentAlignment = Alignment.Center,
     ) { focused ->
         Row(
@@ -363,7 +355,6 @@ internal fun CtrlButton(
         modifier = modifier.height(44.dp).widthIn(min = 44.dp),
         // Focus as light: the accent rim, a wash of it and a soft glow, all from the accent that reads over video.
         focusStyle = StageFocus.FX,
-        accent = hudFocus(ring = hudAccent),
         contentAlignment = Alignment.Center,
     ) { focused ->
         val pad by animateDpAsState(if (focused) 12.dp else 0.dp, ownTvTween(140), label = "toolPadding")

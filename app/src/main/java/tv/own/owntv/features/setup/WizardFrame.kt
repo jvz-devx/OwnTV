@@ -103,7 +103,7 @@ internal fun WizardFrame(
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    BoxWithConstraints(Modifier.fillMaxSize().stageBackground(a.accent)) {
+    BoxWithConstraints(Modifier.fillMaxSize().stageBackground()) {
         // From the pixels at today's density: after a zoom change the scope's own Dp values are still the old ones.
         val density = LocalDensity.current
         val screenHeight = with(density) { constraints.maxHeight.toDp() }

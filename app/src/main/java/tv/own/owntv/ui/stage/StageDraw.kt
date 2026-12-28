@@ -1,5 +1,7 @@
 package tv.own.owntv.ui.stage
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -21,7 +23,6 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.remember
-import tv.own.owntv.core.theme.BackgroundStyle
 import tv.own.owntv.ui.theme.GlassPositionElement
 import tv.own.owntv.ui.theme.GlassPositionState
 import tv.own.owntv.ui.theme.LocalBackground
@@ -29,13 +30,12 @@ import tv.own.owntv.ui.theme.LocalBlurredBackdrop
 import tv.own.owntv.ui.theme.LocalGlass
 import tv.own.owntv.ui.theme.drawBackdropSlice
 import tv.own.owntv.ui.theme.LocalStagePalette
-import tv.own.owntv.ui.theme.drawEllipticalGlow
 import tv.own.owntv.ui.theme.gradientWash
 import tv.own.owntv.ui.theme.mpx
 
 /*
- * The CSS effects the Stage design uses, drawn the same way: `box-shadow` glows and outer rings,
- * the page background, and the glass panel.
+ * What the Stage design draws by hand: rings, the page background, the panels and, for a few marks over
+ * video, a `box-shadow`.
  */
 
 private fun roundRect(bounds: Rect, inflate: Float, radius: Float, dy: Float = 0f) = RoundRect(
@@ -108,112 +108,48 @@ fun DrawScope.drawInnerRing(color: Color, width: Float, radius: Float) {
 }
 
 /**
- * The page behind a Stage screen (`.mine .bg`), following Glass & background:
- * - Stage colours: three soft lights over a dark 160° wash (the accent light is the switchable one);
- * - Plain: #070B0A, with Accent light a faint 7% accent light (today's Glass-off page);
- * - Picture: nothing here — MainActivity draws the picture under the whole app — except the Accent
- *   light, drawn over the picture (`wp-soft`).
- * Each light is a cached texture (see GradientTextures), never a brush. The 160° wash runs between
- * three near-black stops that differ by at most 5 per channel, so it is drawn as a vertical fade.
+ * The page behind a Stage screen: one flat colour. Over the user's own picture (MainActivity draws it under the
+ * whole app) the page colour is a wash instead, strong enough to read text on without a panel under it.
  */
 @Composable
-fun Modifier.stageBackground(accent: Color): Modifier {
-    val bg = LocalBackground.current
-    // `.mine.light .bg`: the same lights over paper (#F8FAF9 → #F1F5F3 → #EEF1F6); Plain is #F4F7F5.
-    val isLight = LocalStagePalette.current.isLight
-    return when {
-        bg.showsPicture -> if (bg.accentLight) drawBehindLights { w, h ->
-            light(accent, 0.22f, Offset(w * 0.08f, h * 0.04f), 900.mpx.toPx(), 620.mpx.toPx(), 0.62f)
-        } else this
-        bg.style == BackgroundStyle.PLAIN -> this
-            .drawBehind { drawRect(if (isLight) Color(0xFFF4F7F5) else Color(0xFF070B0A)) }
-            .then(if (bg.accentLight) Modifier.drawBehindLights { _, _ ->
-                light(accent, if (isLight) 0.06f else 0.07f, Offset.Zero, 1200.mpx.toPx(), 700.mpx.toPx(), 0.60f)
-            } else Modifier)
-        isLight -> this
-            .gradientWash(true, 0f to Color(0xFFF8FAF9), 0.55f to Color(0xFFF1F5F3), 1f to Color(0xFFEEF1F6))
-            .drawBehindLights { w, h ->
-                light(Color(255, 160, 120), 0.10f, Offset(w * 0.70f, h * 0.18f), 700.mpx.toPx(), 500.mpx.toPx(), 0.60f)
-                light(Color(96, 120, 255), 0.10f, Offset(w, h), 1100.mpx.toPx(), 760.mpx.toPx(), 0.60f)
-                if (bg.accentLight) light(accent, 0.15f, Offset(w * 0.08f, h * 0.04f), 900.mpx.toPx(), 620.mpx.toPx(), 0.62f)
-            }
-        else -> this
-            .gradientWash(true, 0f to Color(0xFF0B1216), 0.55f to Color(0xFF06090B), 1f to Color(0xFF070A10))
-            .drawBehindLights { w, h ->
-                light(Color(255, 160, 120), 0.07f, Offset(w * 0.70f, h * 0.18f), 700.mpx.toPx(), 500.mpx.toPx(), 0.60f)
-                light(Color(96, 120, 255), 0.16f, Offset(w, h), 1100.mpx.toPx(), 760.mpx.toPx(), 0.60f)
-                if (bg.accentLight) light(accent, 0.20f, Offset(w * 0.08f, h * 0.04f), 900.mpx.toPx(), 620.mpx.toPx(), 0.62f)
-            }
-    }
+fun Modifier.stageBackground(): Modifier {
+    val page = LocalStagePalette.current.page
+    return background(if (LocalBackground.current.showsPicture) page.copy(alpha = 0.74f) else page)
 }
-
-private fun Modifier.drawBehindLights(lights: DrawScope.(Float, Float) -> Unit) = drawWithCache {
-    onDrawBehind { lights(size.width, size.height) }
-}
-
-private fun DrawScope.light(color: Color, alpha: Float, center: Offset, rx: Float, ry: Float, end: Float) =
-    drawEllipticalGlow(
-        colors = listOf(color.copy(alpha = alpha), color.copy(alpha = 0f)),
-        positions = listOf(0f, end),
-        center = center,
-        radiusX = rx,
-        radiusY = ry,
-    )
 
 /**
- * The Stage glass panel (`.mine .glass`), for chrome only: rail, sheets, menus, pills, cards.
+ * The panel under a list or a card. Flat. Over the user's own picture, with Glass on, a blurred slice of that
+ * picture shows through it: the picture is blurred once when it is chosen, never live.
  *
- * Glass on: the #121A1E tint at the user's Glass opacity (56% by default), a 1 px top highlight
- * (white 10%), a 1 px rim (white 7%) and the drop shadow `0 24 60` black 45%. Over a picture the panel
- * first draws the matching slice of the blurred picture — a `backdrop-filter`, without a live
- * blur pass (the G10 cannot afford one): the picture is blurred once when it is chosen.
- * Glass off: solid #121A1C, rim white 5%, shadow black 50%.
- *
- * [overContent] chrome — the rail, menus and popups, which float over text — keeps at least 80% so the
- * words behind it are never readable through it; above that the user's opacity applies.
+ * [overContent] is for whatever lies on top of other text: menus, sheets, popups. That is always opaque, one
+ * step lighter and outlined, so nothing behind it can be read through it.
  */
 @Composable
 fun Modifier.stageGlass(radius: Dp, overContent: Boolean = false): Modifier {
-    val config = LocalGlass.current
-    val on = config.enabled
-    // Over content (sheets, the rail, menus) the opacity is scaled into 55-100% rather than floored at 80%:
-    // the floor made every setting below 80% look the same; the scale keeps text
-    // readable and still answers each step (50% -> 78%).
     val palette = LocalStagePalette.current
-    // Light glass is white 74% at the 56% default, so the flat opacity is lifted (0.3 + 0.8 x).
-    val flat = if (palette.isLight) (0.3f + 0.8f * config.alpha).coerceIn(0f, 1f) else config.alpha
-    val fill = if (on) palette.glassTint.copy(alpha = if (overContent) 0.55f + 0.45f * config.alpha.coerceIn(0f, 1f) else flat) else palette.glassOff
-    // `.mine.light .glass`: highlight white 90%, rim ink 7% (8% glass off), shadow rgb(20,40,32) 16% (14% off, 0 20 50).
-    val shadow = if (palette.isLight) Color(20, 40, 32).copy(alpha = if (on) 0.16f else 0.14f) else Color.Black.copy(alpha = if (on) 0.45f else 0.5f)
-    val shadowBlur = if (palette.isLight && !on) 50 else 60
-    val shadowDy = if (palette.isLight && !on) 20 else 24
-    val highlight = Color.White.copy(alpha = if (palette.isLight) 0.9f else 0.10f)
-    val rim = palette.ink.copy(alpha = if (palette.isLight) (if (on) 0.07f else 0.08f) else (if (on) 0.07f else 0.05f))
-    val blurred = if (on && LocalBackground.current.showsPicture) LocalBlurredBackdrop.current else null
-    val frost = blurred?.frostFor(0.9f)
-    val position = if (frost != null) remember { GlassPositionState() } else null
-    return (if (position != null) this.then(GlassPositionElement(position)) else this).drawWithCache {
-        val r = radius.toPx()
-        val px = 1.mpx.toPx()
-        val shape = roundRectPath(roundRect(size.toRect(), 0f, r))
-        val shifted = roundRectPath(roundRect(size.toRect(), 0f, r, dy = px))
+    if (overContent) {
+        val fill = palette.raised
+        val line = palette.lineStrong
+        return drawBehind {
+            val r = radius.toPx()
+            drawRoundRect(fill, cornerRadius = CornerRadius(r))
+            drawInnerRing(line, 2.mpx.toPx(), r)
+        }
+    }
+    val config = LocalGlass.current
+    val blurred = if (config.enabled && LocalBackground.current.showsPicture) LocalBlurredBackdrop.current else null
+    if (blurred == null) return background(palette.panel, RoundedCornerShape(radius))
+    val fill = palette.panel.copy(alpha = (0.4f + 0.6f * config.alpha).coerceIn(0f, 1f))
+    val frost = blurred.frostFor(0.9f) ?: return background(palette.panel, RoundedCornerShape(radius))
+    val position = remember { GlassPositionState() }
+    return this.then(GlassPositionElement(position)).drawWithCache {
+        val shape = roundRectPath(roundRect(size.toRect(), 0f, radius.toPx()))
         onDrawBehind {
-            drawBoxShadow(shadow, shadowBlur.mpx.toPx(), r, dy = shadowDy.mpx.toPx())
-            if (blurred != null && frost != null && position != null) {
-                clipPath(shape) { drawBackdropSlice(blurred, frost, position.bounds) }
-            }
+            clipPath(shape) { drawBackdropSlice(blurred, frost, position.bounds) }
             drawPath(shape, fill)
-            if (on) {
-                // inset 0 1px 0: the sliver of the box its own copy, moved 1 px down, does not cover.
-                clipPath(shape) {
-                    clipPath(shifted, ClipOp.Difference) { drawRect(highlight) }
-                }
-            }
-            drawInnerRing(rim, px, r)
         }
     }
 }
-
 
 /**
  * The left wash a backdrop photo fades into the page with, at the dark theme's [darkStops] (position to

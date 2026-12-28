@@ -8,7 +8,6 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.core.module.dsl.singleOf
 import org.koin.core.module.dsl.viewModelOf
 import tv.own.owntv.features.more.MoreCountsViewModel
-import tv.own.owntv.features.shell.RailCountsViewModel
 import org.koin.dsl.module
 import tv.own.owntv.features.categorylock.CategoryLockViewModel
 import tv.own.owntv.features.customize.CustomizeItemsViewModel
@@ -236,7 +235,6 @@ val appModule = module {
     // The counts the More rows and the Favourites / History tabs carry.
     viewModelOf(::MoreCountsViewModel)
     // The counts beside the sections in the open Stage rail.
-    viewModelOf(::RailCountsViewModel)
     viewModelOf(::CategoryLockViewModel)
     viewModelOf(::GroupLanguagesViewModel)
     single { tv.own.owntv.features.settings.lock.MenuChangeGate(get()) }

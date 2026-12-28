@@ -83,7 +83,7 @@ internal fun SettingsLivePreview() {
             if (background.showsPicture) {
                 tv.own.owntv.ui.components.BackgroundPicture(background, tv.own.owntv.ui.theme.LocalBlurredBackdrop.current, Modifier.fillMaxSize())
             }
-            Box(Modifier.fillMaxSize().stageBackground(a.accent))
+            Box(Modifier.fillMaxSize().stageBackground())
             if (lead != null) {
                 AsyncImage(
                     model = backdropOf(lead),
@@ -120,8 +120,8 @@ internal fun SettingsLivePreview() {
                         horizontalArrangement = Arrangement.spacedBy(12.mpx),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        OwnTVIcon(OwnTVIcon.PLAY, a.onAccent, Modifier.size(22.mpx), filled = true)
-                        Text(stringResource(R.string.home_trending_play), style = stageText(22, 700), color = a.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        OwnTVIcon(OwnTVIcon.PLAY, a.onFill, Modifier.size(22.mpx), filled = true)
+                        Text(stringResource(R.string.home_trending_play), style = stageText(22, 700), color = a.onFill, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Row(
                         Modifier.height(64.mpx).stageGlass(22.mpx).padding(horizontal = 30.mpx),

@@ -48,14 +48,14 @@ import kotlin.math.sin
 @Composable
 internal fun AudioHudBackdrop(accent: Color, modifier: Modifier = Modifier) {
     val palette = StagePalette.Dark
-    val center = lerp(palette.glassTint, accent, 0.21f)
+    val center = lerp(palette.panel, accent, 0.21f)
     val motion = if (animationsOn) {
         rememberInfiniteTransition().animateFloat(-1f, 1f, infiniteRepeatable(tween(40_000), RepeatMode.Reverse))
     } else null
     Canvas(modifier.fillMaxSize().background(palette.page)) {
         val drift = motion?.value ?: 0f
         drawEllipticalGlow(
-            listOf(center, palette.glassTint, Color.Transparent),
+            listOf(center, palette.panel, Color.Transparent),
             listOf(0f, 0.49f, 1f),
             Offset(size.width * 0.30f + 16.dp.toPx() * drift, size.height * 0.38f + 10.dp.toPx() * drift),
             size.width * 0.83f,
@@ -104,7 +104,7 @@ internal fun AudioHudDeck(artwork: Bitmap?, accent: Color, playing: Boolean, mod
             }
             Box(
                 Modifier.size(89.dp).shadow(3.dp, CircleShape).clip(CircleShape)
-                    .background(StagePalette.Dark.glassTint),
+                    .background(StagePalette.Dark.panel),
                 contentAlignment = Alignment.Center,
             ) {
                 if (art != null) {

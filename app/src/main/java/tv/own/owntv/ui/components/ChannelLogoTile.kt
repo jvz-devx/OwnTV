@@ -73,7 +73,7 @@ fun ChannelLogoTile(
         pending = null
     }
 
-    val surfaceLuminance = tv.own.owntv.ui.theme.StageColors.GlassOff.luminance()
+    val surfaceLuminance = tv.own.owntv.ui.theme.StageColors.Raised.luminance()
     val needsPlate = ink != LOGO_INK_NONE && contrastRatio(Color(ink).luminance(), surfaceLuminance) < MIN_CONTRAST
     val background = when {
         !showLogo -> fill

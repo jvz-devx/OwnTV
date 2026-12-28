@@ -78,7 +78,7 @@ internal fun GroupLanguagesPage(onDismiss: () -> Unit) {
     BackHandler { close() }
     OwnTVPopup(onDismissRequest = close, stageLayout = true) {
         Row(
-            Modifier.fillMaxSize().stageBackground(stageAccent.accent).longPressMenuGuard().trapAllFocusExit()
+            Modifier.fillMaxSize().stageBackground().longPressMenuGuard().trapAllFocusExit()
                 .padding(start = 120.mpx, end = 120.mpx),
             horizontalArrangement = Arrangement.spacedBy(96.mpx),
         ) {

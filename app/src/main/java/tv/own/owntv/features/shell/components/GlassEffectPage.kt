@@ -295,7 +295,7 @@ private fun GlassBackgroundPreview() {
                     .graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, 0f) },
             ) {
                 if (background.showsPicture) BackgroundPicture(background, blurred, Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().stageBackground(a.accent))
+                Box(Modifier.fillMaxSize().stageBackground())
                 // The rail at rest: a glass capsule of icons, Live TV lit.
                 Column(
                     Modifier.padding(start = 26.mpx, top = 230.mpx).width(60.mpx).stageGlass(30.mpx).padding(vertical = 18.mpx),

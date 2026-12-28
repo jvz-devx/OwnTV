@@ -389,7 +389,7 @@ private fun DayCell(d: LocalDate, inMonth: Boolean, past: Boolean, today: Boolea
         Row(verticalAlignment = Alignment.CenterVertically) {
             val number = d.dayOfMonth.toString()
             if (today) {
-                Text(number, style = stageText(20, 800), color = a.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.background(a.accent, RoundedCornerShape(9.mpx)).padding(horizontal = 8.mpx))
+                Text(number, style = stageText(20, 800), color = a.onFill, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.background(a.accent, RoundedCornerShape(9.mpx)).padding(horizontal = 8.mpx))
             } else {
                 Text(
                     number, style = stageText(20, 700), maxLines = 1, overflow = TextOverflow.Ellipsis,

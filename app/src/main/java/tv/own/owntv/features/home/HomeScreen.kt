@@ -1551,7 +1551,7 @@ private fun HeroFallbackPane(
             .focusable()
             .onFocusChanged { if (it.hasFocus) onChildFocused() }
             .clip(RoundedCornerShape(20.dp))
-            .background(tv.own.owntv.ui.theme.StageColors.GlassOff)
+            .background(tv.own.owntv.ui.theme.StageColors.Raised)
             .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -1584,7 +1584,7 @@ private fun EmptyHomeState(
     Box(
         modifier = modifier
             .focusProperties { canFocus = false }
-            .background(tv.own.owntv.ui.theme.StageColors.GlassOff),
+            .background(tv.own.owntv.ui.theme.StageColors.Raised),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1616,7 +1616,7 @@ private fun AllRowsHiddenState(
     Box(
         modifier = modifier
             .focusProperties { canFocus = false }
-            .background(tv.own.owntv.ui.theme.StageColors.GlassOff),
+            .background(tv.own.owntv.ui.theme.StageColors.Raised),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

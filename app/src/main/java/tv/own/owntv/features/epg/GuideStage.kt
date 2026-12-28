@@ -233,7 +233,7 @@ internal fun GuideRuler(
             }
             if (nowIn) {
                 Text(
-                    formatTime(now), style = stageText(15, 800).copy(fontFeatureSettings = Tabular), color = a.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    formatTime(now), style = stageText(15, 800).copy(fontFeatureSettings = Tabular), color = a.onFill, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.background(a.accent, RoundedCornerShape(8.mpx)).padding(horizontal = 9.mpx, vertical = 3.mpx),
                 )
             }

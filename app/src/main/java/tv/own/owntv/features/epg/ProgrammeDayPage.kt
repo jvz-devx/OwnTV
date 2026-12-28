@@ -529,7 +529,7 @@ private fun OpenProgramme(
                     Text(
                         (if (checked[i]) "✓ " else "") + label,
                         style = stageText(16, 700), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = when { on -> a.onAccent; enabled -> StageColors.Text; else -> StageColors.Dim },
+                        color = when { on -> a.onFill; enabled -> StageColors.Text; else -> StageColors.Dim },
                         modifier = Modifier
                             .background(if (on) a.accent else Color(0xFF1A2427), RoundedCornerShape(12.mpx))
                             .padding(horizontal = 18.mpx, vertical = 10.mpx),

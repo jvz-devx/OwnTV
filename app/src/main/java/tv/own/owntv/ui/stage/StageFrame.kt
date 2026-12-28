@@ -1,0 +1,158 @@
+package tv.own.owntv.ui.stage
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.tv.material3.Text
+import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
+import tv.own.owntv.ui.theme.mpx
+import tv.own.owntv.ui.theme.mpxSp
+import tv.own.owntv.ui.theme.stageText
+
+/**
+ * The one frame every screen is laid out in, in design pixels of a 1920 × 1080 screen:
+ *
+ *     | menu 148 | column 448 | 40 | main, up to 64 from the end |
+ *
+ * The menu is the shell's. A screen gets the rest: its own x = 0 is the start of the column. The column
+ * ([StageColumn]) holds what you choose from first: groups, or the pages of Settings. The main part has a
+ * header ([StageHeader]) on the line of the clock, the content, and one line of key hints ([StageHintLine]).
+ * A screen without a column starts its content at [Start], so the space beside the menu stays the same.
+ */
+object StageFrame {
+    val Nav = 148.mpx
+    val Column = 448.mpx
+
+    /** Where the main part starts, seen from the screen beside the menu. */
+    val Main = 488.mpx
+
+    /** Where a screen without a column starts. */
+    val Start = 40.mpx
+
+    /** Free space at the end of the screen. */
+    val End = 64.mpx
+
+    /** The header line, shared with the clock at the top end. */
+    val HeadTop = 44.mpx
+    val HeadHeight = 60.mpx
+
+    /** What the clock takes of the header line, with a gap. */
+    val ClockRoom = 180.mpx
+    val BodyTop = 140.mpx
+
+    /** From the bottom of the screen: the body stops at [BodyBottom], the hints are centred on their line. */
+    val BodyBottom = 100.mpx
+    val HintBottom = 46.mpx
+    val HintHeight = 44.mpx
+
+    /** The room a row's focus fill takes outside the text it lines up with. */
+    val RowInset = 12.mpx
+}
+
+/** The column beside the menu: a [title] on the header line and the list under it. */
+@Composable
+fun StageColumn(
+    title: String,
+    modifier: Modifier = Modifier,
+    /** Drawn after the title, at the end of its line. */
+    action: (@Composable RowScope.() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(modifier.width(StageFrame.Column).fillMaxHeight().background(StageColors.Panel)) {
+        Row(
+            Modifier.padding(start = 28.mpx, end = 16.mpx, top = StageFrame.HeadTop).fillMaxWidth().height(StageFrame.HeadHeight),
+            horizontalArrangement = Arrangement.spacedBy(12.mpx),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                title, style = stageText(44, 700, (-0.9).mpxSp), color = StageColors.Text,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            action?.invoke(this)
+        }
+        Box(Modifier.padding(top = StageFrame.BodyTop).fillMaxSize(), content = content)
+    }
+}
+
+/**
+ * The header of the main part: what is open, and how much of it there is. [large] for a screen without a
+ * column, where this is the only title.
+ */
+@Composable
+fun StageHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    count: String? = null,
+    large: Boolean = false,
+    /** Quiet tools after the count ("Sort: A to Z ▾"). */
+    tools: (@Composable RowScope.() -> Unit)? = null,
+) {
+    Row(
+        modifier.padding(top = StageFrame.HeadTop, end = StageFrame.ClockRoom).fillMaxWidth().height(StageFrame.HeadHeight),
+        horizontalArrangement = Arrangement.spacedBy(20.mpx),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = if (large) stageText(44, 700, (-0.9).mpxSp) else stageText(30, 600),
+            color = if (large) StageColors.Text else StageColors.Body,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+        )
+        if (count != null) Text(count, style = stageText(26, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        tools?.invoke(this)
+    }
+}
+
+/** The one line of key hints at the bottom of the main part. */
+@Composable
+fun BoxScope.StageHintLine(hints: List<Pair<String, String>>, modifier: Modifier = Modifier) {
+    Box(
+        modifier.align(Alignment.BottomStart).padding(bottom = StageFrame.HintBottom).height(StageFrame.HintHeight),
+        contentAlignment = Alignment.CenterStart,
+    ) { StageKeyHints(hints) }
+}
+
+/**
+ * The heart beside a row: a stop of its own, one press to the end of the row, OK adds or removes the
+ * favourite. It is drawn on the row in focus and on every favourite. [label] is what a screen reader says.
+ */
+@Composable
+fun StageHeartCell(
+    favorite: Boolean,
+    label: String,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** Drawn while idle: the row is in focus, or this is a favourite. The cell keeps its place either way. */
+    visible: Boolean = true,
+) {
+    StageSurface(
+        onClick = onToggle,
+        radius = StageRadii.Row,
+        modifier = modifier.width(80.mpx).fillMaxHeight().semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { focused -> if (focused || visible) StageHeart(favorite, 38) }
+}
+
+/** The heart itself: red and filled for a favourite, an outline in the text colour otherwise. */
+@Composable
+fun StageHeart(favorite: Boolean, size: Int, modifier: Modifier = Modifier) {
+    OwnTVIcon(OwnTVIcon.FAVORITE, if (favorite) StageColors.Favorite else StageColors.Text, modifier.size(size.mpx), filled = favorite)
+}

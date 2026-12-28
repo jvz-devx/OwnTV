@@ -109,8 +109,8 @@ fun AccentPopup(
                 horizontalArrangement = Arrangement.spacedBy(10.mpx),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OwnTVIcon(OwnTVIcon.PLAY, a.onAccent, Modifier.size(19.mpx), filled = true)
-                Text(stringResource(R.string.home_trending_play), style = stageText(19, 700), color = a.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                OwnTVIcon(OwnTVIcon.PLAY, a.onFill, Modifier.size(19.mpx), filled = true)
+                Text(stringResource(R.string.home_trending_play), style = stageText(19, 700), color = a.onFill, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             StageProgress(0.6f, Modifier.width(190.mpx))
             StageTag(stringResource(R.string.player_live), tint = a.accent)

@@ -319,7 +319,7 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
                             }
                         }
                         Column(
-                            Modifier.width(380.dp).fillMaxHeight().background(StagePalette.Dark.glassTint.copy(alpha = 0.78f))
+                            Modifier.width(380.dp).fillMaxHeight().background(StagePalette.Dark.panel.copy(alpha = 0.78f))
                                 .drawWithCache {
                                     val stroke = 1.dp.toPx()
                                     onDrawWithContent {

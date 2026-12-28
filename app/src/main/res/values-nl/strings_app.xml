@@ -14,4 +14,5 @@
         <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> groep</item>
         <item quantity="other"><xliff:g id="count" example="12">%1$s</xliff:g> groepen</item>
     </plurals>
+    <string name="nav_library">Bibliotheek</string>
 </resources>

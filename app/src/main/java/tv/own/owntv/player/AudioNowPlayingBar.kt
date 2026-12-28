@@ -248,7 +248,7 @@ fun AudioNowPlayingBar(
                     .then(
                         if (localAudio) {
                             val shape = RoundedCornerShape(17.mpx)
-                            Modifier.background(palette.glassTint, shape).border(
+                            Modifier.background(palette.panel, shape).border(
                                 if (hasFocus) 2.mpx else 1.mpx,
                                 if (hasFocus) accent.focus else palette.ink.copy(alpha = 0.10f), shape,
                             )
@@ -516,7 +516,7 @@ private fun AudioBtn(
             icon,
             tint = when {
                 focused -> a.onAccent
-                musicStyle -> if (big) a.onAccent else StageColors.Text
+                musicStyle -> if (big) a.onFill else StageColors.Text
                 favorite -> colors.favorite
                 else -> stageTone(Color(0xFFE6EEEA), StageColors.ItemText)
             },

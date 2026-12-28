@@ -63,17 +63,17 @@ fun InAppToast(state: InAppToastState) {
         delay(state.durationMs)
         state.clear()
     }
-    // A Stage glass pill at the bottom centre, as the sync status pill.
+    // On the line of the key hints, so it never covers a row of the list above.
     Box(
-        modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.BottomCenter).padding(bottom = 90.mpx),
+        modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.BottomCenter).padding(bottom = 34.mpx),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             msg,
             modifier = Modifier
-                .stageGlass(30.mpx, overContent = true)
-                .padding(horizontal = 30.mpx, vertical = 16.mpx),
-            style = tv.own.owntv.ui.theme.stageText(19, 700),
+                .stageGlass(tv.own.owntv.ui.theme.StageRadii.Button, overContent = true)
+                .padding(horizontal = 26.mpx, vertical = 12.mpx),
+            style = tv.own.owntv.ui.theme.stageText(28, 500),
             color = tv.own.owntv.ui.theme.StageColors.Text,
         )
     }
