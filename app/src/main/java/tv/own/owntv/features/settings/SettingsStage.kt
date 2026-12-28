@@ -32,6 +32,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -42,6 +43,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -112,6 +114,19 @@ private const val HELP_HEIGHT = 100
  * OK opens or changes its value.
  */
 val LocalBesideSettingsColumn = staticCompositionLocalOf { false }
+
+/**
+ * Whether focus is somewhere in Settings. While it is in the menu, Back belongs to the shell: a page that took
+ * it there put the focus back in Settings, and the question to close the app could never be reached. True
+ * where a settings page has the screen to itself.
+ */
+val LocalSettingsFocused = compositionLocalOf { true }
+
+/** Back for a page of Settings. It does nothing while focus is in the menu ([LocalSettingsFocused]). */
+@Composable
+fun SettingsBackHandler(enabled: Boolean = true, onBack: () -> Unit) {
+    androidx.activity.compose.BackHandler(enabled = enabled && LocalSettingsFocused.current, onBack = onBack)
+}
 
 /** What a settings row shows at its end. */
 sealed interface SettingValue {
@@ -901,7 +916,7 @@ fun StageFullPage(
     settingsRoot: Boolean = true,
     rows: @Composable ColumnScope.() -> Unit = {},
 ) {
-    androidx.activity.compose.BackHandler(enabled = handleBack) { onBack() }
+    SettingsBackHandler(enabled = handleBack) { onBack() }
     StageSettingsPage(
         title = title, count = count, scroll = scroll, modifier = modifier, rowsFocus = rowsFocus, parents = parents,
         tools = tools, panelTop = panelTop, toolbar = toolbar, list = list, settingsRoot = settingsRoot, rows = rows,
@@ -911,7 +926,8 @@ fun StageFullPage(
 /**
  * A text field as a settings row: the label as the title, the value (or the dim
  * placeholder) as its line, "Edit" at the end while focused. D-pad focus only highlights the row, OK
- * opens the keyboard, Back or Done ends editing and calls [onDone].
+ * opens the keyboard, Back or Done ends editing and calls [onDone]. Up and Down end it too and go on to the
+ * row before or after this one.
  * A password row shows dots; ▶ shows or hides it.
  */
 @Composable
@@ -940,6 +956,7 @@ fun StageFieldRow(
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val imeWatcher = tv.own.owntv.ui.components.LocalTvImeWatcher.current
     val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     fun stop() {
         if (!editing) return
         editing = false
@@ -1012,10 +1029,22 @@ fun StageFieldRow(
                             .focusProperties { canFocus = editing }
                             .onFocusChanged { if (editing && !it.isFocused) stop() }
                             .onPreviewKeyEvent {
-                                if (it.key == Key.Back) {
-                                    if (it.type == KeyEventType.KeyUp) stop()
-                                    true
-                                } else false
+                                when (it.key) {
+                                    Key.Back -> {
+                                        if (it.type == KeyEventType.KeyUp) stop()
+                                        true
+                                    }
+                                    // One line has nothing above or below the cursor. The row takes the focus
+                                    // first, so with no row that way it stays here instead of getting lost.
+                                    Key.DirectionUp, Key.DirectionDown -> {
+                                        if (it.type == KeyEventType.KeyDown) {
+                                            stop()
+                                            focusManager.moveFocus(if (it.key == Key.DirectionUp) FocusDirection.Up else FocusDirection.Down)
+                                        }
+                                        true
+                                    }
+                                    else -> false
+                                }
                             },
                         textStyle = stageText(24, 500).copy(color = StageColors.Text),
                         singleLine = true,

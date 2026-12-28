@@ -5,7 +5,6 @@ import androidx.compose.runtime.key
 import tv.own.owntv.ui.stage.stageGlass
 import tv.own.owntv.ui.theme.stageText
 import tv.own.owntv.ui.theme.StageColors
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -154,7 +153,7 @@ fun ManageSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier, start
         }
     }
 
-    BackHandler {
+    SettingsBackHandler {
         when {
             showAdd -> { showAdd = false; addMode = null; vm.stopRemoteListener(); vm.cancelImport() }
             editingSource != null && editRemote -> { vm.stopRemoteListener(); editRemote = false }
@@ -697,7 +696,7 @@ private fun SourceTestReport(result: SourceTestResult, limit: tv.own.owntv.core.
     val res = LocalResources.current
     Column(verticalArrangement = Arrangement.spacedBy(8.mpx)) {
         Text(
-            result.headline(res), style = tv.own.owntv.ui.theme.stageText(20, 700),
+            result.headline(res), style = tv.own.owntv.ui.theme.stageText(22, 700),
             color = if (result is SourceTestResult.Ok) tv.own.owntv.ui.theme.StageColors.Ok else tv.own.owntv.ui.theme.StageColors.Danger,
         )
         result.detailLines(res, limit).forEach {

@@ -1,6 +1,5 @@
 package tv.own.owntv.features.shell.components
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +57,7 @@ import tv.own.owntv.features.settings.HomeSettingsScreen
 import tv.own.owntv.features.settings.LanguageSettingsScreen
 import tv.own.owntv.features.settings.LocalBesideSettingsColumn
 import tv.own.owntv.features.settings.LocalOpenSubtitleStyle
+import tv.own.owntv.features.settings.LocalSettingsFocused
 import tv.own.owntv.features.settings.LocalSettingsPanel
 import tv.own.owntv.features.settings.LocalSubtitleStyleRowFocus
 import tv.own.owntv.features.settings.ManageSourcesScreen
@@ -67,6 +67,7 @@ import tv.own.owntv.features.settings.OpenSubtitlesAccountScreen
 import tv.own.owntv.features.settings.ProfileSettingsRows
 import tv.own.owntv.features.settings.ProfileWatchingRows
 import tv.own.owntv.features.settings.RecordingSettingsRows
+import tv.own.owntv.features.settings.SettingsBackHandler
 import tv.own.owntv.features.settings.SettingsPanelState
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.settings.StageSearchResultRow
@@ -149,10 +150,10 @@ internal fun SettingsScreen(
 
     Row(modifier.fillMaxSize().onFocusChanged { focused = it.hasFocus }) {
         SettingsColumn(ui, panel, typeAtOnce, onTyping = { typeAtOnce = false }, onBack = onBack)
-        CompositionLocalProvider(LocalBesideSettingsColumn provides true) {
+        CompositionLocalProvider(LocalBesideSettingsColumn provides true, LocalSettingsFocused provides focused) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 if (ui.tab == SettingsTab.ROOT) {
-                    BackHandler { ui.backFromRows() }
+                    SettingsBackHandler { ui.backFromRows() }
                     SettingsGroupPage(vm, ui, look, app, panel)
                 } else {
                     SettingsTabPage(ui, look, onOpenSportsTeam, addEpg = addEpg, addSource = addSource) {
