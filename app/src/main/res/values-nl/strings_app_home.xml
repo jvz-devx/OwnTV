@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="home_favorites_on_now">Je favorieten, nu op tv</string>
+    <string name="home_language_on_now">Nu op tv: <xliff:g id="language" example="Nederlands">%1$s</xliff:g></string>
+    <string name="home_group_on_now">Nu op tv: <xliff:g id="group" example="Sport">%1$s</xliff:g></string>
+    <string name="home_welcome_title">Zet hier je eigen zenders neer</string>
+    <string name="home_welcome_body">Druk bij een zender op Rechts voor het hart en dan op OK. Houd OK vast voor een hele groep.</string>
+    <string name="home_welcome_choose">Kies uit <xliff:g id="group" example="Algemeen">%1$s</xliff:g></string>
+    <string name="home_welcome_open">Live-tv openen</string>
+    <string name="home_welcome_channel">Kanaal 1</string>
+    <string name="home_welcome_programme">De Avondshow</string>
+    <string name="home_welcome_heart">naar het hart</string>
+    <string name="home_key_more">Favoriet en meer</string>
+    <string name="home_key_choose">Zenders kiezen</string>
+    <string name="home_key_back">Terug naar Start</string>
+</resources>
