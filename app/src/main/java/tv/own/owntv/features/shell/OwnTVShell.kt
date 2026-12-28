@@ -76,6 +76,8 @@ import tv.own.owntv.features.live.LiveScreen
 import tv.own.owntv.features.live.LiveViewModel
 import tv.own.owntv.features.look.LookChooser
 import tv.own.owntv.features.look.LookChooserPage
+import tv.own.owntv.features.look.LookExample
+import tv.own.owntv.features.look.rememberLookExampleArt
 import tv.own.owntv.features.movies.MoviesScreen
 import tv.own.owntv.features.movies.MovieViewModel
 import tv.own.owntv.features.search.SearchScreen
@@ -258,6 +260,9 @@ fun OwnTVShell(
     var openedLookChooser by remember { mutableStateOf<LookChooser?>(null) }
     var settingsPlace by remember { mutableStateOf<tv.own.owntv.features.shell.components.SettingsPlace?>(null) }
     val lookPreferences = koinInject<LookPreferences>()
+    // Its drawings, from the moment its row in Settings has the focus until Settings is left.
+    val lookArt = androidx.compose.runtime.key(selectedSection == MainSection.SETTINGS) { rememberLookExampleArt() }
+    val lookDensity = androidx.compose.ui.platform.LocalDensity.current
     // The playlist pill's place on screen, where the playlist menu redraws it above its scrim.
     var playlistPillBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var miniHasFocus by remember { mutableStateOf(false) }
@@ -1284,7 +1289,7 @@ fun OwnTVShell(
             },
     ) {
       // In the place of the browse UI, menu included, so nothing under it can take the focus or draws for nothing.
-      if (lookChooser != null) LookChooserPage(lookChooser, onClose = { openedLookChooser = null }, Modifier.focusRequester(shellContentFocus))
+      if (lookChooser != null) LookChooserPage(lookChooser, onClose = { openedLookChooser = null }, Modifier.focusRequester(shellContentFocus), lookArt)
 
       // Browse UI — hidden while the player is fullscreen (stays visible behind the docked mini-player).
       if (!playerFillsScreen && lookChooser == null) {
@@ -1468,7 +1473,10 @@ fun OwnTVShell(
                         )
 
                         selectedSection == MainSection.SETTINGS -> tv.own.owntv.features.settings.lock.SettingsPinGate(onDismiss = { settingsStart = null; openEpgAdd = false; openSourceAdd = false; restoreFocus = true; onSelectSection(shellVm.sectionToLeaveLockedSettings()) }, comesBack = settingsPlace != null) { SettingsScreen(
-                            look = tv.own.owntv.features.shell.components.SettingsLook(themeMode, uiZoomPercent, onSetZoom, fontCustomization, onSetFontCustomization) { place ->
+                            look = tv.own.owntv.features.shell.components.SettingsLook(
+                                themeMode, uiZoomPercent, onSetZoom, fontCustomization, onSetFontCustomization,
+                                onNearBackground = { scope.launch { lookArt.prepare(LookExample.HOME, lookDensity) } },
+                            ) { place ->
                                 settingsPlace = place
                                 openedLookChooser = LookChooser(lookPreferences.choice.value, onLook = lookPreferences::set)
                             },

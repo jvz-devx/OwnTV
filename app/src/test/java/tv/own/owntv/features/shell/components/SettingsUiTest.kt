@@ -7,7 +7,14 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Locale
+import tv.own.owntv.core.settings.SettingsPinLock
+import tv.own.owntv.features.look.LOOK_SEARCH_NAMES
+import tv.own.owntv.features.look.LookOption
+import tv.own.owntv.features.look.labelRes
+import tv.own.owntv.features.settings.lock.opensAtOnce
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.look.LookMovement
+import tv.own.owntv.ui.look.LookPattern
 
 class SettingsUiTest {
 
@@ -166,6 +173,37 @@ class SettingsUiTest {
         assertEquals(SettingsGroup.APPEARANCE, back.group)
         assertEquals(SettingsTab.ROOT, back.tab)
         assertEquals(SettingsFocus.Row("look_pattern", 0), back.focus)
+    }
+
+    @Test
+    fun aPageInThePlaceOfSettingsKeepsTheScrollAndTheWayBackToThePin() {
+        val ui = SettingsUi(SettingsGroup.APPEARANCE, pinReturnKey = "look_pattern")
+        ui.scroll.dispatchRawDelta(240f)
+        assertEquals(240, ui.scroll.value)
+        val back = SettingsUi.at(ui.placeOf("look_pattern"))
+        assertEquals("before the first frame", 240, back.scroll.value)
+        assertEquals(SettingsFocus.Row("look_pattern", 240), back.focus)
+        assertEquals("look_pattern", back.pinReturnKey)
+        back.backFromRows()
+        assertEquals(SettingsGroup.QUICK, back.group)
+        assertEquals(SettingsFocus.Row("look_pattern"), back.focus)
+    }
+
+    @Test
+    fun theBackgroundIsFoundByEveryChoiceOnItsPage() {
+        LookOption.entries.forEach { assertTrue("$it", it.labelRes in LOOK_SEARCH_NAMES) }
+        (LookPattern.entries - LookPattern.NONE).forEach { assertTrue("$it", it.labelRes in LOOK_SEARCH_NAMES) }
+        LookMovement.entries.forEach { assertTrue("$it", it.labelRes in LOOK_SEARCH_NAMES) }
+        val background = SettingsSearchEntry("Weergave", "Achtergrond", OwnTVIcon.IMAGE, words = listOf("Tweede kleur", "Sterkte", "Stil")) {}
+        for (typed in listOf("tweede", "sterk", "stil")) assertEquals(typed, 1, matchSettings(listOf(background), typed).size)
+    }
+
+    @Test
+    fun onlyTheWayBackFromAPageOfSettingsSkipsThePin() {
+        val locked = SettingsPinLock(loaded = true, profileId = 1L, pin = "salt:hash")
+        assertFalse(locked.opensAtOnce(comesBack = false))
+        assertTrue(locked.opensAtOnce(comesBack = true))
+        assertTrue(SettingsPinLock(loaded = true, profileId = 1L).opensAtOnce(comesBack = false))
     }
 
     @Test

@@ -12,8 +12,8 @@
     <string name="settings_look_pattern">Background</string>
     <string name="settings_look_pattern_line">A pattern in your own colors behind every screen</string>
     <string name="settings_look_pattern_help">Choose the pattern, the colors and the motion. You see right away how your screens look with it.</string>
-    <!-- Words that find "Background" in the search of Settings, besides its name. Separate them with commas. -->
-    <string name="settings_look_search_words">pattern, color, colour, colors, gradient, motion, movement, moving, silk, glow, ribbed glass, wallpaper, achtergrond, patroon, kleur, beweging</string>
+    <!-- Words that find "Background" in the search of Settings, besides its name and the names of the choices on its page. Separate them with commas. -->
+    <string name="settings_look_search_words">colour, colors, background color, gradient, movement, animation, animated, still image, wallpaper, achtergrond, patroon, kleur, beweging</string>
     <!-- The page that opens from "Background": the names of its first two rows, before the choices. -->
     <string name="settings_look_row_pattern">Pattern</string>
     <string name="settings_look_row_color">Color</string>

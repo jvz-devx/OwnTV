@@ -8,7 +8,7 @@
     <string name="settings_look_pattern">Achtergrond</string>
     <string name="settings_look_pattern_line">Een patroon in je eigen kleuren achter elk scherm</string>
     <string name="settings_look_pattern_help">Kies het patroon, de kleuren en de beweging. Je ziet meteen hoe dat op je schermen staat.</string>
-    <string name="settings_look_search_words">patroon, kleur, kleuren, gradient, verloop, beweging, bewegend, zijde, gloed, ribbelglas, wallpaper, background, pattern</string>
+    <string name="settings_look_search_words">kleuren, achtergrondkleur, gradient, verloop, animatie, geanimeerd, stilstaand beeld, wallpaper, background, pattern</string>
     <string name="settings_look_row_pattern">Patroon</string>
     <string name="settings_look_row_color">Kleur</string>
     <string name="settings_look_motion">Beweging</string>

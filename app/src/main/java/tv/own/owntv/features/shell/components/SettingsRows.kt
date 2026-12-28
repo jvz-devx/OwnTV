@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -28,6 +29,7 @@ import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import tv.own.owntv.R
+import tv.own.owntv.features.look.LOOK_SEARCH_NAMES
 import tv.own.owntv.features.look.labelRes
 import tv.own.owntv.ui.look.LocalLook
 import tv.own.owntv.core.i18n.SupportedLocales
@@ -79,6 +81,8 @@ internal class RootRow(
     val value: SettingValue? = null,
     /** What the search finds it by as well, besides its name. */
     val searchWords: List<String> = emptyList(),
+    /** Called when it gets the focus: OK may come next. */
+    val onFocus: (() -> Unit)? = null,
     val onClick: () -> Unit,
 ) {
     /** An arrow promises a page, so only the rows that open one carry it: those with a [SettingsTab] key. */
@@ -203,7 +207,8 @@ private fun appearanceRows(vm: SettingsViewModel, ui: SettingsUi, look: Settings
             title = stringResource(R.string.settings_look_pattern), desc = stringResource(R.string.settings_look_pattern_line),
             chip = stringResource(LocalLook.current.pattern.labelRes),
             chevron = true,
-            searchWords = stringResource(R.string.settings_look_search_words).split(',').map(String::trim),
+            searchWords = LOOK_SEARCH_NAMES.map { stringResource(it) } + stringResource(R.string.settings_look_search_words).split(',').map(String::trim),
+            onFocus = look.onNearBackground,
             onClick = { look.onChooseBackground(ui.placeOf("look_pattern")) },
         ),
         RootRow(
@@ -540,7 +545,7 @@ internal fun RootRowStage(
             val hints = (extra?.hints ?: h.hints).map { if (inQuick && it.second == pin) it.first to unpin else it }
             h.copy(text = extra?.help ?: h.text, hints = hints)
         },
-        modifier = Modifier.focusRequester(focus),
+        modifier = Modifier.focusRequester(focus).onFocusChanged { if (it.hasFocus) item.onFocus?.invoke() },
     )
 }
 

@@ -9,8 +9,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.core.nav.MainSection
+import tv.own.owntv.core.settings.SettingsPinLock
 import tv.own.owntv.core.settings.requiresPin
 import tv.own.owntv.features.profiles.PinLockedScreen
+
+/** Whether a visit to Settings starts without the PIN: there is none, or this is the visit it was entered for. */
+internal fun SettingsPinLock.opensAtOnce(comesBack: Boolean): Boolean = comesBack || !requiresPin(unlocked = false)
 
 /**
  * Shows [content] (Settings) only once the profile's Settings PIN has been entered, when its
@@ -24,7 +28,7 @@ fun SettingsPinGate(onDismiss: () -> Unit, comesBack: Boolean = false, content: 
     if (!lock.loaded) return
     // Decided when the visit starts, per profile: leaving Settings or switching profile locks it
     // again, and turning the lock on from inside Settings does not throw the user out.
-    var unlocked by remember(lock.profileId) { mutableStateOf(comesBack || !lock.requiresPin(unlocked = false)) }
+    var unlocked by remember(lock.profileId) { mutableStateOf(lock.opensAtOnce(comesBack)) }
     val pin = lock.pin
     if (pin != null && lock.requiresPin(unlocked)) {
         PinLockedScreen(

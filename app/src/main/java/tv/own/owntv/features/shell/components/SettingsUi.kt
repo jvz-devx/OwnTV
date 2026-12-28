@@ -78,6 +78,7 @@ internal class SettingsUi(
     returnKey: String? = null,
     pinReturnKey: String? = null,
     query: String = "",
+    scroll: Int = 0,
 ) {
     /** The page that is open, [SettingsTab.ROOT] for the rows of [group]. */
     var tab by mutableStateOf(tab)
@@ -112,7 +113,7 @@ internal class SettingsUi(
 
     private var openerKey: String? = null
     private var resultKey: String? = null
-    val scroll = ScrollState(0)
+    val scroll = ScrollState(scroll)
     private var savedScroll = 0
 
     val searchField = FocusRequester()
@@ -226,7 +227,7 @@ internal class SettingsUi(
 
     companion object {
         /** As it was at [place], with the focus on its way to the row. */
-        fun at(place: SettingsPlace) = SettingsUi(place.group, pinReturnKey = place.pinReturnKey, query = place.query).apply {
+        fun at(place: SettingsPlace) = SettingsUi(place.group, pinReturnKey = place.pinReturnKey, query = place.query, scroll = place.scroll).apply {
             focus = SettingsFocus.Row(place.key, place.scroll)
         }
 
@@ -259,6 +260,8 @@ internal class SettingsLook(
     val onSetZoom: (Int) -> Unit,
     val font: FontCustomization,
     val onSetFont: (FontCustomization) -> Unit,
+    /** The next key may open that page. */
+    val onNearBackground: () -> Unit,
     /** Opens the page that chooses the background, in the place of Settings. */
     val onChooseBackground: (SettingsPlace) -> Unit,
 )
