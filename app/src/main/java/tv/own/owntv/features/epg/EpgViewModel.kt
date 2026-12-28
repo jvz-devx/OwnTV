@@ -286,15 +286,19 @@ class EpgViewModel(
      * A category already on screen is never replaced: this view model outlives the screen, so a value
      * here is the user's own last choice on a later mount, and the read is repeated after the wait for
      * the rail because a pick can land while that is still running.
+     *
+     * With no remembered category [opening] chooses one from the list, or null for All.
      */
     suspend fun restoreOwnCategory(
         rail: suspend () -> List<LiveRailItem>,
+        opening: suspend (List<LiveRailItem>) -> tv.own.owntv.core.live.LiveKey?,
     ): tv.own.owntv.core.live.LiveKey? {
         if (_categoryFilter.value != null) return null
-        val stored = settings.lastGuideCategory.first().ifBlank { return null }
+        val stored = settings.lastGuideCategory.first()
         val list = withTimeoutOrNull(GUIDE_RAIL_WAIT_MS) { rail() } ?: return null
+        val chosen = LiveCategoryMemory.restoreKey(stored, list) ?: opening(list)
         if (_categoryFilter.value != null) return null
-        val key = LiveCategoryMemory.restoreKey(stored, list) ?: return null
+        val key = chosen ?: return null
         placeCategoryFilter(key)
         return key
     }
@@ -306,14 +310,15 @@ class EpgViewModel(
      * answer yet on the first frame of a cold start, which would open the Guide on All exactly when the
      * remembered category matters most.
      *
-     * [liveOpening] and [rail] are LiveViewModel's, which this view model does not hold. Returns true
+     * [liveOpening], [rail] and [opening] are LiveViewModel's, which this view model does not hold. Returns true
      * when a category was placed, so a caller can fall back to the channel's own folder.
      */
     suspend fun placeOpeningCategory(
         liveOpening: suspend () -> tv.own.owntv.core.live.LiveKey?,
         rail: suspend () -> List<LiveRailItem>,
+        opening: suspend (List<LiveRailItem>) -> tv.own.owntv.core.live.LiveKey?,
     ): Boolean {
-        if (!settings.guideFollowsLiveCategory.first()) return restoreOwnCategory(rail) != null
+        if (!settings.guideFollowsLiveCategory.first()) return restoreOwnCategory(rail, opening) != null
         val key = liveOpening() ?: return false
         placeCategoryFilter(key)
         return true

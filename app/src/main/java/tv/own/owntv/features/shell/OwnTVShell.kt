@@ -527,7 +527,7 @@ fun OwnTVShell(
                         if (toGuide) {
                             // The Guide's own remembered list — Live TV's when it follows it — and the
                             // channel's folder only when there is nothing to restore.
-                            val placed = epgVm.placeOpeningCategory({ liveVm.guideOpeningKey() }, { liveVm.completeRail() })
+                            val placed = epgVm.placeOpeningCategory({ liveVm.guideOpeningKey() }, { liveVm.completeRail() }, { null })
                             if (!placed) epgVm.placeCategoryFilter(liveVm.railKeyOf(ch))
                         } else {
                             liveVm.show(liveVm.startupKeyOf(ch))

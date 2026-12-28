@@ -261,7 +261,7 @@ fun EpgScreen(
         // The opening category, before the first load: Live TV's when the Guide follows it, otherwise
         // the Guide's own — restored against the complete rail so a deleted folder falls back to All.
         if (!liveMode && !restoreFocus) {
-            vm.placeOpeningCategory({ liveVm.guideOpeningKey() }, { liveVm.completeRail() })
+            vm.placeOpeningCategory({ liveVm.guideOpeningKey() }, { liveVm.completeRail() }, liveVm::openingKey)
         }
         vm.load() // reload from DB each time the guide is opened
     }

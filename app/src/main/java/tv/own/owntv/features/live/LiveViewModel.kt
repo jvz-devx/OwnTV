@@ -65,6 +65,7 @@ import tv.own.owntv.core.customize.CategoryMove
 import tv.own.owntv.features.groups.GroupPreferencesStore
 import tv.own.owntv.features.groups.GroupRailEditor
 import tv.own.owntv.features.groups.arrangedRail
+import tv.own.owntv.features.groups.preferredLanding
 import tv.own.owntv.core.database.dao.CategoryDao
 import tv.own.owntv.core.database.dao.ChannelDao
 import tv.own.owntv.core.database.dao.ContentOrderDao
@@ -702,7 +703,12 @@ class LiveViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** A rail with the context and the built-in lists it was built for. */
-    private data class RailBuild(val ctx: Ctx?, val builtIns: LiveBuiltIns, val items: List<LiveRailItem>)
+    private data class RailBuild(
+        val ctx: Ctx?,
+        val builtIns: LiveBuiltIns,
+        val items: List<LiveRailItem>,
+        val languages: List<String> = emptyList(),
+    )
 
     /**
      * The rail with the context it was built for, so the category restore can tell a rail complete for
@@ -748,7 +754,7 @@ class LiveViewModel(
                             ?.sourceId
                             ?.let(multiSourceNames::get),
                     )
-                })
+                }, groups.languages)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RailBuild(null, LiveBuiltIns(), defaultRail))
@@ -1063,8 +1069,17 @@ class LiveViewModel(
     }
 
     /** The first category list built for [c]'s profile and playlists — not the one left from before a switch. */
-    private suspend fun completeRail(c: Ctx): List<LiveRailItem> =
-        railSnapshot.first { it.ctx?.profileId == c.profileId && it.ctx.sourceIds == c.sourceIds }.items
+    private suspend fun completeRail(c: Ctx): List<LiveRailItem> = railSnapshot.first {
+        it.ctx?.profileId == c.profileId && it.ctx.sourceIds == c.sourceIds &&
+            it.languages == groupPreferences.current(c.profileId).languages
+    }.items
+
+    /** Where Live TV opens with no category to go back to (see [preferredLanding]); null for All channels. */
+    private suspend fun openingKey(c: Ctx, rail: List<LiveRailItem>): LiveKey? =
+        preferredLanding(rail, channelDao.countFavorites(c.profileId, c.sourceIds.ifEmpty { listOf(-1L) }).first() > 0)
+
+    /** The same for the TV Guide, which shows the same list. */
+    suspend fun openingKey(rail: List<LiveRailItem>): LiveKey? = openingKey(ctx.first { it.profileId >= 0 }, rail)
 
     /**
      * [completeRail] for a caller outside this view model: the TV Guide's restored category is checked
@@ -1083,17 +1098,24 @@ class LiveViewModel(
         if (!settings.guideFollowsLiveCategory.first()) return null
         // No profile yet: the guide shows its own message, and must not wait here for one.
         val c = ctx.value.takeIf { it.profileId >= 0 } ?: return null
-        return LiveCategoryMemory.guideOpening(true, rememberedCategory(), completeRail(c))
+        val rail = completeRail(c)
+        return LiveCategoryMemory.guideOpening(true, rememberedCategory(), rail, openingKey(c, rail) ?: LiveKey.All)
     }
 
     init {
         // Bring the remembered category back at startup and after each profile or playlist switch, as this
         // view model outlives them: each profile has its own. Gated by "Remember last category — Live TV"
-        // (Settings → Browsing & lists), on by default.
+        // (Settings → Browsing & lists), on by default. Again when the languages change: someone who was
+        // only just asked for them, and picked no category yet, goes to the first group in theirs.
         viewModelScope.launch {
             ctx.filter { it.profileId >= 0 }
-                .distinctUntilChanged { a, b -> a.profileId == b.profileId && a.sourceIds == b.sourceIds }
-                .collect { c -> categoryMemory.restore({ rememberedCategory() }, { completeRail(c) }, ::place) }
+                .flatMapLatest { c -> groupPreferences.observe(c.profileId).map { c to it.languages } }
+                .distinctUntilChanged { (a, before), (b, after) ->
+                    a.profileId == b.profileId && a.sourceIds == b.sourceIds && before == after
+                }
+                .collect { (c, _) ->
+                    categoryMemory.restore({ rememberedCategory() }, { completeRail(c) }, ::place) { openingKey(c, it) }
+                }
         }
         // A hidden All / Catch-up — at a cold start, from a remembered key, after a playlist switch or
         // when switched off in Settings — is never left selected: it moves to fallbackKey.

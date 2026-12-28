@@ -45,12 +45,21 @@ internal class LiveCategoryMemory(private val scope: CoroutineScope, private val
      * first category list complete for this profile and these playlists. The wait ends with that list,
      * whether or not the category is in it, so a large provider's slow list cannot leave it waiting for
      * ever; a pick or a startup choice ends it sooner. Not saved, and the stored value is left alone.
+     *
+     * With nothing to bring back, [opening] chooses from that list instead: the user's favourites or a
+     * group in their language, or null to stay where the section is.
      */
-    fun restore(stored: suspend () -> String?, rail: suspend () -> List<LiveRailItem>, show: (LiveKey) -> Unit) {
+    fun restore(
+        stored: suspend () -> String?,
+        rail: suspend () -> List<LiveRailItem>,
+        show: (LiveKey) -> Unit,
+        opening: suspend (List<LiveRailItem>) -> LiveKey? = { null },
+    ) {
         restoreJob?.cancel()
         restoreJob = scope.launch {
-            val saved = stored() ?: return@launch
-            restoreKey(saved, rail())?.let(show)
+            val saved = stored()
+            val list = rail()
+            (saved?.let { restoreKey(it, list) } ?: opening(list))?.let(show)
         }
     }
 
@@ -62,9 +71,9 @@ internal class LiveCategoryMemory(private val scope: CoroutineScope, private val
 
         /**
          * Where the TV Guide opens: with "TV Guide follows Live TV" on, Live TV's remembered category
-         * ([stored]), or All channels when there is none it can show; off (null), the Guide keeps its own.
+         * ([stored]), or [opening] when there is none it can show; off (null), the Guide keeps its own.
          */
-        fun guideOpening(follows: Boolean, stored: String?, rail: List<LiveRailItem>): LiveKey? =
-            if (!follows) null else stored?.let { restoreKey(it, rail) } ?: LiveKey.All
+        fun guideOpening(follows: Boolean, stored: String?, rail: List<LiveRailItem>, opening: LiveKey = LiveKey.All): LiveKey? =
+            if (!follows) null else stored?.let { restoreKey(it, rail) } ?: opening
     }
 }

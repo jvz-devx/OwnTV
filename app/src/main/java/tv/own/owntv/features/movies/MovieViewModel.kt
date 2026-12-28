@@ -51,9 +51,11 @@ import tv.own.owntv.core.categorylock.visibleOnceRead
 import tv.own.owntv.core.customize.seals
 import tv.own.owntv.core.customize.sealsItemIn
 import tv.own.owntv.core.customize.CategoryMove
+import tv.own.owntv.features.groups.ArrangedRail
 import tv.own.owntv.features.groups.GroupPreferencesStore
 import tv.own.owntv.features.groups.GroupRailEditor
 import tv.own.owntv.features.groups.arrangedRail
+import tv.own.owntv.features.groups.preferredLanding
 import tv.own.owntv.core.database.dao.CategoryDao
 import tv.own.owntv.core.database.dao.ContentOrderDao
 import tv.own.owntv.core.database.dao.CustomCategoryDao
@@ -434,9 +436,9 @@ class MovieViewModel(
         }
     }
 
-    val railItems: StateFlow<List<LiveRailItem>> = ctx
+    private val railBuild: StateFlow<ArrangedRail?> = ctx
         .flatMapLatest { c ->
-            if (c.profileId < 0) flowOf(defaultRail)
+            if (c.profileId < 0) flowOf(null)
             else combine(
                 categoryDao.observe(c.sourceIds, MediaType.MOVIE),
                 customize.observeVisible(c.profileId, MediaType.MOVIE),
@@ -456,7 +458,7 @@ class MovieViewModel(
                 )
                 val multiSourceNames = c.sourceNames.takeIf { it.size > 1 }.orEmpty()
                 val categoriesById = cats.associateBy { it.id }
-                defaultRail + folders.map { (e, section) ->
+                val items = defaultRail + folders.map { (e, section) ->
                     LiveRailItem(
                         key = e.categoryId?.let { LiveKey.Folder(it) } ?: LiveKey.Custom(e.customId!!),
                         title = e.displayName, locked = e.locked, sealed = e.sealed, section = section,
@@ -467,8 +469,13 @@ class MovieViewModel(
                         sourceId = e.categoryId?.let(categoriesById::get)?.sourceId,
                     )
                 }
+                ArrangedRail(c.profileId, c.sourceIds, groups.languages, items)
             }
         }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val railItems: StateFlow<List<LiveRailItem>> = railBuild
+        .map { it?.items ?: defaultRail }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), defaultRail)
 
     val movies: Flow<PagingData<MovieEntity>> = combine(
@@ -1104,7 +1111,8 @@ class MovieViewModel(
 
     // "Remember last category — Movies" (Settings → Browsing & lists, on by default), each profile its own.
     // Only a category the user picks is saved; the restore runs at start and again after each profile or
-    // playlist switch, as this view model outlives both. Declared LAST so railItems is already assigned.
+    // playlist switch, as this view model outlives both, and when the languages change: with no category to
+    // go back to it opens on one the user prefers. Declared LAST so railItems is already assigned.
     private val categoryMemory = tv.own.owntv.features.live.LiveCategoryMemory(viewModelScope) {
         settings.setLastMoviesCategory(it.serialize())
     }
@@ -1112,17 +1120,25 @@ class MovieViewModel(
     init {
         viewModelScope.launch {
             ctx.filter { it.profileId >= 0 }
-                .distinctUntilChanged { a, b -> a.profileId == b.profileId && a.sourceIds == b.sourceIds }
-                .collect {
+                .flatMapLatest { c -> groupPreferences.observe(c.profileId).map { c to it.languages } }
+                .distinctUntilChanged { (a, before), (b, after) ->
+                    a.profileId == b.profileId && a.sourceIds == b.sourceIds && before == after
+                }
+                .collect { (c, languages) ->
                     categoryMemory.restore(
                         stored = { if (settings.rememberCategoryMovies.first()) settings.lastMoviesCategory.first() else null },
                         // A folder of the new profile's playlists may take a moment to reach the rail.
                         rail = {
                             val wanted = parseLiveKey(settings.lastMoviesCategory.first())
                             kotlinx.coroutines.withTimeoutOrNull(RESTORE_WAIT_MS) {
-                                railItems.first { list -> wanted == null || list.any { it.key == wanted } }
+                                railBuild.filterNotNull().first { r ->
+                                    r.profileId == c.profileId && r.sourceIds == c.sourceIds && r.languages == languages &&
+                                        (wanted == null || r.items.any { it.key == wanted })
+                                }.items
                             } ?: railItems.value
                         },
+                        // Not the favourites: for titles those are a list to watch later, not the way in.
+                        opening = { preferredLanding(it, hasFavourites = false) },
                         show = { key -> if (lockedKey != null) previousKey = key else _selected.value = key },
                     )
                 }

@@ -74,6 +74,17 @@ class LiveCategoryMemoryTest {
     }
 
     @Test
+    fun `with nothing to restore the opening category is chosen from the list, and not saved`() = memoryTest { memory, saved ->
+        val shown = mutableListOf<LiveKey>()
+        memory.restore({ "" }, { rail }, { shown += it }) { it.last().key }
+        delay(100)
+        memory.restore({ "FOLDER:1" }, { rail }, { shown += it }) { it.last().key }
+        delay(LiveCategoryMemory.SAVE_DEBOUNCE_MS + 400)
+        assertEquals(listOf(sport.key, news.key), shown)
+        assertEquals(emptyList<LiveKey>(), saved)
+    }
+
+    @Test
     fun `a pick or a startup choice made while the list loads wins over the restore`() = memoryTest { memory, _ ->
         val shown = mutableListOf<LiveKey>()
         val loaded = CompletableDeferred<List<LiveRailItem>>()
