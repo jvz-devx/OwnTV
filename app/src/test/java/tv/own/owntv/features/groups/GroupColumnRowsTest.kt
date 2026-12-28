@@ -7,6 +7,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.core.live.LiveKey
+import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.features.live.LiveRailItem
 
 class GroupColumnRowsTest {
@@ -123,20 +124,20 @@ class GroupColumnRowsTest {
     fun `closing a language leaves its heading, and opening it starts short again`() {
         val items = part(nl, "NL", 13) + part(ar, "AR", 1)
         val groups = ColumnGroups(items)
-        val closed = GroupFolds().withAll(nl).withToggled(nl, groups)
+        val closed = GroupFolds().withAll(nl).with(nl, open = false)
         assertEquals(listOf("[nl 13 closed]", "languages", "[Others 1 closed]"), rows(items, closed).drawn())
-        assertTrue("+5 nl" in rows(items, closed.withToggled(nl, groups)).drawn())
+        assertTrue("+5 nl" in rows(items, closed.with(nl, open = true)).drawn())
     }
 
     @Test
     fun `other languages opens to a closed heading per language`() {
         val items = part(nl, "NL", 1) + part(ar, "AR", 2) + part(tr, "TR", 1)
         val groups = ColumnGroups(items)
-        val open = GroupFolds().withToggled(GroupSection.Others, groups)
+        val open = GroupFolds().with(GroupSection.Others, open = true)
         assertEquals(listOf("[Others 3]", "[ar 2 closed]", "[tr 1 closed]"), rows(items, open).drawn().takeLast(3))
         assertEquals(
             listOf("[Others 3]", "[ar 2]", "Group 1", "Group 2", "[tr 1 closed]"),
-            rows(items, open.withToggled(ar, groups)).drawn().takeLast(5),
+            rows(items, open.with(ar, open = true)).drawn().takeLast(5),
         )
     }
 
@@ -164,13 +165,34 @@ class GroupColumnRowsTest {
     fun `a part the user closed stays closed and its heading stands for the open group`() {
         val items = part(nl, "NL", 3) + part(ar, "AR", 3)
         val groups = ColumnGroups(items)
-        val closed = GroupFolds().withToggled(nl, groups)
+        val closed = GroupFolds().with(nl, open = false)
         assertEquals(closed, closed.showing(items[1].key, groups))
         val rows = groupColumnRows(groups, closed, offerSearch = false)
         assertEquals(rows.at("heading:nl"), openRowOf(rows, items[1].key, groups))
         assertEquals("folded away twice", rows.at("heading:others"), openRowOf(rows, items[4].key, groups))
         assertNull(openRowOf(rows, LiveKey.Folder(999), groups))
         assertNull(openRowOf(rows, null, groups))
+    }
+
+    @Test
+    fun `another language that opened for the open group closes again, one the user opened stays`() {
+        val items = part(nl, "NL", 3) + part(ar, "AR", 3) + part(tr, "TR", 3)
+        val groups = ColumnGroups(items)
+        keepGroupFoldsFor(101)
+        keepGroupFoldsFor(102)
+        val state = GroupColumnState(MediaType.LIVE)
+        val inArabic = state.foldsShowing(items[4].key, groups)
+        assertTrue(inArabic.isOpen(GroupSection.Others, groups) && inArabic.isOpen(ar, groups))
+        assertEquals("nothing to remember", GroupFolds(), state.folds)
+        assertTrue("it does not close under the user", state.foldsShowing(items[7].key, groups).isOpen(ar, groups))
+        assertFalse(state.foldsShowing(items[0].key, groups).isOpen(GroupSection.Others, groups))
+
+        state.foldsShowing(items[4].key, groups)
+        state.toggle(GroupColumnRow.Heading(ar, open = true, groups = 3))
+        assertFalse("closed by the user", state.foldsShowing(items[4].key, groups).isOpen(ar, groups))
+        state.toggle(GroupColumnRow.Heading(tr, open = false, groups = 3))
+        assertTrue(state.foldsShowing(items[0].key, groups).isOpen(tr, groups))
+        keepGroupFoldsFor(101)
     }
 
     // Search

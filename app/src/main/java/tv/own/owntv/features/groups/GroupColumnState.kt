@@ -60,6 +60,9 @@ internal class GroupColumnState(val type: MediaType) {
         get() = foldsHeld[type] ?: GroupFolds()
         set(value) { foldsHeld[type] = value }
 
+    /** The parts that are open only because the open group is in them. */
+    private var revealed: Map<GroupSection, Boolean> = emptyMap()
+
     internal var rows: List<GroupColumnRow> = emptyList()
         private set
     internal var index = 0
@@ -114,8 +117,19 @@ internal class GroupColumnState(val type: MediaType) {
         if (to != now) scrollTo(to)
     }
 
-    internal fun toggle(heading: GroupColumnRow.Heading, groups: ColumnGroups) {
-        folds = folds.withToggled(heading.section, groups)
+    /**
+     * The folds to draw: those of the user, and open what hides the open group. A language the viewer does not watch
+     * that opened for that closes again by itself, once another group is open and on the next screen.
+     */
+    internal fun foldsShowing(openKey: LiveKey?, groups: ColumnGroups): GroupFolds {
+        if (openKey?.let(groups::partOf)?.section !is GroupSection.OtherLanguage) revealed = emptyMap()
+        val shown = folds.copy(open = revealed + folds.open).showing(openKey, groups)
+        revealed = shown.open - folds.open.keys
+        return shown
+    }
+
+    internal fun toggle(heading: GroupColumnRow.Heading) {
+        folds = folds.with(heading.section, open = !heading.open)
         if (!heading.open) justOpened = heading.id
     }
 

@@ -43,10 +43,12 @@ import tv.own.owntv.core.database.entity.SeriesEntity
 import tv.own.owntv.core.database.entity.MetadataCacheEntity
 import tv.own.owntv.core.home.GuideSliceState
 import tv.own.owntv.core.home.HeroItem
+import tv.own.owntv.core.home.HomeFeed
 import tv.own.owntv.core.home.HomeFeedReader
 import tv.own.owntv.core.home.TrendingHomeItem
 import tv.own.owntv.core.home.homeKey
 import tv.own.owntv.core.launcher.LauncherContinuationItem
+import tv.own.owntv.core.launcher.LauncherContinuationKind
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.model.HomeRow
 import tv.own.owntv.core.model.HomeConfig
@@ -410,13 +412,14 @@ class HomeViewModel(
         val previous = _uiState.value
         val data = feed.load(profileId)
         val favoriteLive = inFavoritesOrder(profileId, data.favoriteLive)
+        val heroItems = heroItemsOf(data)
         _uiState.value = HomeUiState(
             trendingItems = data.trendingItems,
             tmdbRows = data.tmdbRows,
-            heroItems = data.heroItems,
+            heroItems = heroItems,
             continueMovies = data.continueMovies,
             continueSeries = data.continueSeries,
-            heroBackdrops = previous.heroBackdrops.filterKeys { key -> data.heroItems.any { it.homeKey == key } },
+            heroBackdrops = previous.heroBackdrops.filterKeys { key -> heroItems.any { it.homeKey == key } },
             recentLive = data.recentLive,
             favoriteLive = favoriteLive,
             favoriteMovies = data.favoriteMovies,
@@ -428,7 +431,29 @@ class HomeViewModel(
         )
         tv.own.owntv.core.util.Perf.stamp("home-data")
         // Keep watching shows every tile as a still, so each needs its artwork up front, not on focus.
-        data.heroItems.forEach(::resolveBackdrop)
+        heroItems.forEach(::resolveBackdrop)
+    }
+
+    /** What Keep watching shows. Core gives the last few things watched, so a film that the zapped channels left no
+     *  place for is added again. */
+    private suspend fun heroItemsOf(data: HomeFeed): List<HeroItem> {
+        val shown = keepWatching(data.heroItems) { it is HeroItem.LiveHero }
+        val free = data.heroItems.size - shown.size
+        if (free == 0) return shown
+        val have = shown.mapNotNullTo(HashSet()) { it.continuation?.stableKey }
+        val movies = data.continueMovies.takeIf { data.config.heroIncludeMovies }.orEmpty()
+        val series = data.continueSeries.takeIf { data.config.heroIncludeSeries }.orEmpty()
+        val more = (movies + series).filter { it.stableKey !in have }.sortedByDescending { it.lastEngagementAt }.take(free)
+        return (shown + withContext(Dispatchers.IO) { more.mapNotNull { heroOf(it) } }).sortedByDescending { it.lastEngagementAt }
+    }
+
+    /** [item] with its film or episode, under the name the user gave it. */
+    private suspend fun heroOf(item: LauncherContinuationItem): HeroItem? = when (item.kind) {
+        LauncherContinuationKind.MOVIE -> movieDao.getById(item.sourceItemId)?.let { HeroItem.MovieHero(it.copy(name = item.title), item) }
+        LauncherContinuationKind.EPISODE -> seriesDao.getEpisodeById(item.targetItemId)?.let { episode ->
+            seriesDao.getSeriesById(episode.seriesId)?.let { HeroItem.SeriesHero(it.copy(name = item.containerTitle ?: it.name), episode, item) }
+        }
+        LauncherContinuationKind.LIVE -> null
     }
 
     /** Core lists the favourite channels by name. Here they stand as in Live TV, the guide and the Library: in the

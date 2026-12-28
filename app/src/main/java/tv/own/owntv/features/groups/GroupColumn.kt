@@ -164,8 +164,8 @@ internal fun GroupColumn(
     val resources = LocalResources.current
     val locale = Locale.current.platformLocale
     val text = remember(resources, locale, parts, state.type) { GroupColumnText(resources, locale, state.type, parts) }
-    val folds = state.folds.let { held -> remember(held, parts, openKey) { held.showing(openKey, parts) } }
-    SideEffect { if (state.folds != folds) state.folds = folds }
+    val folds = state.folds.let { held -> remember(state, held, parts, openKey) { state.foldsShowing(openKey, parts) } }
+    SideEffect { if (state.folds.all != folds.all) state.folds = state.folds.copy(all = folds.all) }
     val searching = onQueryChange != null && (state.searching || query.isNotEmpty())
     val search = if (searching) query.trim() else ""
     val rows = remember(parts, folds, search, onQueryChange != null) {
@@ -200,7 +200,7 @@ internal fun GroupColumn(
                 if (row.group.item.sealed) state.hold()
                 onEnter(row.group.item)
             }
-            is GroupColumnRow.Heading -> state.toggle(row, parts)
+            is GroupColumnRow.Heading -> state.toggle(row)
             is GroupColumnRow.More -> state.folds = state.folds.withAll(row.section)
             GroupColumnRow.Search -> state.searching = true
             GroupColumnRow.Languages -> { state.hold(); state.choosingLanguages = true }

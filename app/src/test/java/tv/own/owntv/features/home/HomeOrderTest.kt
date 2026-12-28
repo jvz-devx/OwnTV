@@ -15,6 +15,14 @@ import tv.own.owntv.features.live.LiveRailItem
 class HomeOrderTest {
 
     @Test
+    fun zappingDoesNotPushTheFilmOutOfKeepWatching() {
+        val channel = { it: String -> it.startsWith("ch") }
+        assertEquals(listOf("ch1", "film", "series"), keepWatching(listOf("ch1", "ch2", "ch3", "film", "ch4", "series"), channel))
+        assertEquals(listOf("film", "ch1"), keepWatching(listOf("film", "ch1", "ch2"), channel))
+        assertEquals(listOf("film"), keepWatching(listOf("film"), channel))
+    }
+
+    @Test
     fun favouritesOpenHomeAndTrendingComesAfterFilmsAndSeries() {
         val rows = homeRowOrder(HomeConfig(hidden = emptySet()))
         assertEquals(HomeRow.FAVORITE_CHANNELS, rows.first())

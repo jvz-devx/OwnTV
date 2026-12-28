@@ -144,7 +144,7 @@ private fun homeSectionsOf(
 }
 
 /** The film or episode of a Keep watching tile as the rows to continue have it. A channel is in neither. */
-private val HeroItem.continuation: LauncherContinuationItem?
+internal val HeroItem.continuation: LauncherContinuationItem?
     get() = when (this) {
         is HeroItem.MovieHero -> item
         is HeroItem.SeriesHero -> item

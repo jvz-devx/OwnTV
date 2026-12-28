@@ -221,7 +221,8 @@ private fun HudWho(
                 (durationMs / 60_000).takeIf { it > 0 }?.let { add(stringResource(R.string.player_duration_minutes, it)) }
             }
             addAll(chips)
-        }.joinToString(separator)
+            // The dot stays with what is before it, so a second line does not start with one.
+        }.joinToString(separator.replaceFirst(' ', '\u00A0'))
         HudSmallLine(facts, maxLines = if (name.isBlank()) 2 else 1)
         when {
             matchLine != null -> matchLine()

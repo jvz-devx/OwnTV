@@ -61,6 +61,15 @@ internal fun <T> besideFavourites(channels: List<T>, above: Set<Long>, count: In
 internal fun <T> beyondKeepWatching(rows: List<HomeRow>, row: HomeRow, items: List<T>, kept: Set<String>, key: (T) -> String): List<T> =
     if (rows.indexOf(HomeRow.HERO) in 0 until rows.indexOf(row)) items.filter { key(it) !in kept } else items
 
+/**
+ * What Keep watching shows of [items], the newest first: every film and episode, and of the channels only the last
+ * one. After zapping along a few, the film would be pushed out of sight, and Recently watched has them all.
+ */
+internal fun <T> keepWatching(items: List<T>, isChannel: (T) -> Boolean): List<T> {
+    val last = items.indexOfFirst(isChannel)
+    return items.filterIndexed { i, item -> i == last || !isChannel(item) }
+}
+
 /** [items] in the order of [ids]. One that is not in there comes last, in the order it had. */
 internal fun <T> inOrderOf(items: List<T>, ids: List<Long>, id: (T) -> Long): List<T> {
     val places = ids.withIndex().associate { (place, it) -> it to place }

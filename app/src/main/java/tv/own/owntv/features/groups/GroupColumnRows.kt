@@ -93,13 +93,14 @@ internal data class GroupFolds(val open: Map<GroupSection, Boolean> = emptyMap()
         else -> true
     }
 
-    fun withToggled(section: GroupSection, groups: ColumnGroups) = GroupFolds(open + (section to !isOpen(section, groups)), all - section)
+    /** With [section] opened or closed by the user. */
+    fun with(section: GroupSection, open: Boolean) = GroupFolds(this.open + (section to open), all - section)
 
     fun withAll(section: GroupSection) = copy(all = all + section)
 
     /**
-     * With the group [key] in sight, as far as the user did not close its part. This is kept, so a part that
-     * showed all its groups for the open one does not shrink under the user when they open another.
+     * With the group [key] in sight, as far as the user did not close its part. That a part shows [all] its groups
+     * is kept, so it does not shrink under the user when they open another.
      */
     fun showing(key: LiveKey?, groups: ColumnGroups): GroupFolds {
         val part = key?.let(groups::partOf) ?: return this
