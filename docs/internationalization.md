@@ -479,7 +479,7 @@ producer
 
 Any English value used as a comparison key, parser input, protocol identifier, stable matching needle or persisted identifier **must not be translated in place**.
 
-The live instance is `ChannelGenre.label` at `LiveScreen.kt:775-776` ⟨verify⟩:
+The instance this rule was written for was `ChannelGenre.label` in `LiveScreen.kt`. The genre chips, and with them `ChannelGenre` and `GenreColor.kt`, have since been removed, so the code below is history. The rule still holds for every other comparison key.
 
 ```kotlin
 add(MetaChip(genre.label, dot = genre.dot, primary = genre != ChannelGenre.OTHER))
@@ -499,7 +499,7 @@ enum class ChannelGenre(
 
 or keep the enum clean and map it to resources in a UI package. Prefer the mapper if `ChannelGenre` is reachable from non-UI code.
 
-Scope note preserved from v1: `label` has exactly these two usages, both in `LiveScreen.kt`. `ChannelGenre.fromCategory` is **not** affected. Its keyword lists are hand-written and already multilingual (`GenreColor.kt:74+` ⟨verify⟩ covers EN/DE/FR/ES/IT/PT/NL/PL/Nordic/TR/AR/EL/SQ) and are independent of `label`. Genre detection and dot colours are untouched; the only breakage is the duplicated chip.
+Scope note preserved from v1: `label` has exactly these two usages, both in `LiveScreen.kt`. `ChannelGenre.fromCategory` is **not** affected. Its keyword lists were hand-written and already multilingual (EN/DE/FR/ES/IT/PT/NL/PL/Nordic/TR/AR/EL/SQ) and are independent of `label`. Genre detection and dot colours are untouched; the only breakage is the duplicated chip.
 
 This rule goes at the top of `docs/i18n.md`, verbatim:
 
@@ -1063,9 +1063,9 @@ The `SettingsRepository.kt` enums are domain-side, so they get UI-package mapper
 
 ### Batch 5. `features/home` / `live` / `movies` / `series` / `search`
 
-Plus their ViewModels, `HomeRow`, and `GenreColor` (19 genre labels). Categories 1, 2 and 4.
+Plus their ViewModels and `HomeRow`. Categories 1, 2 and 4. The 19 genre labels that belonged here are gone: `GenreColor.kt` was removed together with the genre chips.
 
-This is where the canonical/display split lands: `ChannelGenre.label` stays the untranslated comparison key used at `LiveScreen.kt:776` ⟨verify⟩, and display goes through `displayLabelRes` or a UI mapper at `:775` ⟨verify⟩. Ship the split and the regression test together.
+This is where the canonical/display split landed while the genre chips existed: `ChannelGenre.label` stays the untranslated comparison key used at `LiveScreen.kt:776` ⟨verify⟩, and display goes through `displayLabelRes` or a UI mapper at `:775` ⟨verify⟩. Ship the split and the regression test together.
 
 ### Batch 6. `features/epg/`
 
