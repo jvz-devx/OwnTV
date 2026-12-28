@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="groups_show_more">Toon nog <xliff:g id="count" example="5">%1$s</xliff:g></string>
+    <string name="groups_search">Groep zoeken</string>
+    <string name="groups_search_none">Geen groepen gevonden</string>
+    <string name="groups_key_all">Toon alle groepen</string>
+    <string name="groups_key_menu">Favoriet, verplaatsen, verbergen</string>
+</resources>

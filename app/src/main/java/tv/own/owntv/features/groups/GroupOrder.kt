@@ -23,16 +23,19 @@ sealed interface GroupSection {
     /** Groups whose name does not say a language. */
     data object General : GroupSection
 
-    /** Every language the user did not pick. */
+    /** Every language the user did not pick, as the one heading they are folded under. */
     data object Others : GroupSection
+
+    /** One of those languages: the part under [Others] its groups are in. */
+    data class OtherLanguage(val code: String) : GroupSection
 }
 
 internal data class ArrangedGroup<T>(val row: T, val section: GroupSection)
 
 /**
- * The one order of a group list: favourites, the user's own categories, the user's languages in their
- * order, groups that name no language, then every other language. Inside a part the groups keep the order
- * they came in (the playlist's, or A–Z).
+ * The one order of a group list: favourites, the user's languages in their order, the user's own
+ * categories, groups that name no language, then every other language, the one with most groups first.
+ * Inside a part the groups keep the order they came in (the playlist's, or A–Z).
  *
  * A group the user moved by hand ([positions]) keeps that place among everything below the favourites, and
  * counts as part of whatever it was put between. With no languages chosen nothing is regrouped.
@@ -54,17 +57,22 @@ internal fun <T : Any> arrangeGroups(
         if (languages.isEmpty()) return GroupSection.General
         if (CustomizeKeys.isCustom(key(row))) return GroupSection.Own
         val code = language(row) ?: return GroupSection.General
-        return if (code in languages) GroupSection.Language(code) else GroupSection.Others
-    }
-    fun rank(section: GroupSection): Int = when (section) {
-        GroupSection.Favourites -> -2
-        GroupSection.Own -> -1
-        is GroupSection.Language -> languages.indexOf(section.code)
-        GroupSection.General -> languages.size
-        GroupSection.Others -> languages.size + 1
+        return if (code in languages) GroupSection.Language(code) else GroupSection.OtherLanguage(code)
     }
 
     val sections: Map<String, GroupSection> = free.associate { key(it) to sectionOf(it) }
+    val others = sections.values.filterIsInstance<GroupSection.OtherLanguage>().groupingBy { it }.eachCount()
+        .entries.sortedByDescending { it.value } // stable: languages with as many groups stay in playlist order
+        .withIndex().associate { (place, language) -> language.key to place }
+    fun rank(section: GroupSection): Int = when (section) {
+        GroupSection.Favourites -> -1
+        is GroupSection.Language -> languages.indexOf(section.code)
+        GroupSection.Own -> languages.size
+        GroupSection.General -> languages.size + 1
+        GroupSection.Others -> languages.size + 2
+        is GroupSection.OtherLanguage -> languages.size + 2 + others.getValue(section)
+    }
+
     val ordered = free.sortedBy { rank(sections.getValue(key(it))) } // stable: the order inside a part stays
     val placed = placePinned(ordered, pinned.map { it to positions.getValue(key(it)) })
 

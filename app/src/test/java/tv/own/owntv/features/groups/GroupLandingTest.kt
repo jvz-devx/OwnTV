@@ -13,7 +13,7 @@ class GroupLandingTest {
     private val favourite = LiveRailItem(LiveKey.Folder(1), title = "NL | Sport", section = GroupSection.Favourites)
     private val dutch = LiveRailItem(LiveKey.Folder(2), title = "NL | Nederland", section = GroupSection.Language("nl"))
     private val english = LiveRailItem(LiveKey.Folder(3), title = "UK | News", section = GroupSection.Language("en"))
-    private val other = LiveRailItem(LiveKey.Folder(4), title = "AR | Sport", section = GroupSection.Others)
+    private val other = LiveRailItem(LiveKey.Folder(4), title = "AR | Sport", section = GroupSection.OtherLanguage("ar"))
 
     private fun rail(vararg groups: LiveRailItem) = LiveViewModel.defaultRail + groups
 

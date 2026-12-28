@@ -40,12 +40,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -101,35 +99,12 @@ import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 
 /*
- * Live TV in the Stage design: the header, the channel rows, the stage on the right,
- * and the category list as a sheet (Stage layout) or a column (Separate panels). LiveScreen owns the
- * state and the focus plumbing; these only draw.
+ * Live TV in the Stage design: the channel rows and the stage on the right, and the category list that the
+ * player's sheets, the guide, Movies and Series draw. LiveScreen owns the state and the focus plumbing;
+ * these only draw.
  */
 
 private val Tabular = "tnum"
-
-/** "Live TV" 46/800, then the crumb: "‹ **Sky Cinema** · 9 channels" (no ‹ when the column is on screen). */
-@Composable
-internal fun LiveHeader(category: String, count: Int?, showChevron: Boolean, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(22.mpx), verticalAlignment = Alignment.Bottom) {
-        Text(stringResource(R.string.common_nav_live_tv), style = stageText(46, 800, (-1).mpxSp), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Row(
-            Modifier.padding(bottom = 3.mpx),
-            horizontalArrangement = Arrangement.spacedBy(12.mpx),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showChevron) OwnTVIcon(OwnTVIcon.CHEVRON_LEFT, StageColors.Muted, Modifier.size(20.mpx))
-            Text(
-                category, style = stageText(20, 700), color = stageAccent.accent,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-            )
-            if (count != null) Text(
-                "· " + pluralStringResource(R.plurals.content_live_channel_count, count, count),
-                style = stageText(20, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
 
 /**
  * `.chrow`: 84 high, 20 padding, 18 gap — number (50, right-aligned, 20/600 dim), white logo plate
@@ -465,7 +440,7 @@ internal fun List<LiveCategoryEntry>.labelledBySection(generalCountry: Boolean):
         val section = e.item.section
         val name = e.name ?: return@map e
         val country = when (section) {
-            null, GroupSection.Others, GroupSection.Own -> null
+            null, GroupSection.Others, is GroupSection.OtherLanguage, GroupSection.Own -> null
             GroupSection.General -> if (generalCountry) shared.getOrPut(section) { sharedCountryIn(section) } else null
             else -> shared.getOrPut(section) { sharedCountryIn(section) }
         }
@@ -482,7 +457,7 @@ private fun groupHeading(section: GroupSection, general: String, languagesChosen
         GroupSection.Own -> stringResource(R.string.groups_own).uppercase(locale)
         is GroupSection.Language -> tv.own.owntv.features.groups.GroupLanguage.label(section.code, locale).uppercase(locale)
         GroupSection.General -> if (languagesChosen) stringResource(R.string.groups_general).uppercase(locale) else general
-        GroupSection.Others -> stringResource(R.string.groups_others).uppercase(locale)
+        GroupSection.Others, is GroupSection.OtherLanguage -> stringResource(R.string.groups_others).uppercase(locale)
     }
 }
 
@@ -529,7 +504,7 @@ internal fun LiveCategories(
     val setQuery: (String) -> Unit = onSearchQueryChange ?: { localQuery = it }
     // Null = the user has not touched it: open only while the category on screen is in there.
     var othersOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val selectedInOthers = entries.getOrNull(selectedIndex)?.item?.section == GroupSection.Others
+    val selectedInOthers = entries.getOrNull(selectedIndex)?.item?.section is GroupSection.OtherLanguage
     val rows = remember(entries, query, othersOpen, selectedInOthers, offerLanguages) {
         val q = query.trim()
         groupRows(
@@ -541,7 +516,7 @@ internal fun LiveCategories(
     }
     // The place of an entry among the lines, or -1 when it is folded away or not found by the search.
     val placeOf: (Int) -> Int = { index -> rows.indexOfFirst { it is GroupRow.Entry && it.index == index } }
-    val languagesChosen = entries.any { it.item.section is GroupSection.Language || it.item.section == GroupSection.Others }
+    val languagesChosen = entries.any { it.item.section is GroupSection.Language || it.item.section is GroupSection.OtherLanguage }
     var choosingLanguages by remember { mutableStateOf(false) }
     val rowFocusers = remember(rows.size) { List(rows.size) { FocusRequester() } }
     val searchFocus = remember { FocusRequester() }

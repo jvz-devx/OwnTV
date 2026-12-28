@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The group column beside the menu, in Live TV, the guide, Movies, Series and Home. -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Row under the first groups of a language: shows the rest of them. -->
+    <string name="groups_show_more">Show <xliff:g id="count" example="5">%1$s</xliff:g> more</string>
+    <!-- Row that opens a search field for the groups, and the hint in that field. -->
+    <string name="groups_search">Find a group</string>
+    <string name="groups_search_none">No groups found</string>
+    <!-- Key hint for OK on "Show 5 more". -->
+    <string name="groups_key_all">Show all groups</string>
+    <!-- Key hint for holding OK on a group: the first things its menu offers. -->
+    <string name="groups_key_menu">Favorite, move, hide</string>
+</resources>
