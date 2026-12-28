@@ -26,8 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -35,10 +34,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
@@ -82,6 +78,16 @@ private val HudText = StagePalette.Dark.text
 private val HudMuted = StagePalette.Dark.muted
 private val HudDim = StagePalette.Dark.dim
 private val HudBody = StagePalette.Dark.body
+private val HudFill = StagePalette.Dark.raised
+private val HudLine = StagePalette.Dark.line
+
+/** The one focus look of the app: the eggshell fill, with its own two text colours. */
+private val HudFocusFill = StagePalette.Dark.focusFill
+private val HudFocusInk = StagePalette.Dark.focusInk
+private val HudFocusInk2 = StagePalette.Dark.focusInk2
+
+private val ControlShape = RoundedCornerShape(10.dp)
+private val RowShape = RoundedCornerShape(8.dp)
 
 private enum class AudioTab { LYRICS, QUEUE, INFO }
 
@@ -126,7 +132,6 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
         file?.let { value = AudioWaveform.load(context, it) }
     }
     val accent = OwnTVTheme.colors.accentOnVideo
-    val focusColor = if (OwnTVTheme.colors.isDark) OwnTVTheme.colors.focusBorder else accent
     val currentLine = lyrics?.currentLine(position) ?: -1
     val title = tags?.title ?: meta.title.orEmpty()
     var chosenTab by remember(file) { mutableStateOf<AudioTab?>(null) }
@@ -204,7 +209,6 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
         val fontScale = LocalDensity.current.fontScale
         CompositionLocalProvider(LocalDensity provides Density(scale, fontScale)) {
             Box(Modifier.size(1180.dp, (1180f * 9 / 16).dp).clip(RoundedCornerShape(0.dp))) {
-                AudioHudBackdrop(accent)
                 if (ambient) {
                     AudioAmbient(
                         title, tags?.artist, artwork, accent, lyrics, currentLine,
@@ -222,16 +226,14 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
                                     var focused by remember { mutableStateOf(false) }
                                     Box(
                                         Modifier.onFocusChanged { focused = it.isFocused }
-                                            .clip(CircleShape).background(Color.White.copy(alpha = 0.92f))
-                                            .then(if (focused) Modifier.border(2.dp, focusColor, CircleShape) else Modifier)
-                                            .clickable(onClick = player::toggleVodEngine).padding(horizontal = 10.dp, vertical = 4.dp),
-                                    ) { HudLabel(label, 10, color = Color(0xFF111111), weight = FontWeight.ExtraBold, letterSpacing = 0.8f) }
+                                            .clip(RowShape).background(if (focused) HudFocusFill else HudFill)
+                                            .clickable(onClick = player::toggleVodEngine).padding(horizontal = 12.dp, vertical = 6.dp),
+                                    ) { HudLabel(label, 13, color = if (focused) HudFocusInk else HudText, weight = FontWeight.Bold) }
                                 }
                                 format?.let { AudioChip(it) }
                                 quality?.let { AudioChip(it) }
                                 if (lyrics != null) {
-                                    val label = stringResource(if (synced) R.string.audio_lyrics_synced else R.string.audio_lyrics)
-                                    AudioChip(label.uppercase(), accent = accent)
+                                    AudioChip(stringResource(if (synced) R.string.audio_lyrics_synced else R.string.audio_lyrics))
                                 }
                             }
                             Row(
@@ -251,24 +253,24 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
                                 verticalArrangement = Arrangement.spacedBy(18.dp),
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(44.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    AudioHudDeck(artwork, accent, playing)
+                                    AudioHudDeck(artwork, playing)
                                     Column(Modifier.weight(1f)) {
                                         HudLabel(title, 30, weight = FontWeight.Bold, maxLines = 2)
                                         if (tags?.artist != null) {
                                             Spacer(Modifier.height(4.dp))
-                                            HudLabel(tags?.artist.orEmpty(), 16, color = HudBody, maxLines = 2)
+                                            HudLabel(tags?.artist.orEmpty(), 18, color = HudBody, maxLines = 2)
                                         }
                                         Spacer(Modifier.height(8.dp))
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                             val divider = stringResource(R.string.content_epg_bits_separator)
                                             val number = if (queue.items.isEmpty()) null else
                                                 stringResource(R.string.player_time_progress, (queue.index + 1).toString(), queue.items.size.toString())
-                                            HudLabel(listOfNotNull(tags?.album, number).joinToString(divider), 12, color = HudMuted, modifier = Modifier.weight(1f, fill = false))
+                                            HudLabel(listOfNotNull(tags?.album, number).joinToString(divider), 14, color = HudMuted, modifier = Modifier.weight(1f, fill = false))
                                             AudioEqualizer(accent, playing)
                                         }
                                     }
                                 }
-                                if (failure != null) HudLabel(stringResource(R.string.player_playback_error), 12, color = StagePalette.Dark.danger)
+                                if (failure != null) HudLabel(stringResource(R.string.player_playback_error), 14, color = StagePalette.Dark.danger)
                                 AudioSeek(position, duration, waveform, accent, player::seekBy,
                                     modifier = Modifier.fillMaxWidth(0.94f),
                                     focusModifier = Modifier.focusRequester(seekFocus).focusProperties {
@@ -289,7 +291,7 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
                                     AudioRoundControl(
                                         stringResource(if (playRequested) R.string.content_downloads_pause else R.string.content_play),
                                         if (playRequested) OwnTVIcon.PAUSE else OwnTVIcon.PLAY, 62.dp,
-                                        modifier = Modifier.focusRequester(playFocus), primary = accent, onClick = player::togglePlayPause,
+                                        modifier = Modifier.focusRequester(playFocus), primary = true, onClick = player::togglePlayPause,
                                     )
                                     AudioRoundControl(stringResource(R.string.settings_remote_button_next), OwnTVIcon.SKIP_NEXT, 42.dp,
                                         enabled = nav.hasNext, onClick = player::next)
@@ -319,14 +321,8 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
                             }
                         }
                         Column(
-                            Modifier.width(380.dp).fillMaxHeight().background(StagePalette.Dark.panel.copy(alpha = 0.78f))
-                                .drawWithCache {
-                                    val stroke = 1.dp.toPx()
-                                    onDrawWithContent {
-                                        drawContent()
-                                        drawRect(Color.White.copy(alpha = 0.07f), size = Size(stroke, size.height))
-                                    }
-                                }
+                            Modifier.width(380.dp).fillMaxHeight().background(StagePalette.Dark.panel)
+                                .drawBehind { drawRect(HudLine, size = Size(1.dp.toPx(), size.height)) }
                                 .padding(horizontal = 22.dp, vertical = 22.dp).focusGroup(),
                         ) {
                             Row(Modifier.padding(top = 34.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -402,11 +398,9 @@ private fun HudLabel(
 }
 
 @Composable
-private fun AudioChip(label: String, accent: Color? = null) {
-    Box(Modifier.clip(CircleShape).background(accent?.copy(alpha = 0.20f) ?: Color.White.copy(alpha = 0.10f))
-        .padding(horizontal = 10.dp, vertical = 4.dp)) {
-        HudLabel(label, 10, color = if (accent != null) HudText else HudBody,
-            weight = if (accent != null) FontWeight.Bold else FontWeight.Normal, letterSpacing = 0.8f)
+private fun AudioChip(label: String) {
+    Box(Modifier.border(1.dp, HudLine, RowShape).padding(horizontal = 12.dp, vertical = 6.dp)) {
+        HudLabel(label, 13, color = HudBody)
     }
 }
 
@@ -418,60 +412,55 @@ private fun AudioRoundControl(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     value: String? = null,
-    primary: Color? = null,
+    /** Play and pause: the largest of the row. */
+    primary: Boolean = false,
+    /** The colour of a mode that is on (shuffle, repeat, the sleep timer); null while it is off. */
     mark: Color? = null,
     description: String? = null,
     onClick: () -> Unit,
 ) {
     var focus by remember { mutableStateOf(false) }
-    val theme = OwnTVTheme.colors
-    val focusColor = if (theme.isDark) theme.focusBorder else theme.accentOnVideo
-    val fill = when {
-        primary != null -> primary
-        focus -> theme.accentOnVideo
-        else -> Color.White.copy(alpha = 0.12f)
-    }
     val accessibleLabel = listOfNotNull(label, description).joinToString(stringResource(R.string.content_epg_bits_separator))
-    val foreground = if (focus || primary != null) theme.onAccentOnVideo else mark ?: HudText
-    val shape = if (value == null) CircleShape else RoundedCornerShape(percent = 50)
+    val foreground = when {
+        focus -> HudFocusInk
+        !enabled -> HudDim.copy(alpha = 0.5f)
+        else -> mark ?: HudText
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier.then(if (value == null) Modifier.size(size) else Modifier.height(size).widthIn(min = 45.dp))
                 .onFocusChanged { focus = it.isFocused }
-                .shadow(if (primary != null || focus) 8.dp else 0.dp, shape,
-                    ambientColor = primary ?: Color.Black, spotColor = primary ?: Color.Black)
-                .clip(shape).background(fill.copy(alpha = if (enabled) fill.alpha else fill.alpha * 0.5f))
-                .then(if (focus) Modifier.border(2.dp, focusColor, shape) else Modifier)
+                .clip(ControlShape).background(if (focus) HudFocusFill else HudFill)
                 .semantics { contentDescription = accessibleLabel }
                 .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            if (value != null) HudLabel(value, 12, color = foreground, weight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 13.dp))
-            if (icon != null) OwnTVIcon(icon, foreground.copy(alpha = if (enabled) 1f else 0.33f),
-                Modifier.size(if (primary != null) 23.dp else 15.dp), filled = icon == OwnTVIcon.PLAY)
-            if (mark != null) Box(Modifier.align(Alignment.BottomCenter).offset(y = (-2).dp).size(4.dp).clip(CircleShape).background(mark))
+            if (value != null) HudLabel(value, 14, color = foreground, weight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp))
+            if (icon != null) OwnTVIcon(icon, foreground, Modifier.size(if (primary) 26.dp else 18.dp), filled = icon == OwnTVIcon.PLAY)
+            if (mark != null) Box(Modifier.align(Alignment.BottomCenter).offset(y = (-3).dp).size(4.dp).clip(CircleShape).background(foreground))
         }
         Spacer(Modifier.height(5.dp))
-        HudLabel(label, 9, color = HudMuted, letterSpacing = 0.3f)
+        // Capped, so a long word in another language cannot push the last control off the screen.
+        HudLabel(label, 13, color = if (enabled) HudMuted else HudDim, modifier = Modifier.widthIn(max = 74.dp))
     }
 }
 
 @Composable
 private fun AudioPanelTab(label: String, selected: Boolean, accent: Color, modifier: Modifier, onSelect: () -> Unit) {
     var focus by remember { mutableStateOf(false) }
-    val theme = OwnTVTheme.colors
-    val focusColor = if (theme.isDark) theme.focusBorder else accent
     Box(
         modifier.onFocusChanged {
             focus = it.isFocused
             if (focus) onSelect()
-        }.clip(CircleShape)
-            .background(if (selected) accent else Color.White.copy(alpha = 0.06f))
-            .then(if (focus) Modifier.border(2.dp, focusColor, CircleShape) else Modifier)
-            .clickable(role = Role.Tab, onClick = onSelect).padding(horizontal = 13.dp, vertical = 6.dp),
+        }.clip(RowShape)
+            .background(if (focus) HudFocusFill else if (selected) accent else HudFill)
+            .clickable(role = Role.Tab, onClick = onSelect).padding(horizontal = 13.dp, vertical = 7.dp),
     ) {
-        HudLabel(label, 12, color = if (selected) theme.onAccentOnVideo else HudMuted,
-            weight = if (selected) FontWeight.Bold else FontWeight.Normal)
+        HudLabel(
+            label, 14,
+            color = if (focus) HudFocusInk else if (selected) OwnTVTheme.colors.onAccentOnVideo else HudMuted,
+            weight = if (selected || focus) FontWeight.Bold else FontWeight.Normal,
+        )
     }
 }
 
@@ -500,7 +489,7 @@ private fun AudioSeek(
                 val thickness = 5.dp.toPx()
                 val top = center.y - thickness / 2
                 val radius = CornerRadius(3.dp.toPx())
-                drawRoundRect(Color.White.copy(alpha = 0.16f), Offset(0f, top), Size(size.width, thickness), radius)
+                drawRoundRect(HudLine, Offset(0f, top), Size(size.width, thickness), radius)
                 drawRoundRect(accent, Offset(0f, top), Size(size.width * fraction, thickness), radius)
             } else {
                 val slot = size.width / waveform.size
@@ -509,18 +498,18 @@ private fun AudioSeek(
                     val x = index * slot
                     val height = (0.12f + peak * 0.88f) * size.height
                     drawRoundRect(
-                        if (x + slot / 2 <= size.width * fraction) accent else Color.White.copy(alpha = 0.22f),
+                        if (x + slot / 2 <= size.width * fraction) accent else StagePalette.Dark.lineStrong,
                         Offset(x, center.y - height / 2), Size(slot - gap, height), CornerRadius(2.dp.toPx()),
                     )
                 }
             }
             if (focus || waveform.isEmpty()) drawCircle(
-                Color.White, (if (focus) 7 else 5).dp.toPx(), Offset(size.width * fraction, center.y),
+                if (focus) HudFocusFill else HudText, (if (focus) 9 else 5).dp.toPx(), Offset(size.width * fraction, center.y),
             )
         }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            HudLabel(formatTimestamp(position), 11, color = HudMuted)
-            HudLabel(formatTimestamp(duration), 11, color = HudMuted)
+            HudLabel(formatTimestamp(position), 14, color = HudMuted)
+            HudLabel(formatTimestamp(duration), 14, color = HudMuted)
         }
     }
 }
@@ -528,7 +517,7 @@ private fun AudioSeek(
 @Composable
 private fun ColumnScope.LyricsPanel(lyrics: AudioLyrics?, currentLine: Int, onSeek: (Long) -> Unit) {
     if (lyrics == null) {
-        HudLabel(stringResource(R.string.audio_no_lyrics), 13, color = HudMuted)
+        HudLabel(stringResource(R.string.audio_no_lyrics), 15, color = HudMuted)
         return
     }
     val scroll = rememberLazyListState()
@@ -537,17 +526,7 @@ private fun ColumnScope.LyricsPanel(lyrics: AudioLyrics?, currentLine: Int, onSe
         if (currentLine >= 0 && !manualFocus) scroll.animateScrollToItem((currentLine - 3).coerceAtLeast(0))
     }
     LazyColumn(
-        Modifier.weight(1f).fillMaxWidth().onFocusChanged { manualFocus = it.hasFocus }.focusGroup()
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithCache {
-                val mask = Brush.verticalGradient(
-                    0f to Color.Transparent, 0.18f to Color.Black, 0.78f to Color.Black, 1f to Color.Transparent,
-                )
-                onDrawWithContent {
-                    drawContent()
-                    if (!manualFocus) drawRect(mask, blendMode = BlendMode.DstIn)
-                }
-            },
+        Modifier.weight(1f).fillMaxWidth().onFocusChanged { manualFocus = it.hasFocus }.focusGroup(),
         state = scroll,
         contentPadding = PaddingValues(top = 23.dp, bottom = 38.dp),
     ) {
@@ -555,22 +534,23 @@ private fun ColumnScope.LyricsPanel(lyrics: AudioLyrics?, currentLine: Int, onSe
             val time = line.timestampMs
             var focus by remember { mutableStateOf(false) }
             val color = when {
-                index == currentLine || focus -> Color.White
-                currentLine >= 0 && index < currentLine -> Color.White.copy(alpha = 0.22f)
-                time != null -> Color.White.copy(alpha = 0.34f)
+                focus -> HudFocusInk
+                index == currentLine -> HudText
+                currentLine >= 0 && index < currentLine -> HudDim
+                time != null -> HudMuted
                 else -> HudBody
             }
             HudLabel(
                 line.text, if (index == currentLine) 22 else 17, color = color, weight = FontWeight.SemiBold, maxLines = 3,
                 modifier = Modifier.fillMaxWidth().onFocusChanged { focus = it.isFocused }
-                    .clip(RoundedCornerShape(5.dp))
-                    .then(if (focus) Modifier.border(2.dp, Color.White.copy(alpha = 0.72f), RoundedCornerShape(5.dp)) else Modifier)
+                    .clip(RowShape)
+                    .then(if (focus) Modifier.background(HudFocusFill) else Modifier)
                     .then(if (time != null && line.text.isNotBlank()) Modifier.clickable { onSeek(time) } else Modifier.focusable(time == null))
-                    .padding(vertical = 7.dp),
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
             )
         }
     }
-    HudLabel(stringResource(lyrics.source.labelRes), 10, color = HudDim, modifier = Modifier.padding(top = 10.dp), letterSpacing = 0.3f)
+    HudLabel(stringResource(lyrics.source.labelRes), 13, color = HudDim, modifier = Modifier.padding(top = 10.dp))
 }
 
 @Composable
@@ -588,24 +568,24 @@ private fun AudioQueuePanel(queue: AudioQueue, artwork: Bitmap?, accent: Color, 
             val thumbnail = details?.artwork ?: artwork
             val selected = index == queue.index
             var focus by remember { mutableStateOf(false) }
-            val shape = RoundedCornerShape(9.dp)
+            val second = if (focus) HudFocusInk2 else HudDim
+            val mark = if (focus) HudFocusInk else accent
             Row(
-                Modifier.fillMaxWidth().onFocusChanged { focus = it.isFocused }.clip(shape)
-                    .background(if (selected) accent.copy(alpha = 0.20f) else Color.White.copy(alpha = if (focus) 0.10f else 0f))
-                    .then(if (focus) Modifier.border(2.dp, Color.White, shape) else Modifier)
+                Modifier.fillMaxWidth().onFocusChanged { focus = it.isFocused }.clip(RowShape)
+                    .background(if (focus) HudFocusFill else if (selected) HudFill else Color.Transparent)
                     .clickable { onPlay(index) }.padding(horizontal = 9.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
-                HudLabel((index + 1).toString(), 11, color = HudDim, modifier = Modifier.width(16.dp))
-                Box(Modifier.size(30.dp).clip(RoundedCornerShape(5.dp)).background(Color.White.copy(alpha = 0.08f)),
+                HudLabel((index + 1).toString(), 13, color = second, modifier = Modifier.widthIn(min = 18.dp))
+                Box(Modifier.size(30.dp).clip(RoundedCornerShape(5.dp)).background(HudLine),
                     contentAlignment = Alignment.Center) {
                     if (thumbnail != null) Image(thumbnail.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else OwnTVIcon(OwnTVIcon.AUDIO, accent, Modifier.size(15.dp))
+                    else OwnTVIcon(OwnTVIcon.AUDIO, HudMuted, Modifier.size(15.dp))
                 }
-                HudLabel(details?.title ?: item.title.orEmpty(), 13, color = if (selected) accent else HudBody,
+                HudLabel(details?.title ?: item.title.orEmpty(), 15, color = if (focus) HudFocusInk else if (selected) accent else HudBody,
                     weight = if (selected) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f))
-                if (selected) AudioEqualizer(accent, playing)
-                details?.durationMs?.let { HudLabel(formatTimestamp(it), 11, color = HudDim) }
+                if (selected) AudioEqualizer(mark, playing)
+                details?.durationMs?.let { HudLabel(formatTimestamp(it), 13, color = second) }
             }
         }
     }
@@ -614,8 +594,8 @@ private fun AudioQueuePanel(queue: AudioQueue, artwork: Bitmap?, accent: Color, 
 @Composable
 private fun AudioDetail(label: String, value: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HudLabel(label, 13, color = HudMuted, modifier = Modifier.width(102.dp), maxLines = 2)
-        HudLabel(value, 13, color = HudBody, modifier = Modifier.weight(1f), maxLines = 4)
+        HudLabel(label, 14, color = HudMuted, modifier = Modifier.width(102.dp), maxLines = 2)
+        HudLabel(value, 14, color = HudBody, modifier = Modifier.weight(1f), maxLines = 4)
     }
 }
 
@@ -649,25 +629,25 @@ private fun AudioAmbient(
         ) {
             if (artwork != null) Image(
                 artwork.asImageBitmap(), null,
-                Modifier.size(150.dp).shadow(16.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)),
+                Modifier.size(150.dp).clip(RoundedCornerShape(12.dp)),
                 contentScale = ContentScale.Crop,
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val label = listOfNotNull(title, artist).joinToString(stringResource(R.string.content_epg_bits_separator))
-                    HudLabel(label, if (lyrics != null) 15 else 30, color = HudBody, modifier = Modifier.weight(1f, fill = false), maxLines = 2)
+                    HudLabel(label, if (lyrics != null) 16 else 30, color = HudBody, modifier = Modifier.weight(1f, fill = false), maxLines = 2)
                     AudioEqualizer(accent, true)
                 }
                 lyrics?.lines?.getOrNull(line)?.text?.takeIf(String::isNotBlank)?.let {
-                    HudLabel(it, 44, color = Color.White, weight = FontWeight.ExtraBold, maxLines = 2, letterSpacing = -0.5f)
+                    HudLabel(it, 44, weight = FontWeight.ExtraBold, maxLines = 2, letterSpacing = -0.5f)
                 }
                 lyrics?.lines?.getOrNull(line + 1)?.text?.takeIf(String::isNotBlank)?.let {
-                    HudLabel(it, 24, color = Color.White.copy(alpha = 0.32f), weight = FontWeight.Bold, maxLines = 2)
+                    HudLabel(it, 24, color = HudDim, weight = FontWeight.Bold, maxLines = 2)
                 }
             }
         }
         val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
-        Box(Modifier.align(Alignment.BottomCenter).height(4.dp).fillMaxWidth().background(Color.White.copy(alpha = 0.08f))) {
+        Box(Modifier.align(Alignment.BottomCenter).height(4.dp).fillMaxWidth().background(HudLine)) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(accent))
         }
     }
