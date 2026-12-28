@@ -1,8 +1,20 @@
 package tv.own.owntv.features.epg
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.database.entity.ChannelEntity
+import tv.own.owntv.core.live.LiveKey
 
 class GuideLoadingTest {
     private fun channel(id: Long, name: String = "C$id", category: Long = 10) =
@@ -25,5 +37,113 @@ class GuideLoadingTest {
         assertEquals(listOf(6L, 7L), ids(channelsAfter(list, 5, 99, 2)))
         assertEquals(emptyList<Long>(), ids(channelsAfter(list.take(3), 5, 4, 2)))
         assertEquals(emptyList<Long>(), ids(channelsAfter(emptyList(), 5, 4, 2)))
+    }
+
+    // --- What changes under the guide ---
+
+    private val onScreen = MutableStateFlow(true)
+    private val feeds = MutableStateFlow(listOf(1L, 2L))
+    private val reading = MutableStateFlow(false)
+    private val stored = mapOf(1L to MutableStateFlow(100), 2L to MutableStateFlow(50))
+    private val changes = mutableListOf<Int>()
+
+    /** How many counts are being kept up to date: each of them is read again after every write. */
+    private fun counting() = stored.values.sumOf { it.subscriptionCount.value }
+
+    private fun watching(test: () -> Unit) {
+        val job = Job()
+        guideDataChanges(onScreen, feeds, reading, { stored.getValue(it) }, startMs = 0, settleMs = 0)
+            .onEach { changes += it }
+            .launchIn(CoroutineScope(Dispatchers.Unconfined + job))
+        try { test() } finally { job.cancel() }
+    }
+
+    @Test
+    fun `what is there when the guide opens is no change, what comes after it is`() = watching {
+        assertEquals(emptyList<Int>(), changes)
+        stored.getValue(1).value = 120
+        assertEquals(listOf(170), changes)
+        feeds.value = listOf(1L)
+        assertEquals(listOf(170, 120), changes)
+        feeds.value = emptyList()
+        assertEquals(listOf(170, 120, 0), changes)
+    }
+
+    @Test
+    fun `a feed that is being read is counted once, at its end`() = watching {
+        assertEquals(2, counting())
+        reading.value = true
+        assertEquals(0, counting())
+        for (batch in 1..5) stored.getValue(1).value = 100 + batch * 10
+        assertEquals(emptyList<Int>(), changes)
+        reading.value = false
+        assertEquals(listOf(200), changes)
+    }
+
+    @Test
+    fun `a feed that changed nothing reloads nothing`() = watching {
+        reading.value = true
+        reading.value = false
+        assertEquals(emptyList<Int>(), changes)
+    }
+
+    @Test
+    fun `a feed being read while the guide opens is a change at its end`() {
+        reading.value = true
+        watching {
+            assertEquals(emptyList<Int>(), changes)
+            reading.value = false
+            assertEquals(listOf(150), changes)
+        }
+    }
+
+    @Test
+    fun `nothing is counted while the guide is not on screen`() {
+        onScreen.value = false
+        watching {
+            assertEquals(0, counting())
+            stored.getValue(1).value = 130
+            // It read this itself when it opened.
+            onScreen.value = true
+            assertEquals(2, counting())
+            assertEquals(emptyList<Int>(), changes)
+            stored.getValue(1).value = 140
+            assertEquals(listOf(190), changes)
+            onScreen.value = false
+            stored.getValue(1).value = 150
+            assertEquals(0, counting())
+            assertEquals(listOf(190), changes)
+        }
+    }
+
+    // --- Locks ---
+
+    private fun locks(vararg folders: Long) = SectionCustomizations(sealedCategories = folders.map { "1:$it" }.toSet(), sealedCategoryIds = folders.toSet())
+
+    private val shown = EpgUiState(
+        channels = listOf(channel(1, category = 10), channel(2, category = 20), channel(3, category = 10)),
+        windowStart = 5, windowEnd = 9, loading = false,
+    )
+
+    @Test
+    fun `a lock that closes takes its channels out of the list at once`() {
+        val left = shown.withoutLocked(locks(20))
+        assertEquals(listOf(1L, 3L), ids(left.channels))
+        assertFalse(left.loading)
+        assertEquals(5L, left.windowStart)
+        assertSame(shown, shown.withoutLocked(locks(30)))
+        assertSame(shown, shown.withoutLocked(SectionCustomizations()))
+    }
+
+    @Test
+    fun `the list of a locked group is empty and waits, without a word about the guide`() {
+        for (group in listOf(LiveKey.Folder(20), LiveKey.Custom("own"))) {
+            val cust = locks(20).let { it.copy(sealedCategories = it.sealedCategories + "own") }
+            val left = shown.copy(category = group, message = EpgMessage.EmptyGroup).withoutLocked(cust)
+            assertEquals(emptyList<ChannelEntity>(), left.channels)
+            assertTrue(left.loading)
+            assertNull(left.message)
+            assertEquals(group, left.category)
+        }
     }
 }

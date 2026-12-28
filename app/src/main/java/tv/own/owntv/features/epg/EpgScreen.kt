@@ -207,6 +207,7 @@ fun EpgScreen(
         }
         vm.open() // read again each time the guide is opened
     }
+    DisposableEffect(vm) { onDispose { vm.close() } }
 
     // "OK previews first" on (the default): the preview stays on its channel while the guide is browsed;
     // OK on a row brings that row's channel into it at once, and OK again on the channel already there

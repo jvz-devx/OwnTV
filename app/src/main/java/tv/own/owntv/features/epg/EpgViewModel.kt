@@ -15,11 +15,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -153,7 +151,7 @@ class EpgViewModel(
         clearRows()
         cachedWindow = null
         _state.value = EpgUiState()
-        if (reading) load()
+        if (reading && onScreen.value) load()
     }
 
     /** The categories' search text, held here so it survives the player (see LiveViewModel). */
@@ -361,6 +359,9 @@ class EpgViewModel(
         return true
     }
 
+    /** The guide is on screen. Only then is its list read again when something changes; it reads it when it opens. */
+    private val onScreen = MutableStateFlow(false)
+
     private val _state = MutableStateFlow(EpgUiState())
     val state: StateFlow<EpgUiState> = _state.asStateFlow()
 
@@ -510,57 +511,47 @@ class EpgViewModel(
             .drop(1)
             .debounce(300)
             .distinctUntilChanged()
-            .onEach { load() }
+            .onEach { if (onScreen.value) load() }
             .launchIn(viewModelScope)
         // Reload the guide when its own sort, or (for the LIVE_TV mode) the Live sort, changes.
         // drop(1): the screen triggers the initial load itself.
         settings.sortGuide
-            .drop(1)
             .distinctUntilChanged()
-            .onEach { load() }
+            .drop(1)
+            .onEach { readAnew() }
             .launchIn(viewModelScope)
         settings.guideShowEmpty
-            .drop(1)
             .distinctUntilChanged()
-            .onEach { load() }
+            .drop(1)
+            .onEach { readAnew() }
             .launchIn(viewModelScope)
         // Reload when the category filter changes (#8).
         _categoryFilter
             .drop(1)
             .distinctUntilChanged()
-            .onEach { load() }
+            .onEach { if (onScreen.value) load() }
             .launchIn(viewModelScope)
         // Reload the guide when the active-playlist filter (Settings "Default" / Browse picker) changes,
         // so the grid narrows to the chosen playlist's channels (or back to all). drop(1): initial load
         // is triggered by the screen.
         settings.defaultSourceId
-            .drop(1)
             .distinctUntilChanged()
-            .onEach { load() }
+            .drop(1)
+            .onEach { readAnew() }
             .launchIn(viewModelScope)
         // Reload when the guide's own data changes underneath an open screen — a feed added,
         // re-synced or deleted. Leaving the Guide and coming back already picks it up (`load()` runs
         // on every mount and compares the stored count), but a background auto-refresh finishing
-        // while the grid is on screen had no way to show itself. Room reports every write to the
-        // programme table, so this waits for the writes to stop rather than reloading per batch, and
-        // `load()`'s own stored-count guard means a settled sync that changed nothing costs nothing.
-        epgSourceStore.sources
-            .map { sources -> sources.map { it.id } }
-            .distinctUntilChanged()
-            .flatMapLatest { ids ->
-                if (ids.isEmpty()) flowOf(0) else combine(ids.map { epgDao.countForSource(it) }) { it.sum() }
-            }
-            // A big feed writes for minutes, one batch every few seconds; the debounce alone rebuilt the
-            // whole grid (≈2 s of database work) every time a pause crossed it, all through the sync.
-            // So nothing reloads while a feed is still syncing — the change is picked up when it ends.
-            .combine(epgActivity.active.map { it.isEmpty() }.distinctUntilChanged()) { count, idle -> count to idle }
-            .filter { (_, idle) -> idle }
-            .map { (count, _) -> count }
-            .distinctUntilChanged()
-            .debounce(GUIDE_DATA_SETTLE_MS)
-            // The first value is the guide as it already stands — unless a sync was running when the
-            // screen opened, in which case the first value is that sync's result and must be loaded.
-            .drop(if (epgActivity.active.value.isEmpty()) 1 else 0)
+        // while the grid is on screen had no way to show itself. A big feed writes for minutes, one batch
+        // every few seconds, and a reload is ≈2 s of database work: so it comes once, when the feed is read.
+        guideDataChanges(
+            onScreen = onScreen,
+            feeds = epgSourceStore.sources.map { sources -> sources.map { it.id } },
+            reading = epgActivity.active.map { it.isNotEmpty() },
+            count = epgDao::countForSource,
+            startMs = GUIDE_COUNT_START_MS,
+            settleMs = GUIDE_DATA_SETTLE_MS,
+        )
             .onEach { load() }
             .launchIn(viewModelScope)
         // Re-read a row when its channel's past days arrive from the provider's archive (asked for by the
@@ -573,16 +564,38 @@ class EpgViewModel(
                 _cacheRevision.value++
             }
             .launchIn(viewModelScope)
-        // Reload when a category lock closes or opens (the relock on leaving the app, a PIN entry), so
-        // the grid and the zap list armed from it follow. drop(1): the screen triggers the initial load.
+        // A category lock closed or opened (the relock on leaving the app, a PIN entry). drop(1): the screen
+        // triggers the initial load.
         settings.activeProfileId
             .flatMapLatest { pid ->
-                if (pid < 0) flowOf(emptySet()) else customize.observeVisible(pid, MediaType.LIVE).map { it.sealedCategories }
+                if (pid < 0) flowOf(SectionCustomizations()) else customize.observeVisible(pid, MediaType.LIVE)
             }
-            .distinctUntilChanged()
+            .distinctUntilChanged { before, after -> before.sealedCategories == after.sealedCategories }
             .drop(1)
-            .onEach { load() }
+            .onEach { locksChanged(it) }
             .launchIn(viewModelScope)
+    }
+
+    /** The locked channels leave at once, and not when the list is read again: the guide opens on the list it has. */
+    private fun locksChanged(cust: SectionCustomizations) {
+        _state.value = _state.value.withoutLocked(cust)
+        if (onScreen.value) return load()
+        // A list that is being read can still have been read with the old locks.
+        loadJob?.cancel()
+        if (_state.value.channels.isEmpty()) _state.value = EpgUiState()
+    }
+
+    /** Another list from here on. Off screen the old one goes, or the guide would open on it for a moment. */
+    private fun readAnew() {
+        if (onScreen.value) load() else letGo()
+    }
+
+    private fun letGo() {
+        loadJob?.cancel()
+        prefetchJob?.cancel()
+        _state.value = EpgUiState()
+        clearRows()
+        cachedWindow = null
     }
 
     /** The Guide's current sort, for the header button. */
@@ -739,7 +752,7 @@ class EpgViewModel(
                 customize.setEpgMatch(pid, MediaType.LIVE, CustomizeKeys.channel(channel), null)
                 // The rows read the match from `custom`, so it has to be gone there before they are read again.
                 withTimeoutOrNull(1_000) { custom.first { it.epgMatchResolver.epgIdFor(channel) == null } }
-                load()
+                if (onScreen.value) load()
             }
         }
     }
@@ -754,7 +767,7 @@ class EpgViewModel(
             val ids = matches.values.map { it.trim().lowercase() }.filterTo(HashSet()) { it.isNotBlank() }
             if (ids.isEmpty()) return@launch
             val fetching = runCatching { guideMatches.match(profileId, matches) }.getOrDefault(false)
-            load()
+            if (onScreen.value) load()
             // Single-channel match (manual pick / review Accept / single auto-match): if the feed has no
             // current-or-upcoming programmes for it, its guide row will be empty even though the match
             // succeeded — say so, instead of leaving the user staring at a blank row (the provider simply
@@ -968,7 +981,13 @@ class EpgViewModel(
     /** The guide comes on screen: its list may take up the favourites that changed since. */
     fun open() {
         visit = null
+        onScreen.value = true
         load()
+    }
+
+    /** The guide left the screen, also when the player covers it. Its list stays, for when it comes back. */
+    fun close() {
+        onScreen.value = false
     }
 
     private var visit: GuideVisit? = null
@@ -1243,6 +1262,8 @@ class EpgViewModel(
         // longest observed gap with room to spare; a background refresh showing up ten seconds after
         // it settles is not something anyone is waiting on.
         private const val GUIDE_DATA_SETTLE_MS = 10_000L
+        // The stored programmes are counted for changes this long after the guide opened, when its list is there.
+        private const val GUIDE_COUNT_START_MS = 3_000L
         private const val HALF_HOUR_MS = 30L * 60 * 1000
         private const val GUIDE_VISIBLE_PAST_MS = 2L * 60 * 60 * 1000
         // How many guide rows to keep read. A screen shows ~8; this is generous enough that scrolling

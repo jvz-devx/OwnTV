@@ -1,0 +1,62 @@
+@file:OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class) // debounce, flatMapLatest
+
+package tv.own.owntv.features.epg
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
+import tv.own.owntv.core.customize.SectionCustomizations
+import tv.own.owntv.core.customize.seals
+import tv.own.owntv.core.customize.sealsItemIn
+
+/**
+ * The stored programmes changed under the open guide and the writing has stopped for [settleMs]: a feed was added,
+ * read again or deleted. What was there when the guide opened is no change, unless a feed was being read then.
+ *
+ * A count walks every programme of a feed and Room repeats it after each batch that is written, so nothing is
+ * counted while a feed is being read, nor while the guide is not on screen: it reads its list when it opens.
+ */
+internal fun guideDataChanges(
+    onScreen: Flow<Boolean>,
+    feeds: Flow<List<Long>>,
+    reading: Flow<Boolean>,
+    count: (Long) -> Flow<Int>,
+    /** The count waits this long, so it does not compete with the guide that is opening. */
+    startMs: Long,
+    settleMs: Long,
+): Flow<Int> = onScreen.distinctUntilChanged().flatMapLatest { shown ->
+    if (!shown) return@flatMapLatest emptyFlow()
+    var wasReading = false
+    var first = true
+    combine(feeds.distinctUntilChanged(), reading.distinctUntilChanged(), ::Pair)
+        .flatMapLatest { (ids, busy) ->
+            when {
+                busy -> { wasReading = true; emptyFlow() }
+                ids.isEmpty() -> flowOf(0)
+                else -> combine(ids.map(count)) { it.sum() }.onStart { delay(startMs) }
+            }
+        }
+        .distinctUntilChanged()
+        // Before the pause and not after it: a change soon after the opening would be taken for the first count.
+        .filter { (!first || wasReading).also { first = false } }
+        .debounce(settleMs)
+}
+
+/** Without the channels behind a lock that closed. With none left it waits for the new list, as it does at first. */
+internal fun EpgUiState.withoutLocked(cust: SectionCustomizations): EpgUiState {
+    val left = if (cust.seals(category)) emptyList() else channels.filterNot { cust.sealsItemIn(it.categoryId) }
+    return when {
+        left.size == channels.size -> this
+        left.isEmpty() -> copy(channels = left, loading = true, message = null)
+        else -> copy(channels = left)
+    }
+}
