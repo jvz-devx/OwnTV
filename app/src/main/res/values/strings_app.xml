@@ -23,6 +23,8 @@
         <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> group</item>
         <item quantity="other"><xliff:g id="count" example="12">%1$s</xliff:g> groups</item>
     </plurals>
+    <!-- Key hint while the menu has the focus: the Right key goes to the page beside it. -->
+    <string name="menu_key_page">To the page</string>
     <!-- Shown while a playlist is being imported or refreshed. -->
     <string name="sync_slow_notice">Your playlist is still loading. The app can be slow until it is done.</string>
 </resources>

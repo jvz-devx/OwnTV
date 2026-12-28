@@ -53,6 +53,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import tv.own.owntv.R
+import tv.own.owntv.core.i18n.HorizontalDirection
+import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.launcher.LauncherDeepLink
@@ -803,6 +805,12 @@ fun OwnTVShell(
     }
     // Focus on a top-right pill is not focus in the menu.
     var clusterFocused by remember { mutableStateOf(false) }
+    // The menu itself, not [focusedLayer]: a question over the page keeps the layer it was opened from.
+    var menuFocused by remember { mutableStateOf(false) }
+    val menuHints = listOf(
+        stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open),
+        HorizontalDirection.END.arrow(androidx.compose.ui.platform.LocalLayoutDirection.current) to stringResource(R.string.menu_key_page),
+    )
     // The playlist chip reflects the active filter: "All playlists" when none is chosen (id <= 0), the
     // chosen playlist's name otherwise. With a single playlist there's nothing to switch, so just its name.
     val playlistLabel = when {
@@ -1111,6 +1119,7 @@ fun OwnTVShell(
         LocalRemoteShortcuts provides remoteShortcutEnvironment,
         LocalShowChannelNumbers provides directTuneEnabled,
         tv.own.owntv.features.shell.components.LocalClockWeather provides (weatherInfo to weatherFahrenheit),
+        tv.own.owntv.ui.stage.LocalMenuHints provides menuHints.takeIf { menuFocused },
     ) {
     Box(
         modifier = modifier.fillMaxSize().background(shellBase)
@@ -1611,6 +1620,7 @@ fun OwnTVShell(
                 profileName = profileName.ifBlank { stringResource(R.string.common_own_tv_user) },
                 onSwitchProfile = onSwitchProfile,
                 onPickAvatar = { showAvatarPicker = true },
+                modifier = Modifier.onFocusChanged { menuFocused = it.hasFocus },
                 avatarId = avatarId,
                 avatarPath = avatarPath,
                 selectedItemFocusRequester = sidebarFocus,
