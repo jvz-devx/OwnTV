@@ -93,6 +93,7 @@ import tv.own.owntv.ui.components.InAppToastState
 import tv.own.owntv.ui.components.MoveOrderOverlay
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.chNavPaging
+import tv.own.owntv.ui.components.holdFocus
 import tv.own.owntv.ui.components.onDpadLeft
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.StageFrame
@@ -243,7 +244,9 @@ internal fun <T : Any> VodBrowse(
     fun closeSearch() {
         vm.setSearchQuery("")
         searchOpen = false
-        scope.launch { withFrameNanos { }; runCatching { searchTool.requestFocus() } }
+        // The field is gone before it can say so.
+        searchFocused = false
+        scope.launch { holdFocus({ toolsFocused }) { searchTool.requestFocus() } }
     }
     val besideGroups = focus.hasFocus || toolsFocused || pinFocused
     BackHandler(enabled = besideGroups && (backToGroups || searchFocused)) {
@@ -377,7 +380,7 @@ internal fun <T : Any> VodBrowse(
                 searchOpen = searchOpen,
                 onSearch = {
                     searchOpen = true
-                    scope.launch { withFrameNanos { }; runCatching { searchField.requestFocus() } }
+                    scope.launch { holdFocus({ searchFocused }) { searchField.requestFocus() } }
                 },
                 searchTool = searchTool,
                 searchField = searchField,
@@ -553,7 +556,8 @@ private fun RowScope.VodTools(
     list: @Composable (Modifier) -> Unit,
 ) {
     val direction = LocalLayoutDirection.current
-    Row(modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
+    // The field needs more room than its button did, so the name of the group gives way then.
+    Row(modifier.weight(if (searching) 3f else 1f, fill = false), horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
         list(Modifier.leaveRoom((SEARCH_ICON_WIDTH + 8).mpx).focusRequester(listTool).onDpadLeft({ true }, onLeft))
         if (searching) {
             StageSearchField(
