@@ -1,11 +1,8 @@
 package tv.own.owntv.player
 
 import android.graphics.Bitmap
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -53,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,8 +63,11 @@ import tv.own.owntv.core.files.AudioLyrics
 import tv.own.owntv.core.files.AudioTags
 import tv.own.owntv.core.files.AudioWaveform
 import tv.own.owntv.core.settings.SettingsRepository
+import tv.own.owntv.ui.components.DANCE_STEP_MS
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.formatTimestamp
+import tv.own.owntv.ui.components.rememberStepClock
+import tv.own.owntv.ui.components.thereAndBack
 import tv.own.owntv.ui.format.localizedDecimal
 import tv.own.owntv.ui.theme.OwnTVTheme
 import tv.own.owntv.ui.theme.StagePalette
@@ -601,11 +602,9 @@ private fun AudioDetail(label: String, value: String) {
 
 @Composable
 private fun AudioEqualizer(accent: Color, playing: Boolean) {
-    val motion = if (playing && animationsOn) {
-        rememberInfiniteTransition().animateFloat(0f, 2f, infiniteRepeatable(tween(1000)))
-    } else null
+    val clock = if (playing && animationsOn) rememberStepClock(DANCE_STEP_MS) else null
     Canvas(Modifier.size(21.dp, 16.dp)) {
-        val phase = motion?.value
+        val phase = clock?.let { 2f * FastOutSlowInEasing.transform(it.longValue % 1000 / 1000f) }
         for (index in 0..3) {
             val height = size.height * (phase?.let { 0.58f + 0.38f * sin((it + index * 0.28) * PI).toFloat() } ?: 0.18f)
             drawRoundRect(accent, Offset(index * 6.dp.toPx(), size.height - height),
@@ -614,21 +613,27 @@ private fun AudioEqualizer(accent: Color, playing: Boolean) {
     }
 }
 
+private const val DRIFT_STEP_MS = 500L
+
 @Composable
 private fun AudioAmbient(
     title: String, artist: String?, artwork: Bitmap?, accent: Color, lyrics: AudioLyrics?, line: Int,
     position: Long, duration: Long, modifier: Modifier,
 ) {
-    val transition = rememberInfiniteTransition()
-    val drift = transition.animateFloat(-7f, 7f, infiniteRepeatable(tween(40_000), RepeatMode.Reverse)).value
+    // Slow enough to be about a pixel a second. It also moves with the animations off, so no text burns in.
+    val clock = rememberStepClock(DRIFT_STEP_MS)
+    val picture = remember(artwork) { artwork?.asImageBitmap() }
     Box(modifier.fillMaxSize()) {
         Row(
             Modifier.align(Alignment.BottomStart).padding(start = 70.dp, end = 70.dp, bottom = 80.dp)
-                .offset(x = drift.dp, y = (drift * 0.6f).dp),
+                .offset {
+                    val drift = -7f + 14f * FastOutSlowInEasing.transform(thereAndBack(clock.longValue, 40_000))
+                    IntOffset(drift.dp.roundToPx(), (drift * 0.6f).dp.roundToPx())
+                },
             horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.Bottom,
         ) {
-            if (artwork != null) Image(
-                artwork.asImageBitmap(), null,
+            if (picture != null) Image(
+                picture, null,
                 Modifier.size(150.dp).clip(RoundedCornerShape(12.dp)),
                 contentScale = ContentScale.Crop,
             )
