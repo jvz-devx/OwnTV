@@ -55,7 +55,7 @@ class LookColorsTest {
                     val reach = if (moving) reachAt(text, pattern, picture) else 0f to 0f
                     // A piece can also move over the empty page around it, but no picture goes over its own edge.
                     val near = if (picture.pieces.size > 1) reach.second.roundToInt() else 0
-                    picture.pieces.filter { text.liesOn(it, near) }.map { text to cellsUnder(text, it, isLight, reach) }
+                    picture.pieces.filter { text.liesOn(it, near) }.map { text to cellsUnder(text, it, isLight, reach, moving) }
                 }
                 val choices = choicesOf(pattern).map { it to tokensOf(isLight) } +
                     ACCENTS.drop(1).flatMap { accent -> choicesOf(pattern, listOf(null)).map { it to tokensOf(isLight, accent) } }
@@ -144,7 +144,7 @@ class LookColorsTest {
     }
 
     /** What lies under a text. Grain counts as patches of 3 by 3 pixels: one dark pixel hides no letter. */
-    private fun cellsUnder(text: TextPlace, picture: LookPicture, isLight: Boolean, reach: Pair<Float, Float>): Set<Cell> {
+    private fun cellsUnder(text: TextPlace, picture: LookPicture, isLight: Boolean, reach: Pair<Float, Float>, moving: Boolean): Set<Cell> {
         val shape = shapes.getOrPut(if (isLight) picture.light else picture.dark) { LookShape.read(asset(if (isLight) picture.light else picture.dark)) }
         val gain = (if (isLight) picture.lightGrain else picture.darkGrain)?.let(LookPainter::gainOf)
         // Some pictures are stored at half size.
@@ -173,8 +173,9 @@ class LookColorsTest {
                 sums.fill(0)
             }
         }
-        // The light that goes through a moving picture takes the pattern a part of the way to the page.
-        if (reach.first + reach.second > 0f) {
+        // The light that goes through a moving picture takes the pattern a part of the way to the page, also where that
+        // is pinned and stands still.
+        if (moving) {
             val page = if (gain == null) LookTable.pageAt(isLight) else 0
             for (cell in cells.toList()) for (part in listOf(DIM / 2, DIM)) {
                 val row = (cell.at shr 8).let { it + (page - it) * part }.roundToInt()
