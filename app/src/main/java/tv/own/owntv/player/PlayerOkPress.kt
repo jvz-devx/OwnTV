@@ -22,7 +22,7 @@ data class PlayerOkPlan(val hold: PlayerOkOutcome?, val short: PlayerOkOutcome) 
 /**
  * The plan for OK under [options], or null when OK keeps its ordinary path — Hold OK off and a short
  * press showing the controls, or a choice that is not available here (a film has no channel list).
- * Null means the press is not intercepted at all, so it waits for nothing.
+ * Null means the press is not timed, so it waits for nothing.
  */
 fun playerOkPlan(options: PlayerRemoteOptions, targets: PlayerOkTargets): PlayerOkPlan? {
     val hold = when (options.holdOk) {
@@ -60,12 +60,28 @@ fun isPlayerOkKey(key: Key): Boolean = key == Key.DirectionCenter || key == Key.
 class PlayerOkPressTracker {
     private var downAt = NOT_PRESSED
     private var plan: PlayerOkPlan? = null
+    private var done = false
+
+    /**
+     * The press that is down now has done its work, on the way down. What is left of it, its repeats and its
+     * release, stays here: the controls it opened take the focus while the key is still held.
+     */
+    fun finish() {
+        done = true
+        downAt = NOT_PRESSED
+        plan = null
+    }
 
     fun onKey(down: Boolean, repeatCount: Int, eventTimeMs: Long, currentPlan: PlayerOkPlan?): PlayerOkResult {
         if (down && repeatCount == 0) {
+            done = false
             plan = currentPlan
             downAt = if (currentPlan != null) eventTimeMs else NOT_PRESSED
             return if (currentPlan != null) PlayerOkResult.Swallow else PlayerOkResult.Pass
+        }
+        if (done) {
+            if (!down) done = false
+            return PlayerOkResult.Swallow
         }
         val pressPlan = plan
         if (downAt == NOT_PRESSED || pressPlan == null) return PlayerOkResult.Pass
