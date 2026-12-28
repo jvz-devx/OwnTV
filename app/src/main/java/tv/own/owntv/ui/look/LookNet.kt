@@ -110,10 +110,11 @@ internal class LookKit(
         const val NET_ROOM = 1000
 
         /** @throws java.io.IOException when a file is damaged. */
-        fun make(style: LookStyle, paint: LookPaint, read: (String) -> ByteArray, check: () -> Unit): LookKit {
+        fun make(
+            style: LookStyle, paint: LookPaint, read: (String) -> ByteArray, spots: List<LookSpot> = style.choice.pattern.glideSpots, check: () -> Unit,
+        ): LookKit {
             val pattern = style.choice.pattern
             val isLight = style.tokens.isLight
-            val spots = pattern.glideSpots
             val pictures = spots.map { it.picture }.distinct()
             if (pattern == LookPattern.RIBBED) {
                 val scenes = pictures.map { picture -> check(); LookScene.pattern(picture, isLight, read) }

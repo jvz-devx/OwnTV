@@ -5,7 +5,7 @@ import { TOKENS, labOf, listOf } from './color.mjs';
 import { SHAPES, grainOf, grainTile, known } from './shapes.mjs';
 import { LIGHTNESS, encode, samples } from './pattern.mjs';
 import { GRAIN_TOP } from './paint.mjs';
-import { FAR_STEP, NET_ROOM, farArea, farPlanes, netOf } from './glide.mjs';
+import { FAR_STEP, NET_ROOM, OPEN, farArea, farPlanes, netOf, openNetOf } from './glide.mjs';
 
 /* How many times two each plane is smaller, across and down. A rib has a hard edge across and none down, the folds of
    silk are fine in both, and grain is made in the app, so what is left of it here is smooth. */
@@ -47,6 +47,13 @@ for (const look of LOOKS) {
         ${['darkGrain', 'lightGrain'][i]} = LookGrain(amount = ${num(g.amount)}, dark = ${num(g.dark)}, full = ${num(g.full)}, hue = ${num(g.hue)}),`).join('') : ''}
     )`);
   }
+  const large = OPEN[look];
+  if (large) pictures.push(`    /** Large, over the whole screen, for the introduction. It has only a net and a far picture. */
+    val ${look}Open = LookPicture(
+        dark = "${look}-open-dark.look", light = "${look}-open-light.look",
+        left = 0, top = 0, width = 1920, height = 1080, column = 0f,${look === 'grain' ? THEMES.map((t, i) => [grainOf(byTheme(def.pictures[large.from].recipe, t)), i]).map(([g, i]) => `
+        ${['darkGrain', 'lightGrain'][i]} = LookGrain(amount = ${num(g.amount)}, dark = ${num(g.dark)}, full = ${num(g.full)}, hue = ${num(g.hue)}),`).join('') : ''}
+    )`);
   for (const theme of THEMES) {
     const nets = Object.fromEntries(ids.map(([id, p]) => [id, netOf(look, byTheme(p.recipe, theme))]));
     for (const [id, p] of ids) {
@@ -58,6 +65,12 @@ for (const look of LOOKS) {
       save(name + '-net.look', encode(net.columns, net.rows, [0, 1].map(i => ({ w: net.columns, h: net.rows, sx: 0, sy: 0, data: Int32Array.from(net.at, at => at[i] + NET_ROOM) }))));
       places.push(`        "${name}" to LookFarPlace(${area[0]}, ${area[1]}),`);
     }
+    if (!large) continue;
+    const recipe = byTheme(def.pictures[large.from].recipe, theme), net = openNetOf(look, recipe), name = look + '-' + large.id + '-' + theme;
+    const area = farArea(net, ids.flatMap(([o]) => [nets[o], ...(LOWER[look]?.[o] ? [moved(nets[o], LOWER[look][o])] : [])]));
+    save(name + '-far.look', encode(area[2] / FAR_STEP, area[3] / FAR_STEP, farPlanes(look, recipe, theme, area, net)));
+    save(name + '-net.look', encode(net.columns, net.rows, [0, 1].map(i => ({ w: net.columns, h: net.rows, sx: 0, sy: 0, data: Int32Array.from(net.at, at => at[i] + NET_ROOM) }))));
+    places.push(`        "${name}" to LookFarPlace(${area[0]}, ${area[1]}),`);
   }
   for (const theme of THEMES) {
     const l = lists[theme];

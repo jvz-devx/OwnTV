@@ -130,7 +130,7 @@ internal class LookGlides(private val motion: LookMotion) {
         }
         if (loaded == claim.style || damaged == claim.style) return
         delay(SETTLE_MS)
-        val kit = prepared { check -> LookKit.make(claim.style, paintOf(context, claim.style), { lookFile(context, it) }, check) }
+        val kit = prepared { check -> LookKit.make(claim.style, paintOf(context, claim.style), { lookFile(context, it) }, check = check) }
         if (kit == null) {
             damaged = claim.style
             return

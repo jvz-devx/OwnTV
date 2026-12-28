@@ -85,6 +85,9 @@ private val GLOW_PROGRAMMES = LookSpot(LookRecipes.grainLow, lower = 120)
 private val RIBBED_WIDE = LookSpot(LookRecipes.ribbedWide, column = true)
 private val RIBBED_MENU = LookSpot(LookRecipes.ribbedStrip, LookArea.MENU)
 private val RIBBED_FOOT = LookSpot(LookRecipes.ribbedFoot)
+private val SILK_OPEN = LookSpot(LookRecipes.silkOpen)
+private val GLOW_OPEN = LookSpot(LookRecipes.grainOpen)
+private val RIBBED_OPEN = LookSpot(LookRecipes.ribbedWide)
 
 internal fun LookPattern.spotOn(screen: LookScreen): LookSpot? = when (this) {
     LookPattern.NONE -> null
@@ -110,6 +113,15 @@ internal fun LookPattern.spotOn(screen: LookScreen): LookSpot? = when (this) {
         else -> RIBBED_MENU
     }
 }
+
+/** Large, over the whole screen: the light of the introduction has it for a moment, and no screen has it. */
+internal val LookPattern.openSpot: LookSpot?
+    get() = when (this) {
+        LookPattern.NONE -> null
+        LookPattern.SILK -> SILK_OPEN
+        LookPattern.GLOW -> GLOW_OPEN
+        LookPattern.RIBBED -> RIBBED_OPEN
+    }
 
 /** True when the column of this screen is in the picture: it then draws no panel color of its own. */
 fun LookPattern.coversColumn(screen: LookScreen): Boolean = spotOn(screen)?.column == true

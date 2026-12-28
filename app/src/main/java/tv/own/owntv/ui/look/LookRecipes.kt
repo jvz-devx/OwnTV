@@ -43,6 +43,12 @@ internal object LookRecipes {
         left = 0, top = 0, width = 1920, height = 1080, column = 0f,
     )
 
+    /** Large, over the whole screen, for the introduction. It has only a net and a far picture. */
+    val silkOpen = LookPicture(
+        dark = "silk-open-dark.look", light = "silk-open-light.look",
+        left = 0, top = 0, width = 1920, height = 1080, column = 0f,
+    )
+
     val grainDark = LookList(
         rows = listOf(
             LookRow(light = 0.15567f, chroma = 0f, turn = 0f),
@@ -86,6 +92,14 @@ internal object LookRecipes {
     val grainLow = LookPicture(
         dark = "grain-low-dark.look", light = "grain-low-light.look",
         left = 596, top = 740, width = 1324, height = 340, column = 0f,
+        darkGrain = LookGrain(amount = 0.16f, dark = 0.3f, full = 0.35f, hue = 26f),
+        lightGrain = LookGrain(amount = 0.22f, dark = 0.6f, full = 0.35f, hue = 34f),
+    )
+
+    /** Large, over the whole screen, for the introduction. It has only a net and a far picture. */
+    val grainOpen = LookPicture(
+        dark = "grain-open-dark.look", light = "grain-open-light.look",
+        left = 0, top = 0, width = 1920, height = 1080, column = 0f,
         darkGrain = LookGrain(amount = 0.16f, dark = 0.3f, full = 0.35f, hue = 26f),
         lightGrain = LookGrain(amount = 0.22f, dark = 0.6f, full = 0.35f, hue = 34f),
     )
@@ -136,14 +150,18 @@ internal object LookRecipes {
         "silk-stage-dark" to LookFarPlace(-336, -656),
         "silk-show-dark" to LookFarPlace(-112, 0),
         "silk-quiet-dark" to LookFarPlace(-32, 0),
+        "silk-open-dark" to LookFarPlace(-512, -1040),
         "silk-stage-light" to LookFarPlace(-336, -656),
         "silk-show-light" to LookFarPlace(-112, 0),
         "silk-quiet-light" to LookFarPlace(-32, 0),
+        "silk-open-light" to LookFarPlace(-512, -1040),
         "grain-hero-dark" to LookFarPlace(-48, -224),
         "grain-start-dark" to LookFarPlace(-48, 0),
         "grain-low-dark" to LookFarPlace(-48, 0),
+        "grain-open-dark" to LookFarPlace(-48, -1040),
         "grain-hero-light" to LookFarPlace(-48, -224),
         "grain-start-light" to LookFarPlace(-48, 0),
         "grain-low-light" to LookFarPlace(-48, 0),
+        "grain-open-light" to LookFarPlace(-48, -1040),
     )
 }
