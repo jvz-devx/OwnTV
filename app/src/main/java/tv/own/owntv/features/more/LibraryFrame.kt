@@ -133,6 +133,11 @@ fun BoxScope.LibraryHintLine(hints: List<Pair<String, String>>, modifier: Modifi
     StageHintLine(if (LocalLibraryColumnFocused.current) column else hints, modifier)
 }
 
+/** What Back does in a page: to the Library's column, or to the menu when the page has the screen to itself. */
+@Composable
+fun libraryBackHint(contentStart: Dp): Pair<String, String> =
+    stringResource(R.string.common_back) to stringResource(if (contentStart == StageFrame.Start) R.string.content_key_menu else R.string.nav_library)
+
 /** One tab of [LibraryTabs]; [count] is left out while it is not known. */
 data class LibraryTab(val label: String, val count: Int? = null)
 
