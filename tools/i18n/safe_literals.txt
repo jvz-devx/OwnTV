@@ -1180,6 +1180,7 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	idle surface
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	kit
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	no change with the screen
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	no moving picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	noise
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	nothing to draw
@@ -1190,7 +1191,7 @@
 2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	pattern$i
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	pictures
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	program ${GLES30.glGetProgramInfoLog(id)}
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	program $why
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	reaches
 2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	rows
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	scene
@@ -1201,6 +1202,7 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	surface
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	swap
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	the moving picture did not stop in time
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	the surface was gone: ${e.message}
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	toPattern
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	toPatterns
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	waves

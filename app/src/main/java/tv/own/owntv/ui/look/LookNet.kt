@@ -73,16 +73,8 @@ internal class LookPlace(
     val isFilled: BooleanArray,
 )
 
-/** Everything the renderer needs to go from any screen of a look to any other, without waiting for a file. */
-internal class LookKit(
-    val style: LookStyle,
-    val paint: LookPaint,
-    val textures: List<LookTexture>,
-    val places: List<LookPlace>,
-    /** Entries of the net across and down; none for ribbed glass, which stays where it is. */
-    val columns: Int,
-    val rows: Int,
-) {
+/** How many entries the nets of a look have across and down; none for ribbed glass, which stays where it is. */
+internal class LookNet(val columns: Int, val rows: Int) {
     /** The cells that have something in them in one of [places], as triangles. */
     fun triangles(places: List<LookPlace>): ShortArray {
         val out = ArrayList<Short>()
@@ -93,7 +85,16 @@ internal class LookKit(
         }
         return out.toShortArray()
     }
+}
 
+/** Everything the renderer needs to go from any screen of a look to any other, without waiting for a file. */
+internal class LookKit(
+    val style: LookStyle,
+    val paint: LookPaint,
+    val textures: List<LookTexture>,
+    val places: List<LookPlace>,
+    val net: LookNet,
+) {
     companion object {
         /** One value of a far picture for so many pixels, and how far outside the screen the net may lie. */
         const val FAR_STEP = 8
@@ -113,7 +114,7 @@ internal class LookKit(
                     val toPattern = scenes[at].toPattern
                     LookPlace(spot, at, floatArrayOf(toPattern[0] * times, toPattern[1], toPattern[2], toPattern[3]), FloatArray(0), BooleanArray(0))
                 }
-                return LookKit(style, paint, scenes.map { it.texture }, places, 0, 0)
+                return LookKit(style, paint, scenes.map { it.texture }, places, LookNet(0, 0))
             }
             var columns = 0
             var rows = 0
@@ -138,7 +139,7 @@ internal class LookKit(
                 val corners = corners(nets[at], spot)
                 LookPlace(spot, at, toPattern, corners, filled(corners, columns, rows, texture, toPattern, pattern, isLight))
             }
-            return LookKit(style, paint, textures, places, columns, rows)
+            return LookKit(style, paint, textures, places, LookNet(columns, rows))
         }
 
         private fun corners(net: LookShape, spot: LookSpot): FloatArray {
@@ -250,6 +251,38 @@ internal class LookShares {
 
         /** A fast start and a soft end. */
         fun ease(t: Float): Float = (1 - t.coerceIn(0f, 1f)).let { 1 - it * it * it }
+    }
+}
+
+/**
+ * Says which surface the renderer may touch, for the main thread and its own. Work waits its turn there, and the surface
+ * it was meant for can be gone by then: that work is left out, and nobody has to wait for a surface that was never used.
+ */
+internal class LookTurns {
+    private var last = 0
+    private var used = 0
+
+    /** Main thread: there is a new surface. Its number goes along with the work for it. */
+    @Synchronized
+    fun next(): Int = ++last
+
+    /** Before the first use of a surface. False when it is gone. */
+    @Synchronized
+    fun use(turn: Int): Boolean {
+        if (turn != last) return false
+        used = turn
+        return true
+    }
+
+    @Synchronized
+    fun isGone(turn: Int): Boolean = turn != last
+
+    /** Main thread: the surface goes. True when it has been used, so somebody has to let go of it first. */
+    @Synchronized
+    fun end(): Boolean {
+        val wasUsed = last > 0 && used == last
+        last++
+        return wasUsed
     }
 }
 

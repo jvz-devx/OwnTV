@@ -130,9 +130,13 @@ internal class LookGlides(private val motion: LookMotion) {
             return
         }
         motion.awaitQuiet()
-        engine(context).load(kit)
-        loaded = claim.style
-        Log.i(LOOK_TAG, "ready to change with the screen")
+        val engine = engine(context)
+        val style = claim.style
+        loaded = style
+        engine.load(kit) { isLoaded ->
+            if (isLoaded) Log.i(LOOK_TAG, "ready to change with the screen") else damaged = style
+            if (!isLoaded && this.engine === engine && loaded == style) loaded = null
+        }
     }
 
     /** The scene and the kit read the same colors, so they are only made and handed over once. */

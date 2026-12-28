@@ -51,8 +51,13 @@ internal class LookRenderer(
     var pictureMs = 0f
         private set
 
-    /** Between which pictures it can go, once [load] has been called. */
+    /** Between which pictures it can go: only once everything for that is on the graphics chip, so no change waits for it. */
     private var glides: Pair<LookStyle, List<LookSpot>>? = null
+
+    private val turns = LookTurns()
+
+    /** The surface there is now, for work that comes after it. */
+    private var turn = 0
 
     // From here on only used by the thread.
     private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
@@ -60,6 +65,7 @@ internal class LookRenderer(
     private var glContext: EGLContext = EGL14.EGL_NO_CONTEXT
     private var idle: EGLSurface = EGL14.EGL_NO_SURFACE
     private var window: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var windowTurn = 0
     private val chip by lazy { LookChip(app) }
     private var kit: DrawnKit? = null
     private var scene: DrawnScene? = null
@@ -89,32 +95,60 @@ internal class LookRenderer(
         }
     }
 
-    /** Everything to go from any screen in this style to any other. It may come before there is a surface, or after. */
-    fun load(kit: LookKit) {
-        glides = kit.style to kit.places.map { it.spot }
+    /**
+     * Everything to go from any screen in this style to any other. It may come before there is a surface, or after.
+     * When the graphics chip does not take it, only the change is missing: [onLoaded] hears that, and the rest goes on.
+     */
+    fun load(kit: LookKit, onLoaded: (Boolean) -> Unit) {
+        glides = null
         post {
             if (glContext == EGL14.EGL_NO_CONTEXT) open()
             this.kit?.release()
-            this.kit = DrawnKit(chip, kit)
-            chip.check("kit")
+            this.kit = null
+            val drawn = try {
+                DrawnKit(chip, kit)
+            } catch (e: Exception) {
+                refused(e)
+            } catch (e: OutOfMemoryError) {
+                refused(e)
+            }
+            this.kit = drawn
             // What is on the screen stays; from now on it can go somewhere.
-            if (kit.style == style) this.kit?.indexOf(spot)?.takeIf { it >= 0 }?.let { shares.stand(it, kit.places[it].spot.columnShare) }
+            if (kit.style == style) drawn?.indexOf(spot)?.takeIf { it >= 0 }?.let { shares.stand(it, kit.places[it].spot.columnShare) }
+            val ways = drawn?.let { kit.style to kit.places.map(LookPlace::spot) }
+            main.post {
+                glides = ways
+                onLoaded(ways != null)
+            }
         }
+    }
+
+    private fun refused(e: Throwable): DrawnKit? {
+        Log.w(LOOK_TAG, "no change with the screen", e)
+        chip.forgetErrors()
+        return null
     }
 
     fun canGlide(style: LookStyle, from: LookSpot, to: LookSpot) = glides?.let { it.first == style && from in it.second && to in it.second } == true
 
-    fun attach(surface: Surface) = post {
-        if (glContext == EGL14.EGL_NO_CONTEXT) open()
-        width = 0
-        height = 0
-        window = EGL14.eglCreateWindowSurface(display, glConfig, surface, intArrayOf(EGL14.EGL_NONE), 0)
-        if (window == EGL14.EGL_NO_SURFACE) throw LookGraphicsException("surface", EGL14.eglGetError())
-        if (!EGL14.eglMakeCurrent(display, window, window, glContext)) throw LookGraphicsException("current", EGL14.eglGetError())
+    fun attach(surface: Surface) {
+        val turn = turns.next()
+        this.turn = turn
+        post {
+            if (!turns.use(turn)) return@post
+            leave()
+            windowTurn = turn
+            if (glContext == EGL14.EGL_NO_CONTEXT) open()
+            width = 0
+            height = 0
+            window = EGL14.eglCreateWindowSurface(display, glConfig, surface, intArrayOf(EGL14.EGL_NONE), 0)
+            if (window == EGL14.EGL_NO_SURFACE) throw LookGraphicsException("surface", EGL14.eglGetError())
+            if (!EGL14.eglMakeCurrent(display, window, window, glContext)) throw LookGraphicsException("current", EGL14.eglGetError())
+        }
     }
 
-    fun resized(width: Int, height: Int) = post {
-        if (this.width == width && this.height == height) return@post
+    fun resized(width: Int, height: Int) = onSurface {
+        if (this.width == width && this.height == height) return@onSurface
         this.width = width
         this.height = height
         begin()
@@ -125,7 +159,7 @@ internal class LookRenderer(
      * screen. With [goesOn] the shape is there already and this only brings its scene: nobody sees that.
      */
     fun show(show: LookShow, isRtl: Boolean, goesOn: Boolean) {
-        post {
+        onSurface {
             if (glContext == EGL14.EGL_NO_CONTEXT) open()
             if (show.scene != null) {
                 scene?.release()
@@ -136,7 +170,7 @@ internal class LookRenderer(
             if (goesOn && isShown) {
                 // It may be on its way somewhere else by now. Then the scene waits until that is its place.
                 if (!shares.isGliding && spot === show.claim.fit.spot && !tempo.isMoving(go)) draw()
-                return@post
+                return@onSurface
             }
             this.show = show
             style = show.claim.style
@@ -179,23 +213,33 @@ internal class LookRenderer(
     }
 
     /** Lets go of the surface and waits for that: afterwards it may go. The textures stay for the next one. */
-    fun detach() = await(quit = false) { leave() }
+    fun detach() {
+        // Not used yet, then there is nothing to let go of: the thread will find out that it is gone.
+        if (turns.end()) first(quit = false, wait = true) { leave() }
+    }
 
     /** Lets go of everything. */
-    fun release() = await(quit = true) { close() }
+    fun release() = first(quit = true, wait = turns.end()) { close() }
 
-    private fun await(quit: Boolean, work: () -> Unit) {
+    /** Does [work] before everything that waits. Only a surface that is in use has to be waited for. */
+    private fun first(quit: Boolean, wait: Boolean, work: () -> Unit) {
         val done = CountDownLatch(1)
         val isPosted = handler.postAtFrontOfQueue {
             work()
             done.countDown()
         }
         if (quit) thread.quitSafely()
-        if (isPosted && !done.await(RELEASE_MS, TimeUnit.MILLISECONDS)) Log.w(LOOK_TAG, "the moving picture did not stop in time")
+        if (wait && isPosted && !done.await(RELEASE_MS, TimeUnit.MILLISECONDS)) Log.w(LOOK_TAG, "the moving picture did not stop in time")
     }
 
     private fun post(work: () -> Unit) {
         handler.post { guarded(work) }
+    }
+
+    /** For the surface there is now; left out when that is gone before its turn comes. */
+    private fun onSurface(work: () -> Unit) {
+        val turn = turn
+        post { if (!turns.isGone(turn)) work() }
     }
 
     private fun guarded(work: () -> Unit) {
@@ -210,6 +254,12 @@ internal class LookRenderer(
     }
 
     private fun fail(e: Throwable) {
+        // The surface went away under it. That says nothing about this device.
+        if (windowTurn != 0 && turns.isGone(windowTurn)) {
+            Log.i(LOOK_TAG, "the surface was gone: ${e.message}")
+            leave()
+            return
+        }
         Log.w(LOOK_TAG, "no moving picture", e)
         close()
         main.post(onFailed)
@@ -327,6 +377,7 @@ internal class LookRenderer(
         isShown = false
         show = null
         shares.stand(shares.target, shares.column)
+        windowTurn = 0
         // A scene is made for one screen, the kit is for all.
         if (isEnded || window == EGL14.EGL_NO_SURFACE) return
         scene?.release()
@@ -466,6 +517,10 @@ private class LookChip(private val context: Context) {
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
     }
 
+    fun forgetErrors() {
+        repeat(8) { if (GLES30.glGetError() == GLES30.GL_NO_ERROR) return }
+    }
+
     fun check(what: String) {
         val error = GLES30.glGetError()
         if (error != GLES30.GL_NO_ERROR) throw LookGraphicsException(what, error)
@@ -527,7 +582,11 @@ private class LookProgram(context: Context, vertex: Int, fragment: Int) {
         }
         GLES30.glLinkProgram(id)
         val linked = IntArray(1).also { GLES30.glGetProgramiv(id, GLES30.GL_LINK_STATUS, it, 0) }
-        if (linked[0] == 0) throw LookGraphicsException("program ${GLES30.glGetProgramInfoLog(id)}", 0)
+        if (linked[0] == 0) {
+            val why = GLES30.glGetProgramInfoLog(id)
+            GLES30.glDeleteProgram(id)
+            throw LookGraphicsException("program $why", 0)
+        }
     }
 
     /** Where a uniform is; a program that does not have it ignores what it gets. */
@@ -597,7 +656,8 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
     val style = kit.style
     private val paint = kit.paint
     private val places = kit.places
-    private val cells = kit::triangles
+    // Not the kit itself: that also has the patterns, and once they are on the chip nobody reads those here.
+    private val net = kit.net
     private val pattern = style.choice.pattern
     private val isRibbed = pattern == LookPattern.RIBBED
     private val isGlow = pattern == LookPattern.GLOW
@@ -617,6 +677,16 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
     private val page = (if (isGlow) 0 else LookTable.pageAt(style.tokens.isLight) * 4) / 1023f
 
     init {
+        try {
+            upload(kit)
+            chip.check("kit")
+        } catch (e: Throwable) {
+            release()
+            throw e
+        }
+    }
+
+    private fun upload(kit: LookKit) {
         GLES30.glGenTextures(textures.size, textures, 0)
         kit.textures.forEachIndexed { i, texture ->
             LookChip.select(textures[i], 0, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
@@ -653,7 +723,7 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
             GLES30.glEnableVertexAttribArray(i)
             GLES30.glVertexAttribPointer(i, 4, GLES30.GL_FLOAT, false, 0, 0)
         }
-        val triangles = cells(used.map(places::get))
+        val triangles = net.triangles(used.map(places::get))
         LookChip.triangles(buffers.last(), triangles)
         count = triangles.size
         chosen = used.size

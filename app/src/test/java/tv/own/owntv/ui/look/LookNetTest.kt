@@ -47,8 +47,8 @@ class LookNetTest {
         for (screen in LookScreen.entries - LookScreen.PLAYER) assertTrue("$name $screen", kit.places.any { it.spot === pattern.spotOn(screen) })
         assertTrue(name, kit.places.size <= LookShares.MOST)
         for (place in kit.places) assertTrue(name, place.texture in kit.textures.indices)
-        assertEquals("a corner has to fit in a short", true, kit.columns * kit.rows < Short.MAX_VALUE)
-        for (place in kit.places) assertEquals(name, kit.columns * kit.rows * 4, place.corners.size)
+        assertEquals("a corner has to fit in a short", true, kit.net.columns * kit.net.rows < Short.MAX_VALUE)
+        for (place in kit.places) assertEquals(name, kit.net.columns * kit.net.rows * 4, place.corners.size)
     }
 
     /** Where the way begins and ends it must be the picture that stands there, or the change would show. */
@@ -79,7 +79,7 @@ class LookNetTest {
     fun `at rest nothing of a picture is left out`() = everyKit(withNets) { kit, pattern, isLight, name ->
         val page = if (pattern == LookPattern.GLOW) 0 else LookTable.pageAt(isLight) * 4
         for (place in kit.places) {
-            val drawn = covered(kit.triangles(listOf(place))) { place.corners[it * 4] to place.corners[it * 4 + 1] }
+            val drawn = covered(kit.net.triangles(listOf(place))) { place.corners[it * 4] to place.corners[it * 4 + 1] }
             val texture = kit.textures[place.texture]
             for (y in 0 until DOWN) for (x in 0 until ACROSS) {
                 if (drawn[y * ACROSS + x]) continue
@@ -93,7 +93,7 @@ class LookNetTest {
     fun `a band never folds over itself on the way`() = everyKit(listOf(LookPattern.GLOW)) { kit, _, _, name ->
         for (from in kit.places) for (to in kit.places) {
             if (from === to) continue
-            val triangles = kit.triangles(listOf(from, to))
+            val triangles = kit.net.triangles(listOf(from, to))
             for (share in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) for (i in triangles.indices step 3) {
                 fun point(k: Int, axis: Int) = triangles[i + k].let { from.corners[it * 4 + axis] * (1 - share) + to.corners[it * 4 + axis] * share }
                 val area = (point(1, 0) - point(0, 0)) * (point(2, 1) - point(0, 1)) - (point(2, 0) - point(0, 0)) * (point(1, 1) - point(0, 1))
@@ -126,7 +126,7 @@ class LookNetTest {
     @Test
     fun `size of a change`() = everyKit(withNets) { kit, pattern, isLight, name ->
         if (isLight) return@everyKit
-        fun share(places: List<LookPlace>, at: (Int, Int) -> Float) = covered(kit.triangles(places)) { at(it, 0) to at(it, 1) }.count { it } * 100 / (ACROSS * DOWN)
+        fun share(places: List<LookPlace>, at: (Int, Int) -> Float) = covered(kit.net.triangles(places)) { at(it, 0) to at(it, 1) }.count { it } * 100 / (ACROSS * DOWN)
         for (from in kit.places) for (to in kit.places) {
             if (from === to) continue
             val rest = listOf(from, to).map { place -> share(listOf(place)) { i, axis -> place.corners[i * 4 + axis] } }
