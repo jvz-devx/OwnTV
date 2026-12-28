@@ -215,10 +215,12 @@ internal class LookShares {
         passed = 0f
     }
 
-    fun go(to: Int, column: Float) {
+    /** [shown]: what the column has on the screen now, when the screen itself painted it. */
+    fun go(to: Int, column: Float, shown: Float = this.column) {
         if (to == target && column == (if (isGliding) columnTo else this.column)) return
         now.copyInto(from)
-        columnFrom = this.column
+        this.column = shown
+        columnFrom = shown
         columnTo = column
         target = to
         passed = 0f

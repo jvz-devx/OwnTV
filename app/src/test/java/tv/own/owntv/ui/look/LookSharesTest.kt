@@ -72,6 +72,18 @@ class LookSharesTest {
     }
 
     @Test
+    fun `the panel a screen painted itself is where the column begins`() {
+        val shares = at(0, column = 0f)
+        shares.go(1, 1f)
+        repeat(3) { shares.step(frame) }
+        assertTrue(shares.column < 1f)
+        shares.go(2, 0f, shown = 1f)
+        assertEquals(1f, shares.column)
+        shares.finish()
+        assertEquals(0f, shares.column)
+    }
+
+    @Test
     fun `turning back takes less time than going all the way`() {
         val shares = at(0)
         shares.go(1, 0f)

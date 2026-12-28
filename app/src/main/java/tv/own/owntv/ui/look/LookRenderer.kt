@@ -153,9 +153,11 @@ internal class LookRenderer(
             main.post { onGlided(to) }
             return@post
         }
+        // A screen that paints its own panel had all of it, however far the picture under it was.
+        val column = if (spot?.column == false) 1f else shares.column
         spot = to
         val wasGliding = shares.isGliding
-        shares.go(at, to.columnShare)
+        shares.go(at, to.columnShare, column)
         if (!shares.isGliding) {
             main.post { onGlided(to) }
             return@post
