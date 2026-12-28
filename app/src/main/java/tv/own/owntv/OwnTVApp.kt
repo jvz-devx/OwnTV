@@ -22,12 +22,15 @@ import org.koin.android.ext.koin.androidLogger
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 import org.koin.core.logger.Level
+import tv.own.owntv.core.network.ConnectivityObserver
 import tv.own.owntv.core.util.Perf
 import tv.own.owntv.core.di.coreModule
 import tv.own.owntv.core.di.databaseModule
 import tv.own.owntv.core.di.dataModule
 import tv.own.owntv.di.appModule
 import tv.own.owntv.di.playerModule
+import tv.own.owntv.ui.components.FailedPictures
+import tv.own.owntv.ui.components.FailedPicturesInterceptor
 import tv.own.owntv.ui.theme.subtitleFontResource
 
 class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Configuration.Provider {
@@ -182,8 +185,13 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val lowRam = context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
         val imageHttpClient = pictureClient(GlobalContext.get().get())
+        val connectivity = GlobalContext.get().get<ConnectivityObserver>()
+        val failed = FailedPictures.shared.also { it.clearOnReconnect(this) }
         return ImageLoader.Builder(context)
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient })) }
+            .components {
+                add(FailedPicturesInterceptor(failed, online = connectivity::isOnlineNow))
+                add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient }))
+            }
             .memoryCache {
                 MemoryCache.Builder()
                     .maxSizeBytes(imageMemoryCacheBytes(Runtime.getRuntime().maxMemory(), lowRam))
