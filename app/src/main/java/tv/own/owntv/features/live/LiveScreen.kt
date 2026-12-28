@@ -1056,7 +1056,7 @@ fun LiveScreen(
     LaunchedEffect(categoryMoveState != null) { if (categoryMoveState != null) contextCategory = null }
     contextCategory?.takeIf { categoryMoveState == null }?.let { item ->
         RailCategoryMenu(
-            item, item.displayLabel(), vm::categoryRestorePlan,
+            item, ProviderTags.parse(item.displayLabel()).name, vm::categoryRestorePlan,
             onHide = vm::hideCategory, onMove = vm::enterCategoryMoveMode, onRestore = vm::restoreCategory,
             onToggleLock = { lockVm.toggleLock(MediaType.LIVE, it) },
             onSealedAction = { key, action -> lockVm.open(MediaType.LIVE, key, action) },

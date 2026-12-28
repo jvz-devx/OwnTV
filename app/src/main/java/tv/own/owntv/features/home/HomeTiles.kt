@@ -156,7 +156,7 @@ internal fun ChannelPicture(channel: ChannelEntity, modifier: Modifier = Modifie
 
 @Composable
 internal fun ChannelInitial(channel: ChannelEntity, size: Int) = Text(
-    (if (LocalShowChannelNumbers.current) channel.number else null)?.toString() ?: channel.name.take(1).uppercase(),
+    (if (LocalShowChannelNumbers.current) channel.number else null)?.toString() ?: channel.shownName().take(1).uppercase(),
     style = stageText(size, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
 )
 

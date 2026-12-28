@@ -47,6 +47,7 @@ import tv.own.owntv.core.home.TrendingHomeItem
 import tv.own.owntv.core.home.homeKey
 import tv.own.owntv.core.launcher.LauncherContinuationItem
 import tv.own.owntv.core.live.LiveKey
+import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.core.model.HomeRow
 import tv.own.owntv.core.model.HomeConfig
 import tv.own.owntv.core.model.MediaType
@@ -255,7 +256,8 @@ class HomeViewModel(
         }
         MediaType.LIVE -> channelDao.getById(h.itemId)?.let { c ->
             if (!AdultCategoryClassifier.allows(pid, c.categoryId, profileDao, categoryDao) || customize.sealsCategory(pid, c.categoryId)) return@let null
-            ContinueTarget(ContinueKind.LIVE, cust.displayName(c), ContinueAction.LAST_CHANNEL, channelId = c.id)
+            // Without the marks of the provider, as every channel on Home is shown.
+            ContinueTarget(ContinueKind.LIVE, ProviderTags.parse(cust.displayName(c)).name, ContinueAction.LAST_CHANNEL, channelId = c.id)
         }
         else -> null
     }
