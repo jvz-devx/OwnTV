@@ -87,7 +87,6 @@ data class EpgUiState(
     val windowEnd: Long = 0,
     val now: Long = 0,
     val loading: Boolean = true,
-    val refreshing: Boolean = false,
     val message: EpgMessage? = null,
     /** False when the user hasn't added any EPG source yet → the screen shows an "Add EPG" prompt. */
     val hasEpgSources: Boolean = true,

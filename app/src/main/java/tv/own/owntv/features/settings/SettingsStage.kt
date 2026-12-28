@@ -1121,15 +1121,6 @@ fun StageActionColumn(actions: List<StageAction>, back: FocusRequester?, first: 
     }
 }
 
-/** The side panel's note on picking a span, and the CH keys that reach its end. */
-@Composable
-fun SpanHelpBlock() {
-    PanelLine()
-    SettingPanelHeading(stringResource(R.string.settings_span_heading))
-    Text(stringResource(R.string.settings_span_help), style = stageText(22, 500), color = StageColors.Muted)
-    Text(stringResource(R.string.settings_span_ch_help), style = stageText(22, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
-}
-
 /** " · " between two parts of a line (the eyebrow format with both parts empty, so it is localised). */
 @Composable
 fun dotSeparator(): String = stringResource(R.string.settings_breadcrumb_eyebrow, "", "")
