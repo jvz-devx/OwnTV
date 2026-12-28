@@ -9,10 +9,11 @@ uniform vec2 rows;   // from a place in the list to a row of the colors: times, 
 
 in vec2 inPattern;
 in vec2 inNoise;
+in float light;   // see gleam in look_place.vert
 out vec4 color;
 
 void main() {
-    vec2 here = texture(pattern, inPattern).rg;
+    vec2 here = texture(pattern, inPattern).rg * light;
     // The square of noise is laid with a jump per row of squares, so the eye finds no rows in it.
     vec2 grain = texture(noise, vec2(inNoise.x + floor(inNoise.y) * 0.37890625, inNoise.y)).rg;
     float place = here.r * 1.0029412 + here.g * 0.5014706 * (grain.r * 1.9921875 - 1.0);

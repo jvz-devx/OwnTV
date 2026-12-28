@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.toArgb
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.ceil
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -159,6 +160,14 @@ class LookColorsTest {
             if ((y - top) % 3 == 2) {
                 for (x in left until end - 2 step 3) cells += Cell(((sums[x] + sums[x + 1] + sums[x + 2]) / 9 shr 8 shl 8) or 128, 255)
                 sums.fill(0)
+            }
+        }
+        // The light that goes through a moving picture takes the pattern a part of the way to the page.
+        if (reach.first + reach.second > 0f) {
+            val page = if (gain == null) LookTable.pageAt(isLight) else 0
+            for (cell in cells.toList()) for (part in listOf(DIM / 2, DIM)) {
+                val row = (cell.at shr 8).let { it + (page - it) * part }.roundToInt()
+                cells += cell.copy(at = row shl 8 or (cell.at and 255))
             }
         }
         return cells

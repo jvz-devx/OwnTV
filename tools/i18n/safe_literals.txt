@@ -1177,6 +1177,7 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	display
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	draw
 2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	edge
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	gleam
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	idle surface
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	kit
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	look
@@ -1185,7 +1186,7 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	noise
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	nothing to draw
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	origin
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	page
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	page
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	panel
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	pattern
 2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	pattern$i

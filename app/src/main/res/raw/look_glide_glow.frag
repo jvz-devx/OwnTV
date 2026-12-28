@@ -18,6 +18,7 @@ in vec2 inPattern2;
 in vec2 inPattern3;
 in vec2 inNoise;
 in float shown;
+in float light;
 out vec4 color;
 
 void main() {
@@ -25,7 +26,7 @@ void main() {
     // Only when somebody turned back halfway.
     if (shares.z > 0.0) here += shares.z * texture(pattern2, inPattern2).rg;
     if (shares.w > 0.0) here += shares.w * texture(pattern3, inPattern3).rg;
-    here *= shown;
+    here *= shown * light;
     vec2 grain = texture(noise, vec2(inNoise.x + floor(inNoise.y) * 0.37890625, inNoise.y)).rg;
     float place = here.r * 1.0029412 + here.g * 0.5014706 * (grain.r * 1.9921875 - 1.0);
     vec2 at = vec2((grain.g * 255.0 + 0.5) / 258.0, clamp(place - 0.0019608, 0.0, 1.0));

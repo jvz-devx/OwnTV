@@ -12,6 +12,7 @@ uniform vec4 panel;  // the panel of the column, and how much of it there is her
 in vec2 inMenu;
 in vec2 inWhole;
 in float whole;
+in float light;
 flat in float hasMenu;
 out vec4 color;
 
@@ -21,6 +22,7 @@ void main() {
     // As in look_glide_silk.frag: what is bare counts for little, so the light does not turn gray when it fades.
     vec2 counts = vec2(1.0 - whole, whole) * (abs(vec2(menu.r, all.r) - page) + 0.3 * vec2(menu.b, all.b) + 0.15);
     vec3 here = vec3(mix(menu.r, all.r, whole), (menu.gb * counts.x + all.gb * counts.y) / (counts.x + counts.y));
+    here.r = mix(page, here.r, light);
     float row = here.r * rows.x + rows.y;
     vec3 full = texture(colors, vec2((here.g * 255.75 + 0.5) / 258.0, row)).rgb;
     vec3 bare = texture(colors, vec2(257.0 / 258.0, row)).rgb;

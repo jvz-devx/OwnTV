@@ -20,19 +20,26 @@ internal class LookWave(val across: Float, val down: Float, val seconds: Float, 
 
 // Long waves only: the cloth bends as a whole, and a fold never crosses another one.
 private val SILK_WAVES = listOf(
-    LookWave(across = 0.7f, down = 0.35f, seconds = 19f, reachX = 14f, reachY = 24f),
-    LookWave(across = 1.5f, down = -0.4f, seconds = -13f, reachX = 8f, reachY = 12f),
-    LookWave(across = 0.4f, down = 1.1f, seconds = 16f, reachX = 14f, reachY = 0f),
+    LookWave(across = 0.7f, down = 0.35f, seconds = 16f, reachX = 14f, reachY = 24f),
+    LookWave(across = 1.5f, down = -0.4f, seconds = -11f, reachX = 8f, reachY = 12f),
+    LookWave(across = 0.4f, down = 1.1f, seconds = 14f, reachX = 14f, reachY = 0f),
 )
 private val GLOW_WAVES = listOf(
-    LookWave(across = 0.9f, down = 0.1f, seconds = 17f, reachX = 16f, reachY = 26f),
-    LookWave(across = 2.1f, down = 0f, seconds = -12f, reachX = 0f, reachY = 10f),
+    LookWave(across = 0.9f, down = 0.1f, seconds = 13f, reachX = 16f, reachY = 26f),
+    LookWave(across = 2.1f, down = 0f, seconds = -10f, reachX = 0f, reachY = 10f),
 )
 // Only up and down: the ribs stand in the pattern itself, and this way they stay where they are.
 private val RIBBED_WAVES = listOf(
-    LookWave(across = 1.1f, down = 0.3f, seconds = 18f, reachX = 0f, reachY = 40f),
-    LookWave(across = 2.3f, down = -0.4f, seconds = -12f, reachX = 0f, reachY = 18f),
+    LookWave(across = 1.1f, down = 0.3f, seconds = 15f, reachX = 0f, reachY = 40f),
+    LookWave(across = 2.3f, down = -0.4f, seconds = -11f, reachX = 0f, reachY = 18f),
 )
+
+/**
+ * A soft light that goes through the picture, over the whole screen. Where it is not, the pattern is up to [DIM] closer
+ * to the page: never brighter than the still picture, so what can be read there can be read here.
+ */
+internal val GLEAM = LookWave(across = 0.95f, down = -0.3f, seconds = -12f, reachX = 0f, reachY = 0f)
+internal const val DIM = 0.28f
 
 /** At most three: that is what look_place.vert has room for. */
 internal val LookPattern.waves: List<LookWave>

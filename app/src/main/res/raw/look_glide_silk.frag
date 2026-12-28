@@ -17,6 +17,7 @@ in vec2 inPattern1;
 in vec2 inPattern2;
 in vec2 inPattern3;
 in float shown;
+in float light;
 out vec4 color;
 
 // The place in the list and the share of the color count for as much as there is to see of them. A plain mean would turn
@@ -45,7 +46,7 @@ void main() {
     // A bright fold that was below the screen passes by on the way: a little calmer, or it would flash.
     float rest = dot(shares, shares);
     float calm = 0.9 + 0.1 * rest * rest * rest;
-    vec3 here = vec3(mix(page, sum.x, shown * calm), sum.y / sum.w, sum.z / sum.w);
+    vec3 here = vec3(mix(page, sum.x, shown * calm * light), sum.y / sum.w, sum.z / sum.w);
     here.b *= shown * sum.w / (shown * sum.w + (1.0 - shown) * BARE);
     vec3 mixed = colored(here, rows.xy);
     if (column > 0.0) mixed = mix(mixed, colored(here, rows.zw), column);

@@ -11,6 +11,7 @@ uniform vec3 waves[3];      // the same waves as in look_place.vert
 uniform vec2 reaches[3];
 uniform vec2 edge;          // from where to where across a piece comes up that is on the screen in neither picture
 uniform float skip;
+uniform vec4 gleam;      // across, down, where the light is now, and how much darker it is without it
 uniform float side;
 
 // Where on the screen, whether it is on the screen in that picture at all, and how free it is to move.
@@ -24,12 +25,13 @@ out vec2 inPattern2;
 out vec2 inPattern3;
 out vec2 inNoise;
 out float shown;
+out float light;
 
 vec2 read(vec4 corner, vec4 picture, vec4 toPattern) {
     vec2 place = corner.xy - picture.xy;
     vec2 moved = vec2(0.0);
     for (int i = 0; i < 3; i++) moved += reaches[i] * sin(dot(place, waves[i].xy) + waves[i].z);
-    moved *= corner.w * smoothstep(vec2(0.0), vec2(160.0), min(place, picture.zw - place));
+    moved *= corner.w * smoothstep(vec2(0.0), vec2(160.0, 100.0), min(place, picture.zw - place));
     return (corner.xy + moved) * toPattern.xy + toPattern.zw;
 }
 
@@ -44,6 +46,7 @@ void main() {
     // At rest everything on the screen shows. Halfway only what hangs in from the side does: no cloth across the page.
     float halfway = 1.0 - pow(dot(shares, shares), 5.0);
     shown = mix(dot(shares, vec4(corner0.z, corner1.z, corner2.z, corner3.z)), smoothstep(edge.x, edge.y, place.x), halfway);
+    light = 1.0 - gleam.w * (0.5 + 0.5 * sin(dot(place, gleam.xy) + gleam.z));
     vec2 at = (place - area.xy) / area.zw * 2.0 - 1.0;
     gl_Position = vec4(at.x * side, -at.y, 0.0, 1.0);
 }

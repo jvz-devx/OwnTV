@@ -151,6 +151,7 @@ internal class LookMotion(private val preferences: LookPreferences) {
         claims.forEach { it.open = new.open }
         claims += new
         if (new.open == 1f) glides.go(new, new.panel) else glides.stop()
+        flows = glides.isGliding
         pace()
     }
 
@@ -183,8 +184,11 @@ internal class LookMotion(private val preferences: LookPreferences) {
     var hasMoved = false
         private set
 
+    /** The picture went to another screen and no key was pressed since: it goes on from there without a stop. */
+    private var flows = false
+
     private fun pace() {
-        val go = !keys.value && hasFocus && rests == 0 && claim?.open == 1f && claim?.stays == true
+        val go = (!keys.value || flows) && hasFocus && rests == 0 && claim?.open == 1f && claim?.stays == true
         if (go) hasMoved = true
         renderer?.move(go)
     }
@@ -253,6 +257,9 @@ internal class LookMotion(private val preferences: LookPreferences) {
 
     fun keyPressed(window: Window?) {
         lastKey = SystemClock.uptimeMillis()
+        val flowed = flows
+        flows = false
+        if (flowed) pace()
         if (keys.value) return
         measure(window)
         keys.value = true

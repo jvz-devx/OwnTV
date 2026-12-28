@@ -501,6 +501,10 @@ private class LookChip(private val context: Context) {
         }
         GLES30.glUniform3fv(program["waves"], WAVES, waveValues, 0)
         GLES30.glUniform2fv(program["reaches"], WAVES, reachValues, 0)
+        GLES30.glUniform4f(
+            program["gleam"], (GLEAM.across * 2 * PI / SCREEN_WIDTH).toFloat(), (GLEAM.down * 2 * PI / SCREEN_HEIGHT).toFloat(),
+            frame.tempo.angle(GLEAM), DIM * frame.tempo.share,
+        )
         GLES30.glUniform1f(program["skip"], frame.skip)
         GLES30.glUniform1f(program["side"], frame.side)
     }
@@ -632,6 +636,7 @@ private class DrawnScene(private val chip: LookChip, private val scene: LookScen
         GLES30.glUniform4f(program["area"], -picture.left / across, -spot.top.toFloat(), SCREEN_WIDTH / across, SCREEN_HEIGHT.toFloat())
         GLES30.glUniform2f(program["picture"], picture.width.toFloat(), picture.height.toFloat())
         GLES30.glUniform2f(program["origin"], picture.left.toFloat(), spot.top.toFloat())
+        GLES30.glUniform1f(program["page"], LookTable.pageAt(style.tokens.isLight) * 4 / 1023f)
         GLES30.glUniform4fv(program["toPattern"], 1, scene.toPattern, 0)
         GLES30.glBindVertexArray(list[0])
         cells(table = 0, from = 0, count = scene.plainCorners)

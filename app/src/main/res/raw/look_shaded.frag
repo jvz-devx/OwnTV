@@ -4,13 +4,16 @@ precision highp float;
 
 uniform highp sampler2D pattern;
 uniform highp sampler2D colors;
+uniform float page;  // the lightness of the page
 uniform vec2 rows;   // from a lightness to a row of the colors: times, then plus
 
 in vec2 inPattern;
+in float light;      // see gleam in look_place.vert
 out vec4 color;
 
 void main() {
     vec3 here = texture(pattern, inPattern).rgb;
+    here.r = mix(page, here.r, light);
     float row = here.r * rows.x + rows.y;
     vec3 full = texture(colors, vec2((here.g * 255.75 + 0.5) / 258.0, row)).rgb;
     vec3 bare = texture(colors, vec2(257.0 / 258.0, row)).rgb;

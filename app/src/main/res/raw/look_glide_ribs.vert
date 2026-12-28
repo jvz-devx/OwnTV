@@ -10,12 +10,14 @@ uniform vec4 toPatterns[2]; // from a pixel of the screen to a place in the patt
 uniform float across;       // pixels of the picture of the menu in one pixel of the screen
 uniform vec3 waves[3];      // the same waves as in look_place.vert
 uniform vec2 reaches[3];
+uniform vec4 gleam;      // across, down, where the light is now, and how much darker it is without it
 uniform float side;
 
 layout(location = 0) in vec3 corner;  // where on the screen, and 1 in the menu
 out vec2 inMenu;
 out vec2 inWhole;
 out float whole;
+out float light;
 flat out float hasMenu;
 
 const float FRONT = 1.1;    // how much later the last rib is than the first
@@ -24,7 +26,7 @@ const float RISE = 420.0;   // how far the light comes up
 vec2 read(vec2 place, vec4 picture) {
     vec2 moved = vec2(0.0);
     for (int i = 0; i < 3; i++) moved += reaches[i] * sin(dot(place, waves[i].xy) + waves[i].z);
-    return moved * smoothstep(vec2(0.0), vec2(160.0), min(place, picture.zw - place));
+    return moved * smoothstep(vec2(0.0), vec2(160.0, 100.0), min(place, picture.zw - place));
 }
 
 void main() {
@@ -34,6 +36,7 @@ void main() {
     inMenu = (place + read(inOne, pictures[0]) + vec2(0.0, -RISE * whole)) * toPatterns[0].xy + toPatterns[0].zw;
     inWhole = (place + read(place, pictures[1]) + vec2(0.0, -RISE * (1.0 - whole))) * toPatterns[1].xy + toPatterns[1].zw;
     hasMenu = corner.z;
+    light = 1.0 - gleam.w * (0.5 + 0.5 * sin(dot(place, gleam.xy) + gleam.z));
     vec2 at = (place - area.xy) / area.zw * 2.0 - 1.0;
     gl_Position = vec4(at.x * side, -at.y, 0.0, 1.0);
 }
