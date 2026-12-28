@@ -387,8 +387,9 @@ private fun GuideCells(
             drawText(title, topLeft = Offset(x + 11 * px, (size.height - title.size.height) / 2f))
         }
 
-        val cursor = state.cursor
         if (programmes == null) return@Canvas cell(view, viewEnd + HALF_HOUR_MS, if (focused) colors.focus else colors.past, null, "", colors.pastText, emptyList())
+        // Only the row with the focus reads the cursor, so a key press redraws that row and not all of them.
+        val under = if (focused) programmeAt(programmes, state.cursor) else null
         // Feeds sometimes have two programmes for the same time. Each is drawn from where the one before it
         // ends, so they never lie on top of each other.
         var until = view
@@ -397,7 +398,7 @@ private fun GuideCells(
             val from = maxOf(p.startMs, until)
             if (p.stopMs <= from) continue
             until = p.stopMs
-            val here = focused && p === programmeAt(programmes, cursor)
+            val here = p === under
             val running = now in p.startMs until p.stopMs
             val past = p.stopMs <= now
             cell(
@@ -414,7 +415,8 @@ private fun GuideCells(
             )
         }
         val empty = programmes.none { it.stopMs > view && it.startMs < viewEnd }
-        if (focused && programmeAt(programmes, cursor) == null) {
+        if (focused && under == null) {
+            val cursor = state.cursor
             // The cursor is on a stretch with nothing on, so that stretch is the cell with the focus.
             val from = programmes.lastOrNull { it.stopMs <= cursor }?.stopMs ?: view
             val to = programmes.firstOrNull { it.startMs > cursor }?.startMs ?: (viewEnd + HALF_HOUR_MS)
