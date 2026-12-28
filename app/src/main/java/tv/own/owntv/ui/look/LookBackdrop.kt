@@ -272,6 +272,27 @@ internal fun BoxScope.LookColumnFill() {
     )
 }
 
+/**
+ * The other way around: the panel color of the column before this one, over a column that is in the picture. The surface
+ * goes on with that color by itself, but only from its next picture on, and until then there was no column at all.
+ */
+@Composable
+internal fun BoxScope.LookColumnLeaves() {
+    val motion = koinInject<LookMotion>()
+    // While this is composed for the first time the column before it is still there. Without the surface the still
+    // picture takes care of this: see LastPanel.
+    val from = remember { Snapshot.withoutReadObservation { if (motion.claim?.open == 1f) motion.panelNow() else 0f } }
+    if (from == 0f) return
+    var share by remember { mutableFloatStateOf(from) }
+    LaunchedEffect(motion) { animate(from, 0f, animationSpec = tween(LookPanel.LENGTH_MS.toInt())) { value, _ -> share = value } }
+    Box(
+        Modifier.matchParentSize().graphicsLayer {
+            alpha = share
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }.background(StageColors.Panel),
+    )
+}
+
 @Composable
 private fun lookClaim(request: LookRequest, fit: LookFit, stays: Boolean): LookClaim {
     val motion = koinInject<LookMotion>()
