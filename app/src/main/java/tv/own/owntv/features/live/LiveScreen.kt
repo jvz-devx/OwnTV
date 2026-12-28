@@ -106,8 +106,11 @@ import tv.own.owntv.features.groups.groupColumnHints
 import tv.own.owntv.features.groups.groupColumnPaging
 import tv.own.owntv.features.groups.rememberGroupColumnState
 import tv.own.owntv.features.groups.rememberShownKey
+import tv.own.owntv.ui.stage.InTurn
+import tv.own.owntv.ui.stage.LocalPageTurns
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHintLine
+import tv.own.owntv.ui.stage.inTurns
 import androidx.compose.foundation.layout.BoxScope
 import tv.own.owntv.features.look.intro.LocalFocusHeld
 
@@ -294,13 +297,19 @@ fun LiveScreen(
     val contextFocus = remember { FocusRequester() }
     var enteringMoveMode by remember { mutableStateOf(false) }
     LaunchedEffect(moveState) { if (moveState != null) enteringMoveMode = false }
+    val turns = LocalPageTurns.current
     // Bring row [idx] on screen only when it is not already fully there: returning focus to a row
     // that is visible must not yank the list so that row jumps to the top.
     suspend fun revealRow(idx: Int) {
-        val info = effectiveListState.layoutInfo
-        val row = info.visibleItemsInfo.firstOrNull { it.index == idx }
-        val fullyVisible = row != null && row.offset >= info.viewportStartOffset && row.offset + row.size <= info.viewportEndOffset
-        if (!fullyVisible) runCatching { effectiveListState.scrollToItem(idx) }
+        fun isOnScreen(): Boolean {
+            val info = effectiveListState.layoutInfo
+            val row = info.visibleItemsInfo.firstOrNull { it.index == idx } ?: return false
+            return row.offset >= info.viewportStartOffset && row.offset + row.size <= info.viewportEndOffset
+        }
+        if (isOnScreen()) return
+        // A list that still gets its rows is too low to tell.
+        turns?.finish()
+        if (!isOnScreen()) runCatching { effectiveListState.scrollToItem(idx) }
     }
     // One requester per row position, for ▲/▼ stepping, and one for its heart. Only composed rows are attached.
     val rowRequesters = remember { HashMap<Int, RowFocus>() }
@@ -728,7 +737,10 @@ fun LiveScreen(
                 LazyColumn(
                     state = effectiveListState,
                     verticalArrangement = Arrangement.spacedBy(ChannelRowGap),
-                    modifier = listModifier,
+                    modifier = listModifier.inTurns(
+                        effectiveListState, first = ChannelRowHeight + ChannelRowGap, step = ChannelRowHeight + ChannelRowGap,
+                        key = listKey, enabled = !restoreFocus && reveal == null,
+                    ),
                 ) {
                     items(
                         count = channels.itemCount,
@@ -832,23 +844,25 @@ fun LiveScreen(
             // highlight, so the picture then says which channel it is; before any OK, the highlight as before.
             val shown = previewChannel
             val videoChannel = if (previewOnOk) paneChannel ?: shown else shown
-            LiveStagePane(
-                channel = videoChannel,
-                channelName = videoChannel?.let { remember(it.name) { ProviderTags.parse(it.name).name } },
-                // The row knows what is on before the whole answer for this channel is in.
-                nowNext = previewGuide ?: shown?.let { nowProgrammes[it.id] }?.let { EpgNowNext(now = it, next = null) },
-                previewEngine = vm.previewEngine,
-                showVideo = effectivePreview && (!previewOnOk || paneChannel != null),
-                singleSessionBlocked = previewBlockedSingleSession,
-                showNumber = showChannelNumbers,
-                title = shown?.let { remember(it.name) { ProviderTags.parse(it.name).name } },
-                plate = videoChannel?.id != shown?.id,
-                descriptionLines = 9,
-                modifier = Modifier
-                    .padding(start = paneX, top = StageFrame.BodyTop, bottom = StageFrame.BodyBottom)
-                    .width(364.mpx)
-                    .fillMaxHeight(),
-            )
+            InTurn(
+                Modifier.padding(start = paneX, top = StageFrame.BodyTop, bottom = StageFrame.BodyBottom).width(364.mpx).fillMaxHeight(),
+                enabled = !restoreFocus,
+            ) {
+                LiveStagePane(
+                    channel = videoChannel,
+                    channelName = videoChannel?.let { remember(it.name) { ProviderTags.parse(it.name).name } },
+                    // The row knows what is on before the whole answer for this channel is in.
+                    nowNext = previewGuide ?: shown?.let { nowProgrammes[it.id] }?.let { EpgNowNext(now = it, next = null) },
+                    previewEngine = vm.previewEngine,
+                    showVideo = effectivePreview && (!previewOnOk || paneChannel != null),
+                    singleSessionBlocked = previewBlockedSingleSession,
+                    showNumber = showChannelNumbers,
+                    title = shown?.let { remember(it.name) { ProviderTags.parse(it.name).name } },
+                    plate = videoChannel?.id != shown?.id,
+                    descriptionLines = 9,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 

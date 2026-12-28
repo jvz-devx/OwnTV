@@ -48,7 +48,14 @@ internal class HomeLine {
  * [unit] is one design pixel in screen pixels.
  */
 @Stable
-internal class HomeFocus(private val scope: CoroutineScope, private val unit: Float, spot: HomeSpot?, private val onSpot: (HomeSpot) -> Unit) {
+internal class HomeFocus(
+    private val scope: CoroutineScope,
+    private val unit: Float,
+    spot: HomeSpot?,
+    /** Draws the rows that still wait for their turn. What is on screen is only known after it. */
+    private val complete: () -> Unit,
+    private val onSpot: (HomeSpot) -> Unit,
+) {
     val list = LazyListState()
     var inContent by mutableStateOf(false)
     var spot by mutableStateOf(spot)
@@ -142,6 +149,7 @@ internal class HomeFocus(private val scope: CoroutineScope, private val unit: Fl
 
     private fun go(section: Int, index: Int) {
         val shape = shapes[section]
+        complete()
         // Kept at once, so a held key goes on from here and not from the item that still has the focus.
         keep(section, index)
         val visible = list.layoutInfo.visibleItemsInfo
@@ -152,7 +160,10 @@ internal class HomeFocus(private val scope: CoroutineScope, private val unit: Fl
         moving?.cancel()
         moving = scope.launch {
             val drawn = visible.any { it.key == shape.id }
-            if (!drawn) list.scrollToItem(to)
+            if (!drawn) {
+                list.scrollToItem(to)
+                complete()
+            }
             val row = line(shape.id)
             if (shape.columns == 0 && row.list.layoutInfo.visibleItemsInfo.none { it.index == index }) row.list.requestScrollToItem(index)
             val requester = row.requester(shape.keys[index])
