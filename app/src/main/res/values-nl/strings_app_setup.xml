@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="setup_column_title">Instellen</string>
+    <string name="setup_step_languages">Talen</string>
+    <string name="setup_languages_ask">Gevonden in de groepsnamen van je playlist. De eerste die je kiest komt bovenaan.</string>
+    <string name="setup_languages_continue_none">Doorgaan zonder voorkeur</string>
+    <string name="setup_languages_key_pick">Kiezen</string>
+    <string name="setup_languages_key_save">Volgorde opslaan</string>
+    <string name="setup_languages_key_back">Opslaan en sluiten</string>
+    <string name="setup_languages_size"><xliff:g id="groups" example="44 groepen">%1$s</xliff:g>, <xliff:g id="channels" example="1.234 zenders">%2$s</xliff:g></string>
+    <plurals name="setup_languages_channels">
+        <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> zender</item>
+        <item quantity="other"><xliff:g id="count" example="1.234">%1$s</xliff:g> zenders</item>
+    </plurals>
+    <string name="setup_languages_preview">Je groepenlijst</string>
+    <string name="setup_languages_preview_then">Daarna <xliff:g id="languages" example="Frans, Spaans">%1$s</xliff:g></string>
+    <string name="setup_languages_preview_others">De rest blijft in de lijst, ingeklapt onder deze regel.</string>
+</resources>

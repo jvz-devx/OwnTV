@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -27,12 +27,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
@@ -44,19 +44,15 @@ import tv.own.owntv.core.setup.SourceImporter
 import tv.own.owntv.core.sync.importProgressDisplay
 import tv.own.owntv.core.theme.UiFontScale
 import tv.own.owntv.core.theme.UiZoom
+import tv.own.owntv.features.profiles.ProfilePicture
 import tv.own.owntv.features.settings.EpgSyncDialog
 import tv.own.owntv.features.settings.FirstRunLanguageSelector
 import tv.own.owntv.features.settings.RemoteBackupRestoreScreen
 import tv.own.owntv.features.settings.SectionPickerDialog
-import tv.own.owntv.features.settings.SettingValue
 import tv.own.owntv.features.settings.SetupLocalSyncScreen
-import tv.own.owntv.features.settings.StageFieldRow
-import tv.own.owntv.features.settings.StageSettingRow
-import tv.own.owntv.features.settings.SettingHelp
 import tv.own.owntv.features.shell.PendingShellRequest
 import tv.own.owntv.ui.components.BrandMark
 import tv.own.owntv.ui.components.BrowseMode
-import tv.own.owntv.ui.components.OwnTVAvatar
 import tv.own.owntv.ui.components.OwnTVAvatars
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.StorageBrowser
@@ -67,8 +63,11 @@ import tv.own.owntv.ui.components.primaryText
 import tv.own.owntv.ui.components.remainderText
 import tv.own.owntv.ui.components.summaryText
 import tv.own.owntv.ui.components.warningText
+import tv.own.owntv.ui.stage.StageStepper
+import tv.own.owntv.ui.stage.StageSwitch
 import tv.own.owntv.ui.stage.stageBackground
 import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
@@ -121,7 +120,6 @@ private fun OnboardingSteps(firstRun: Boolean, onDone: (Long?) -> Unit, onCancel
     // Refresh the "existing playlists" availability whenever we land on the add-content step.
     LaunchedEffect(step) { if (step == Step.ADD_CONTENT) existing = runCatching { vm.availableExistingSources() }.getOrDefault(emptyList()) }
 
-    val accent = stageAccent.accent
     Box(Modifier.fillMaxSize().stageBackground()) {
         when (step) {
             Step.WELCOME -> WelcomeStep(onNext = { step = Step.DISPLAY_SIZE })
@@ -367,49 +365,46 @@ private fun DisplaySizeStep(maxZoom: Int, onNext: () -> Unit, onBack: () -> Unit
         next = WizardAction(stringResource(R.string.setup_continue), onNext),
         extraLeft = listOf(WizardAction(stringResource(R.string.settings_reset), { vm.reset() })),
     ) {
-        StageSettingRow(
+        SetupRow(
             icon = OwnTVIcon.EXPAND,
             title = stringResource(R.string.settings_ui_zoom),
-            desc = stringResource(R.string.setup_line_zoom),
-            value = SettingValue.Stepper(stringResource(R.string.common_percent, zoom)),
+            line = stringResource(R.string.setup_line_zoom),
             onClick = { stepZoom(1) },
             onStep = stepZoom,
             modifier = Modifier.focusRequester(zoomFocus),
-        )
-        StageSettingRow(
-            icon = OwnTVIcon.PENCIL,
+        ) { StageStepper(stringResource(R.string.common_percent, zoom), stepZoom) }
+        val stepFont: (Int) -> Unit = { dir -> vm.setFontSize(fontSize + dir * UiFontScale.STEP) }
+        SetupRow(
+            icon = OwnTVIcon.TEXT_SIZE,
             title = stringResource(R.string.settings_font_size),
-            desc = stringResource(R.string.setup_line_font),
-            value = SettingValue.Stepper(stringResource(R.string.common_percent, fontSize)),
-            onClick = { vm.setFontSize(fontSize + UiFontScale.STEP) },
-            onStep = { dir -> vm.setFontSize(fontSize + dir * UiFontScale.STEP) },
-        )
+            line = stringResource(R.string.setup_line_font),
+            onClick = { stepFont(1) },
+            onStep = stepFont,
+        ) { StageStepper(stringResource(R.string.common_percent, fontSize), stepFont) }
         // No restart prompt here: nothing is on the home screen yet, and the pick applies as soon as
         // the app is next in the background.
         val icons = AppIcon.entries
         val at = icons.indexOf(appIcon).coerceAtLeast(0)
-        StageSettingRow(
+        SetupRow(
             icon = OwnTVIcon.SPARKLE,
             title = stringResource(R.string.settings_app_icon),
-            desc = stringResource(R.string.setup_line_app_icon),
-            value = SettingValue.Custom { AppIconSwatches(icons, appIcon) },
+            line = stringResource(R.string.setup_line_app_icon),
             onClick = { pickIcon = true },
             onStep = { dir -> vm.setAppIcon(icons[(at + dir + icons.size) % icons.size]) },
-        )
+        ) { AppIconSwatches(icons, appIcon) }
         // The sample: a row's own type at the size it will really be.
         Row(
             Modifier
-                .padding(top = 14.mpx)
+                .padding(top = 12.mpx)
                 .fillMaxWidth()
-                .height(84.mpx)
-                .background(StageColors.Ink.copy(alpha = 0.05f), RoundedCornerShape(20.mpx))
-                .padding(horizontal = 22.mpx),
-            horizontalArrangement = Arrangement.spacedBy(18.mpx),
+                .heightIn(min = SetupRowHeight)
+                .background(StageColors.Panel, RoundedCornerShape(StageRadii.Row))
+                .padding(horizontal = 24.mpx),
+            horizontalArrangement = Arrangement.spacedBy(20.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.settings_panel_width_preview).uppercase(), style = stageText(13, 800, androidx.compose.ui.unit.TextUnit(0.13f, androidx.compose.ui.unit.TextUnitType.Em)), color = StageColors.Dim)
-            Text(stringResource(R.string.home_row_now_trending), style = stageText(21, 700), color = StageColors.Text, modifier = Modifier.weight(1f))
-            Text(stringResource(R.string.common_on), style = stageText(18, 700), color = stageAccent.accent)
+            Text(stringResource(R.string.settings_panel_width_preview), style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.home_row_now_trending), style = stageText(30, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
     }
 
@@ -466,7 +461,7 @@ private fun AppIconSwatches(icons: List<AppIcon>, chosen: AppIcon) {
             ) { BrandMark(icon, 30.mpx, followAccent = false) }
         }
         if (icons.size > shown.size) {
-            Text("+" + localizedInteger(icons.size - shown.size, grouping = false), style = stageText(17, 700), color = StageColors.Muted)
+            Text("+" + localizedInteger(icons.size - shown.size, grouping = false), style = stageText(22, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -488,7 +483,6 @@ private fun ProfileStep(onCreate: (name: String, avatarId: Int, isKids: Boolean,
     val valid = name.isNotBlank() && (pin.isEmpty() || pin.length >= 4)
     val nameLabel = stringResource(R.string.profiles_name)
     val pinLabel = stringResource(R.string.profiles_optional_pin)
-    val fieldHelp = stringResource(R.string.settings_form_field_help)
     WizardFrame(
         step = WizardStep.PROFILE,
         title = stringResource(R.string.profiles_gate_title),
@@ -496,36 +490,34 @@ private fun ProfileStep(onCreate: (name: String, avatarId: Int, isKids: Boolean,
         back = WizardAction(stringResource(R.string.common_back), onBack),
         next = WizardAction(stringResource(R.string.setup_create_profile), { if (valid) onCreate(name, avatarId, isKids, pin.takeIf { it.isNotBlank() }, picture) }, enabled = valid),
     ) {
-        StageFieldRow(
-            OwnTVIcon.PENCIL, nameLabel, name, { name = it }, help = SettingHelp(nameLabel, fieldHelp),
+        SetupFieldRow(
+            OwnTVIcon.PENCIL, nameLabel, name, { name = it },
             placeholder = stringResource(R.string.profiles_name_hint), modifier = Modifier.focusRequester(nameFocus),
         )
         val ids = (-1 until OwnTVAvatars.COUNT).toList()
         val at = ids.indexOf(avatarId).coerceAtLeast(0)
-        StageSettingRow(
+        val stepAvatar: (Int) -> Unit = { dir -> avatarId = ids[(at + dir + ids.size) % ids.size] }
+        SetupRow(
             icon = OwnTVIcon.PERSON,
             title = stringResource(R.string.setup_avatar),
-            desc = stringResource(R.string.setup_avatar_line),
-            value = SettingValue.Custom { AvatarStrip(ids, avatarId) },
-            onClick = { avatarId = ids[(at + 1) % ids.size] },
-            onStep = { dir -> avatarId = ids[(at + dir + ids.size) % ids.size] },
-        )
-        StageSettingRow(
+            line = stringResource(R.string.setup_avatar_line),
+            onClick = { stepAvatar(1) },
+            onStep = stepAvatar,
+        ) { AvatarStrip(ids, avatarId, name) }
+        SetupRow(
             icon = OwnTVIcon.IMAGE,
             title = stringResource(R.string.profiles_avatar_own_picture),
-            desc = null,
-            value = picture?.let { file -> SettingValue.Custom { OwnTVAvatar(avatarId = avatarId, imagePath = file.absolutePath, modifier = Modifier.size(34.mpx)) } },
+            line = null,
             onClick = { choosingPicture = true },
-        )
-        StageSettingRow(
+        ) { picture?.let { ProfilePicture(avatarId, it.absolutePath, name, 48) } ?: SetupChevron() }
+        SetupRow(
             icon = OwnTVIcon.FAVORITE,
             title = stringResource(R.string.profiles_kids),
-            desc = stringResource(R.string.profiles_kids_description),
-            value = SettingValue.Switch(isKids),
+            line = stringResource(R.string.profiles_kids_description),
             onClick = { isKids = !isKids },
-        )
-        StageFieldRow(
-            OwnTVIcon.PENCIL, pinLabel, pin, { if (it.length <= 6 && it.all(Char::isDigit)) pin = it }, help = SettingHelp(pinLabel, fieldHelp),
+        ) { StageSwitch(isKids) }
+        SetupFieldRow(
+            OwnTVIcon.LOCK, pinLabel, pin, { if (it.length <= 6 && it.all(Char::isDigit)) pin = it },
             placeholder = stringResource(R.string.profiles_pin_digits), password = true, keyboardType = KeyboardType.NumberPassword,
         )
     }
@@ -539,20 +531,20 @@ private fun ProfileStep(onCreate: (name: String, avatarId: Int, isKids: Boolean,
     }
 }
 
-/** The avatar row's value: six pictures from the chosen one on, the chosen ringed, then "+N". */
+/** The avatar row's value: five pictures from the chosen one on, the chosen ringed, then "+N". */
 @Composable
-private fun AvatarStrip(ids: List<Int>, chosen: Int) {
+private fun AvatarStrip(ids: List<Int>, chosen: Int, name: String) {
     val a = stageAccent
     val start = ids.indexOf(chosen).coerceAtLeast(0)
-    val shown = List(6.coerceAtMost(ids.size)) { ids[(start + it) % ids.size] }
+    val shown = List(5.coerceAtMost(ids.size)) { ids[(start + it) % ids.size] }
     Row(horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
         shown.forEach { id ->
             Box(
-                Modifier.size(34.mpx).then(if (id == chosen) Modifier.border(2.mpx, a.accent, CircleShape) else Modifier),
+                Modifier.size(46.mpx).then(if (id == chosen) Modifier.border(3.mpx, a.accent, CircleShape) else Modifier),
                 contentAlignment = Alignment.Center,
-            ) { OwnTVAvatar(avatarId = id, modifier = Modifier.size(30.mpx)) }
+            ) { ProfilePicture(id, "", name, 36) }
         }
-        if (ids.size > shown.size) Text("+" + localizedInteger(ids.size - shown.size, grouping = false), style = stageText(17, 700), color = StageColors.Muted)
+        if (ids.size > shown.size) Text("+" + localizedInteger(ids.size - shown.size, grouping = false), style = stageText(22, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -599,14 +591,13 @@ private fun ExistingSourcesStep(sources: List<SourceEntity>, onAdd: (Set<Long>) 
     ) {
         sources.forEachIndexed { i, src ->
             val checked = src.id in selected
-            StageSettingRow(
+            SetupRow(
                 icon = OwnTVIcon.PLAYLIST,
                 title = src.name,
-                desc = tv.own.owntv.core.network.HttpClient.redactUrl(src.url),
-                value = SettingValue.Switch(checked),
+                line = tv.own.owntv.core.network.HttpClient.redactUrl(src.url),
                 onClick = { selected = if (checked) selected - src.id else selected + src.id },
                 modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
-            )
+            ) { StageSwitch(checked) }
         }
     }
 }
@@ -648,8 +639,8 @@ private fun ImportBackupStep(
                 // No "Skip" for a sealed container: without the password there is nothing to restore.
                 extraLeft = if (state.sealed) emptyList() else listOf(WizardAction(stringResource(R.string.setup_skip_no_passwords), { onPassword(state.file, null) })),
             ) {
-                StageFieldRow(
-                    OwnTVIcon.PENCIL, label, password, { password = it }, help = SettingHelp(label, ""),
+                SetupFieldRow(
+                    OwnTVIcon.LOCK, label, password, { password = it },
                     password = true, modifier = Modifier.focusRequester(first),
                 )
             }
@@ -705,11 +696,10 @@ private fun ImportProgressStep(
                 // appears as it lands — no need to sit through a big movies/series sync.
                 next = WizardAction(stringResource(R.string.setup_run_in_background), onBackground, rememberFirstFocus()),
             ) {
-                StageSettingRow(
+                SetupRow(
                     icon = OwnTVIcon.DOWNLOADS,
                     title = display?.primaryText() ?: stringResource(R.string.setup_preparing_catalog),
-                    desc = display?.detailText(),
-                    value = null,
+                    line = display?.detailText(),
                     onClick = {},
                 )
             }
@@ -736,13 +726,12 @@ private fun ImportProgressStep(
                 onBack = onContinue,
             ) {
                 if (state.offerGuide) {
-                    StageSettingRow(
+                    SetupRow(
                         icon = OwnTVIcon.EPG,
                         title = stringResource(R.string.setup_add_guide),
-                        desc = stringResource(R.string.setup_add_guide_line),
-                        value = SettingValue.Opens(null),
+                        line = stringResource(R.string.setup_add_guide_line),
                         onClick = onAddGuide,
-                    )
+                    ) { SetupChevron() }
                 }
             }
         }

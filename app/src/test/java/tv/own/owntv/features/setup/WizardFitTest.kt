@@ -1,6 +1,7 @@
 package tv.own.owntv.features.setup
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.core.theme.UiZoom
@@ -27,11 +28,17 @@ class WizardFitTest {
     }
 
     @Test
-    fun `the panel keeps room for a row between the title and the buttons`() {
+    fun `the shortest page keeps room for a row between the title and the buttons`() {
         assertEquals(0f, WizardFit.roominess(640f), 0f)
-        // Gaps 96 + 64; buttons 8 + 50 + 24; title and one line of text at 140 % 24 + 71 + 10 + 41 + 18.
-        val scrolling = 640 - (96 + 64) - (8 + 50 + 24)
-        assertTrue(scrolling - (24 + 71 + 10 + 41 + 18) >= 84)
+        // Top 20, bottom 64, buttons 8 + 62; title 78 and one line of text 4 + 53 + 14, both at 140 %.
+        val scrolling = 640 - (20 + 64) - (8 + 62) - 78
+        assertTrue(scrolling - (4 + 53 + 14) >= 110) // a row of 78 at 140 %
+    }
+
+    @Test
+    fun `the step column is left out where it would squeeze the rows`() {
+        assertTrue(WizardFit.showsColumn(1920f))
+        assertFalse(WizardFit.showsColumn(1138f)) // a TV at the largest zoom
     }
 
     @Test

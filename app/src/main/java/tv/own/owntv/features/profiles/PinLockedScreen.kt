@@ -13,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
@@ -23,6 +22,8 @@ import tv.own.owntv.core.categorylock.PinAttempt
 import tv.own.owntv.core.categorylock.PinAttemptLimiters
 import tv.own.owntv.core.categorylock.PinDoor
 import tv.own.owntv.features.categorylock.pinEntryTitle
+import tv.own.owntv.ui.stage.StageFrame
+import tv.own.owntv.ui.stage.StageHeader
 import tv.own.owntv.ui.theme.mpx
 
 /**
@@ -41,15 +42,14 @@ internal fun PinLockedScreen(
 ) {
     Column(
         modifier = modifier
-            .padding(start = 6.dp, end = 6.dp, bottom = 6.dp, top = tv.own.owntv.features.shell.components.StageContentTop)
             .fillMaxSize()
-            .padding(horizontal = 40.dp, vertical = 28.dp),
+            .padding(start = StageFrame.Start),
     ) {
-        Text(title, style = tv.own.owntv.ui.theme.stageText(42, 800), color = tv.own.owntv.ui.theme.StageColors.Text)
+        StageHeader(title, large = true)
         Text(
             stringResource(R.string.settings_customize_pin_locked),
-            style = tv.own.owntv.ui.theme.stageText(18, 500),
-            color = tv.own.owntv.ui.theme.StageColors.Muted,
+            style = tv.own.owntv.ui.theme.stageText(27, 400),
+            color = tv.own.owntv.ui.theme.StageColors.Body,
             modifier = Modifier.padding(top = 10.mpx),
         )
     }

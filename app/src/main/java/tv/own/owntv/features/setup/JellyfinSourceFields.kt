@@ -68,7 +68,7 @@ internal fun JellyfinSourceFields(
         StageSettingRow(icon, title, desc, value = null, onClick = onClick, modifier = modifier, help = SettingHelp(title, desc ?: title))
     @Composable
     fun field(icon: OwnTVIcon, title: String, value: String, onChange: (String) -> Unit, password: Boolean = false, uri: Boolean = false) =
-        StageFieldRow(icon, title, value, onChange, help = SettingHelp(title, fieldHelp), password = password,
+        StageFieldRow(icon, title, value, onChange, Modifier.fieldArrowsLeave(), help = SettingHelp(title, fieldHelp), password = password,
             keyboardType = if (uri) KeyboardType.Uri else KeyboardType.Text)
     if (connection != null) {
         // The libraries found are the line under the import row, so the step stays one aligned row.
