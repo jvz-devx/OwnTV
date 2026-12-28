@@ -436,7 +436,7 @@ fun StagePlaylistMark(mark: PlaylistMark) {
             .padding(horizontal = 6.mpx),
         contentAlignment = Alignment.Center,
     ) {
-        Text(mark.text, style = stageText(16, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(mark.text, style = stageText(18, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

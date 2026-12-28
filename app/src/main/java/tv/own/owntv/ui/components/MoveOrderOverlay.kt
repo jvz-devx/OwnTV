@@ -126,8 +126,8 @@ fun MoveOrderOverlay(
                 }
             },
         buttons = {
-            StageButton(stringResource(R.string.common_cancel), onClick = onCancel, modifier = Modifier.focusRequester(cancelFocus), height = 56.mpx, textSize = 19)
-            StageButton(stringResource(R.string.common_save), onClick = onCommit, modifier = Modifier.focusRequester(saveFocus), height = 56.mpx, textSize = 19, tinted = true)
+            StageButton(stringResource(R.string.common_cancel), onClick = onCancel, modifier = Modifier.focusRequester(cancelFocus))
+            StageButton(stringResource(R.string.common_save), onClick = onCommit, modifier = Modifier.focusRequester(saveFocus), tinted = true)
         },
     ) {
         val accent = stageAccent.accent

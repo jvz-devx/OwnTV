@@ -55,7 +55,7 @@ internal fun TimeWheel(
         focusStyle = tv.own.owntv.ui.stage.StageFocus.FX,
         idle = if (editing) Modifier.background(a.accent.copy(alpha = 0.18f), RoundedCornerShape(16.mpx)) else Modifier.background(StageColors.Ink.copy(alpha = 0.06f), RoundedCornerShape(16.mpx)),
         modifier = modifier
-            .height(120.mpx)
+            .height(132.mpx)
             .onFocusChanged { if (!it.isFocused) editing = false }
             // Preview, so Back is taken before the dialog's own Back can dismiss everything.
             .onPreviewKeyEvent { e ->
@@ -71,9 +71,9 @@ internal fun TimeWheel(
     ) { _ ->
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             // Transparent rather than absent, so showing the arrows never reflows the row.
-            Text("▲", style = tv.own.owntv.ui.theme.stageText(14, 700), color = if (editing) a.accent else Color.Transparent)
+            Text("▲", style = tv.own.owntv.ui.theme.stageText(18, 700), color = if (editing) a.accent else Color.Transparent)
             Text(value, style = tv.own.owntv.ui.theme.stageText(28, 800), color = if (editing) a.accent else tv.own.owntv.ui.theme.StageColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-            Text("▼", style = tv.own.owntv.ui.theme.stageText(14, 700), color = if (editing) a.accent else Color.Transparent)
+            Text("▼", style = tv.own.owntv.ui.theme.stageText(18, 700), color = if (editing) a.accent else Color.Transparent)
         }
     }
 }

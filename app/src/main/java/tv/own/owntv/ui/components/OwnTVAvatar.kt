@@ -79,26 +79,8 @@ private fun DrawScope.drawAvatar(i: Int) {
     val ink = Color(0xFF10181C)
     val bg = BG[i]
 
-    // A lit gradient rather than one flat colour, with a soft sheen across the top corner and a
-    // hairline rim. The shapes are unchanged — what made these read as placeholders next to the rest
-    // of the app was the flat fill, not the drawings.
-    drawRoundRect(
-        brush = androidx.compose.ui.graphics.Brush.linearGradient(
-            colors = listOf(bg.lighten(TILE_TOP_LIGHTEN), bg, bg.darken(TILE_BOTTOM_DARKEN)),
-            start = Offset(0f, 0f),
-            end = Offset(s, s),
-        ),
-        size = Size(s, s),
-        cornerRadius = CornerRadius(s * 0.30f),
-    )
-    drawRoundRect(
-        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-            colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
-            endY = s * 0.55f,
-        ),
-        size = Size(s, s),
-        cornerRadius = CornerRadius(s * 0.30f),
-    )
+    // One flat colour with a hairline rim, like every other tile in the app.
+    drawRoundRect(color = bg, size = Size(s, s), cornerRadius = CornerRadius(s * 0.30f))
     drawRoundRect(
         color = Color.White.copy(alpha = 0.14f),
         size = Size(s, s),
@@ -187,21 +169,3 @@ private fun pentagon(center: Offset, r: Float): Path = Path().apply {
     }
     close()
 }
-
-/** How much lighter the top-left corner of a tile is than its base colour, and darker the bottom. */
-private const val TILE_TOP_LIGHTEN = 0.22f
-private const val TILE_BOTTOM_DARKEN = 0.14f
-
-private fun Color.lighten(amount: Float) = Color(
-    red = red + (1f - red) * amount,
-    green = green + (1f - green) * amount,
-    blue = blue + (1f - blue) * amount,
-    alpha = alpha,
-)
-
-private fun Color.darken(amount: Float) = Color(
-    red = red * (1f - amount),
-    green = green * (1f - amount),
-    blue = blue * (1f - amount),
-    alpha = alpha,
-)

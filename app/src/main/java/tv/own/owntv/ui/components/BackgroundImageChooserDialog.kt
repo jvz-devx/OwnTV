@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -98,13 +97,13 @@ fun RemoteBackgroundDialog(
         buttons = {
             when (state) {
                 is tv.own.owntv.core.companion.CompanionServerState.Failed ->
-                    tv.own.owntv.ui.stage.StageButton(stringResource(R.string.setup_try_again), onClick = restart, height = 56.mpx, textSize = 19)
+                    tv.own.owntv.ui.stage.StageButton(stringResource(R.string.setup_try_again), onClick = restart)
                 // Restarting mints a fresh PIN, so this is the recovery path — not a retry of a failure.
                 tv.own.owntv.core.companion.CompanionServerState.Locked ->
-                    tv.own.owntv.ui.stage.StageButton(stringResource(R.string.setup_start_again_new_pin), onClick = restart, height = 56.mpx, textSize = 19)
+                    tv.own.owntv.ui.stage.StageButton(stringResource(R.string.setup_start_again_new_pin), onClick = restart)
                 else -> Unit
             }
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19, modifier = Modifier.focusRequester(firstFocus))
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, modifier = Modifier.focusRequester(firstFocus))
         },
     ) {
         StageCompanionStatus(state)
@@ -121,7 +120,7 @@ internal fun StageCompanionStatus(state: tv.own.owntv.core.companion.CompanionSe
     val text = tv.own.owntv.ui.theme.StageColors.Text
     val muted = tv.own.owntv.ui.theme.StageColors.Muted
     val danger = tv.own.owntv.ui.theme.StageColors.Danger
-    val body = tv.own.owntv.ui.theme.stageText(18, 500)
+    val body = tv.own.owntv.ui.theme.stageText(24, 500)
     when (state) {
         tv.own.owntv.core.companion.CompanionServerState.Idle,
         tv.own.owntv.core.companion.CompanionServerState.Starting,
@@ -131,7 +130,7 @@ internal fun StageCompanionStatus(state: tv.own.owntv.core.companion.CompanionSe
                 androidx.compose.foundation.Image(
                     bitmap = qr.asImageBitmap(),
                     contentDescription = stringResource(R.string.common_qr_code_companion_url),
-                    // White backing like the backup screens — a QR on a dark/glass panel may not scan.
+                    // White backing like the backup screens — a QR on a dark panel may not scan.
                     modifier = Modifier.size(200.mpx).clip(RoundedCornerShape(16.mpx)).background(Color.White).padding(12.mpx),
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 )
@@ -143,7 +142,7 @@ internal fun StageCompanionStatus(state: tv.own.owntv.core.companion.CompanionSe
                     color = tv.own.owntv.ui.theme.stageAccent.accent,
                 )
                 Text(stringResource(R.string.setup_open_url), style = body, color = muted, modifier = Modifier.padding(top = 12.mpx))
-                state.urls.forEach { url -> Text(url, style = tv.own.owntv.ui.theme.stageText(20, 700), color = text) }
+                state.urls.forEach { url -> Text(url, style = tv.own.owntv.ui.theme.stageText(24, 700), color = text) }
             }
         }
         is tv.own.owntv.core.companion.CompanionServerState.Failed -> Text(state.failure.displayText(), style = body, color = danger)

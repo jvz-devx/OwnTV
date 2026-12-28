@@ -72,7 +72,7 @@ fun AppIconPicker(
         Spacer(Modifier.height(8.dp))
         Text(
             stringResource((focusedIcon ?: selected).label),
-            style = tv.own.owntv.ui.theme.stageText(19, 500),
+            style = tv.own.owntv.ui.theme.stageText(24, 500),
             color = tv.own.owntv.ui.theme.StageColors.Text,
             textAlign = TextAlign.Center,
         )
@@ -95,9 +95,9 @@ fun AppIconSettingsDialog(chosen: AppIcon, onPick: (AppIcon) -> Unit, onDismiss:
         if (restartFor != null) {
             RestartContent(restartFor, onDismiss)
         } else {
-            Text(stringResource(R.string.settings_app_icon), style = tv.own.owntv.ui.theme.stageText(38, 800), color = tv.own.owntv.ui.theme.StageColors.Text)
+            Text(stringResource(R.string.settings_app_icon), style = tv.own.owntv.ui.theme.stageText(38, 700), color = tv.own.owntv.ui.theme.StageColors.Text)
             Text(
-                stringResource(R.string.settings_app_icon_summary), style = tv.own.owntv.ui.theme.stageText(18, 400), color = tv.own.owntv.ui.theme.StageColors.Muted,
+                stringResource(R.string.settings_app_icon_summary), style = tv.own.owntv.ui.theme.stageText(24, 500), color = tv.own.owntv.ui.theme.StageColors.Muted,
                 textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.mpx, bottom = 24.mpx),
             )
             AppIconPicker(
@@ -136,19 +136,19 @@ private fun RestartContent(icon: AppIcon, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { restartFocus.requestFocus() } }
     BrandMark(icon, 72.dp, followAccent = false)
     Text(
-        stringResource(R.string.app_icon_restart_title), style = tv.own.owntv.ui.theme.stageText(34, 800), color = tv.own.owntv.ui.theme.StageColors.Text,
+        stringResource(R.string.app_icon_restart_title), style = tv.own.owntv.ui.theme.stageText(38, 700), color = tv.own.owntv.ui.theme.StageColors.Text,
         textAlign = TextAlign.Center, modifier = Modifier.padding(top = 20.mpx),
     )
     Text(
-        stringResource(R.string.app_icon_restart_message), style = tv.own.owntv.ui.theme.stageText(18, 400), color = tv.own.owntv.ui.theme.StageColors.Muted,
+        stringResource(R.string.app_icon_restart_message), style = tv.own.owntv.ui.theme.stageText(24, 500), color = tv.own.owntv.ui.theme.StageColors.Muted,
         textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.mpx),
     )
     Row(Modifier.padding(top = 28.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
-        tv.own.owntv.ui.stage.StageButton(stringResource(R.string.update_later), onClick = onDismiss, height = 56.mpx, textSize = 19)
+        tv.own.owntv.ui.stage.StageButton(stringResource(R.string.update_later), onClick = onDismiss)
         tv.own.owntv.ui.stage.StageButton(
             stringResource(R.string.app_icon_restart_now),
             onClick = { context.findActivity()?.let { AppIconSwitcher.restartWith(it, icon) } },
-            height = 56.mpx, textSize = 19, tinted = true, modifier = Modifier.focusRequester(restartFocus),
+            tinted = true, modifier = Modifier.focusRequester(restartFocus),
         )
     }
 }

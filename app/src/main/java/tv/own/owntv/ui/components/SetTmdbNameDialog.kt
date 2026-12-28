@@ -29,12 +29,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.em
 import androidx.tv.material3.Text
 import tv.own.owntv.R
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.stageGlass
 import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageAccent
@@ -79,20 +79,20 @@ fun SetTmdbNameDialog(
                     .padding(top = if (ime.visible) top else 0.mpx)
                     .width(760.mpx)
                     .heightIn(max = room.coerceAtLeast(120.mpx))
-                    .stageGlass(30.mpx, overContent = true)
+                    .stageGlass(StageRadii.Sheet, overContent = true)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 36.mpx, vertical = 32.mpx),
             ) {
                 Text(
-                    "TMDB", style = stageText(14, 800, 0.12.em), color = stageAccent.accent,
+                    "TMDB", style = stageText(24, 600), color = stageAccent.accent,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    stringResource(R.string.setup_tmdb_name), style = stageText(34, 800, (-0.5).mpxSp), color = StageColors.Text,
+                    stringResource(R.string.setup_tmdb_name), style = stageText(38, 700, (-0.5).mpxSp), color = StageColors.Text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.mpx),
                 )
                 Text(
-                    stringResource(R.string.setup_tmdb_description), style = stageText(18, 400).copy(lineHeight = (18 * 1.45f).mpxSp),
+                    stringResource(R.string.setup_tmdb_description), style = stageText(24, 500).copy(lineHeight = (24 * 1.4f).mpxSp),
                     color = StageColors.Muted, modifier = Modifier.padding(top = 10.mpx, bottom = 24.mpx),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(16.mpx)) {
@@ -117,13 +117,13 @@ fun SetTmdbNameDialog(
                     horizontalArrangement = Arrangement.spacedBy(14.mpx),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19)
-                    if (hasOverride) StageButton(stringResource(R.string.common_clear), onClick = onClear, height = 56.mpx, textSize = 19)
+                    StageButton(stringResource(R.string.common_cancel), onClick = onDismiss)
+                    if (hasOverride) StageButton(stringResource(R.string.common_clear), onClick = onClear)
                     Spacer(Modifier.weight(1f))
                     StageButton(
                         stringResource(R.string.common_save),
                         onClick = { if (title.isNotBlank()) onSave(title.trim(), year.trim().toIntOrNull()) },
-                        height = 56.mpx, textSize = 19, tinted = true,
+                        tinted = true,
                     )
                 }
             }
