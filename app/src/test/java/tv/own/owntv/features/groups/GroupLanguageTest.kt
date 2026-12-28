@@ -62,6 +62,15 @@ class GroupLanguageTest {
     }
 
     @Test
+    fun `a name asked for again gives the same answer`() {
+        repeat(2) {
+            assertLanguage("EXYU", "EX-YU| AGAIN", "EXYU| AGAIN")
+            assertLanguage("nl", "NL| AGAIN")
+            assertLanguage(null, "TV| AGAIN")
+        }
+    }
+
+    @Test
     fun `a country outside the list is still its own entry`() {
         assertLanguage("PH", "PH| Manila")
         assertEquals("Philippines", GroupLanguage.label("PH", Locale.ENGLISH))

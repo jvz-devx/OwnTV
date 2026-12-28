@@ -118,6 +118,7 @@ import tv.own.owntv.ui.components.onDpadLeft
 import tv.own.owntv.ui.components.rememberFavouriteToast
 import tv.own.owntv.ui.components.rememberInAppToast
 import tv.own.owntv.ui.components.rememberShownTitles
+import tv.own.owntv.ui.format.forOneLine
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.format.rememberAirDateFormatter
 import tv.own.owntv.ui.stage.StageButton
@@ -210,7 +211,9 @@ internal fun SeriesPage(
 
     // The details of the show are looked up for the title in focus, and a show opened from Home never was that.
     LaunchedEffect(series.id) { vm.onTitleFocused(series) }
-    val info = seriesTitleInfo(series, showMeta?.takeIf { it.titleId == series.id }?.cache, metadataMode.tmdbWins)
+    val known = showMeta?.takeIf { it.titleId == series.id }?.cache
+    // Reads the stored genres and cast of TMDB, so not again for each step through the episodes.
+    val info = remember(series, known, metadataMode.tmdbWins) { seriesTitleInfo(series, known, metadataMode.tmdbWins) }
 
     val seasons = remember(episodes, order.seasonsDescending) { seasonsOf(episodes, order.seasonsDescending) }
     val season = openSeason(seasons, selectedSeason)
@@ -718,7 +721,7 @@ private fun EpisodeList(
                             )
                             val line = episodeLine(aired, times.duration(episode), times.secondsLeft(episode), watched)
                             if (line.isNotEmpty()) Text(line, style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            episodePlot(episode, known, tmdbWins)?.let { Text(it, style = stageText(22, 400), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            episodePlot(episode, known, tmdbWins)?.let { Text(it.forOneLine(), style = stageText(22, 400), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         }
                         val fraction = if (watched) null else times.fraction(episode)
                         if (fraction != null && fraction > 0f) StageProgress(fraction, Modifier.width(160.mpx), flat = true)

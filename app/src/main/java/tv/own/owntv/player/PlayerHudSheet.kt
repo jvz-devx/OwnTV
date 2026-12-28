@@ -30,7 +30,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -323,8 +323,7 @@ private fun HudTime(text: String) {
 internal class HudLayout(val split: HudSplit, val widths: Map<HudAction, Int>, val moreWidth: Int, val room: Int, val gap: Int)
 
 @Composable
-internal fun rememberHudLayout(buttons: Map<HudAction, HudButton>): HudLayout {
-    val measurer = rememberTextMeasurer()
+internal fun rememberHudLayout(buttons: Map<HudAction, HudButton>, measurer: TextMeasurer): HudLayout {
     val style = stageText(BUTTON_TEXT, 600)
     val density = LocalDensity.current
     val more = stringResource(R.string.common_nav_more)

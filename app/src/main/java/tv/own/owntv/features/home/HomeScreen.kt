@@ -18,7 +18,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -174,8 +173,11 @@ fun HomeScreen(
     }
     LaunchedEffect(channels, now) { liveVm.ensureNowPlaying(channels) }
     val programmes by liveVm.nowProgrammes.collectAsStateWithLifecycle()
-    val onNow = { channel: ChannelEntity ->
-        onNow(state.favoriteGuide.programmes[channel.id] ?: state.recentGuide.programmes[channel.id], programmes[channel.id], now)
+    // Reads the programmes itself when a tile asks, so new ones draw only the tiles that show them.
+    val onNow = remember(now) {
+        { channel: ChannelEntity ->
+            onNow(state.favoriteGuide.programmes[channel.id] ?: state.recentGuide.programmes[channel.id], programmes[channel.id], now)
+        }
     }
 
     // The focus. A change of the sections can take the focused item away, so whether Home had the focus is noted
@@ -219,18 +221,15 @@ fun HomeScreen(
     }
 
     LaunchedEffect(previewEnabled) { vm.setPreviewEnabled(previewEnabled) }
-    // Derived, so a step in another row does not draw the whole screen again.
-    val focusedTitle by remember(state.heroItems, focus) {
-        derivedStateOf {
-            focus.spot?.takeIf { focus.inContent && it.section == HomeRow.HERO.name }?.let { spot -> state.heroItems.firstOrNull { it.homeKey == spot.key } }
-        }
+    // Read by the preview itself, so a step along the row does not draw the whole screen again.
+    val preview = rememberHomePreview(vm, enabled = !covered) {
+        focus.spot?.takeIf { focus.inContent && it.section == HomeRow.HERO.name }?.let { spot -> state.heroItems.firstOrNull { it.homeKey == spot.key } }
     }
-    val preview = rememberHomePreview(vm, focusedTitle, enabled = !covered)
 
     val unavailable = stringResource(R.string.home_trending_unavailable)
     // Where the card for someone without favourites leads: the groups they chose, else everything.
     val start = remember(rail) { preferredLanding(rail, hasFavourites = false)?.let { key -> rail.firstOrNull { it.key == key } } }
-    val actions = HomeActions(
+    val actions = rememberHomeActions(HomeActions(
         onWatch = { channel, among, key -> onPlayChannel(channel.id, among, key) },
         onChannelMenu = { channel, among, key -> menu = ChannelMenu(channel, among, key) },
         onChoose = { onOpenGroup(start?.key ?: LiveKey.All) },
@@ -254,10 +253,11 @@ fun HomeScreen(
             }
         },
         onTitleMenu = { pages.menu = it },
-    )
-    val facts = HomeChannelFacts(now, onNow, favoriteChannels, removed)
+    ))
+    val facts = remember(now, onNow, favoriteChannels, removed) { HomeChannelFacts(now, onNow, favoriteChannels, removed) }
+    val startName = start?.displayLabel()?.let { label -> remember(label) { ProviderTags.parse(label).name } }
     // Of the group whose channels are on screen, which is the old one until those of another are read.
-    val groupTitle = rail.firstOrNull { it.key == groupChannels?.group }?.let { homeGroupTitle(it) }
+    val groupTitle = remember(rail, groupChannels?.group) { rail.firstOrNull { it.key == groupChannels?.group } }?.let { homeGroupTitle(it) }
 
     Box(modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onChildFocused() }) {
         HomeGroupColumn(
@@ -270,7 +270,7 @@ fun HomeScreen(
                 itemsIndexed(sections, key = { _, section -> section.id }, contentType = { _, section -> section::class }) { i, section ->
                     HomeSectionView(
                         section, focus, actions, facts, state, preview, sportsConfig, favoriteTitle,
-                        group = start?.let { ProviderTags.parse(it.displayLabel()).name },
+                        group = startName,
                         groupTitle = groupTitle,
                         first = firstRowFocusRequester.takeIf { i == 0 },
                     )
@@ -332,7 +332,7 @@ private fun homeGroupTitle(group: LiveRailItem): String {
     val locale = Locale.current.platformLocale
     val section = group.section
     return if (section is GroupSection.Language) stringResource(R.string.home_language_on_now, remember(section, locale) { GroupLanguage.label(section.code, locale) })
-    else stringResource(R.string.home_group_on_now, ProviderTags.parse(group.displayLabel()).name)
+    else group.displayLabel().let { label -> stringResource(R.string.home_group_on_now, remember(label) { ProviderTags.parse(label).name }) }
 }
 
 /** The day, and how far a playlist is that still loads: the rows below fill up while it does. */

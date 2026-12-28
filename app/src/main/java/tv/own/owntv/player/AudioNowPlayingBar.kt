@@ -2,12 +2,6 @@ package tv.own.owntv.player
 
 import tv.own.owntv.ui.theme.LocalStagePalette
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -52,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -62,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import androidx.tv.material3.Text
@@ -81,7 +77,11 @@ import tv.own.owntv.core.files.AudioTags
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.horizontalDirection
+import tv.own.owntv.ui.components.DANCE_STEP_MS
+import tv.own.owntv.ui.components.MARK_STEP_MS
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.rememberSteppedMillis
+import tv.own.owntv.ui.components.swing
 import tv.own.owntv.ui.theme.animationsOn
 
 /**
@@ -393,24 +393,15 @@ private fun StationDot(color: Color) {
 @Composable
 private fun LiveRow() {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.mpx)) {
-        // Animations Off: a steady dot. The pulse is not run at all (never a 0 ms infinite transition).
-        val alpha = if (animationsOn) pulse() else 1f
+        // Animations Off: a steady dot. The pulse is not run at all.
+        val elapsed = if (animationsOn) rememberSteppedMillis(MARK_STEP_MS) else null
         Box(
-            Modifier.size(10.mpx).alpha(alpha).clip(CircleShape).background(LiveRed),
+            Modifier.size(10.mpx)
+                .graphicsLayer { alpha = elapsed?.let { lerp(0.35f, 1f, swing(it.longValue, 700)) } ?: 1f }
+                .clip(CircleShape).background(LiveRed),
         )
         Text(stringResource(R.string.player_live), style = stageText(22, 700), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-}
-
-@Composable
-private fun pulse(): Float {
-    val transition = rememberInfiniteTransition(label = "liveDot")
-    val a by transition.animateFloat(
-        initialValue = 0.35f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse),
-        label = "liveDotAlpha",
-    )
-    return a
 }
 
 /**
@@ -419,21 +410,14 @@ private fun pulse(): Float {
  */
 @Composable
 internal fun Equalizer(playing: Boolean, color: Color, modifier: Modifier) {
-    // Paused, or Animations Off: flat bars and no transition running at all (never a 0 ms infinite one).
+    // Paused, or Animations Off: flat bars and nothing running at all.
     if (playing && animationsOn) DancingEqualizer(color, modifier) else EqualizerBars(color, modifier) { 0.18f }
 }
 
 @Composable
 private fun DancingEqualizer(color: Color, modifier: Modifier) {
-    val transition = rememberInfiniteTransition(label = "eq")
-    val heights = (0 until EQ_BARS).map { i ->
-        transition.animateFloat(
-            initialValue = 0.25f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(420 + i * 90, easing = LinearEasing), RepeatMode.Reverse),
-            label = "eqBar$i",
-        )
-    }
-    EqualizerBars(color, modifier) { heights[it].value }
+    val elapsed = rememberSteppedMillis(DANCE_STEP_MS)
+    EqualizerBars(color, modifier) { bar -> lerp(0.25f, 1f, swing(elapsed.longValue, 420 + bar * 90)) }
 }
 
 private const val EQ_BARS = 5

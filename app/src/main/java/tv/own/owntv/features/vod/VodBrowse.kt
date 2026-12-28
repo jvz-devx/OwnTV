@@ -105,6 +105,7 @@ import tv.own.owntv.ui.stage.leaveRoom
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
+import java.util.IdentityHashMap
 
 /** How long a way in waits for its title: 50 times 100 ms. */
 private const val LAND_TRIES = 50
@@ -337,7 +338,8 @@ internal fun <T : Any> VodBrowse(
         openItem == null -> stringResource(allLabel)
         else -> openItem.displayLabel(allLabel)
     }
-    val header = if (openItem?.key is LiveKey.Folder || openItem?.key is LiveKey.Custom) ProviderTags.parse(label).name else label
+    val named = openItem?.key is LiveKey.Folder || openItem?.key is LiveKey.Custom
+    val header = remember(label, named) { if (named) ProviderTags.parse(label).name else label }
     val direction = LocalLayoutDirection.current
     val shownTitles = rememberShownTitles()
 
@@ -484,9 +486,11 @@ internal fun <T : Any> VodBrowse(
     }
 
     moveState?.let { move ->
+        // A step changes only the order, so the names are worked out once and not for the whole list each time.
+        val names = remember(shownTitles) { IdentityHashMap<T, String>() }
         MoveOrderOverlay(
             title = stringResource(if (kind.series) R.string.content_reorder_series else R.string.content_reorder_movie),
-            itemNames = move.items.map { shownTitles.of(vm.card(it).name) },
+            itemNames = remember(move.items, shownTitles) { move.items.map { names.getOrPut(it) { shownTitles.of(vm.card(it).name) } } },
             activeIndex = move.activeIndex,
             onMove = vm::move,
             onCommit = vm::commitMove,
@@ -619,7 +623,9 @@ private fun <T : Any> VodSelectedLine(vm: VodBrowseModel<T>, kind: VodKind<T>, m
     val meta by vm.selectedMeta.collectAsStateWithLifecycle()
     val mode by vm.metadataMode.collectAsStateWithLifecycle()
     val title = selected ?: return
-    VodTitleLine(kind.info(title, meta?.takeIf { it.titleId == vm.card(title).id }?.cache, mode.tmdbWins), modifier)
+    val known = meta?.takeIf { it.titleId == vm.card(title).id }?.cache
+    // Reads the stored genres and cast of TMDB, so not again for the same title.
+    VodTitleLine(remember(title, known, mode.tmdbWins) { kind.info(title, known, mode.tmdbWins) }, modifier)
 }
 
 /** The keys of whatever has the focus. Apart from the screen, because those of the column change with every row. */

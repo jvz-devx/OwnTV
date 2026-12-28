@@ -13,6 +13,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowRgb565
 import coil3.request.crossfade
 import kotlinx.coroutines.launch
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okio.Path.Companion.toOkioPath
@@ -21,12 +22,16 @@ import org.koin.android.ext.koin.androidLogger
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 import org.koin.core.logger.Level
+import tv.own.owntv.core.network.ConnectivityObserver
 import tv.own.owntv.core.util.Perf
 import tv.own.owntv.core.di.coreModule
 import tv.own.owntv.core.di.databaseModule
 import tv.own.owntv.core.di.dataModule
 import tv.own.owntv.di.appModule
 import tv.own.owntv.di.playerModule
+import tv.own.owntv.ui.components.FailedPictures
+import tv.own.owntv.ui.components.FailedPicturesInterceptor
+import tv.own.owntv.ui.stage.forgetLightTitleArt
 import tv.own.owntv.ui.theme.subtitleFontResource
 
 class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Configuration.Provider {
@@ -182,24 +187,14 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
      */
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val lowRam = context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
-        // The shared client deliberately disables connection retries so catalog/EPG sync owns its retry
-        // policy. That setting is harmful for CDN images, though: hosts such as image.tmdb.org publish
-        // both IPv6 and IPv4, and some Android TV boxes resolve IPv6 first even when their IPv6 route is
-        // unusable. OkHttp then needs retryOnConnectionFailure to try the next resolved address (the TV's
-        // browser already does this fallback). Derive one long-lived client so Coil keeps the app-wide
-        // proxy, DNS, UA, TLS and connection-pool configuration while regaining alternate-route fallback.
-        // The shared client is also pinned to HTTP/1.1, because IPTV panels answer an HTTP/2 handshake
-        // with RST_STREAM(PROTOCOL_ERROR). Image CDNs are the opposite case: image.tmdb.org negotiates
-        // h2, and a poster grid opens dozens of requests to that one host at once. Over HTTP/1.1 those
-        // queue behind OkHttp's per-host connection limit; over h2 they multiplex on a single connection.
-        // Restore protocol negotiation for images only — the panel-facing client keeps its 1.1 pin.
-        val imageHttpClient = GlobalContext.get().get<OkHttpClient>()
-            .newBuilder()
-            .retryOnConnectionFailure(true)
-            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-            .build()
+        val imageHttpClient = pictureClient(GlobalContext.get().get())
+        val connectivity = GlobalContext.get().get<ConnectivityObserver>()
+        val failed = FailedPictures.shared.also { it.clearOnReconnect(this) }
         return ImageLoader.Builder(context)
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient })) }
+            .components {
+                add(FailedPicturesInterceptor(failed, online = connectivity::isOnlineNow))
+                add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient }))
+            }
             .memoryCache {
                 MemoryCache.Builder()
                     .maxSizeBytes(imageMemoryCacheBytes(Runtime.getRuntime().maxMemory(), lowRam))
@@ -244,6 +239,7 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         @Suppress("DEPRECATION")
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
             runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
+            forgetLightTitleArt()
         }
         // The engines judge the level themselves: UI_HIDDEN (every Home press) is not pressure for them,
         // and used to leave mpv on a trimmed cache for the rest of the session.
@@ -256,3 +252,27 @@ internal fun imageMemoryCacheBytes(heapBytes: Long, lowRam: Boolean): Long {
     if (lowRam) return (heapBytes * 0.10).toLong()
     return minOf((heapBytes * 0.15).toLong(), 64L * 1024 * 1024)
 }
+
+/**
+ * The client for pictures, made from the app's [shared] one.
+ *
+ * The shared client deliberately disables connection retries so catalog/EPG sync owns its retry
+ * policy. That setting is harmful for CDN images, though: hosts such as image.tmdb.org publish
+ * both IPv6 and IPv4, and some Android TV boxes resolve IPv6 first even when their IPv6 route is
+ * unusable. OkHttp then needs retryOnConnectionFailure to try the next resolved address (the TV's
+ * browser already does this fallback). Derive one long-lived client so Coil keeps the app-wide
+ * proxy, DNS, UA, TLS and connection-pool configuration while regaining alternate-route fallback.
+ * The shared client is also pinned to HTTP/1.1, because IPTV panels answer an HTTP/2 handshake
+ * with RST_STREAM(PROTOCOL_ERROR). Image CDNs are the opposite case: image.tmdb.org negotiates
+ * h2, and a poster grid opens dozens of requests to that one host at once. Over HTTP/1.1 those
+ * queue behind OkHttp's per-host connection limit; over h2 they multiplex on a single connection.
+ * Restore protocol negotiation for images only — the panel-facing client keeps its 1.1 pin.
+ *
+ * Its calls also wait in a queue of their own. The queue counts five calls per host for everybody who
+ * uses it, so a few slow logos on the panel's own server used to hold back the channel being tuned.
+ */
+internal fun pictureClient(shared: OkHttpClient): OkHttpClient = shared.newBuilder()
+    .retryOnConnectionFailure(true)
+    .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+    .dispatcher(Dispatcher())
+    .build()

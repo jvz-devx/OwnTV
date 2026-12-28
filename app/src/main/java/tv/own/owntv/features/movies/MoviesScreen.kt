@@ -79,7 +79,7 @@ fun MoviesScreen(
         menu = ContentMenu.MOVIE,
         icon = OwnTVIcon.MOVIES,
         info = ::movieTitleInfo,
-        details = { movie, meta, tmdbWins -> vodDetails(movieTitleInfo(movie, meta, tmdbWins)) },
+        details = { movie, meta, tmdbWins -> vodDetails(remember(movie, meta, tmdbWins) { movieTitleInfo(movie, meta, tmdbWins) }) },
         pageActions = { movie, close ->
             val seen = progress[movie.id]?.takeUnless { vm.isMovieCompleted(it) }
             val resumeAt = resumePosition(seen?.positionMs ?: 0, resumeMode)

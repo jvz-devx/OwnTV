@@ -57,6 +57,9 @@ class ShellViewModel(
 
     companion object {
         private const val TAG = "OwnTVHome"
+
+        /** The launcher's rows wait this long after a start, as Sports does: the first screen goes first. */
+        private const val LAUNCHER_ROWS_START_DELAY_MS = 15_000L
     }
 
     /** Which player presentation is on screen, and which section armed it. Held here rather than in
@@ -82,10 +85,14 @@ class ShellViewModel(
                     // What the PIN opened belongs to the profile that entered it.
                     relock.profileChanged(pid)
                     Log.d(TAG, "activeProfileChanged profile=$pid androidTvHomeEnabled=${settings.androidTvHomeEnabled.first()}")
-                    if (pid >= 0 && settings.androidTvHomeEnabled.first()) {
-                        runCatching { launcherIntegrationRepository.refreshProfile(pid, allowBrowsableRequest = true) }
-                    }
                 }
+        }
+        viewModelScope.launch {
+            settings.activeProfileId.publishLauncherRows(LAUNCHER_ROWS_START_DELAY_MS) { pid ->
+                if (settings.androidTvHomeEnabled.first()) {
+                    runCatching { launcherIntegrationRepository.refreshProfile(pid, allowBrowsableRequest = true) }
+                }
+            }
         }
     }
 

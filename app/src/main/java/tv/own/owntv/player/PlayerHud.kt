@@ -33,6 +33,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -229,6 +230,8 @@ fun PlayerHud(
     // position are handed down as lambdas and read by the piece that draws them.
     val timeshiftOffset: () -> Int? = { timeshiftOffsetSec?.invoke() }
     val layoutDirection = LocalLayoutDirection.current
+    // Kept here and not with the buttons, so their labels are not measured again each time the controls come up.
+    val measurer = rememberTextMeasurer(cacheSize = 32)
     val isPlaying by player.isPlaying.collectAsStateWithLifecycle()
     val position = player.position.collectAsStateWithLifecycle()
     val duration by player.duration.collectAsStateWithLifecycle()
@@ -802,7 +805,7 @@ fun PlayerHud(
                     recording = recordingThis, infoOn = showInfo,
                 ),
             )
-            val layout = rememberHudLayout(buttons)
+            val layout = rememberHudLayout(buttons, measurer)
             val guide = if (isChannel) rememberWatchedGuide() else null
             HudSheet(
                 player = player, isChannel = isChannel, isLive = isLive,

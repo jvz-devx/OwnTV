@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -148,8 +149,8 @@ class HomeViewModel(
      * shell runs its own refresh as soon as Home is the selected section. Measured on a TCL, that put
      * two full loads — ~15 dependent queries each — on the database concurrently at the single most
      * contended moment of launch, and the two completion stamps landed 6ms apart, so the second one was
-     * pure duplicated work. Conflating buffer + debounce collapses that burst into one load, and
-     * collectLatest keeps a genuine post-sync invalidation from queueing behind a stale in-flight pass.
+     * pure duplicated work. The observers below therefore skip their first emission, the buffer keeps only
+     * the newest request, and collectLatest stops a load that a newer request makes stale.
      */
     private val reloadRequests = MutableSharedFlow<Long?>(
         replay = 1, // the first request is emitted before the collector below is running — don't lose it
@@ -181,7 +182,7 @@ class HomeViewModel(
         // A lock closing or opening (the relock on leaving the app, a PIN entry) changes which titles
         // the rows may show. drop(1): the shell asks for the first load.
         viewModelScope.launch {
-            customize.sealedCategoryKeys(settings.activeProfileId).drop(1).collect { reloadRequests.emit(null) }
+            customize.sealedCategoryKeys(settings.activeProfileId).flowOn(Dispatchers.Default).drop(1).collect { reloadRequests.emit(null) }
         }
         // A film or show gaining or losing a resume point — one watched on another device and brought
         // over by a local sync above all — changes Continue Watching while Home may be on screen. Keyed
@@ -198,6 +199,8 @@ class HomeViewModel(
                         progressDao.observeMovieProgress(pid).map { rows -> rows.mapTo(HashSet()) { it.itemId } },
                         progressDao.observeLatestEpisodeProgressPerSeries(pid).map { rows -> rows.mapTo(HashSet()) { it.seriesId } },
                     ) { films, shows -> Triple(pid, films, shows) }
+                        // Read again on each saved position, so every few seconds while something plays.
+                        .flowOn(Dispatchers.Default)
                 }
                 .distinctUntilChanged()
                 .collect { titles ->
@@ -231,7 +234,7 @@ class HomeViewModel(
         .flatMapLatest { pid ->
             if (pid < 0) flowOf(null)
             // Looked at again when a lock closes or opens, because a locked title is not continued.
-            else combine(historyDao.observeMostRecent(pid), customize.sealedCategoryKeys(flowOf(pid))) { h, _ -> h }
+            else combine(historyDao.observeMostRecent(pid), customize.sealedCategoryKeys(flowOf(pid)).flowOn(Dispatchers.Default)) { h, _ -> h }
                 .mapLatest { h -> h?.let { resolveContinue(pid, it) } }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -282,7 +285,7 @@ class HomeViewModel(
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
         viewModelScope.launch {
             settings.activeProfileId
-                .flatMapLatest { pid -> if (pid < 0) flowOf(emptySet()) else customize.sealedCategoryIds(pid, MediaType.LIVE) }
+                .flatMapLatest { pid -> if (pid < 0) flowOf(emptySet()) else customize.sealedCategoryIds(pid, MediaType.LIVE).flowOn(Dispatchers.Default) }
                 .collect { sealed -> _groupChannels.value = _groupChannels.value?.without(sealed) }
         }
     }

@@ -14,7 +14,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -198,6 +200,26 @@ internal class HomeActions(
     val onTitle: (TrendingHomeItem) -> Unit,
     val onTitleMenu: (TrendingHomeItem) -> Unit,
 )
+
+/** One object for as long as Home is shown, so a new [current] draws no tile again. Each call goes to the newest. */
+@Composable
+internal fun rememberHomeActions(current: HomeActions): HomeActions {
+    val newest by rememberUpdatedState(current)
+    return remember {
+        HomeActions(
+            onWatch = { channel, among, key -> newest.onWatch(channel, among, key) },
+            onChannelMenu = { channel, among, key -> newest.onChannelMenu(channel, among, key) },
+            onChoose = { newest.onChoose() },
+            onKeepWatching = { newest.onKeepWatching(it) },
+            onMatch = { newest.onMatch(it) },
+            onContinue = { row, item -> newest.onContinue(row, item) },
+            onMovie = { newest.onMovie(it) },
+            onSeries = { newest.onSeries(it) },
+            onTitle = { newest.onTitle(it) },
+            onTitleMenu = { newest.onTitleMenu(it) },
+        )
+    }
+}
 
 /**
  * One section: its heading and its items. [first] is the way down from the pills at the top of the screen; it

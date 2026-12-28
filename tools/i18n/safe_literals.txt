@@ -1043,10 +1043,6 @@
 1	technical	app/src/main/java/tv/own/owntv/features/vod/VodTitleWindows.kt	set_tmdb_name
 1	technical	app/src/main/java/tv/own/owntv/features/vod/VodTitleWindows.kt	tmdb_details
 1	technical	app/src/main/java/tv/own/owntv/features/vod/VodTitleWindows.kt	·
-1	technical	app/src/main/java/tv/own/owntv/player/AudioNowPlayingBar.kt	eq
-1	technical	app/src/main/java/tv/own/owntv/player/AudioNowPlayingBar.kt	eqBar$i
-1	technical	app/src/main/java/tv/own/owntv/player/AudioNowPlayingBar.kt	liveDot
-1	technical	app/src/main/java/tv/own/owntv/player/AudioNowPlayingBar.kt	liveDotAlpha
 1	technical	app/src/main/java/tv/own/owntv/player/AudioNowPlayingBar.kt	tnum
 1	log	app/src/main/java/tv/own/owntv/player/FrameRateController.kt	AFR apply failed: ${it.message}
 1	log	app/src/main/java/tv/own/owntv/player/FrameRateController.kt	AFR reset failed: ${it.message}
@@ -1074,8 +1070,8 @@
 1	technical	app/src/main/java/tv/own/owntv/player/PlayerHudDialogs.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/player/PlayerHudDialogs.kt	programme
 2	empty	app/src/main/java/tv/own/owntv/player/PlayerHudSheet.kt	\0
-1	technical	app/src/main/java/tv/own/owntv/player/RecordingBadge.kt	rec
-1	technical	app/src/main/java/tv/own/owntv/player/RecordingBadge.kt	recPulse
+1	technical	app/src/main/java/tv/own/owntv/ui/components/FailedPictures.kt	http
+1	technical	app/src/main/java/tv/own/owntv/ui/components/FailedPictures.kt	this picture failed a moment ago
 1	technical	app/src/main/java/tv/own/owntv/ui/components/FavouriteToast.kt	favourite
 1	empty	app/src/main/java/tv/own/owntv/ui/components/NumberInputDialog.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/ui/components/OwnTVAvatar.kt	\0

@@ -111,7 +111,7 @@ internal fun seriesKind(vm: SeriesViewModel, pageActions: @Composable (SeriesEnt
     menu = ContentMenu.SERIES,
     icon = OwnTVIcon.SERIES,
     info = ::seriesTitleInfo,
-    details = { series, meta, tmdbWins -> vodDetails(seriesTitleInfo(series, meta, tmdbWins)) },
+    details = { series, meta, tmdbWins -> vodDetails(remember(series, meta, tmdbWins) { seriesTitleInfo(series, meta, tmdbWins) }) },
     pageActions = pageActions,
     menuActions = { series, close ->
         listOf(

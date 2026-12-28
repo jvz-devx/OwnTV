@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -151,16 +153,16 @@ class MoreCountsViewModel(
     /** Each type's browse view; items in a category a lock still keeps shut stay off both pages. */
     private val visible: Flow<Map<MediaType, SectionCustomizations>> = ctx.flatMapLatest { c ->
         if (c.profileId < 0) flowOf(emptyMap())
-        else combine(LISTED.map { t -> customize.observeVisible(c.profileId, t).map { t to it } }) { it.toMap() }
+        else combine(LISTED.map { t -> customize.observeVisible(c.profileId, t).map { t to it } }) { it.toMap() }.flowOn(Dispatchers.Default)
     }
 
     /** Rebuilt whenever the favourite counts change, so starring or removing shows at once. */
     val favouriteLists: StateFlow<FavouriteLists> = combine(ctx, favorites, reload, visible) { c, _, _, v -> c to v }
-        .flatMapLatest { (c, v) -> flow { emit(loadFavourites(c, Sealed(v))) } }
+        .flatMapLatest { (c, v) -> flow { emit(loadFavourites(c, Sealed(v))) }.flowOn(Dispatchers.Default) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FavouriteLists())
 
     val historyLists: StateFlow<HistoryLists> = combine(ctx, history, visible) { c, _, v -> c to v }
-        .flatMapLatest { (c, v) -> flow { emit(loadHistory(c, Sealed(v))) } }
+        .flatMapLatest { (c, v) -> flow { emit(loadHistory(c, Sealed(v))) }.flowOn(Dispatchers.Default) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryLists())
 
     private class Sealed(private val visible: Map<MediaType, SectionCustomizations>) {
@@ -228,10 +230,11 @@ class MoreCountsViewModel(
             )
         }
         val seriesAt = watched(MediaType.SERIES)()
+        val episodeProgress = progressDao.getForProfileType(pid, MediaType.EPISODE).associateBy { it.itemId }
         val series = seriesDao.recentlyWatchedSnapshot(pid, ids(c, MediaType.SERIES), LIST_LIMIT)
             .filterNot { sealed.holds(MediaType.SERIES, it.categoryId) }.map(sealed::named).map { s ->
             val episode = progressDao.lastWatchedEpisodeId(pid, s.id)?.let { seriesDao.getEpisodeById(it) }
-            val p = episode?.let { progressDao.get(pid, MediaType.EPISODE, it.id) }
+            val p = episode?.let { episodeProgress[it.id] }
             HistoryEntry(
                 MediaType.SERIES, s.id, s.name, s.backdropUrl ?: s.posterUrl, null, s.year ?: s.parsedYear, episode,
                 seriesAt[s.id] ?: 0L, p?.positionMs ?: 0L, p?.durationMs ?: 0L,

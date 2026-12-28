@@ -102,12 +102,10 @@ EXYU;EXYU YU;exyu
     // A rail is rebuilt on every change to it, with the same few hundred names each time.
     private val seen = ConcurrentHashMap<String, String>()
 
-    fun of(name: String): String? = ofWritten(exYu.replace(name, EXYU))
-
-    private fun ofWritten(name: String): String? {
+    fun of(name: String): String? {
         seen[name]?.let { return it.ifEmpty { null } }
         if (seen.size > MAX_SEEN) seen.clear()
-        return detect(name).also { seen[name] = it.orEmpty() }
+        return detect(exYu.replace(name, EXYU)).also { seen[name] = it.orEmpty() }
     }
 
     private fun detect(name: String): String? {
