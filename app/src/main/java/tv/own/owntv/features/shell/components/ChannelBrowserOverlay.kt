@@ -70,7 +70,6 @@ fun ChannelBrowserOverlay(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     nowProgrammes: Map<Long, XtEpgEntry> = emptyMap(),
-    nowPlaying: Map<Long, String> = emptyMap(),
     favoriteIds: Set<Long> = emptySet(),
     playlistMarks: Map<Long, PlaylistMark> = emptyMap(),
     showNumbers: Boolean = true,
@@ -138,7 +137,6 @@ fun ChannelBrowserOverlay(
             outwardLabel = stringResource(R.string.content_live_groups),
             modifier = Modifier.onFocusChanged { inChannels = it.hasFocus },
             nowProgrammes = nowProgrammes,
-            nowPlaying = nowPlaying,
             favoriteIds = favoriteIds,
             playlistMarks = playlistMarks,
             // From the same row the column marks as open, so the two never name different lists.

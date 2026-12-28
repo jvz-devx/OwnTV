@@ -168,10 +168,14 @@ class SeriesViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, Ctx(-1L, emptyList(), emptyMap()))
 
+    /** The groups of these playlists. The query also looks at the playlists' own rows, so each sync that only notes when
+     *  it ran gives the same groups again, and all that is built from them would be built again. */
+    private fun observeGroups(sourceIds: List<Long>) = categoryDao.observe(sourceIds, MediaType.SERIES).distinctUntilChanged()
+
     private val folderContextKeys: StateFlow<Map<Long, String>> = ctx
         .flatMapLatest { c ->
             if (c.profileId < 0) flowOf(emptyMap())
-            else categoryDao.observe(c.sourceIds, MediaType.SERIES).map { cats ->
+            else observeGroups(c.sourceIds).map { cats ->
                 cats.associateBy({ it.id }, { CustomizeKeys.category(it) })
             }
         }
@@ -269,7 +273,7 @@ class SeriesViewModel(
             if (c.profileId < 0) {
                 flowOf(emptySet())
             } else {
-                combine(categoryDao.observe(c.sourceIds, MediaType.SERIES), custom, profileDao.observeById(c.profileId)) { cats, cust, profile ->
+                combine(observeGroups(c.sourceIds), custom, profileDao.observeById(c.profileId)) { cats, cust, profile ->
                     tv.own.owntv.core.content.AdultCategoryClassifier.hiddenCategoryIds(
                         cats,
                         cust.hiddenCategories,
@@ -536,7 +540,7 @@ class SeriesViewModel(
         .flatMapLatest { c ->
             if (c.profileId < 0) flowOf(null)
             else combine(
-                categoryDao.observe(c.sourceIds, MediaType.SERIES),
+                observeGroups(c.sourceIds),
                 customize.observeVisible(c.profileId, MediaType.SERIES),
                 sortMode,
                 profileDao.observeById(c.profileId),

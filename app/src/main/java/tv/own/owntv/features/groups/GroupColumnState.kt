@@ -175,13 +175,21 @@ internal class GroupColumnState(val type: MediaType) {
     }
 }
 
-/** Pages through the column with CH+ and CH−, as the settings say. Put it on the column's modifier. */
-internal fun Modifier.groupColumnPaging(state: GroupColumnState, enabled: Boolean, upSkip: Int, downSkip: Int): Modifier = chNavPaging(
-    enabled = enabled,
-    upSkip = upSkip,
-    downSkip = downSkip,
-    isFocused = { state.hasFocus },
-    lastIndex = { state.rows.lastIndex },
-    currentTargetIndex = { state.index },
-    onJumpToIndex = state::moveTo,
+/**
+ * Pages through the column with CH+ and CH−, as the settings say. Put it on the column's modifier. It is the same
+ * modifier until a setting changes: with another one each time, the column was drawn again whenever its screen was.
+ */
+@Composable
+internal fun Modifier.groupColumnPaging(state: GroupColumnState, enabled: Boolean, upSkip: Int, downSkip: Int): Modifier = then(
+    remember(state, enabled, upSkip, downSkip) {
+        Modifier.chNavPaging(
+            enabled = enabled,
+            upSkip = upSkip,
+            downSkip = downSkip,
+            isFocused = { state.hasFocus },
+            lastIndex = { state.rows.lastIndex },
+            currentTargetIndex = { state.index },
+            onJumpToIndex = state::moveTo,
+        )
+    },
 )

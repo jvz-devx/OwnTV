@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
@@ -85,6 +86,7 @@ import tv.own.owntv.ui.components.favouriteFirst
 import tv.own.owntv.ui.components.showFavourite
 import tv.own.owntv.ui.components.MenuAction
 import tv.own.owntv.ui.components.arranged
+import tv.own.owntv.ui.components.OwnScope
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.components.TextInputDialog
@@ -148,6 +150,8 @@ fun LiveScreen(
     val count by vm.count.collectAsStateWithLifecycle()
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
     val showChannelNumbers by vm.showChannelNumbers.collectAsStateWithLifecycle()
+    // These, and [place] below, change with every step through the list. They are read in callbacks, in the rows and
+    // in an [OwnScope], never by the screen itself, which would draw all of it again at each step.
     val previewChannel by vm.previewChannel.collectAsStateWithLifecycle()
     val previewArmed by vm.previewArmed.collectAsStateWithLifecycle()
     val previewBlockedSingleSession by vm.previewBlockedSingleSession.collectAsStateWithLifecycle()
@@ -191,13 +195,15 @@ fun LiveScreen(
 
     // In-pane preview: play the focused channel after the focus settles (700ms). Disabled while the
     // fullscreen/mini player owns the surface (previewEnabled=false) to avoid two surfaces fighting.
-    LaunchedEffect(previewChannel?.id, effectivePreview, previewArmed, previewOnOk) {
-        // previewArmed gates the case where the last channel was restored on startup — we don't auto-preview
-        // it until the user actually focuses a channel (then it plays normally).
-        if (previewOnOk || !effectivePreview || !previewArmed) return@LaunchedEffect
-        val ch = previewChannel ?: return@LaunchedEffect
-        delay(700)
-        vm.playPreview(ch)
+    OwnScope {
+        LaunchedEffect(previewChannel?.id, effectivePreview, previewArmed, previewOnOk) {
+            // previewArmed gates the case where the last channel was restored on startup — we don't auto-preview
+            // it until the user actually focuses a channel (then it plays normally).
+            if (previewOnOk || !effectivePreview || !previewArmed) return@LaunchedEffect
+            val ch = previewChannel ?: return@LaunchedEffect
+            delay(700)
+            vm.playPreview(ch)
+        }
     }
     // With "OK previews first" the pane plays only what OK chose (or the channel just watched full
     // screen); this takes it back whenever the pane can play again — back from the player or another tab.
@@ -564,7 +570,9 @@ fun LiveScreen(
 
     // The focused row left the list without the user going anywhere: a playlist was synced, or a channel
     // disappeared from the history. The focus goes to the row that is now on its place.
-    val placeGone = place?.let { p -> loadedChannels.none { it.id == p.id } } == true
+    val placeGone by remember(channels) {
+        derivedStateOf { place?.let { p -> channels.itemSnapshotList.items.none { it.id == p.id } } == true }
+    }
     val overlayOpen = contextChannel != null || moveState != null || programmeDetails != null || restoreFocus || reveal != null
     LaunchedEffect(column.hasFocus) { if (column.hasFocus) place = null }
     // The focus left the channels some time ago, for the menu for instance: then a lost row is no reason to take it back.
@@ -605,7 +613,7 @@ fun LiveScreen(
         }
     }
 
-    val headerLabel = if (selectedItem?.key is LiveKey.Folder || selectedItem?.key is LiveKey.Custom) ProviderTags.parse(selectedLabel).name else selectedLabel
+    val headerLabel = if (selectedItem?.key is LiveKey.Folder || selectedItem?.key is LiveKey.Custom) remember(selectedLabel) { ProviderTags.parse(selectedLabel).name } else selectedLabel
 
     BoxWithConstraints(
         modifier = modifier
@@ -638,7 +646,7 @@ fun LiveScreen(
         }
 
         val targetChannelIdState = remember {
-            androidx.compose.runtime.derivedStateOf {
+            derivedStateOf {
                 if (rememberLive) perCategoryChannelIds[latestListKey.value] ?: previewChannel?.id else previewChannel?.id
             }
         }
@@ -727,11 +735,17 @@ fun LiveScreen(
                     ) { index ->
                         val channel = channels[index]
                         if (channel != null) {
-                            val isPreviewed by remember(channel.id) {
-                                androidx.compose.runtime.derivedStateOf { previewChannel?.id == channel.id }
+                            // The channel under the cursor answers from the preview itself, so the row
+                            // and the text beside it can never disagree.
+                            val now by remember(channel.id) {
+                                derivedStateOf {
+                                    val known = nowProgrammes[channel.id]
+                                    if (previewChannel?.id == channel.id) previewGuide?.now ?: known else known
+                                }
                             }
+                            val favorite by remember(channel.id) { derivedStateOf { channel.id in favoriteIds } }
                             val isTarget by remember(channel.id) {
-                                androidx.compose.runtime.derivedStateOf { targetChannelIdState.value == channel.id }
+                                derivedStateOf { targetChannelIdState.value == channel.id }
                             }
                             val parsed = remember(channel.name) { ProviderTags.parse(channel.name) }
                             fun details() { contextChannelId = channel.id; programmeDay = 0; programmeDetails = channel }
@@ -739,10 +753,8 @@ fun LiveScreen(
                                 nowMs = rowClockMs,
                                 channel = channel,
                                 name = parsed,
-                                // The channel under the cursor answers from the preview itself, so the row
-                                // and the text beside it can never disagree.
-                                now = if (isPreviewed) previewGuide?.now ?: nowProgrammes[channel.id] else nowProgrammes[channel.id],
-                                favorite = channel.id in favoriteIds,
+                                now = now,
+                                favorite = favorite,
                                 showNumber = showChannelNumbers,
                                 mark = playlistMarks[channel.sourceId],
                                 modifier = Modifier.onPreviewKeyEvent { e ->
@@ -804,34 +816,38 @@ fun LiveScreen(
             }
         }
 
-        LiveHintLine(
-            column, toolsFocused, place?.part ?: RowPart.CHANNEL, favorite = place?.id in favoriteIds,
-            sealed = sealed,
-            previews = place?.let { okAction(previewOnOk, effectivePreview, paneChannel?.id, it.id) } == OkAction.PREVIEW,
-            groups = lockedKey == null, backToGroups = backToGroups, Modifier.padding(start = start),
-        )
+        OwnScope {
+            LiveHintLine(
+                column, toolsFocused, place?.part ?: RowPart.CHANNEL, favorite = place?.id in favoriteIds,
+                sealed = sealed,
+                previews = place?.let { okAction(previewOnOk, effectivePreview, paneChannel?.id, it.id) } == OkAction.PREVIEW,
+                groups = lockedKey == null, backToGroups = backToGroups, Modifier.padding(start = start),
+            )
+        }
 
-        // With "OK previews first" the video stays on the channel OK chose while the text below follows the
-        // highlight, so the picture then says which channel it is; before any OK, the highlight as before.
-        val shown = previewChannel
-        val videoChannel = if (previewOnOk) paneChannel ?: shown else shown
-        LiveStagePane(
-            channel = videoChannel,
-            channelName = videoChannel?.let { ProviderTags.parse(it.name).name },
-            // The row knows what is on before the whole answer for this channel is in.
-            nowNext = previewGuide ?: shown?.let { nowProgrammes[it.id] }?.let { EpgNowNext(now = it, next = null) },
-            previewEngine = vm.previewEngine,
-            showVideo = effectivePreview && (!previewOnOk || paneChannel != null),
-            singleSessionBlocked = previewBlockedSingleSession,
-            showNumber = showChannelNumbers,
-            title = shown?.let { ProviderTags.parse(it.name).name },
-            plate = videoChannel?.id != shown?.id,
-            descriptionLines = 9,
-            modifier = Modifier
-                .padding(start = paneX, top = StageFrame.BodyTop, bottom = StageFrame.BodyBottom)
-                .width(364.mpx)
-                .fillMaxHeight(),
-        )
+        OwnScope {
+            // With "OK previews first" the video stays on the channel OK chose while the text below follows the
+            // highlight, so the picture then says which channel it is; before any OK, the highlight as before.
+            val shown = previewChannel
+            val videoChannel = if (previewOnOk) paneChannel ?: shown else shown
+            LiveStagePane(
+                channel = videoChannel,
+                channelName = videoChannel?.let { remember(it.name) { ProviderTags.parse(it.name).name } },
+                // The row knows what is on before the whole answer for this channel is in.
+                nowNext = previewGuide ?: shown?.let { nowProgrammes[it.id] }?.let { EpgNowNext(now = it, next = null) },
+                previewEngine = vm.previewEngine,
+                showVideo = effectivePreview && (!previewOnOk || paneChannel != null),
+                singleSessionBlocked = previewBlockedSingleSession,
+                showNumber = showChannelNumbers,
+                title = shown?.let { remember(it.name) { ProviderTags.parse(it.name).name } },
+                plate = videoChannel?.id != shown?.id,
+                descriptionLines = 9,
+                modifier = Modifier
+                    .padding(start = paneX, top = StageFrame.BodyTop, bottom = StageFrame.BodyBottom)
+                    .width(364.mpx)
+                    .fillMaxHeight(),
+            )
+        }
     }
 
     programmeDetails?.let { ch ->
