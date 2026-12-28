@@ -3,7 +3,6 @@ package tv.own.owntv.features.subtitles
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -45,7 +44,7 @@ fun SubtitleDeletePopup(
         eyebrow = null,
         width = 760.mpx,
         scroll = false,
-        buttons = { tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_close), onClick = onDismiss, height = 56.mpx, textSize = 19) },
+        buttons = { tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_close), onClick = onDismiss) },
     ) {
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.mpx)) {
             items(items, key = { it.cacheId }) { item ->
