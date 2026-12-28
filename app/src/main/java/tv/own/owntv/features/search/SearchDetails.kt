@@ -31,7 +31,6 @@ import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.epg.displayLogoUrl
 import tv.own.owntv.core.live.EpgNowNext
 import tv.own.owntv.core.live.ProviderTags
-import tv.own.owntv.core.metadata.HeadlineTitle
 import tv.own.owntv.features.home.timeLeftText
 import tv.own.owntv.features.live.minutesLeft
 import tv.own.owntv.features.live.progressOf
@@ -44,6 +43,7 @@ import tv.own.owntv.player.LivePreviewEngine
 import tv.own.owntv.ui.components.ChannelLogoTile
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.stage.PlaylistMark
@@ -136,7 +136,7 @@ internal fun SearchTitleDetails(info: VodTitleInfo, category: String?, mark: Pla
                 contentScale = if (backdrop != null) ContentScale.Crop else ContentScale.Fit,
             )
         }
-        DetailsTitle(HeadlineTitle.of(info.title))
+        DetailsTitle(rememberShownTitles().headline(info.title))
         val kind = stringResource(if (series) R.string.search_series else R.string.search_movie)
         val parts = listOfNotNull(kind, info.year?.let { localizedInteger(it, grouping = false) }, info.runtimeSecs?.let { vodRuntime(it) })
         val star = StageColors.RatingStar

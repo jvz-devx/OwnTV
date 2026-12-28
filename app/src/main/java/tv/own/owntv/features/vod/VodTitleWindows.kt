@@ -33,6 +33,7 @@ import tv.own.owntv.ui.components.SetTmdbNameDialog
 import tv.own.owntv.ui.components.TextInputDialog
 import tv.own.owntv.ui.components.TrailerPlayerScreen
 import tv.own.owntv.ui.components.rememberFavouriteToast
+import tv.own.owntv.ui.components.rememberShownTitles
 
 /** What differs between Movies and Series in [VodBrowse]. */
 internal class VodKind<T : Any>(
@@ -86,12 +87,14 @@ internal fun <T : Any> VodTitleWindows(
     val close = { onWindow(null) }
     val sayFavourite = rememberFavouriteToast(toast)
     val researching = stringResource(R.string.content_researching_tmdb)
+    val shownTitles = rememberShownTitles()
 
     when (window) {
         VodWindow.ListMenu -> Unit
         is VodWindow.Menu -> {
             val title = window.title
             val card = vm.card(title)
+            val name = shownTitles.of(card.name)
             val meta = selectedMeta?.takeIf { it.titleId == card.id }?.cache
             val trailer = meta?.trailerKey?.takeIf { mode.enrich }
             val refetching = stringResource(R.string.content_refetching_tmdb)
@@ -106,10 +109,10 @@ internal fun <T : Any> VodTitleWindows(
             val canMove = organise && (openGroup is LiveKey.Folder || openGroup is LiveKey.Custom || openGroup == LiveKey.Favorites)
             val actions = buildList {
                 add(MenuAction("play_trailer", stringResource(R.string.content_play_trailer), OwnTVIcon.PLAY_CIRCLE, group = VodGroupWatch) {
-                    trailer?.let { onWindow(VodWindow.Trailer(it, card.name, back = null)) }
+                    trailer?.let { onWindow(VodWindow.Trailer(it, name, back = null)) }
                 })
                 add(MenuAction(FAVOURITE_ACTION, stringResource(if (card.id in favourites) R.string.content_remove_favourite else R.string.content_add_favourite), OwnTVIcon.FAVORITE, group = VodGroupLibrary) {
-                    sayFavourite(card.name, card.id !in favourites); vm.toggleFavorite(title); close()
+                    sayFavourite(name, card.id !in favourites); vm.toggleFavorite(title); close()
                 })
                 add(MenuAction("remove_history", stringResource(R.string.content_remove_history), OwnTVIcon.HISTORY, group = VodGroupLibrary) {
                     vm.removeFromHistory(card.id); close()
@@ -133,7 +136,7 @@ internal fun <T : Any> VodTitleWindows(
                 addAll(kind.menuActions(title, close))
             }
             VodOptionsMenu(
-                title = card.name,
+                title = name,
                 subtitle = listOfNotNull(card.year?.toString(), card.categoryId?.let(categoryName)).joinToString(" · ").ifBlank { null },
                 posterUrl = card.posterUrl?.takeIf { it.isNotBlank() } ?: posters[card.id],
                 x = 1320f,
@@ -151,14 +154,15 @@ internal fun <T : Any> VodTitleWindows(
             // The list may have filled in this title since the page was opened: a plot asked for separately.
             val title = selected?.takeIf { vm.card(it).id == vm.card(window.title).id } ?: window.title
             val card = vm.card(title)
+            val name = shownTitles.of(card.name)
             val meta = selectedMeta?.takeIf { it.titleId == card.id }?.cache
             val favourite = card.id in favourites
             val own = kind.pageActions(title, close)
             val heart = DetailsAction(stringResource(if (favourite) R.string.content_favorited else R.string.content_favorite), OwnTVIcon.FAVORITE, iconFilled = favourite) {
-                sayFavourite(card.name, !favourite); vm.toggleFavorite(title)
+                sayFavourite(name, !favourite); vm.toggleFavorite(title)
             }
             val trailer = meta?.trailerKey?.takeIf { mode.enrich }?.let { video ->
-                DetailsAction(stringResource(R.string.home_trending_trailer), OwnTVIcon.PLAY_CIRCLE) { onWindow(VodWindow.Trailer(video, card.name, back = window)) }
+                DetailsAction(stringResource(R.string.home_trending_trailer), OwnTVIcon.PLAY_CIRCLE) { onWindow(VodWindow.Trailer(video, name, back = window)) }
             }
             MediaDetailsScreen(
                 details = kind.details(title, meta, mode.tmdbWins),

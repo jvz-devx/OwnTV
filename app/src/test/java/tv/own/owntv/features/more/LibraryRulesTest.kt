@@ -29,6 +29,17 @@ class LibraryRulesTest {
     }
 
     @Test
+    fun `the row after one that is gone gets its focus, or the one before it at the end`() {
+        val before = listOf("a", "b", "c", "d")
+        assertEquals("c", heirOf(before, listOf("a", "c", "d"), "b"))
+        assertEquals("d", heirOf(before, listOf("a", "d"), "b"))
+        assertEquals("c", heirOf(before, listOf("a", "b", "c"), "d"))
+        assertEquals("x", heirOf(before, listOf("x"), "b"))
+        assertEquals("a", heirOf(emptyList(), listOf("a"), "b"))
+        assertNull(heirOf(before, emptyList(), "b"))
+    }
+
+    @Test
     fun `only a show without a watched episode opens instead of playing`() {
         fun entry(type: MediaType, episode: EpisodeEntity? = null) = HistoryEntry(type, 1, "A", null, null, null, episode, 0, 0, 0)
         assertTrue(entry(MediaType.LIVE).plays)

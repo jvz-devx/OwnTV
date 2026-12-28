@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,6 +49,8 @@ import tv.own.owntv.features.home.shownName
 import tv.own.owntv.features.home.timeLeftText
 import tv.own.owntv.ui.components.MoveOrderOverlay
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.ShownTitles
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeartCell
 import tv.own.owntv.ui.stage.StagePopupIcon
@@ -132,19 +135,21 @@ internal fun FavoritesPage(
         val target = returnTo
         if (menu == null && move == null && target != null) {
             withFrameNanos { }
-            // A favorite that was moved can be out of sight now.
+            // Its new place comes with the next reading of the list, and the focus goes along then.
             rows.reveal(target)
             returnTo = null
         }
     }
 
+    val titles = rememberShownTitles()
     val live = if (filter == null || filter == MediaType.LIVE) lists.live else emptyList()
-    val movies = if (filter == null || filter == MediaType.MOVIE) lists.movies.map(::posterOf) else emptyList()
-    val series = if (filter == null || filter == MediaType.SERIES) lists.series.map(::posterOf) else emptyList()
+    val movies = if (filter == null || filter == MediaType.MOVIE) lists.movies.map { posterOf(it, titles) } else emptyList()
+    val series = if (filter == null || filter == MediaType.SERIES) lists.series.map { posterOf(it, titles) } else emptyList()
     val posters = movies + series
     val keys = live.map { MediaType.LIVE to it.id } + posters.map { it.key }
-    rows.Follow(keys) { favouriteItemOf(keys.indexOf(it), channels = live.size, perRow = POSTERS_PER_ROW) }
-    SideEffect { setEntry { rows.enter(keys) { runCatching { tabFocus.requestFocus() }.getOrDefault(false) } } }
+    val toTabs: () -> Boolean = { runCatching { tabFocus.requestFocus() }.getOrDefault(false) }
+    rows.Follow(keys, toTabs) { favouriteItemOf(keys.indexOf(it), channels = live.size, perRow = POSTERS_PER_ROW) }
+    SideEffect { setEntry { rows.enter(keys, toTabs) } }
     // Derived, so a step to the next row of the same kind does not draw the page again.
     val spot by remember(rows, filter) {
         derivedStateOf { rows.focused?.let { FavouriteSpot(it.first, rows.onCell, it in removed) } }
@@ -248,7 +253,8 @@ internal fun FavoritesPage(
     move?.let { m ->
         MoveOrderOverlay(
             title = stringResource(R.string.content_move),
-            itemNames = m.names,
+            // Channels are named without their tags already.
+            itemNames = if (m.type == MediaType.LIVE) m.names else m.names.map(titles::of),
             activeIndex = m.index,
             onMove = vm::move,
             onCommit = vm::commitMove,
@@ -259,8 +265,8 @@ internal fun FavoritesPage(
 
 private const val ON_NOW_REFRESH_MS = 60_000L
 
-private fun posterOf(movie: MovieEntity) = PosterItem(MediaType.MOVIE to movie.id, movie.name, movie.posterUrl)
-private fun posterOf(series: SeriesEntity) = PosterItem(MediaType.SERIES to series.id, series.name, series.posterUrl)
+private fun posterOf(movie: MovieEntity, titles: ShownTitles) = PosterItem(MediaType.MOVIE to movie.id, titles.of(movie.name), movie.posterUrl)
+private fun posterOf(series: SeriesEntity, titles: ShownTitles) = PosterItem(MediaType.SERIES to series.id, titles.of(series.name), series.posterUrl)
 
 /** Posters in rows of five, as items of the page's one list. */
 private fun LazyListScope.posterRows(posters: List<PosterItem>, card: @Composable (PosterItem) -> Unit) {
@@ -269,7 +275,10 @@ private fun LazyListScope.posterRows(posters: List<PosterItem>, card: @Composabl
         Row(
             Modifier.fillMaxWidth().padding(start = StageFrame.RowInset, top = 12.mpx, bottom = 16.mpx).focusGroup(),
             horizontalArrangement = Arrangement.spacedBy(24.mpx),
-        ) { row.forEach { card(it) } }
+        ) {
+            // By key, or a poster that moves would leave its focus behind on the one that takes its place.
+            row.forEach { item -> key(item.key) { card(item) } }
+        }
     }
 }
 

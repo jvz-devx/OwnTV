@@ -94,6 +94,7 @@ import tv.own.owntv.ui.components.MoveOrderOverlay
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.onDpadLeft
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeader
 import tv.own.owntv.ui.stage.StageHintLine
@@ -179,6 +180,9 @@ internal fun <T : Any> VodBrowse(
     val sealed = openItem?.sealed == true
     val latestSealed by rememberUpdatedState(sealed)
 
+    // The user pressed something since the focus was put back after the player. Not drawn, so no state.
+    val walkedOn = remember { booleanArrayOf(false) }
+
     // Every way to the titles goes through here, and the newest one wins.
     var landing by remember { mutableStateOf<Job?>(null) }
 
@@ -241,7 +245,11 @@ internal fun <T : Any> VodBrowse(
         scope.launch { withFrameNanos { }; runCatching { searchTool.requestFocus() } }
     }
     val besideGroups = focus.hasFocus || toolsFocused || pinFocused
-    BackHandler(enabled = besideGroups && (backToGroups || searchFocused)) { if (searchFocused) closeSearch() else column.focus() }
+    BackHandler(enabled = besideGroups && (backToGroups || searchFocused)) {
+        // Back does not come past the list as a key on every version of Android.
+        walkedOn[0] = true
+        if (searchFocused) closeSearch() else column.focus()
+    }
 
     DisposableEffect(onEntryHook) {
         onEntryHook?.invoke { column.focus() }
@@ -249,11 +257,14 @@ internal fun <T : Any> VodBrowse(
     }
 
     // Back from the player or from a show: to the title it was started from. The shell can still be putting the
-    // screen together, so for a moment a focus that got lost is asked for again.
+    // screen together, so for a moment a focus that got lost is asked for again. Not once the user pressed a key
+    // here: the focus can be in the menu then because they went there.
     suspend fun landAndStay(place: VodPlace?) {
         if (!land(place)) { column.focus(); return }
-        repeat(8) {
+        walkedOn[0] = false
+        for (check in 1..8) {
             delay(LAND_STEP_MS)
+            if (walkedOn[0]) break
             if (!focus.hasFocus && focus.target == null && !column.hasFocus && !toolsFocused) land(place)
         }
     }
@@ -329,8 +340,16 @@ internal fun <T : Any> VodBrowse(
     }
     val header = if (openItem?.key is LiveKey.Folder || openItem?.key is LiveKey.Custom) ProviderTags.parse(label).name else label
     val direction = LocalLayoutDirection.current
+    val shownTitles = rememberShownTitles()
 
-    BoxWithConstraints(modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onChildFocused() }) {
+    BoxWithConstraints(
+        modifier.fillMaxSize()
+            .onFocusChanged { if (it.hasFocus) onChildFocused() }
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown) walkedOn[0] = true
+                false
+            },
+    ) {
         GroupColumn(
             title = stringResource(if (kind.series) R.string.common_nav_series else R.string.common_nav_movies),
             groups = groups,
@@ -468,7 +487,7 @@ internal fun <T : Any> VodBrowse(
     moveState?.let { move ->
         MoveOrderOverlay(
             title = stringResource(if (kind.series) R.string.content_reorder_series else R.string.content_reorder_movie),
-            itemNames = move.items.map { vm.card(it).name },
+            itemNames = move.items.map { shownTitles.of(vm.card(it).name) },
             activeIndex = move.activeIndex,
             onMove = vm::move,
             onCommit = vm::commitMove,
@@ -680,6 +699,7 @@ private fun <T : Any> VodTitles(
     val progress by vm.titleProgress.collectAsStateWithLifecycle()
     val cachedPosters by vm.cachedPosters.collectAsStateWithLifecycle()
     val marks by vm.playlistMarks.collectAsStateWithLifecycle()
+    val shownTitles = rememberShownTitles()
     ScrolledByFocus {
         LazyVerticalGrid(
             state = grid,
@@ -698,6 +718,7 @@ private fun <T : Any> VodTitles(
                     return@items
                 }
                 val card = vm.card(title)
+                val name = remember(card.name, shownTitles) { shownTitles.of(card.name) }
                 val poster = card.posterUrl?.takeIf { it.isNotBlank() } ?: cachedPosters[card.id]
                 val favourite = card.id in favourites
                 val seen = progress[card.id]
@@ -711,13 +732,13 @@ private fun <T : Any> VodTitles(
                     )
                 if (asList) {
                     VodListRow(
-                        card = card, posterUrl = poster, placeholder = kind.icon, progress = seen, mark = marks[card.sourceId],
+                        card = card, name = name, posterUrl = poster, placeholder = kind.icon, progress = seen, mark = marks[card.sourceId],
                         heart = favourite.takeIf { favourite || inFavourites },
                         onClick = { onOpen(title) }, onLongClick = { onMenu(title) }, modifier = item,
                     )
                 } else {
                     StagePoster(
-                        title = card.name,
+                        title = name,
                         rating = card.rating?.takeIf { it > 0 }?.let(::vodRating),
                         width = posters.width.mpx, height = posters.height.mpx,
                         progress = seen?.fraction, watched = seen?.finished == true, favorite = favourite,

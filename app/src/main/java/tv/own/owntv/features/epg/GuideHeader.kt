@@ -25,6 +25,8 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -60,6 +62,40 @@ internal class GuideTools {
     var searchHadFocus = false
 }
 
+/**
+ * How the tools fit in the header line. Every tool stays on it. What has to give way is written out less: first the
+ * order of the channels, which its icon says too, then the other words, and the name of the screen last.
+ */
+internal data class GuideHeaderFit(
+    /** The widest the name of the group gets with its tool, in design pixels. */
+    val group: Float,
+    val sortLabel: Boolean,
+    /** "Now" and "List view" with their words. */
+    val labels: Boolean,
+    val title: Boolean,
+) {
+    companion object {
+        /** [room] is what the line has up to the clock, in design pixels. A search needs a field to type in. */
+        fun of(room: Float, searching: Boolean): GuideHeaderFit {
+            val narrow = room < NARROW
+            return when {
+                narrow -> GuideHeaderFit(group = (room - ICONS).coerceIn(120f, 280f), sortLabel = false, labels = false, title = !searching)
+                room < WIDE || searching -> GuideHeaderFit(group = 280f, sortLabel = false, labels = !(searching && room < WIDE), title = true)
+                else -> GuideHeaderFit(group = 360f, sortLabel = true, labels = true, title = true)
+            }
+        }
+
+        // In Dutch, which is longer than English here, everything with all its words takes 1452, and 1166 without the
+        // words of the order. All other tools without their words take 520.
+        private const val WIDE = 1480f
+        private const val NARROW = 1180f
+        private const val ICONS = 520f
+    }
+}
+
+/** The clock with "AM" or "PM" reaches a little further than the frame leaves for it. */
+private val HeaderEnd = maxOf(StageFrame.ClockRoom, 210.mpx)
+
 /** The header line: the name of the screen and everything that decides what the grid shows. */
 @Composable
 internal fun GuideHeader(
@@ -75,32 +111,39 @@ internal fun GuideHeader(
     onGroup: () -> Unit,
     onSort: () -> Unit,
     onListView: () -> Unit,
+    /** From the start of the header to the end of the screen, in design pixels. */
+    width: Float,
     modifier: Modifier = Modifier,
 ) {
+    val searching = tools.searchOpen || query.isNotEmpty()
+    val fit = GuideHeaderFit.of(width - HeaderEnd / 1.mpx, searching)
     Row(
-        modifier.padding(top = StageFrame.HeadTop, end = StageFrame.ClockRoom).fillMaxWidth().height(StageFrame.HeadHeight),
+        modifier.padding(top = StageFrame.HeadTop, end = HeaderEnd).fillMaxWidth().height(StageFrame.HeadHeight),
         horizontalArrangement = Arrangement.spacedBy(8.mpx),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
+        if (fit.title) Text(
             stringResource(if (liveMode) R.string.common_nav_live_tv else R.string.content_epg_title),
             style = stageText(40, 700, (-0.8).mpxSp), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(end = 16.mpx),
+            // Without room for the words it gets what the tools leave over.
+            modifier = (if (fit.labels) Modifier else Modifier.weight(1f, fill = false)).padding(end = 16.mpx),
         )
         StageTool(
             text = null, icon = OwnTVIcon.CALENDAR, value = guideDayLabel(day), trailingIcon = OwnTVIcon.CHEVRON_DOWN,
             onClick = onDay, modifier = Modifier.focusRequester(tools.day).menuStart { tools.dayX = it },
         )
-        StageTool(text = stringResource(R.string.content_epg_now_short), icon = OwnTVIcon.NOW, onClick = onNow)
+        val now = stringResource(R.string.content_epg_now_short)
+        StageTool(text = now.takeIf { fit.labels }, icon = OwnTVIcon.NOW, onClick = onNow, modifier = Modifier.semantics { contentDescription = now })
         StageTool(
             text = null, icon = OwnTVIcon.LIST, value = group, valueAccent = true, trailingIcon = OwnTVIcon.CHEVRON_DOWN,
-            onClick = onGroup, modifier = Modifier.focusRequester(tools.group).widthIn(max = 360.mpx),
+            onClick = onGroup, modifier = Modifier.focusRequester(tools.group).widthIn(max = fit.group.mpx),
         )
+        val order = guideSortLabel(sort)
         StageTool(
-            text = null, icon = OwnTVIcon.SORT, value = guideSortLabel(sort), trailingIcon = OwnTVIcon.CHEVRON_DOWN,
-            onClick = onSort, modifier = Modifier.focusRequester(tools.sort).widthIn(max = 320.mpx).menuStart { tools.sortX = it },
+            text = null, icon = OwnTVIcon.SORT, value = order.takeIf { fit.sortLabel }, trailingIcon = OwnTVIcon.CHEVRON_DOWN,
+            onClick = onSort, modifier = Modifier.focusRequester(tools.sort).widthIn(max = 320.mpx).menuStart { tools.sortX = it }.semantics { contentDescription = order },
         )
-        if (tools.searchOpen || query.isNotEmpty()) {
+        if (searching) {
             StageSearchField(
                 query = query, onQueryChange = onQueryChange,
                 placeholder = stringResource(R.string.content_epg_search_hint).trimEnd('…'),
@@ -113,9 +156,13 @@ internal fun GuideHeader(
                     },
             )
         } else {
-            StageTool(text = null, icon = OwnTVIcon.SEARCH, onClick = { tools.searchOpen = true })
+            val search = stringResource(R.string.common_search)
+            StageTool(text = null, icon = OwnTVIcon.SEARCH, onClick = { tools.searchOpen = true }, modifier = Modifier.semantics { contentDescription = search })
         }
-        if (liveMode) StageTool(text = stringResource(R.string.content_live_list_view), icon = OwnTVIcon.LIST, onClick = onListView)
+        if (liveMode) {
+            val list = stringResource(R.string.content_live_list_view)
+            StageTool(text = list.takeIf { fit.labels }, icon = OwnTVIcon.LIST, onClick = onListView, modifier = Modifier.semantics { contentDescription = list })
+        }
     }
 }
 

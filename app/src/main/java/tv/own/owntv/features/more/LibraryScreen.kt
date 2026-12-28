@@ -110,6 +110,8 @@ fun LibraryScreen(
     var focusedItem by remember { mutableStateOf<LibraryPage?>(null) }
     // Going into a page that was only just chosen has to wait until it is drawn.
     var entering by remember { mutableStateOf(false) }
+    // The user pressed something since the focus was put back after the player. Not drawn, so no state.
+    val walkedOn = remember { booleanArrayOf(false) }
 
     val open: (LibraryPage) -> Unit = { item ->
         if (item != page) {
@@ -156,15 +158,22 @@ fun LibraryScreen(
         if (!restoreFocus || section != MainSection.MORE) return@LaunchedEffect
         repeat(2) { withFrameNanos { } }
         restore()
+        walkedOn[0] = false
         // The shell can still be putting the screen together, and a focus that got lost in that is asked for again.
-        repeat(RESTORE_CHECKS) {
+        // Not once the user pressed a key here: the focus can be in the menu then because they went there.
+        for (check in 1..RESTORE_CHECKS) {
             delay(RESTORE_CHECK_MS)
+            if (walkedOn[0]) break
             if (!pageFocused && !columnFocused) restore()
         }
         onRestored()
     }
     // Composed before the page, so a page's own Back (an open folder, a popup) still wins over it.
-    BackHandler(enabled = pageFocused) { toColumn() }
+    BackHandler(enabled = pageFocused) {
+        // Back does not come past the page as a key on every version of Android.
+        walkedOn[0] = true
+        toColumn()
+    }
 
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
@@ -174,7 +183,14 @@ fun LibraryScreen(
     var logVersion by remember { mutableIntStateOf(0) }
     val logCount by produceState(0, logVersion) { value = withContext(Dispatchers.IO) { PlaybackErrorLog.read(context).size } }
 
-    Box(modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onChildFocused() }) {
+    Box(
+        modifier.fillMaxSize()
+            .onFocusChanged { if (it.hasFocus) onChildFocused() }
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown) walkedOn[0] = true
+                false
+            },
+    ) {
         StageColumn(
             stringResource(R.string.nav_library),
             Modifier

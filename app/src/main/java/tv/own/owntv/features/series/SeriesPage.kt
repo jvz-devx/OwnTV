@@ -69,7 +69,6 @@ import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.R
 import tv.own.owntv.core.content.AirDate
 import tv.own.owntv.core.content.EpisodeOrder
-import tv.own.owntv.core.content.EpisodeTitles
 import tv.own.owntv.core.database.dao.LinkedSubtitle
 import tv.own.owntv.core.database.entity.EpisodeEntity
 import tv.own.owntv.core.database.entity.MetadataCacheEntity
@@ -113,10 +112,12 @@ import tv.own.owntv.ui.components.MenuAction
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.components.ResumeDialog
+import tv.own.owntv.ui.components.ShownTitles
 import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.onDpadLeft
 import tv.own.owntv.ui.components.rememberFavouriteToast
 import tv.own.owntv.ui.components.rememberInAppToast
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.format.rememberAirDateFormatter
 import tv.own.owntv.ui.stage.StageButton
@@ -217,7 +218,9 @@ internal fun SeriesPage(
     val shown = remember(ofSeason, hideWatched, completed) { if (hideWatched) ofSeason.filterNot { it.id in completed } else ofSeason }
     val latestShown by rememberUpdatedState(shown)
     val latestSeason by rememberUpdatedState(season)
-    val names = rememberEpisodeNames(series, metadataMode.tmdbWins)
+    val titles = rememberShownTitles()
+    val seriesName = titles.of(series.name)
+    val names = rememberEpisodeNames(series, titles, metadataMode.tmdbWins)
     val times = remember(series.id) { EpisodeTimes() }.also { it.update(progress, completed) }
 
     // The parts the focus moves between: the seasons, the buttons, the order of the episodes, the episodes.
@@ -371,7 +374,7 @@ internal fun SeriesPage(
             }
         }
 
-        StageHeader(series.name, Modifier.padding(start = StageFrame.Main), large = true)
+        StageHeader(seriesName, Modifier.padding(start = StageFrame.Main), large = true)
         Column(Modifier.padding(start = StageFrame.Main, end = StageFrame.End, top = 110.mpx).height(116.mpx).fillMaxWidth()) {
             // Specials are not counted as a season, as on Home.
             val seasonCount = seasons.count { it > 0 }
@@ -417,7 +420,7 @@ internal fun SeriesPage(
                 val favourite = series.id in favourites
                 StageButton(
                     text = stringResource(if (favourite) R.string.content_favorited else R.string.content_favorite),
-                    onClick = { sayFavourite(series.name, !favourite); vm.toggleFavorite(series) },
+                    onClick = { sayFavourite(seriesName, !favourite); vm.toggleFavorite(series) },
                     icon = OwnTVIcon.FAVORITE, iconFilled = favourite, height = 72.mpx, textSize = 28, modifier = if (target == null) first else Modifier,
                 )
                 if (downloadsAllowed && ofSeason.isNotEmpty()) {
@@ -539,7 +542,7 @@ internal fun SeriesPage(
             onDismiss = { episodeWindow = null },
         )
         is EpisodeWindow.Menu -> EpisodeMenu(
-            vm = vm, series = series, episode = w.episode, name = names.of(w.episode, seasonMeta[w.episode.id]), still = episodeStillUrl(w.episode, seasonMeta[w.episode.id], series, "w300"),
+            vm = vm, series = series, seriesName = seriesName, episode = w.episode, name = names.of(w.episode, seasonMeta[w.episode.id]), still = episodeStillUrl(w.episode, seasonMeta[w.episode.id], series, "w300"),
             watched = w.episode.id in completed, enrich = metadataMode.enrich, say = toast::show,
             onPlay = { play(w.episode, 0) },
             onWindow = { episodeWindow = it },
@@ -764,6 +767,7 @@ private fun OrderMenu(
 private fun EpisodeMenu(
     vm: SeriesViewModel,
     series: SeriesEntity,
+    seriesName: String,
     episode: EpisodeEntity,
     name: String,
     still: String?,
@@ -804,7 +808,7 @@ private fun EpisodeMenu(
     }
     VodOptionsMenu(
         title = stringResource(R.string.content_episode_numbered, localizedInteger(episode.episodeNumber, grouping = false), name),
-        subtitle = series.name + " · " + seasonName(episode.seasonNumber),
+        subtitle = seriesName + " · " + seasonName(episode.seasonNumber),
         posterUrl = still,
         x = 1320f,
         menu = ContentMenu.EPISODE,
@@ -816,18 +820,18 @@ private fun EpisodeMenu(
 }
 
 /** What an episode is called: the name of the playlist without the show in front of it, or that of TMDB, or its number. */
-private class EpisodeNames(private val show: String, private val tmdbWins: Boolean, private val numbered: (Int) -> String) {
+private class EpisodeNames(private val show: String, private val titles: ShownTitles, private val tmdbWins: Boolean, private val numbered: (Int) -> String) {
     fun of(episode: EpisodeEntity, meta: MetadataCacheEntity?): String {
         val tmdb = meta?.title?.takeIf { it.isNotBlank() }
-        val own = EpisodeTitles.clean(episode.name, show)
+        val own = titles.episode(episode.name, show)
         return (if (tmdbWins) tmdb ?: own else own ?: tmdb) ?: numbered(episode.episodeNumber)
     }
 }
 
 @Composable
-private fun rememberEpisodeNames(series: SeriesEntity, tmdbWins: Boolean): EpisodeNames {
+private fun rememberEpisodeNames(series: SeriesEntity, titles: ShownTitles, tmdbWins: Boolean): EpisodeNames {
     val resources = LocalResources.current
-    return remember(series.name, tmdbWins, resources) { EpisodeNames(series.name, tmdbWins) { resources.getString(R.string.player_episode_number, it) } }
+    return remember(series.name, titles, tmdbWins, resources) { EpisodeNames(series.name, titles, tmdbWins) { resources.getString(R.string.player_episode_number, it) } }
 }
 
 @Composable
