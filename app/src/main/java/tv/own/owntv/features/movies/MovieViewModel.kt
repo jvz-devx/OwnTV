@@ -100,6 +100,7 @@ import tv.own.owntv.features.search.positionOf
 import tv.own.owntv.core.live.parseLiveKey
 import tv.own.owntv.core.live.serialize
 import tv.own.owntv.core.settings.SourceOverrides
+import tv.own.owntv.features.profiles.onProfileSwitch
 
 // Shared code calls it a title. Here the names say which kind it is.
 @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
@@ -404,6 +405,12 @@ class MovieViewModel(
 
     init {
         viewModelScope.clearWhenSealed(_selectedMovie, sealedCategoryIds) { it.categoryId }
+        viewModelScope.onProfileSwitch(settings.activeProfileId) {
+            _selectedMovie.value = null
+            _search.value = ""
+            _categoryQuery.value = ""
+            places.clear()
+        }
         // Periodically persist resume position for the movie currently playing. This is the crash
         // backstop; the real saves happen on pause (below) and on leaving the player.
         viewModelScope.launch {

@@ -38,6 +38,7 @@ import tv.own.owntv.core.content.SearchResults
 import tv.own.owntv.core.repository.ActiveProfileSources
 import tv.own.owntv.core.repository.activeProfileSources
 import tv.own.owntv.core.settings.SettingsRepository
+import tv.own.owntv.features.profiles.onProfileSwitch
 
 /**
  * Cross-section search over a profile's channels, movies and series.
@@ -163,6 +164,16 @@ class SearchViewModel(
             emit(key to cache)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    init {
+        viewModelScope.onProfileSwitch(settings.activeProfileId) {
+            _query.value = ""
+            _intent.value = null
+            _kinds.value = emptySet()
+            _focusedVod.value = null
+            lastFocusKey = null
+        }
+    }
 
     private suspend fun currentProfileId(): Long? {
         val preferred = settings.activeProfileId.first()
