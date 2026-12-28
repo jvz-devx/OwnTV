@@ -1,0 +1,379 @@
+package tv.own.owntv.features.home
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import coil3.compose.AsyncImage
+import tv.own.owntv.R
+import tv.own.owntv.core.database.dao.TrendingDao
+import tv.own.owntv.core.database.entity.ChannelEntity
+import tv.own.owntv.core.database.entity.MovieEntity
+import tv.own.owntv.core.database.entity.SeriesEntity
+import tv.own.owntv.core.home.HeroItem
+import tv.own.owntv.core.home.TrendingHomeItem
+import tv.own.owntv.core.home.homeKey
+import tv.own.owntv.core.launcher.LauncherContinuationItem
+import tv.own.owntv.core.model.HomeLiveRowMode
+import tv.own.owntv.core.model.HomeRow
+import tv.own.owntv.core.sports.SportsConfig
+import tv.own.owntv.core.sports.model.Match
+import tv.own.owntv.features.sports.MatchCard
+import tv.own.owntv.ui.stage.StagePoster
+import tv.own.owntv.ui.theme.mpx
+import java.util.Locale
+
+/** What Home shows under one heading. */
+internal sealed class HomeSection(val id: String) {
+    abstract val keys: List<String>
+
+    /** In place of the favourites, while there are none. */
+    class Welcome : HomeSection(HomeRow.FAVORITE_CHANNELS.name) {
+        override val keys = listOf("choose")
+    }
+
+    class Channels(val row: HomeRow, val channels: List<ChannelEntity>, val withProgramme: Boolean) : HomeSection(row.name) {
+        override val keys = channels.map { it.id.toString() }
+    }
+
+    class Group(val shown: HomeGroupChannels, val channels: List<ChannelEntity>) : HomeSection("GROUP") {
+        override val keys = channels.map { it.id.toString() }
+    }
+
+    class KeepWatching(val items: List<HeroItem>) : HomeSection(HomeRow.HERO.name) {
+        override val keys = items.map { it.homeKey }
+    }
+
+    class Sports(val matches: List<Match>) : HomeSection(HomeRow.LIVE_SPORTS.name) {
+        override val keys = matches.map { it.key }
+    }
+
+    class Continue(val row: HomeRow, val items: List<LauncherContinuationItem>) : HomeSection(row.name) {
+        override val keys = items.map { it.stableKey }
+    }
+
+    class Movies(val items: List<MovieEntity>) : HomeSection(HomeRow.FAVORITE_MOVIES.name) {
+        override val keys = items.map { it.id.toString() }
+    }
+
+    class Series(val items: List<SeriesEntity>) : HomeSection(HomeRow.FAVORITE_SERIES.name) {
+        override val keys = items.map { it.id.toString() }
+    }
+
+    /** Trending and the other lists of TMDB. */
+    class Titles(val row: HomeRow, val items: List<TrendingHomeItem>) : HomeSection(row.name) {
+        override val keys = items.map { it.stableKey }
+    }
+}
+
+/**
+ * The sections to draw, in order, without the ones that have nothing in them. The favourites are the exception:
+ * without any, they say how to add one. [favourites] are the ones to show, with those taken away on this visit.
+ */
+internal fun homeSections(
+    state: HomeUiState,
+    favourites: List<ChannelEntity>,
+    group: HomeGroupChannels?,
+    matches: List<Match>,
+    hidden: Set<Long>,
+): List<HomeSection> = homeRowOrder(state.config).flatMap { row ->
+    fun channels(from: List<ChannelEntity>, mode: HomeLiveRowMode) =
+        from.filter { it.id !in hidden }.takeIf { it.isNotEmpty() }?.let { HomeSection.Channels(row, it, mode == HomeLiveRowMode.ON_NOW) }
+    when (row) {
+        HomeRow.FAVORITE_CHANNELS -> listOf(
+            channels(favourites, state.config.favoriteLiveMode) ?: HomeSection.Welcome(),
+            group?.channels?.filter { it.id !in hidden }?.takeIf { it.isNotEmpty() }?.let { HomeSection.Group(group, it) },
+        )
+        HomeRow.RECENT_CHANNELS -> listOf(channels(state.recentLive, state.config.recentLiveMode))
+        HomeRow.HERO -> listOf(state.heroItems.takeIf { it.isNotEmpty() }?.let(HomeSection::KeepWatching))
+        HomeRow.LIVE_SPORTS -> listOf(matches.takeIf { it.isNotEmpty() }?.let(HomeSection::Sports))
+        HomeRow.CONTINUE_MOVIES -> listOf(state.continueMovies.takeIf { it.isNotEmpty() }?.let { HomeSection.Continue(row, it) })
+        HomeRow.CONTINUE_SERIES -> listOf(state.continueSeries.takeIf { it.isNotEmpty() }?.let { HomeSection.Continue(row, it) })
+        HomeRow.FAVORITE_MOVIES -> listOf(state.favoriteMovies.takeIf { it.isNotEmpty() }?.let(HomeSection::Movies))
+        HomeRow.FAVORITE_SERIES -> listOf(state.favoriteSeries.takeIf { it.isNotEmpty() }?.let(HomeSection::Series))
+        // A handful of titles is no trend, so the row waits until there are enough.
+        HomeRow.TRENDING -> listOf(state.trendingItems.takeIf { it.size >= TrendingDao.MIN_ELIGIBLE_ITEMS }?.let { HomeSection.Titles(row, it) })
+        HomeRow.TMDB_POPULAR, HomeRow.TMDB_TOP_RATED, HomeRow.TMDB_NEW ->
+            listOf(state.tmdbRows[row]?.takeIf { it.isNotEmpty() }?.let { HomeSection.Titles(row, it) })
+    }.filterNotNull()
+}
+
+/** The section as the D-pad sees it. */
+internal val HomeSection.shape: HomeShape
+    get() {
+        fun row(width: Float, gap: Float, height: Float, lead: Float = 0f) =
+            HomeShape(id, keys, width, gap, HomeSize.HEADING + height + HomeSize.SECTION_GAP, lead = lead)
+        return when (this) {
+            is HomeSection.Welcome -> row(HomeSize.TILE, 0f, HomeSize.WELCOME + 8f)
+            is HomeSection.Channels, is HomeSection.KeepWatching -> row(HomeSize.TILE, HomeSize.TILE_GAP, HomeSize.TILE_HEIGHT)
+            is HomeSection.Group -> {
+                val lines = (keys.size + GRID_COLUMNS - 1) / GRID_COLUMNS
+                row(HomeSize.CELL, HomeSize.CELL_GAP, lines * (HomeSize.CELL_HEIGHT + HomeSize.CELL_LINE_GAP)).copy(columns = GRID_COLUMNS)
+            }
+            is HomeSection.Sports -> row(HomeSize.MATCH, HomeSize.MATCH_GAP, HomeSize.MATCH_HEIGHT, lead = HomeSize.INSET)
+            is HomeSection.Continue, is HomeSection.Movies, is HomeSection.Series, is HomeSection.Titles ->
+                row(HomeSize.POSTER, HomeSize.POSTER_GAP, HomeSize.POSTER_HEIGHT, lead = HomeSize.INSET)
+        }
+    }
+
+private const val GRID_COLUMNS = 3
+
+/** What a channel tile says besides its name. */
+@Stable
+internal class HomeChannelFacts(
+    val now: Long,
+    val onNow: (ChannelEntity) -> OnNow?,
+    val favorites: Set<Long>,
+    /** Favourites taken away on this visit: still in their row, with an empty heart. */
+    val removed: Set<Long>,
+)
+
+/** What OK, holding OK and Menu do on the items of Home. */
+@Stable
+internal class HomeActions(
+    val onWatch: (channel: ChannelEntity, among: List<ChannelEntity>) -> Unit,
+    val onChannelMenu: (channel: ChannelEntity, among: List<ChannelEntity>) -> Unit,
+    val onChoose: () -> Unit,
+    val onKeepWatching: (HeroItem) -> Unit,
+    val onMatch: (Match) -> Unit,
+    val onContinue: (HomeRow, LauncherContinuationItem) -> Unit,
+    val onMovie: (MovieEntity) -> Unit,
+    val onSeries: (SeriesEntity) -> Unit,
+    val onTitle: (TrendingHomeItem) -> Unit,
+    val onTitleMenu: (TrendingHomeItem) -> Unit,
+)
+
+/**
+ * One section: its heading and its items. [first] is the way down from the pills at the top of the screen; it
+ * is given to the first section and leads to the item that was focused there last.
+ */
+@Composable
+internal fun HomeSectionView(
+    section: HomeSection,
+    focus: HomeFocus,
+    actions: HomeActions,
+    facts: HomeChannelFacts,
+    state: HomeUiState,
+    preview: HomePreview,
+    sportsConfig: SportsConfig,
+    favoriteTitles: (TrendingHomeItem) -> Boolean,
+    group: String?,
+    groupTitle: String?,
+    first: FocusRequester?,
+) {
+    val line = focus.line(section.id)
+    @Composable
+    fun item(index: Int): Modifier = Modifier
+        .homeItem(focus, section.id, section.keys[index])
+        .then(if (first != null && index == line.last) Modifier.focusRequester(first) else Modifier)
+
+    Column(Modifier.fillMaxWidth().padding(bottom = HomeSize.SECTION_GAP.mpx)) {
+        when (section) {
+            is HomeSection.Welcome -> {
+                HomeHeading(stringResource(R.string.home_favorites_on_now))
+                WelcomeCard(
+                    group, actions.onChoose, buttonModifier = item(0),
+                    modifier = Modifier.padding(start = HomeSize.INSET.mpx, end = 64.mpx, top = 4.mpx, bottom = 4.mpx),
+                )
+            }
+            is HomeSection.Channels -> {
+                HomeHeading(
+                    if (section.row == HomeRow.FAVORITE_CHANNELS && section.withProgramme) stringResource(R.string.home_favorites_on_now)
+                    else section.row.displayTitle(),
+                )
+                HomeItemRow(section, line, section.channels) { i, channel ->
+                    val programme = if (section.withProgramme) facts.onNow(channel) else null
+                    val menu = { actions.onChannelMenu(channel, section.channels) }
+                    HomeTile(
+                        name = channel.shownName(),
+                        line = programme?.title,
+                        progress = programme?.progress(facts.now),
+                        onClick = { actions.onWatch(channel, section.channels) },
+                        onLongClick = menu,
+                        // In the row of favourites only the exception needs a mark.
+                        favorite = if (section.row == HomeRow.FAVORITE_CHANNELS) false.takeIf { channel.id in facts.removed } else true.takeIf { channel.id in facts.favorites },
+                        modifier = item(i).menuKey(menu),
+                    ) { ChannelPicture(channel) }
+                }
+            }
+            is HomeSection.Group -> {
+                HomeHeading(groupTitle.orEmpty())
+                Column(verticalArrangement = Arrangement.spacedBy(HomeSize.CELL_LINE_GAP.mpx)) {
+                    section.channels.chunked(GRID_COLUMNS).forEachIndexed { r, cells ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.CELL_GAP.mpx)) {
+                            cells.forEachIndexed { c, channel ->
+                                val menu = { actions.onChannelMenu(channel, section.shown.all) }
+                                ChannelCell(
+                                    channel = channel,
+                                    line = facts.onNow(channel)?.title,
+                                    favorite = true.takeIf { channel.id in facts.favorites },
+                                    onClick = { actions.onWatch(channel, section.shown.all) },
+                                    onLongClick = menu,
+                                    modifier = item(r * GRID_COLUMNS + c).menuKey(menu),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            is HomeSection.KeepWatching -> {
+                HomeHeading(HomeRow.HERO.displayTitle())
+                HomeItemRow(section, line, section.items) { i, item ->
+                    HomeTile(
+                        name = when (item) {
+                            is HeroItem.MovieHero -> item.item.title
+                            is HeroItem.SeriesHero -> item.series.name
+                            is HeroItem.LiveHero -> item.channel.shownName()
+                        },
+                        line = keepWatchingLine(item, facts.now),
+                        progress = item.durationMs.takeIf { it > 0 }?.let { item.positionMs.toFloat() / it },
+                        onClick = { actions.onKeepWatching(item) },
+                        modifier = item(i),
+                    ) { KeepWatchingPicture(item, state.heroBackdrops[item.homeKey], preview) }
+                }
+            }
+            is HomeSection.Sports -> {
+                HomeHeading(HomeRow.LIVE_SPORTS.displayTitle())
+                HomeItemRow(section, line, section.matches) { i, match ->
+                    val open = { actions.onMatch(match) }
+                    MatchCard(
+                        match, featured = false, config = sportsConfig, now = facts.now, reminded = false,
+                        onClick = open, onPlay = open, onHold = open, modifier = item(i),
+                    )
+                }
+            }
+            is HomeSection.Continue -> {
+                HomeHeading(section.row.displayTitle())
+                HomeItemRow(section, line, section.items) { i, item ->
+                    HomePoster(
+                        item.title, item.posterUrl, onClick = { actions.onContinue(section.row, item) }, modifier = item(i),
+                        progress = item.durationMs.takeIf { it > 0 }?.let { item.positionMs.toFloat() / it },
+                    )
+                }
+            }
+            is HomeSection.Movies -> {
+                HomeHeading(HomeRow.FAVORITE_MOVIES.displayTitle())
+                HomeItemRow(section, line, section.items) { i, movie ->
+                    HomePoster(movie.name, movie.posterUrl, onClick = { actions.onMovie(movie) }, modifier = item(i))
+                }
+            }
+            is HomeSection.Series -> {
+                HomeHeading(HomeRow.FAVORITE_SERIES.displayTitle())
+                HomeItemRow(section, line, section.items) { i, series ->
+                    HomePoster(series.name, series.posterUrl, onClick = { actions.onSeries(series) }, modifier = item(i))
+                }
+            }
+            is HomeSection.Titles -> {
+                HomeHeading(section.row.displayTitle())
+                HomeItemRow(section, line, section.items) { i, title ->
+                    val menu = { actions.onTitleMenu(title) }
+                    HomePoster(
+                        title.name, title.poster, onClick = { actions.onTitle(title) }, onLongClick = menu,
+                        rating = title.snapshot.rating?.let { String.format(Locale.getDefault(), "%.1f", it) },
+                        favorite = favoriteTitles(title),
+                        modifier = item(i).menuKey(menu),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A row that scrolls sideways, moving no further than the focused item needs. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun <T> HomeItemRow(section: HomeSection, line: HomeLine, items: List<T>, item: @Composable (index: Int, item: T) -> Unit) {
+    val shape = remember(section) { section.shape }
+    val density = LocalDensity.current
+    val scroll = remember(density, shape.lead) {
+        with(density) { RowScroll(lead = shape.lead.mpx.toPx(), trail = (HomeSize.ROW_END + shape.lead).mpx.toPx()) }
+    }
+    val poster = shape.width == HomeSize.POSTER
+    CompositionLocalProvider(LocalBringIntoViewSpec provides scroll) {
+        LazyRow(
+            state = line.list,
+            horizontalArrangement = Arrangement.spacedBy(shape.gap.mpx),
+            contentPadding = PaddingValues(
+                start = shape.lead.mpx, end = (HomeSize.ROW_END + shape.lead).mpx,
+                // The focus fill of a poster reaches past its picture and title.
+                top = if (poster) 12.mpx else 0.mpx, bottom = if (poster) 10.mpx else 0.mpx,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            itemsIndexed(items, key = { i, _ -> section.keys[i] }) { i, value -> item(i, value) }
+        }
+    }
+}
+
+@Composable
+private fun HomePoster(
+    title: String,
+    url: String?,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    onLongClick: (() -> Unit)? = null,
+    rating: String? = null,
+    favorite: Boolean = false,
+    progress: Float? = null,
+) {
+    StagePoster(
+        title = title, onClick = onClick, onLongClick = onLongClick,
+        width = HomeSize.POSTER.mpx, height = HomeSize.POSTER_PICTURE.mpx,
+        compact = true, rating = rating, favorite = favorite, progress = progress, modifier = modifier,
+    ) { AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+}
+
+/** The Menu key opens the same menu as holding OK. */
+private fun Modifier.menuKey(open: () -> Unit): Modifier = onPreviewKeyEvent { e ->
+    (e.key == Key.Menu && e.type == KeyEventType.KeyDown).also { if (it && e.nativeKeyEvent.repeatCount == 0) open() }
+}
+
+internal val TrendingHomeItem.name: String
+    get() = when (this) {
+        is TrendingHomeItem.Movie -> movie.name
+        is TrendingHomeItem.Series -> series.name
+    }
+
+internal val TrendingHomeItem.poster: String?
+    get() = when (this) {
+        is TrendingHomeItem.Movie -> movie.posterUrl
+        is TrendingHomeItem.Series -> series.posterUrl
+    }
+
+/** "S1 · E2 · 31 min left", "1 h 05 min left", or when a channel was last watched. */
+@Composable
+private fun keepWatchingLine(item: HeroItem, now: Long): String? {
+    val left = if (item.durationMs > 0 && item.positionMs > 0) {
+        timeLeftText(((item.durationMs - item.positionMs).coerceAtLeast(0L) + 59_999L) / 60_000L)
+    } else null
+    return when (item) {
+        is HeroItem.MovieHero -> left
+        is HeroItem.SeriesHero -> listOfNotNull(
+            stringResource(R.string.content_season_episode, item.episode.seasonNumber, item.episode.episodeNumber),
+            left,
+        ).joinToString(stringResource(R.string.content_epg_bits_separator))
+        is HeroItem.LiveHero -> relativeLastWatchedLabel(item.lastEngagementAt, now)
+    }
+}

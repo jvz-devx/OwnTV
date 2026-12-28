@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home: what is on now, what to go on with, and films and series, beside the groups of Live TV. -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Heading of the first row: the user's favorite channels and what is on them now. -->
+    <string name="home_favorites_on_now">Your favorites, on now</string>
+    <!-- Heading of a few channels in the user's language: "Dutch channels, on now". -->
+    <string name="home_language_on_now"><xliff:g id="language" example="Dutch">%1$s</xliff:g> channels, on now</string>
+    <!-- Heading of a few channels of one of the user's favorite groups: "Sports, on now". -->
+    <string name="home_group_on_now"><xliff:g id="group" example="Sports">%1$s</xliff:g>, on now</string>
+    <!-- The card in place of the first row while there are no favorite channels. Right and OK are keys of the remote. -->
+    <string name="home_welcome_title">Put your own channels here</string>
+    <string name="home_welcome_body">On a channel, press Right for the heart, then OK. For a whole group, hold OK.</string>
+    <!-- Button of that card: opens this group in Live TV. -->
+    <string name="home_welcome_choose">Choose from <xliff:g id="group" example="General">%1$s</xliff:g></string>
+    <string name="home_welcome_open">Open Live TV</string>
+    <!-- The example on that card: a made-up channel and program, and what the Right key does. -->
+    <string name="home_welcome_channel">Channel 1</string>
+    <string name="home_welcome_programme">The Evening Show</string>
+    <string name="home_welcome_heart">to the heart</string>
+    <!-- Key hints at the bottom of Home. -->
+    <string name="home_key_more">Favorite and more</string>
+    <string name="home_key_choose">Choose channels</string>
+    <string name="home_key_back">Back to Home</string>
+</resources>
