@@ -47,6 +47,7 @@ import tv.own.owntv.ui.look.lookKeys
 import tv.own.owntv.features.look.ExamplePerson
 import tv.own.owntv.features.look.intro.IntroApp
 import tv.own.owntv.features.look.intro.IntroBehind
+import tv.own.owntv.features.look.intro.LOOK_INTRODUCTION
 import tv.own.owntv.features.look.intro.IntroEnd
 import tv.own.owntv.features.look.intro.IntroGate
 import tv.own.owntv.features.look.intro.IntroGoals
@@ -92,6 +93,9 @@ open class MainActivity : ComponentActivity() {
 
         /** How long the icon of the launch image moves. */
         private const val LAUNCH_ICON_MS = 800L
+
+        /** So long after the first picture of the app the launch image is gone, with the fade Android gives it. */
+        private const val LAUNCH_LEAVES_MS = 200L
     }
 
     /**
@@ -134,10 +138,6 @@ open class MainActivity : ComponentActivity() {
     /** Whether Android still shows its launch image; the introduction goes on from that. */
     private val launch = IntroLaunch()
 
-    /** Also when there never was one, because Android only made this activity again. */
-    @Volatile
-    private var launchReleased = false
-
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val isDown = event.action == android.view.KeyEvent.ACTION_DOWN
         if (!introKeys.take(event.keyCode, isDown, event.repeatCount)) return super.dispatchKeyEvent(event)
@@ -152,21 +152,27 @@ open class MainActivity : ComponentActivity() {
         super.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
     }
 
-    /** The launch image stays until its icon has come to rest, and then goes at once: the introduction has the same picture. */
-    private fun leaveLaunchImageTo(splash: androidx.core.splashscreen.SplashScreen) {
-        if (launchReleased) {
-            launch.left = false
-            return
-        }
-        splash.setOnExitAnimationListener { image ->
-            // From Android 12 on this is a time of the clock; before it there is no animation.
-            val rest = if (image.iconAnimationDurationMillis <= 0) 0L
-            else image.iconAnimationStartMillis + image.iconAnimationDurationMillis - System.currentTimeMillis()
-            image.view.postDelayed({
-                image.remove()
-                launch.left = true
-            }, rest.coerceIn(0L, LAUNCH_ICON_MS))
-        }
+    /**
+     * The launch image stays until its icon has come to rest, and then goes at once: the introduction has the same picture.
+     * Android asks for this while the activity starts, so before it is known whether the introduction opens. From Android 12
+     * on many televisions never call this and take the image away by themselves: see [launchImageGoes].
+     */
+    private fun leaveLaunchImageTo(splash: androidx.core.splashscreen.SplashScreen) = splash.setOnExitAnimationListener { image ->
+        isLaunchImageOurs = true
+        // From Android 12 on this is a time of the clock; before it there is no animation.
+        val rest = if (introduction?.open == null || image.iconAnimationDurationMillis <= 0) 0L
+        else image.iconAnimationStartMillis + image.iconAnimationDurationMillis - System.currentTimeMillis()
+        image.view.postDelayed({
+            image.remove()
+            launch.left = introduction?.open != null
+        }, rest.coerceIn(0L, LAUNCH_ICON_MS))
+    }
+
+    private var isLaunchImageOurs = false
+
+    /** The window is drawn from here on. When the image is not handed over within a moment, Android has taken it away. */
+    private fun launchImageGoes() {
+        window.decorView.postDelayed({ if (!isLaunchImageOurs && launch.left == null) launch.left = introduction?.open != null }, LAUNCH_LEAVES_MS)
     }
 
     /**
@@ -273,26 +279,31 @@ open class MainActivity : ComponentActivity() {
         // it is leaving the app, and a channel from a category the PIN opened stops there too.
         addOnPictureInPictureModeChangedListener { if (it.isInPictureInPictureMode) shellViewModel.relockCategories() }
         visibility.addListener(onVisibility)
-        val splashDeadline = SystemClock.uptimeMillis() + SPLASH_TIMEOUT_MS
+        val createdAt = SystemClock.uptimeMillis()
+        val splashDeadline = createdAt + SPLASH_TIMEOUT_MS
         var readyAt = 0L
         @Suppress("DEPRECATION")
-        if (lastNonConfigurationInstance != null) launchReleased = true
+        val isMadeAgain = lastNonConfigurationInstance != null
         splash.setKeepOnScreenCondition {
             val now = SystemClock.uptimeMillis()
             // A database migration can run for a minute or more; its own screen explains the wait.
             val keeps = when {
                 DatabaseUpgrade.running.value -> false
                 !contentReady -> now < splashDeadline
+                // The introduction goes on from the icon as it is when that has come to rest.
+                introduction?.open != null -> now < createdAt + LAUNCH_ICON_MS
                 else -> {
                     if (readyAt == 0L) readyAt = now
                     // Then until the shell is on the start-up screen, so Home does not flash first.
                     !startupSettled && now < readyAt + STARTUP_SETTLE_TIMEOUT_MS
                 }
             }
-            if (!keeps) launchReleased = true
+            if (!keeps) launchImageGoes()
             keeps
         }
         pendingDeepLink = LauncherDeepLink.parse(intent.data)
+        val mayIntroduce = pendingDeepLink == null && get<tv.own.owntv.ui.look.LookPreferences>().introductionSeen < LOOK_INTRODUCTION
+        if (mayIntroduce && !isMadeAgain) leaveLaunchImageTo(splash) else launch.left = false
         Log.d(TAG, "onCreate deepLinkHost=${intent.data?.host} deepLinkType=${pendingDeepLink?.javaClass?.simpleName ?: "none"}")
         val dbError = probeDatabase()
         if (dbError != null) {
@@ -437,7 +448,6 @@ open class MainActivity : ComponentActivity() {
             val introSituation = introGate.situation
             val opensWithIntro = introSituation == IntroSituation.UPDATE || introSituation == IntroSituation.FIRST
             var introReady by remember { mutableStateOf(false) }
-            LaunchedEffect(opensWithIntro) { if (opensWithIntro) leaveLaunchImageTo(splash) }
             // Who follows a link wants that, and not a question. It comes back at the next start.
             LaunchedEffect(pendingDeepLink) {
                 if (pendingDeepLink != null) {
@@ -503,7 +513,7 @@ open class MainActivity : ComponentActivity() {
                         if (intro != null) IntroBehind(intro)
                         val profile = activeProfileId
                         CompositionLocalProvider(LocalIntroGoals provides introGoals) {
-                        IntroApp(intro?.intro) {
+                        IntroApp(intro) {
                         when {
                             // The active id or the list of profiles is still loading.
                             profile == null || !profilesLoaded -> Box(Modifier.fillMaxSize().stageBackground())
