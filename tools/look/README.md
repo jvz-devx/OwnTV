@@ -12,7 +12,7 @@ node tools/look/make.mjs
 
 Needs Node 22 or later and no packages. It takes about ten seconds and writes
 
-- `app/src/main/assets/look/`: the patterns, about 1.4 MB together
+- `app/src/main/assets/look/`: the patterns, about 0.8 MB together
 - `app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt`: the numbers that belong to them
 
 The same recipes give the same files. Commit both. Then run the tests of `tv.own.owntv.ui.look`: they check that text
@@ -48,15 +48,17 @@ are drawn:
 
 | Picture | Surface | Pixels drawn |
 | --- | --- | --- |
-| Silk, home | 960 x 300 | 0.23 million |
-| Silk, details and profiles | 960 x 340 | 0.21 million |
-| Silk, lists | 780 x 540 | 0.16 million |
-| Glow, home | 1920 x 480 | 0.67 million |
-| Glow, details and profiles | 1920 x 1080 | 1.02 million |
-| Glow, lists | 1920 x 420 | 0.49 million |
+| Silk, home | 960 x 180 | 0.06 million |
+| Silk, profiles | 540 x 340 | 0.12 million |
+| Silk, lists | 320 x 140 | 0.03 million |
+| Glow, home | 1920 x 240 | 0.43 million |
+| Glow, profiles | 1920 x 900 | 0.96 million |
+| Glow, lists | 1324 x 340 | 0.34 million |
 | Ribbed, menu | 148 x 270 | 0.04 million |
-| Ribbed, details | 596 x 270 | 0.16 million |
 | Ribbed, profiles | 1920 x 270 | 0.52 million |
+
+Film details are a window on top of the app and the panel of the player lies over a video, so those two always have the
+still picture.
 
 Every pixel takes three texture reads and twenty to twenty-five simple operations. Glow has a surface as fine as the screen,
 because its grain is; a rib is only fine across, so ribbed glass has a quarter of the lines.

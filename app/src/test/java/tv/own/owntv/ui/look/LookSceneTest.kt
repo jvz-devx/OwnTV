@@ -13,17 +13,16 @@ import org.junit.Test
 
 class LookSceneTest {
 
-    private fun requestOf(pattern: LookPattern, screen: LookScreen, isLight: Boolean): Pair<LookRequest, Int> {
+    private fun requestOf(pattern: LookPattern, screen: LookScreen, isLight: Boolean): LookRequest {
         val spot = pattern.spotOn(screen)!!
         val (from, to) = if (spot.picture.column > 0) 148 to 596 else 0 to 0
-        val fit = LookFit(spot, menu = 148f, side = 596f, screenWidth = 1920)
-        return LookRequest(spot.picture, LookChoice(pattern), tokensOf(isLight), from, to) to fit.visibleWidth
+        return LookRequest(spot.picture, LookChoice(pattern), tokensOf(isLight), from, to)
     }
 
     private fun everyScene(isSmall: Boolean = false, check: (LookScene, LookScreen, String) -> Unit) {
-        for (pattern in PATTERNS) for (screen in LookScreen.entries - LookScreen.PLAYER) for (isLight in listOf(false, true)) {
-            val (request, visible) = requestOf(pattern, screen, isLight)
-            check(LookScene.make(request, visible, isSmall, ::asset) {}!!, screen, "$pattern $screen light=$isLight small=$isSmall")
+        for (pattern in PATTERNS) for (screen in LookScreen.entries.filter { it.canMove }) for (isLight in listOf(false, true)) {
+            val request = requestOf(pattern, screen, isLight)
+            check(LookScene.make(request, isSmall, ::asset) {}!!, screen, "$pattern $screen light=$isLight small=$isSmall")
         }
     }
 
@@ -93,9 +92,9 @@ class LookSceneTest {
 
     @Test
     fun `grain goes to half size with the still picture`() {
-        val (request, visible) = requestOf(LookPattern.GLOW, LookScreen.DETAILS, isLight = false)
-        val whole = LookScene.make(request, visible, isSmall = false, ::asset) {}!!
-        val half = LookScene.make(request, visible, isSmall = true, ::asset) {}!!
+        val request = requestOf(LookPattern.GLOW, LookScreen.PROFILES, isLight = false)
+        val whole = LookScene.make(request, isSmall = false, ::asset) {}!!
+        val half = LookScene.make(request, isSmall = true, ::asset) {}!!
         assertEquals(whole.bufferWidth / 2 to whole.bufferHeight / 2, half.bufferWidth to half.bufferHeight)
     }
 
@@ -110,28 +109,26 @@ class LookSceneTest {
 
     @Test
     fun `a damaged file is an IOException`() {
-        val (request, visible) = requestOf(LookPattern.GLOW, LookScreen.HOME, isLight = false)
-        assertThrows(IOException::class.java) { LookScene.make(request, visible, false, { asset(it).copyOf(100) }) {} }
+        val request = requestOf(LookPattern.GLOW, LookScreen.HOME, isLight = false)
+        assertThrows(IOException::class.java) { LookScene.make(request, false, { asset(it).copyOf(100) }) {} }
         assertThrows(IOException::class.java) {
-            LookScene.make(request, visible, false, { if (it == LOOK_NOISE) ByteArray(9) else asset(it) }) {}
+            LookScene.make(request, false, { if (it == LOOK_NOISE) ByteArray(9) else asset(it) }) {}
         }
     }
 
     @Test
     fun `the picture takes the place it has on the screen`() {
         val low = LookPattern.GLOW.spotOn(LookScreen.LISTS)!!
-        val (request, visible) = requestOf(LookPattern.GLOW, LookScreen.LISTS, isLight = false)
-        val scene = LookScene.make(request, visible, false, ::asset) {}!!
-        val box = LookFit(low, 148f, 596f, 1280).boxOf(scene, 1280f, 720f)
+        val request = requestOf(LookPattern.GLOW, LookScreen.LISTS, isLight = false)
+        val scene = LookScene.make(request, false, ::asset) {}!!
+        val box = LookFit(low, 148f).boxOf(scene, 1280f, 720f)
         assertEquals(((low.picture.top + scene.top) * 2 / 3f).toInt(), box.top)
         assertEquals(720, box.bottom)
-        assertEquals(0 to 1280, box.left to box.right)
+        assertEquals(((low.picture.left + scene.left) * 2 / 3f).toInt() to 1280, box.left to box.right)
         // The menu of ribbed glass is as wide as the menu is now.
         val menu = LookPattern.RIBBED.spotOn(LookScreen.HOME)!!
-        val (strip, width) = requestOf(LookPattern.RIBBED, LookScreen.HOME, isLight = false)
-        assertEquals(120, LookFit(menu, 120f, 480f, 1920).boxOf(LookScene.make(strip, width, false, ::asset) {}!!, 1920f, 1080f).right)
-        // Beside the menu and the column it stops where the column stops.
-        assertEquals(480, LookFit(LookPattern.RIBBED.spotOn(LookScreen.DETAILS)!!, 120f, 480f, 1920).visibleWidth)
+        val strip = requestOf(LookPattern.RIBBED, LookScreen.HOME, isLight = false)
+        assertEquals(120, LookFit(menu, 120f).boxOf(LookScene.make(strip, false, ::asset) {}!!, 1920f, 1080f).right)
     }
 
     @Test
@@ -177,10 +174,10 @@ class LookSceneTest {
     @Test
     fun `time per scene`() {
         for (pattern in PATTERNS) {
-            val (request, visible) = requestOf(pattern, LookScreen.DETAILS, isLight = false)
+            val request = requestOf(pattern, LookScreen.PROFILES, isLight = false)
             val times = List(4) {
                 val start = System.nanoTime()
-                LookScene.make(request, visible, false, ::asset) {}
+                LookScene.make(request, false, ::asset) {}
                 (System.nanoTime() - start) / 1_000_000
             }
             println("$pattern: first ${times.first()} ms, later ${times.last()} ms")

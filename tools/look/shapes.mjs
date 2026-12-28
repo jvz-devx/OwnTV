@@ -89,7 +89,7 @@ function silk(recipe, theme) {
       const lit = mix(1, diffuse, r.light) * mix(0.72, 1.12, smooth(0.1, 0.85, h));
       const list = color.at(t), most = Math.hypot(list[1], list[2]) / Math.max(list[0], 0.01);
       let on = list[0], chroma;
-      if (light) { on += 0.1 * (clamp(lit, 0, 1.5) - 1); chroma = 1 + 0.35 * (1 - clamp(lit, 0.3, 1.3)); }
+      if (light) { on += 0.05 * (clamp(lit, 0, 1.5) - 1); chroma = 1 + 0.18 * (1 - clamp(lit, 0.3, 1.3)); }
       else { on = page + Math.max(on - page, 0) * lit + r.floor * spec * 0.5; chroma = mix(1, clamp(0.55 + 0.45 * lit, 0, 1.15), 0.8); }
       const m = clamp(r.sheen * spec * mix(0.35, 1, smooth(0, 0.5, k)), 0, 0.9), top = [on, list[1] * chroma, list[2] * chroma].map((v, i) => mix(v, sheen[i], m));
       lab = [mix(lab[0], top[0], k), mix(lab[1], top[1], k ** 0.72), mix(lab[2], top[2], k ** 0.72)];
@@ -126,25 +126,31 @@ export function grainGain(g, place) {
   return g.amount * mix(g.dark, 1, smooth(0, g.full, place)) * smooth(0, 0.05, place);
 }
 
-const GLASS = { rib: 96, squeeze: 3.2, slant: 1.1, edge: 0.07, edgePx: 3, shadow: 0.05, floor: 0.22 };
+const GLASS = { rib: 96, squeeze: 3.2, slant: 1.1, edge: 0.07, edgePx: 3, shadow: 0.05, floor: 0.22, jitter: 0 };
 
 function ribbed(recipe, theme) {
   const color = example('ribbed', recipe.palette, theme), noise = noiseOf(recipe.seed ?? 1), calm = calmOf(recipe.calm), g = { ...GLASS, ...recipe.surface }, light = theme === 'light', page = color.page;
   const s = recipe.shape, warp = s.warp || { amount: 0, scale: 1 }, base = s.base || [0, 0.35], range = s.range || [0, 1], edge = g.edge * (light ? 0.6 : 1), shadow = g.shadow * (light ? 0.7 : 1);
-  known('ribbed shape', s, ['type', 'base', 'warp', 'points', 'range', 'curve']); known('ribbed surface', recipe.surface, ['type', 'grain', ...Object.keys(GLASS)]);
-  if (s.type !== 'mesh' || g.type !== 'ribbed') throw new Error('ribbed: only shape mesh with surface ribbed is known here');
+  known('ribbed shape', s, ['type', 'base', 'warp', 'points', 'range', 'curve', 'center', 'angle', 'len']); known('ribbed surface', recipe.surface, ['type', 'grain', ...Object.keys(GLASS)]);
+  if (s.type !== 'mesh' && s.type !== 'linear' || g.type !== 'ribbed') throw new Error('ribbed: only the shapes mesh and linear with surface ribbed are known here');
+  /* the left side of rib k, in ribs. Whole ribs at the edges of the menu and the screen; the others differ in width. */
+  const side = k => { const at = k * g.rib; return [0, 148, 1920].some(e => Math.abs(at - e) < 0.5) ? k : k + g.jitter * (random(k + 64, 7, 11)[0] - 0.5); };
   const turn = (a, b, x, y) => [a * x + b * y, -b * x + a * y]; // the matrices of the shader, column by column
   const fbm = (x, y, k) => { const p = turn(0.8, -0.6, x, y), q = turn(0.6, -0.8, x, y); return noise(x, y, k) * 0.62 + noise(p[0] * 2.03 + 11.3, p[1] * 2.03 + 11.3, k + 1) * 0.27 + noise(q[0] * 4.1 + 5.7, q[1] * 4.1 + 5.7, k + 2) * 0.11; };
   return (px, py) => {
-    const X = px + 0.5, Y = py + 0.5, id = Math.floor(X / g.rib), u = X / g.rib - id;
-    let x = (id + 0.5 + (u - 0.5) * g.squeeze) * g.rib / 1080, y = (Y + (u - 0.5) * g.rib * g.slant) / 1080;
+    const X = px + 0.5, Y = py + 0.5, at = X / g.rib; let k = Math.floor(at); if (at < side(k)) k--; else if (at >= side(k + 1)) k++;
+    const from = side(k), wide = side(k + 1) - from, u = (at - from) / wide, bend = (u - 0.5) * (0.7 + 1.2 * (u - 0.5) ** 2); // a lens: stronger to its sides
+    let x = (from + 0.5 * wide + bend * g.squeeze * wide) * g.rib / 1080, y = (Y + bend * g.rib * wide * g.slant) / 1080;
     if (warp.amount > 0) { const a = x * warp.scale, b = y * warp.scale; x += warp.amount * fbm(a + 3.1, b + 3.1, 40); y += warp.amount * fbm(a + 17.7, b + 17.7, 50); }
     let sum = base[1], value = base[0] * base[1];
-    for (const p of s.points) { const dx = x - p.x * ASPECT, dy = y - p.y, r = p.r ?? 0.45, w = (p.weight ?? 1) * Math.exp(-(dx * dx + dy * dy) / (2 * r * r) * 1.4); sum += w; value += w * (p.at ?? 0.6); }
+    if (s.type === 'linear') { const c = Math.cos(rad(s.angle)), d = Math.sin(rad(s.angle)), span = (Math.abs(c) * ASPECT + Math.abs(d)) * (s.len ?? 1); sum = 1; value = smooth(0, 1, ((x - s.center[0] * ASPECT) * c + (y - s.center[1]) * d) / span + 0.5); }
+    else for (const p of s.points) { const dx = x - p.x * ASPECT, dy = y - p.y, r = p.r ?? 0.45, w = (p.weight ?? 1) * Math.exp(-(dx * dx + dy * dy) / (2 * r * r) * 1.4); sum += w; value += w * (p.at ?? 0.6); }
     const place = mix(...range, clamp(value / sum) ** (s.curve ?? 1)), quiet = calm(X, Y), on = color.at(place);
     const lab = [mix(page[0], on[0], quiet), on[1] * quiet ** 0.6, on[2] * quiet ** 0.6];
     const bright = clamp(Math.hypot(lab[0] - page[0], lab[1] - page[1], lab[2] - page[2]) / 0.3), keep = mix(g.floor * mix(recipe.calmShine ?? 0.5, 1, quiet), 1, bright);
-    const lift = (edge * Math.exp(-u * g.rib / g.edgePx) - shadow * smooth(0.4, 1, u)) * keep; lab[0] += lift;
+    let lift = (edge * Math.exp(-u * wide * g.rib / g.edgePx) - shadow * smooth(0.45, 1, u)) * keep;
+    if (!light && lift > 0) lift *= 1 - 0.9 * smooth(0.4, 0.62, lab[0]); // on the pale rim the edge adds nothing, so the focus stays the brightest
+    lab[0] += lift;
     if (!light) { lab[1] *= 1 + 0.5 * lift; lab[2] *= 1 + 0.5 * lift; }
     return [lab[0], place, shareOf(lab, on, light)];
   };

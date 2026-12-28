@@ -44,7 +44,10 @@ enum class LookScreen {
     DETAILS, SETTINGS,
 
     /** The control panel of the player, never the video itself. */
-    PLAYER,
+    PLAYER;
+
+    /** Details are a window on top of the app and the panel lies over a video: both have the still picture. */
+    val canMove: Boolean get() = this != DETAILS && this != PLAYER
 }
 
 internal enum class LookArea {
@@ -53,24 +56,27 @@ internal enum class LookArea {
 
     /** As wide as the menu. */
     MENU,
-
-    /** Only what lies behind the menu and the column. */
-    SIDE,
 }
 
-/** Where a pattern draws which picture. [column]: the column beside the menu lies in it and has no fill of its own. */
-internal class LookSpot(val picture: LookPicture, val area: LookArea = LookArea.SCREEN, val column: Boolean = false)
+/**
+ * Where a pattern draws which picture. [column]: the column beside the menu lies in it and has no fill of its own.
+ * [lower]: so many pixels lower than its own place, for text that would lie on it; its foot is then off the screen.
+ */
+internal class LookSpot(val picture: LookPicture, val area: LookArea = LookArea.SCREEN, val column: Boolean = false, val lower: Int = 0) {
+    val top get() = picture.top + lower
+}
 
 private val SILK_STAGE = LookSpot(LookRecipes.silkStage, column = true)
 private val SILK_SHOW = LookSpot(LookRecipes.silkShow, column = true)
 private val SILK_QUIET = LookSpot(LookRecipes.silkQuiet)
 private val GLOW_HERO = LookSpot(LookRecipes.grainHero)
+private val GLOW_DETAILS = LookSpot(LookRecipes.grainHero, column = true, lower = 270)
 private val GLOW_START = LookSpot(LookRecipes.grainStart, column = true)
 private val GLOW_LOW = LookSpot(LookRecipes.grainLow)
-private val RIBBED_WIDE = LookSpot(LookRecipes.ribbedWide)
-private val RIBBED_SIDE = LookSpot(LookRecipes.ribbedWide, LookArea.SIDE, column = true)
+private val GLOW_PLAYER = LookSpot(LookRecipes.grainLow, lower = 84)
+private val RIBBED_WIDE = LookSpot(LookRecipes.ribbedWide, column = true)
 private val RIBBED_MENU = LookSpot(LookRecipes.ribbedStrip, LookArea.MENU)
-private val RIBBED_BAR = LookSpot(LookRecipes.ribbedBar)
+private val RIBBED_FOOT = LookSpot(LookRecipes.ribbedFoot)
 
 internal fun LookPattern.spotOn(screen: LookScreen): LookSpot? = when (this) {
     LookPattern.NONE -> null
@@ -80,14 +86,15 @@ internal fun LookPattern.spotOn(screen: LookScreen): LookSpot? = when (this) {
         else -> SILK_QUIET
     }
     LookPattern.GLOW -> when (screen) {
-        LookScreen.PROFILES, LookScreen.DETAILS -> GLOW_HERO
+        LookScreen.PROFILES -> GLOW_HERO
+        LookScreen.DETAILS -> GLOW_DETAILS
         LookScreen.HOME -> GLOW_START
+        LookScreen.PLAYER -> GLOW_PLAYER
         else -> GLOW_LOW
     }
     LookPattern.RIBBED -> when (screen) {
-        LookScreen.PROFILES -> RIBBED_WIDE
-        LookScreen.DETAILS -> RIBBED_SIDE
-        LookScreen.PLAYER -> RIBBED_BAR
+        LookScreen.PROFILES, LookScreen.DETAILS -> RIBBED_WIDE
+        LookScreen.PLAYER -> RIBBED_FOOT
         else -> RIBBED_MENU
     }
 }

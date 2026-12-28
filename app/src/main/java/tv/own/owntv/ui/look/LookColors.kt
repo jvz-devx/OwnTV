@@ -134,13 +134,12 @@ internal fun lookStops(choice: LookChoice, tokens: LookTokens): List<Lab> {
             else -> deepen(hue + lean * (list.turn - row.turn * list.spread), row.light.toDouble(), isLight)
         }
         var light = mix(page.light, row.light.toDouble(), choice.strength.factor(isLight).toDouble())
-        var c = chroma * row.chroma * choice.strength.chroma
+        val c = chroma * row.chroma * choice.strength.chroma
         if (opposite) {
-            // A dark yellow is olive: it leans to gold and gets lighter.
+            // A dark yellow is olive: it leans to the gold of the warn token and gets a little lighter.
             val yellow = (1 - abs(degrees(h) - 100) / 55).coerceIn(0.0, 1.0)
-            h += ((if (isLight) 78 else 66) - degrees(h)) * yellow * 0.9
-            light += yellow * if (isLight) 0.02 else if (row.light > 0.4f) 0.13 else 0.05
-            if (isLight) c *= 1 + 0.35 * yellow
+            h += ((if (isLight) 63 else 67) - degrees(h)) * yellow * 0.9
+            if (row.light > 0.3f) light += yellow * if (isLight) 0.01 else 0.07
         }
         val color = colorOf(light, c, h)
         val cream = if (isLight) 0.0 else list.warm * when (i) { 5 -> 1.0; 4 -> 0.15; else -> 0.0 }

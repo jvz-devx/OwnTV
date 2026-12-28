@@ -54,11 +54,8 @@ private class LookPin(val left: Int, val top: Int, val right: Int, val bottom: I
  * it checks every text with everything the movement can bring there.
  */
 private val PINS: Map<LookPicture, List<LookPin>> = mapOf(
-    LookRecipes.silkStage to listOf(LookPin(636, 44, 980, 180)),
-    LookRecipes.silkQuiet to listOf(LookPin(1290, 44, 1500, 104)),
-    LookRecipes.grainHero to listOf(LookPin(920, 990, 1060, 1034)),
-    LookRecipes.grainStart to listOf(LookPin(1220, 990, 1380, 1034), LookPin(1810, 785, 1920, 830), LookPin(0, 1000, 148, 1060)),
-    LookRecipes.grainLow to listOf(LookPin(1610, 890, 1810, 945), LookPin(0, 1000, 148, 1060)),
+    LookRecipes.grainStart to listOf(LookPin(1220, 990, 1380, 1034)),
+    LookRecipes.grainLow to listOf(LookPin(1610, 890, 1810, 945)),
 )
 
 private const val PIN_SOFT = 180f
@@ -130,10 +127,9 @@ internal class LookScene(
         const val GRAIN_ROOM = 0.5f
 
         /**
-         * @param visible how much of the width of the picture is on the screen, in its own pixels.
          * @throws IOException when a file is damaged. Null when there is nothing in the picture to move.
          */
-        fun make(request: LookRequest, visible: Int, isSmall: Boolean, read: (String) -> ByteArray, check: () -> Unit): LookScene? {
+        fun make(request: LookRequest, isSmall: Boolean, read: (String) -> ByteArray, check: () -> Unit): LookScene? {
             val picture = request.picture
             val look = request.choice.pattern
             val isLight = request.tokens.isLight
@@ -154,7 +150,7 @@ internal class LookScene(
                 ({ value -> abs((value and 1023) - page) <= 1 })
             }
             val mesh = LookMesh.around(
-                picture.width.coerceAtMost(visible), picture.height, look.reachX, look.reachY,
+                picture.width, picture.height, look.reachX, look.reachY,
                 request.columnFrom, request.columnTo,
             ) { mark ->
                 for (y in 0 until rows) for (x in 0 until columns) {

@@ -46,9 +46,11 @@ class LookColorsTest {
     private fun everyText(moving: Boolean) {
         val fails = ConcurrentLinkedQueue<String>()
         for (isLight in listOf(false, true)) {
-            for ((spot, texts) in textsOn(isLight, moving)) {
-                val (pattern, picture) = spot
-                val grounds = texts.filter { it.box[1] >= picture.top }.map { it to cellsUnder(it, picture, isLight, if (moving) reachAt(it, pattern, picture) else 0f to 0f) }
+            for ((place, texts) in textsOn(isLight, moving)) {
+                val (pattern, spot) = place
+                val picture = spot.picture
+                // Text beside the picture stands on the flat page.
+                val grounds = texts.map { it.above(spot) }.filter { it.liesOn(picture) }.map { it to cellsUnder(it, picture, isLight, if (moving) reachAt(it, pattern, picture) else 0f to 0f) }
                 val choices = choicesOf(pattern).map { it to tokensOf(isLight) } +
                     ACCENTS.drop(1).flatMap { accent -> choicesOf(pattern, listOf(null)).map { it to tokensOf(isLight, accent) } }
                 choices.parallelStream().forEach { (choice, tokens) ->
@@ -74,6 +76,12 @@ class LookColorsTest {
     }
 
     private data class TextPlace(val token: String, val goal: Double, val box: List<Int>) {
+        /** The same text on the picture at its own place, for one that is drawn lower. */
+        fun above(spot: LookSpot) = copy(box = listOf(box[0], box[1] - spot.lower, box[2], box[3] - spot.lower))
+
+        fun liesOn(picture: LookPicture) = box[0] < picture.left + picture.width && box[2] > picture.left &&
+            box[1] < picture.top + picture.height && box[3] > picture.top
+
         val inColumn get() = box[0] >= 148 && box[2] <= 596
 
         fun color(tokens: LookTokens): Int {
@@ -103,12 +111,12 @@ class LookColorsTest {
         return pattern.reachX * free to pattern.reachY * free
     }
 
-    /** The panel of the player always has the still picture. */
-    private fun textsOn(isLight: Boolean, moving: Boolean): Map<Pair<LookPattern, LookPicture>, List<TextPlace>> =
+    /** For the moving picture only the screens that can have one. */
+    private fun textsOn(isLight: Boolean, moving: Boolean): Map<Pair<LookPattern, LookSpot>, List<TextPlace>> =
         javaClass.getResource("/look/texts.txt")!!.readText().lines()
             .filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split(' ') }
-            .filter { it[1] == (if (isLight) "light" else "dark") && !(moving && it[2] == LookScreen.PLAYER.name) }
-            .groupBy({ LookPattern.valueOf(it[0]).let { pattern -> pattern to pattern.spotOn(LookScreen.valueOf(it[2]))!!.picture } }) {
+            .filter { it[1] == (if (isLight) "light" else "dark") && !(moving && !LookScreen.valueOf(it[2]).canMove) }
+            .groupBy({ LookPattern.valueOf(it[0]).let { pattern -> pattern to pattern.spotOn(LookScreen.valueOf(it[2]))!! } }) {
                 TextPlace(it[3], it[4].toDouble(), it.drop(5).map(String::toInt))
             }
 

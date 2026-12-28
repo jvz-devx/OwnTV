@@ -33,7 +33,8 @@ for (const look of LOOKS) for (const [id, p] of Object.entries(readLook(look).pi
   const recipe = byTheme(p.recipe, theme), list = listOf(look, recipe.palette, theme), panel = (recipe.panels || [])[0]; if (look === 'grain') list.grain = grainOf(recipe);
   const own = ASSETS + look + '-' + id + '-' + theme + '.look', picture = decode(readFileSync(existsSync(own) ? own : ASSETS + look + '-' + id + '.look'));
   const theirs = readPng(readFileSync(file)), { width: w, height: h } = picture;
-  const ours = paint(look, theme, picture, list, lchOf(labOf(tones[t])), null, 1, panel ? { from: panel.rect[0], to: panel.rect[0] + panel.rect[2], amount: panel.amount } : null);
+  const store = recipe.store || 1, tint = panel ? { from: panel.rect[0] * store, to: (panel.rect[0] + panel.rect[2]) * store, amount: panel.amount } : null;
+  const ours = paint(look, theme, picture, list, lchOf(labOf(tones[t])), null, 1, tint);
   const r = look === 'grain' ? 4 : 1, a = means(ours, 3, w, h, r), b = means(theirs.px, theirs.n, w, h, r), off = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) off[i] = Math.max(...[0, 1, 2].map(c => Math.abs(a[i * 3 + c] - b[i * 3 + c])));
   const mean = off.reduce((s, v) => s + v, 0) / off.length; off.sort();

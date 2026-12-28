@@ -437,7 +437,7 @@ private suspend fun prepare(context: Context, claim: LookClaim): LookScene? = wi
     val priority = Process.getThreadPriority(thread)
     Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 5)
     try {
-        LookScene.make(claim.request, claim.fit.visibleWidth, isSmallDevice(context), { lookFile(context, it) }) { ensureActive() }
+        LookScene.make(claim.request, isSmallDevice(context), { lookFile(context, it) }) { ensureActive() }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
