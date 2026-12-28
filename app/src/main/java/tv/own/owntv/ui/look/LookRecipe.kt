@@ -1,0 +1,102 @@
+package tv.own.owntv.ui.look
+
+/** One color of a list: how light it is, its share of the accent's chroma, and where its hue goes. */
+internal class LookRow(val light: Float, val chroma: Float, val turn: Float)
+
+/** The six colors a pattern runs through, still without a hue. [places] says where in the list each one lies. */
+internal class LookList(
+    val rows: List<LookRow>,
+    val places: FloatArray,
+    /** The chroma of the accent is held between these two. */
+    val leastChroma: Float,
+    val mostChroma: Float,
+    /** How many degrees a [LookRow.turn] of 1 is. */
+    val spread: Float,
+    val turn: Float,
+    /** How much of the cream of the focus fill the brightest color takes. */
+    val warm: Float,
+)
+
+/** The grain of a picture: how far it moves a pixel in the list (in the dark, and from [full] on) and its hue. */
+internal class LookGrain(val amount: Float, val dark: Float, val full: Float, val hue: Float)
+
+/** One uncolored picture in the assets, and the part of a 1920 x 1080 screen it covers. */
+internal class LookPicture(
+    val dark: String,
+    val light: String,
+    val left: Int,
+    val top: Int,
+    val width: Int,
+    val height: Int,
+    /** How much of the panel color the column beside the menu gets in the picture; 0 leaves the column alone. */
+    val column: Float,
+    val darkGrain: LookGrain? = null,
+    val lightGrain: LookGrain? = null,
+)
+
+/** The kinds of screen a pattern has a picture for. */
+enum class LookScreen {
+    PROFILES, HOME, LIVE,
+
+    /** Every other page with a list or a grid: the guide, films, series, search, sports, the library. */
+    LISTS,
+
+    DETAILS, SETTINGS,
+
+    /** The control panel of the player, never the video itself. */
+    PLAYER,
+}
+
+internal enum class LookArea {
+    /** At its own place on the screen. */
+    SCREEN,
+
+    /** As wide as the menu. */
+    MENU,
+
+    /** Only what lies behind the menu and the column. */
+    SIDE,
+}
+
+/** Where a pattern draws which picture. [column]: the column beside the menu lies in it and has no fill of its own. */
+internal class LookSpot(val picture: LookPicture, val area: LookArea = LookArea.SCREEN, val column: Boolean = false)
+
+private val SILK_STAGE = LookSpot(LookRecipes.silkStage, column = true)
+private val SILK_SHOW = LookSpot(LookRecipes.silkShow, column = true)
+private val SILK_QUIET = LookSpot(LookRecipes.silkQuiet)
+private val GLOW_HERO = LookSpot(LookRecipes.grainHero)
+private val GLOW_START = LookSpot(LookRecipes.grainStart, column = true)
+private val GLOW_LOW = LookSpot(LookRecipes.grainLow)
+private val RIBBED_WIDE = LookSpot(LookRecipes.ribbedWide)
+private val RIBBED_SIDE = LookSpot(LookRecipes.ribbedWide, LookArea.SIDE, column = true)
+private val RIBBED_MENU = LookSpot(LookRecipes.ribbedStrip, LookArea.MENU)
+private val RIBBED_BAR = LookSpot(LookRecipes.ribbedBar)
+
+internal fun LookPattern.spotOn(screen: LookScreen): LookSpot? = when (this) {
+    LookPattern.NONE -> null
+    LookPattern.SILK -> when (screen) {
+        LookScreen.PROFILES, LookScreen.DETAILS -> SILK_SHOW
+        LookScreen.HOME -> SILK_STAGE
+        else -> SILK_QUIET
+    }
+    LookPattern.GLOW -> when (screen) {
+        LookScreen.PROFILES, LookScreen.DETAILS -> GLOW_HERO
+        LookScreen.HOME -> GLOW_START
+        else -> GLOW_LOW
+    }
+    LookPattern.RIBBED -> when (screen) {
+        LookScreen.PROFILES -> RIBBED_WIDE
+        LookScreen.DETAILS -> RIBBED_SIDE
+        LookScreen.PLAYER -> RIBBED_BAR
+        else -> RIBBED_MENU
+    }
+}
+
+/** True when the column of this screen is in the picture: it then draws no panel color of its own. */
+fun LookPattern.coversColumn(screen: LookScreen): Boolean = spotOn(screen)?.column == true
+
+internal fun LookPattern.list(isLight: Boolean): LookList = when (this) {
+    LookPattern.NONE, LookPattern.SILK -> if (isLight) LookRecipes.silkLight else LookRecipes.silkDark
+    LookPattern.GLOW -> if (isLight) LookRecipes.grainLight else LookRecipes.grainDark
+    LookPattern.RIBBED -> if (isLight) LookRecipes.ribbedLight else LookRecipes.ribbedDark
+}

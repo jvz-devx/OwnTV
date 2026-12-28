@@ -13,6 +13,8 @@ import tv.own.owntv.core.theme.AppFontFamily
 import tv.own.owntv.core.theme.PopupFontScale
 import tv.own.owntv.core.theme.PopupSizeScale
 import tv.own.owntv.core.theme.ThemeMode
+import tv.own.owntv.ui.look.LocalLook
+import tv.own.owntv.ui.look.LookChoice
 
 /**
  * Available OwnTV themes. Persisted via DataStore and selectable from Settings → Theme.
@@ -81,6 +83,7 @@ fun OwnTVTheme(
     popupFontFamily: AppFontFamily = AppFontFamily.PLUS_JAKARTA_SANS,
     popupFontSizePercent: Int = PopupFontScale.DEFAULT,
     popupSizePercent: Int = PopupSizeScale.DEFAULT,
+    look: LookChoice = LookChoice(),
     content: @Composable () -> Unit,
 ) {
     val useDark = when (themeMode) {
@@ -103,6 +106,7 @@ fun OwnTVTheme(
         LocalPopupFontFamily provides popupFontFamily.asComposeFamily(),
         LocalPopupFontScaleFactor provides PopupFontScale.factor(popupFontSizePercent),
         LocalPopupSizeScaleFactor provides PopupSizeScale.factor(popupSizePercent),
+        LocalLook provides look,
     ) {
         MaterialTheme(
             colorScheme = schemeFrom(colors),

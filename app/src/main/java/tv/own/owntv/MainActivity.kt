@@ -268,6 +268,7 @@ open class MainActivity : ComponentActivity() {
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
             val accent by viewModel.accent.collectAsStateWithLifecycle()
             val customAccent by viewModel.customAccent.collectAsStateWithLifecycle()
+            val look by org.koin.compose.koinInject<tv.own.owntv.ui.look.LookPreferences>().choice.collectAsStateWithLifecycle()
             val uiZoomPercent by viewModel.uiZoomPercent.collectAsStateWithLifecycle()
             val fontCustomization by viewModel.fontCustomization.collectAsStateWithLifecycle()
             val animationLevel by viewModel.animationLevel.collectAsStateWithLifecycle()
@@ -370,6 +371,7 @@ open class MainActivity : ComponentActivity() {
                 popupFontFamily = fontCustomization.popupFamily,
                 popupFontSizePercent = fontCustomization.popupFontSizePercent,
                 popupSizePercent = fontCustomization.popupSizePercent,
+                look = look,
             ) {
                 val base = LocalDensity.current
                 CompositionLocalProvider(

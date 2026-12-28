@@ -1079,6 +1079,39 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/format/TimeFormat.kt	hHkKjJCmsabB
 1	technical	app/src/main/java/tv/own/owntv/ui/format/TimeFormat.kt	hm
 1	technical	app/src/main/java/tv/own/owntv/ui/format/TimeFormat.kt	yMMMd
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookChoice.kt	hue
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookChoice.kt	pattern
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookChoice.kt	second
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookChoice.kt	strength
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPainter.kt	OWLK
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookPainter.kt	damaged pattern
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPainter.kt	not a pattern
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPainter.kt	pattern is cut off
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	DEPRECATION
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	Deprecated in Java
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	OwnTVLook
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	damaged noise
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	grain.tile
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	look/$name
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no graphics memory
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no memory for a picture
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no picture
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	owntv_look
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero.look
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-low.look
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-start.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	ribbed-bar-dark.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	ribbed-bar-light.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	ribbed-strip-dark.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	ribbed-strip-light.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	ribbed-wide-dark.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	ribbed-wide-light.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-quiet-dark.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-quiet-light.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-show-dark.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-show-light.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-stage-dark.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-stage-light.look
 1	technical	app/src/main/java/tv/own/owntv/ui/stage/StageComponents.kt	+
 1	technical	app/src/main/java/tv/own/owntv/ui/stage/StageComponents.kt	UNUSED_PARAMETER
 1	technical	app/src/main/java/tv/own/owntv/ui/stage/StageComponents.kt	−

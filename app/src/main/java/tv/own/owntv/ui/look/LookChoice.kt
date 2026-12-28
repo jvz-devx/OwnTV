@@ -1,0 +1,55 @@
+package tv.own.owntv.ui.look
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+
+/** The pattern behind the screens. [NONE] is the flat page color and costs nothing. */
+enum class LookPattern { NONE, SILK, GLOW, RIBBED }
+
+/** The hues to choose from. Only a hue: how light a color is stays with the pattern, so text stays readable. */
+enum class LookHue(internal val degrees: Float) {
+    RED(25f), ORANGE(50f), YELLOW(85f), LIME(120f), GREEN(150f), TEAL(180f),
+    CYAN(210f), SKY(235f), BLUE(262f), VIOLET(295f), MAGENTA(325f), PINK(355f),
+}
+
+/**
+ * How far the colors go from the page in lightness, and how full they are. Strong is mostly fuller: much lighter in
+ * the dark theme, or darker in the light one, and text on it is no longer readable. LookColorsTest guards that.
+ */
+enum class LookStrength(private val dark: Float, private val light: Float, internal val chroma: Float) {
+    CALM(0.6f, 0.6f, 1f), NORMAL(1f, 1f, 1f), STRONG(1.1f, 1.02f, 1.15f);
+
+    internal fun factor(isLight: Boolean) = if (isLight) light else dark
+}
+
+/** What the user chose. No [hue] follows the accent; no [second] is what the pattern does by itself. */
+@Immutable
+data class LookChoice(
+    val pattern: LookPattern = LookPattern.NONE,
+    val hue: LookHue? = null,
+    val second: LookHue? = null,
+    val strength: LookStrength = LookStrength.NORMAL,
+) {
+    internal fun stored(): Map<String, String?> =
+        mapOf(PATTERN to pattern.name, HUE to hue?.name, SECOND to second?.name, STRENGTH to strength.name)
+
+    internal companion object {
+        private const val PATTERN = "pattern"
+        private const val HUE = "hue"
+        private const val SECOND = "second"
+        private const val STRENGTH = "strength"
+
+        /** A name this version does not know is the default of that one choice; the others stay. */
+        fun of(stored: (String) -> String?) = LookChoice(
+            pattern = named<LookPattern>(stored(PATTERN)) ?: LookPattern.NONE,
+            hue = named<LookHue>(stored(HUE)),
+            second = named<LookHue>(stored(SECOND)),
+            strength = named<LookStrength>(stored(STRENGTH)) ?: LookStrength.NORMAL,
+        )
+
+        private inline fun <reified T : Enum<T>> named(name: String?): T? = enumValues<T>().firstOrNull { it.name == name }
+    }
+}
+
+/** The look of the app, provided by OwnTVTheme. */
+val LocalLook = staticCompositionLocalOf { LookChoice() }
