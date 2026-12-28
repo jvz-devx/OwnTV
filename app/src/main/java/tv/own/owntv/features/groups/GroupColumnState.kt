@@ -20,6 +20,13 @@ import tv.own.owntv.ui.components.chNavPaging
  * guide and Home show the same groups, so they share it, and it is still there after the player closes.
  */
 private val foldsHeld = mutableStateMapOf<MediaType, GroupFolds>()
+private var foldsProfile: Long? = null
+
+/** Says whose groups are on screen. Another profile starts with its own list folded as it comes. */
+internal fun keepGroupFoldsFor(profileId: Long) {
+    if (foldsProfile != null && foldsProfile != profileId) foldsHeld.clear()
+    foldsProfile = profileId
+}
 
 /** The state of a [GroupColumn]. [type] says which list it is: LIVE for Live TV, the guide and Home, MOVIE or SERIES. */
 @Composable
@@ -79,8 +86,10 @@ internal class GroupColumnState(val type: MediaType) {
         held = false
     }
 
+    // The search field takes over when the list found nothing. It is asked whatever [searching] says: a search
+    // from before the player opened is still in the field, while this state is new.
     private fun requestFocus(): Boolean =
-        runCatching { requester.requestFocus() }.getOrDefault(false) || (searching && runCatching { searchField.requestFocus() }.getOrDefault(false))
+        runCatching { requester.requestFocus() }.getOrDefault(false) || runCatching { searchField.requestFocus() }.getOrDefault(false)
 
     internal fun hold() { held = true }
 

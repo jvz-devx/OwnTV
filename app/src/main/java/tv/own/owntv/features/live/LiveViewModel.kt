@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -65,6 +66,7 @@ import tv.own.owntv.core.customize.CategoryMove
 import tv.own.owntv.features.groups.GroupPreferencesStore
 import tv.own.owntv.features.groups.GroupRailEditor
 import tv.own.owntv.features.groups.arrangedRail
+import tv.own.owntv.features.groups.keepGroupFoldsFor
 import tv.own.owntv.features.groups.preferredLanding
 import tv.own.owntv.core.database.dao.CategoryDao
 import tv.own.owntv.core.database.dao.ChannelDao
@@ -1114,8 +1116,12 @@ class LiveViewModel(
         // Another playlist or profile can leave the selection on a folder the new playlists do not have:
         // its channels stayed listed under a wrong name. Such a folder falls back to All channels, or with All hidden to the new list's first category.
         viewModelScope.launch {
-            ctx.filter { it.profileId >= 0 }.map { it.sourceIds }.distinctUntilChanged().drop(1).collect { ids ->
-                suspend fun gone(key: LiveKey?) = key is LiveKey.Folder && categoryDao.getById(key.id)?.sourceId !in ids
+            ctx.filter { it.profileId >= 0 }.distinctUntilChanged { a, b -> a.profileId == b.profileId && a.sourceIds == b.sourceIds }.drop(1).collectLatest { c ->
+                suspend fun gone(key: LiveKey?) = when (key) {
+                    is LiveKey.Folder -> categoryDao.getById(key.id)?.sourceId !in c.sourceIds
+                    is LiveKey.Custom -> completeRail(c).none { it.key == key }
+                    else -> false
+                }
                 if (gone(previousKey)) previousKey = LiveKey.All
                 val stale = _selected.value
                 if (lockedKey == null && gone(stale)) {
@@ -1130,6 +1136,8 @@ class LiveViewModel(
         // The restore is gated by the "Remember last item — Live TV" setting so users who want each category
         // to start at the top don't also get yanked to a saved channel on re-entry. The category restore
         // above is a separate toggle ("Remember last category — Live TV").
+        // A category of the user's own belongs to one profile, and only the new profile's list can say whether it has it.
+        // The latest switch only: the list of a profile that is left again before it was built never comes.
         viewModelScope.launch {
             // A browse behind the mini player is not a channel watched: the playing one stays saved.
             _previewChannel.drop(1).filterNotNull().map { it.id }.debounce(800).filter { miniPlaying == null }.distinctUntilChanged()
@@ -1388,6 +1396,18 @@ class LiveViewModel(
     val peekKey: StateFlow<LiveKey?> = peek.key
 
     init {
+    init {
+        // What one profile searched for and folded open says nothing about the lists of the next one.
+        viewModelScope.launch {
+            ctx.map { it.profileId }.filter { it >= 0 }.distinctUntilChanged().withIndex().collect { (i, profileId) ->
+                keepGroupFoldsFor(profileId)
+                if (i == 0) return@collect
+                _categoryQuery.value = ""
+                _search.value = ""
+            }
+        }
+    }
+
         viewModelScope.launch { sealedCategoryIds.collect { peek.dropCategories(it) } }
     }
 
