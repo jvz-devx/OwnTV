@@ -105,6 +105,7 @@ import tv.own.owntv.ui.stage.leaveRoom
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
+import java.util.IdentityHashMap
 
 /** How long a way in waits for its title: 50 times 100 ms. */
 private const val LAND_TRIES = 50
@@ -484,9 +485,11 @@ internal fun <T : Any> VodBrowse(
     }
 
     moveState?.let { move ->
+        // A step changes only the order, so the names are worked out once and not for the whole list each time.
+        val names = remember(shownTitles) { IdentityHashMap<T, String>() }
         MoveOrderOverlay(
             title = stringResource(if (kind.series) R.string.content_reorder_series else R.string.content_reorder_movie),
-            itemNames = move.items.map { shownTitles.of(vm.card(it).name) },
+            itemNames = remember(move.items, shownTitles) { move.items.map { names.getOrPut(it) { shownTitles.of(vm.card(it).name) } } },
             activeIndex = move.activeIndex,
             onMove = vm::move,
             onCommit = vm::commitMove,
