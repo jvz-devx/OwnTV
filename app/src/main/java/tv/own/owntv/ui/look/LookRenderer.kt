@@ -175,23 +175,24 @@ internal class LookRenderer(
             this.show = show
             style = show.claim.style
             spot = show.from ?: show.claim.fit.spot
-            kit?.takeIf { it.style == style }?.indexOf(spot)?.takeIf { it >= 0 }?.let { shares.stand(it, spot!!.columnShare) }
+            kit?.takeIf { it.style == style }?.indexOf(spot)?.takeIf { it >= 0 }?.let { shares.stand(it, panelOver(show.panel, spot!!.columnShare)) }
             begin()
         }
     }
 
-    /** From what is on the screen now, also halfway to something else, to the picture at [to]. */
-    fun glide(to: LookSpot) = post {
+    /**
+     * From what is on the screen now, also halfway to something else, to the picture at [to]. [panel]: how much of the
+     * panel color the last screen had over the column. That is gone at once, so from here on the surface shows it.
+     */
+    fun glide(to: LookSpot, panel: Float) = post {
         val at = kit?.takeIf { it.style == style }?.indexOf(to) ?: -1
         if (at < 0 || !isShown) {
             main.post { onGlided(to) }
             return@post
         }
-        // A screen that paints its own panel had all of it, however far the picture under it was.
-        val column = if (spot?.column == false) 1f else shares.column
         spot = to
         val wasGliding = shares.isGliding
-        shares.go(at, to.columnShare, column)
+        shares.go(at, to.columnShare, panelOver(panel, shares.column))
         if (!shares.isGliding) {
             main.post { onGlided(to) }
             return@post

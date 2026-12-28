@@ -84,6 +84,52 @@ class LookSharesTest {
     }
 
     @Test
+    fun `the panel of the last screen goes away, also when the picture stays the same`() {
+        val shares = at(2, column = 0f)
+        shares.go(2, 0f, shown = 1f)
+        assertTrue(shares.isGliding)
+        assertEquals(1f, shares.column)
+        shares.finish()
+        assertEquals(0f, shares.column)
+    }
+
+    @Test
+    fun `the column does not jump when a screen with its own panel comes or goes`() {
+        // From a picture with the column in it to a screen with a panel of its own, and back again halfway.
+        for (steps in 0..40) {
+            val shares = at(0, column = 1f)
+            val panel = LookPanel().apply { begin() }
+            shares.go(1, 0f, panelOver(0f, shares.column))
+            repeat(steps) {
+                shares.step(frame)
+                panel.step(frame)
+                assertTrue("there is always about one panel", panelOver(panel.share, shares.column) > 0.85f)
+            }
+            val before = panelOver(panel.share, shares.column)
+            shares.go(0, 1f, panelOver(panel.share, shares.column))
+            assertEquals(before, shares.column, 1e-6f)
+            shares.finish()
+            assertEquals(1f, shares.column)
+        }
+    }
+
+    @Test
+    fun `the panel of a screen comes up in a quarter of a second and does not jump after a slow moment`() {
+        val panel = LookPanel()
+        assertEquals("without a change it is there at once", 1f, panel.share)
+        panel.begin()
+        assertEquals(0f, panel.share)
+        panel.step(900f)
+        assertTrue("${panel.share}", panel.share in 0.3f..0.6f)
+        var ms = LookShares.LONGEST_STEP_MS
+        while (panel.share < 1f) {
+            panel.step(frame)
+            ms += frame
+        }
+        assertTrue("$ms", ms in 180f..260f)
+    }
+
+    @Test
     fun `turning back takes less time than going all the way`() {
         val shares = at(0)
         shares.go(1, 0f)

@@ -23,7 +23,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Something that has to come on the surface for a screen: its [scene], or without one the picture at [from], where the
  * way to this screen begins.
  */
-internal class LookShow(val scene: LookScene?, val claim: LookClaim, val isSmall: Boolean, val from: LookSpot? = null)
+internal class LookShow(val scene: LookScene?, val claim: LookClaim, val isSmall: Boolean, val from: LookSpot? = null) {
+    /** The panel color that lies over the picture at [from] until the surface is there. */
+    val panel: Float get() = if (from != null) claim.panel else 0f
+}
 
 /** For the main thread. */
 internal class LookGlides(private val motion: LookMotion) {
@@ -41,6 +44,9 @@ internal class LookGlides(private val motion: LookMotion) {
     /** The picture is on its way to the screen in front. */
     var isGliding by mutableStateOf(false)
         private set
+
+    /** The picture changes with the screen: it is on its way, or the surface has yet to come for that. */
+    val isChanging: Boolean get() = isGliding || motion.claim?.let { it.start != null && it.open == 0f && !it.isReady } == true
 
     fun engine(context: Context): LookRenderer =
         engine ?: LookRenderer(context, motion::shown, ::arrived, motion::failed).also { engine = it }
@@ -71,12 +77,12 @@ internal class LookGlides(private val motion: LookMotion) {
         return old.shown?.now?.takeIf { it.spot !== new.fit.spot && can(new.style, it.spot, new.fit.spot) }
     }
 
-    /** From what is on the surface to the picture of [claim]. */
-    fun go(claim: LookClaim) {
+    /** From what is on the surface, with [panel] of the panel color over its column, to the picture of [claim]. */
+    fun go(claim: LookClaim, panel: Float) {
         val spot = claim.fit.spot
         if (!can(claim.style, spot, spot)) return
         isGliding = true
-        motion.renderer?.glide(spot) ?: stop()
+        motion.renderer?.glide(spot, panel) ?: stop()
     }
 
     fun stop() {

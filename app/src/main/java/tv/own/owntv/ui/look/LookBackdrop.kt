@@ -3,7 +3,10 @@ package tv.own.owntv.ui.look
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -11,15 +14,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -35,6 +42,7 @@ import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.theme.LocalAnimationLevel
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.OwnTVTheme
+import tv.own.owntv.ui.theme.StageColors
 
 /**
  * The page behind a screen, in the look the user chose. It takes the place of stageBackground: the picture and the
@@ -94,8 +102,10 @@ fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.cur
             if (image == null) motion?.missing(claim)
         }
     }
-    // The last screen had a panel in its column and this one has not: it stays until the picture has changed.
-    val panel = if (spot.column) LookGround(palette.page, palette.panel, fit.columnFrom, fit.columnTo) else null
+    // The last screen may have had a panel over its picture. Then that stays until the picture has changed.
+    val look = koinInject<LookMotion>()
+    val left = remember(request, spot) { look.panelNow() }
+    val panel = LastPanel(spot, palette.panel.copy(alpha = left), fit)
     return drawBehind {
         val open = claim?.open ?: 0f
         if (open > 0f) {
@@ -148,19 +158,22 @@ internal class ShownLook(first: ShownPicture?) {
 /** The page without a picture. In some looks the column beside the menu is in it; places are 1920ths of the screen. */
 internal class LookGround(val page: Color, val column: Color?, val columnFrom: Int, val columnTo: Int)
 
+/** What the screen before the one with [next] had over the column of its picture. */
+private class LastPanel(val next: LookSpot, val color: Color, val fit: LookFit)
+
 /** In a right-to-left language the menu is at the other side, and the picture goes with it. */
 private inline fun DrawScope.mirrored(draw: DrawScope.() -> Unit) {
     if (layoutDirection == LayoutDirection.Rtl) scale(-1f, 1f) { draw() } else draw()
 }
 
 /** A whole page: the picture, and the ground only where that is not, so no pixel is painted twice. */
-private fun DrawScope.page(shown: ShownPicture?, ground: LookGround, panel: LookGround?, menu: Float, alpha: Float = 1f) {
+private fun DrawScope.page(shown: ShownPicture?, ground: LookGround, panel: LastPanel, menu: Float, alpha: Float = 1f) {
     ground(shown?.ground ?: ground, shown?.placeOn(size, menu) ?: IntRect.Zero, alpha)
     if (shown == null) return
     picture(shown, menu, alpha)
-    if (panel?.column == null || shown.spot.column) return
+    if (panel.color.alpha == 0f || shown.spot === panel.next) return
     val toScreen = size.width / DESIGN_WIDTH
-    drawRect(panel.column, Offset(panel.columnFrom * toScreen, 0f), Size((panel.columnTo - panel.columnFrom) * toScreen, size.height), alpha = alpha)
+    drawRect(panel.color, Offset(panel.fit.columnFrom * toScreen, 0f), Size((panel.fit.columnTo - panel.fit.columnFrom) * toScreen, size.height), alpha = alpha)
 }
 
 /** Where the picture lies. The bottom of the screen is the bottom of what this is drawn on, also for a lower panel. */
@@ -215,6 +228,35 @@ internal data class LookFit(val spot: LookSpot, val menu: Float, val columnFrom:
 /** Where the surface lies on something of this size that ends at the bottom of the screen: over all of it. */
 internal fun lookSurface(width: Float, height: Float): IntRect =
     IntRect(0, (height - DESIGN_HEIGHT * width / DESIGN_WIDTH).roundToInt(), width.roundToInt(), height.roundToInt())
+
+/**
+ * The fill of a column that is not in the picture. It is a layer of its own: while it comes up after a change of the
+ * picture, nothing else is drawn again.
+ */
+@Composable
+internal fun BoxScope.LookColumnFill() {
+    val motion = koinInject<LookMotion>()
+    val panel = remember { LookPanel() }
+    DisposableEffect(motion, panel) {
+        motion.panels += panel
+        // This runs before the column is drawn for the first time.
+        if (Snapshot.withoutReadObservation { motion.glides.isChanging }) panel.begin()
+        onDispose { motion.panels -= panel }
+    }
+    LaunchedEffect(panel) {
+        var last = 0L
+        while (panel.share < 1f) withFrameMillis {
+            if (last != 0L) panel.step((it - last).toFloat())
+            last = it
+        }
+    }
+    Box(
+        Modifier.matchParentSize().graphicsLayer {
+            alpha = panel.share
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }.background(StageColors.Panel),
+    )
+}
 
 @Composable
 private fun lookClaim(request: LookRequest, fit: LookFit, stays: Boolean): LookClaim {

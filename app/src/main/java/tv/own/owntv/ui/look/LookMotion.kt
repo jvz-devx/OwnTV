@@ -78,6 +78,9 @@ internal class LookClaim(val request: LookRequest, val fit: LookFit, val stays: 
     var shown: ShownLook? = null
     val start: ShownPicture?
 
+    /** How much of the panel color the screen before it had over its column. */
+    val panel = motion.panelNow()
+
     /** The still picture is on the screen, whole. Nothing may lie behind it before that. */
     var isReady by mutableStateOf(false)
 
@@ -137,19 +140,24 @@ internal class LookMotion(private val preferences: LookPreferences) {
         private set
     private var wantsToAsk = false
 
+    /** The columns on the screen that have a fill of their own. */
+    val panels = ArrayList<LookPanel>(2)
+
+    fun panelNow(): Float = Snapshot.withoutReadObservation { panels.maxOfOrNull { it.share } ?: 0f }
+
     fun enter(new: LookClaim) {
         if (show == null) new.open = 0f
         // While the picture changes the old screen leaves its place empty as well, for as long as it is there.
         claims.forEach { it.open = new.open }
         claims += new
-        if (new.open == 1f) glides.go(new) else glides.stop()
+        if (new.open == 1f) glides.go(new, new.panel) else glides.stop()
         pace()
     }
 
     fun leave(old: LookClaim) {
         val wasInFront = claim === old
         claims -= old
-        if (wasInFront) claim?.takeIf { it.open == 1f }?.let(glides::go)
+        if (wasInFront) claim?.takeIf { it.open == 1f }?.let { glides.go(it, panelNow()) }
         pace()
     }
 
@@ -186,7 +194,8 @@ internal class LookMotion(private val preferences: LookPreferences) {
         hasMoved = false
         show.claim.scene = show.scene
         show.claim.open = 1f
-        if (show.from != null) glides.go(show.claim)
+        // The surface began with the panel already in it.
+        if (show.from != null) glides.go(show.claim, panel = 0f)
         pace()
     }
 

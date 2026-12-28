@@ -79,6 +79,10 @@ The shader reads the pattern of both pictures, each at its own place, and mixes 
 why there is one band all the time and never two. Ribbed glass needs no files for this: its ribs stay where they are, the
 glass comes in from the menu and the light behind it rises.
 
+The column beside the menu is part of some pictures. On other screens it has a fill of its own or is not there at all, so at
+rest the surface shows the panel color only where the picture has it. When a screen with a fill goes, the surface takes over
+its color and lets it fade; when one comes, its fill comes up in a quarter of a second.
+
 A pixel takes four reads instead of three, and five or six when somebody goes to a third page halfway. In the column beside
 the menu it is one more for glow and two more for silk while the panel comes or goes. Glow draws 0.4 to 0.9 million pixels
 on the way, silk 0.1 to 0.3 and ribbed glass 0.52. It draws every picture of the screen, or every second one when the

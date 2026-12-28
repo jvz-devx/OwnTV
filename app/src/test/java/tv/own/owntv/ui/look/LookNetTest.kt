@@ -102,6 +102,17 @@ class LookNetTest {
         }
     }
 
+    /** The surface has to be equal to the still picture, also under a screen that has no column of its own. */
+    @Test
+    fun `at rest the surface shows a panel only where the picture has one`() {
+        for (pattern in PATTERNS) for (screen in LookScreen.entries) {
+            val spot = pattern.spotOn(screen)!!
+            val expected = if (screen == LookScreen.HOME && pattern != LookPattern.RIBBED) 1f else 0f
+            assertEquals("$pattern $screen", expected, spot.columnShare)
+            assertEquals("$pattern $screen", expected, spot.picture.column)
+        }
+    }
+
     @Test
     fun `the grain is one material in every glow picture`() {
         val spots = LookPattern.GLOW.glideSpots

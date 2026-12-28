@@ -1,5 +1,8 @@
 package tv.own.owntv.ui.look
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -50,8 +53,14 @@ internal class LookPaint(
 /** Where the far picture of a pattern begins on the screen, in pixels of 1920 x 1080. */
 internal class LookFarPlace(val left: Int, val top: Int)
 
-/** How much of the panel color the surface shows in the column: a screen that paints it itself has it as well. */
-internal val LookSpot.columnShare: Float get() = if (picture.column > 0f || !column) 1f else 0f
+/**
+ * How much of the panel color the surface shows in the column at rest: only when the column is part of the picture. The
+ * others have a [LookPanel] there or nothing at all, and a screen without a column shows the page.
+ */
+internal val LookSpot.columnShare: Float get() = if (picture.column > 0f) 1f else 0f
+
+/** The panel color of something that lies over the column, and what shows of it in the column under that. */
+internal fun panelOver(panel: Float, under: Float): Float = 1 - (1 - panel) * (1 - under)
 
 /** The places the pictures of a look have on the screens that can come after each other. */
 internal val LookPattern.glideSpots: List<LookSpot>
@@ -216,9 +225,9 @@ internal class LookShares {
         passed = 0f
     }
 
-    /** [shown]: what the column has on the screen now, when the screen itself painted it. */
+    /** [shown]: what the column has on the screen now, with what the last screen had over it. */
     fun go(to: Int, column: Float, shown: Float = this.column) {
-        if (to == target && column == (if (isGliding) columnTo else this.column)) return
+        if (to == target && column == (if (isGliding) columnTo else this.column) && shown == this.column) return
         now.copyInto(from)
         this.column = shown
         columnFrom = shown
@@ -251,6 +260,31 @@ internal class LookShares {
 
         /** A fast start and a soft end. */
         fun ease(t: Float): Float = (1 - t.coerceIn(0f, 1f)).let { 1 - it * it * it }
+    }
+}
+
+/**
+ * The panel color a screen itself has under its column. After a change of the picture behind it, it comes up in a short
+ * time: at once it would cut away a quarter of a picture that is still on its way.
+ */
+internal class LookPanel {
+    var share by mutableFloatStateOf(1f)
+        private set
+    private var passed = 0f
+
+    fun begin() {
+        passed = 0f
+        share = 0f
+    }
+
+    /** [ms] more. As in [LookShares] a late picture takes longer and does not jump. */
+    fun step(ms: Float) {
+        passed += ms.coerceIn(0f, LookShares.LONGEST_STEP_MS)
+        share = if (passed < LENGTH_MS) LookShares.ease(passed / LENGTH_MS) else 1f
+    }
+
+    companion object {
+        const val LENGTH_MS = 240f
     }
 }
 
