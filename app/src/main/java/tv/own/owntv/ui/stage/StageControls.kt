@@ -1,5 +1,11 @@
 package tv.own.owntv.ui.stage
 
+import tv.own.owntv.ui.components.EndTypingWithKeyboard
+import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -134,6 +140,19 @@ fun StageSearchField(
             runCatching { bringIntoView.bringIntoView() }
         }
     }
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    fun stop(then: FocusDirection? = null) {
+        if (!editing) return
+        editing = false
+        keyboard?.hide()
+        runCatching { pillFocus.requestFocus() }
+        if (then != null) scope.launch {
+            withFrameNanos { }
+            focusManager.moveFocus(then)
+        }
+    }
+    EndTypingWithKeyboard(editing) { stop() }
     val minVoiceRow = with(LocalDensity.current) { MIN_VOICE_ROW.mpx.roundToPx() }
     Row(
         modifier.onSizeChanged { roomForMic = it.width >= minVoiceRow },
@@ -182,27 +201,19 @@ fun StageSearchField(
                                 .focusRequester(fieldFocus)
                                 .focusProperties { canFocus = editing }
                                 .onFocusChanged { if (editing && !it.isFocused) editing = false }
-                                .onPreviewKeyEvent {
-                                    if (it.key == Key.Back) {
-                                        if (it.type == KeyEventType.KeyUp) {
-                                            editing = false
-                                            keyboard?.hide()
-                                            runCatching { pillFocus.requestFocus() }
-                                        }
-                                        true
-                                    } else {
-                                        false
+                                .onPreviewKeyEvent { e ->
+                                    when (e.key) {
+                                        Key.Back -> { if (e.type == KeyEventType.KeyUp) stop(); true }
+                                        Key.DirectionDown -> { if (e.type == KeyEventType.KeyDown) stop(FocusDirection.Down); true }
+                                        Key.DirectionUp -> { if (e.type == KeyEventType.KeyDown) stop(FocusDirection.Up); true }
+                                        else -> false
                                     }
                                 },
                             textStyle = stageText(26, 500).copy(color = strong),
                             singleLine = true,
                             cursorBrush = SolidColor(stageAccent.accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = {
-                                editing = false
-                                keyboard?.hide()
-                                runCatching { pillFocus.requestFocus() }
-                            }),
+                            keyboardActions = KeyboardActions(onSearch = { stop() }),
                         )
                     }
                 }

@@ -947,6 +947,7 @@ fun StageFieldRow(
         runCatching { rowFocus.requestFocus() }
         onDone()
     }
+    tv.own.owntv.ui.components.EndTypingWithKeyboard(editing) { stop() }
     androidx.compose.runtime.LaunchedEffect(editing) {
         if (editing) {
             imeWatcher?.onImeRequested()

@@ -55,6 +55,7 @@ import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.core.i18n.stepDirection
+import tv.own.owntv.ui.components.EndTypingWithKeyboard
 import tv.own.owntv.ui.components.LocalTvImeWatcher
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.stage.StageFocus
@@ -152,6 +153,7 @@ internal fun SetupFieldRow(
             focus.moveFocus(then)
         }
     }
+    EndTypingWithKeyboard(editing) { stop() }
     LaunchedEffect(editing) {
         if (editing) {
             imeWatcher?.onImeRequested()
