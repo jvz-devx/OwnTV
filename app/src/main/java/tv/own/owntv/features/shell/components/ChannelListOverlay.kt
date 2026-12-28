@@ -63,6 +63,7 @@ import tv.own.owntv.features.live.channelRowHints
 import tv.own.owntv.features.live.edgeScrollSpec
 import tv.own.owntv.features.live.rememberMinuteClock
 import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.ui.components.OwnScope
 import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.formatCount
 import tv.own.owntv.ui.components.jumpLazyListTo
@@ -341,19 +342,22 @@ internal fun ChannelListPanel(
                 }
             }
         }
-        val programmes = stringResource(R.string.content_key_programmes).takeIf { guide != null }
-        val hints = if (!listFocused) idleHints else channelRowHints(
-            focusedPart,
-            favorite = channels.getOrNull(focusedIndex)?.id in favoriteIds,
-            start = if (outward == HorizontalDirection.START) outwardLabel else programmes,
-            end = if (outward == HorizontalDirection.END) outwardLabel else programmes,
-            back = stringResource(R.string.common_back),
-        ) + listOfNotNull(
-            // The list at the other side says so on the heart, and has no room for it here.
-            (stringResource(R.string.common_back) to stringResource(R.string.content_close))
-                .takeIf { closesOnBack && focusedPart == RowPart.CHANNEL && outward == HorizontalDirection.START },
-        )
-        StageHintLine(hints, Modifier.padding(start = PanelSide + StageFrame.RowInset))
+        // The hints change with every row, the list and the panel around it do not.
+        OwnScope {
+            val programmes = stringResource(R.string.content_key_programmes).takeIf { guide != null }
+            val hints = if (!listFocused) idleHints else channelRowHints(
+                focusedPart,
+                favorite = channels.getOrNull(focusedIndex)?.id in favoriteIds,
+                start = if (outward == HorizontalDirection.START) outwardLabel else programmes,
+                end = if (outward == HorizontalDirection.END) outwardLabel else programmes,
+                back = stringResource(R.string.common_back),
+            ) + listOfNotNull(
+                // The list at the other side says so on the heart, and has no room for it here.
+                (stringResource(R.string.common_back) to stringResource(R.string.content_close))
+                    .takeIf { closesOnBack && focusedPart == RowPart.CHANNEL && outward == HorizontalDirection.START },
+            )
+            StageHintLine(hints, Modifier.padding(start = PanelSide + StageFrame.RowInset))
+        }
     }
 }
 
