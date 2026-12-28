@@ -209,6 +209,24 @@ class GuideGridStateTest {
     }
 
     @Test
+    fun `what a search finds starts at the top, at the time on screen`() {
+        val s = state()
+        s.moveTo(12)
+        s.showTime(5 * h)
+        fun search(query: String, found: List<ChannelEntity>) = s.update("a", found, 10, fits, windowStart, windowEnd, now, query)
+        search("c", list.drop(2))
+        assertEquals(0, s.row)
+        assertEquals(0, s.firstRow)
+        assertEquals(5 * h, s.cursor)
+        s.moveTo(4)
+        // The same search read again keeps its place, and so does the channel when the search is cleared.
+        search("c", list.drop(1))
+        assertEquals(7L, s.channel?.id)
+        search("", list)
+        assertEquals(7L, s.channel?.id)
+    }
+
+    @Test
     fun `scrolling with a wheel takes the cursor along`() {
         val s = state()
         s.scrollRows(5)

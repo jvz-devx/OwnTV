@@ -2,6 +2,7 @@ package tv.own.owntv.features.multiview
 
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.live.LiveKey
+import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.core.live.hasFixedOrder
 import tv.own.owntv.features.live.LiveRailItem
 
@@ -18,6 +19,16 @@ internal fun pickerGroups(items: List<LiveRailItem>, labels: Map<LiveKey, String
     val wanted = query.trim()
     val (favorites, others) = open.partition { it.key == LiveKey.Favorites }
     return (favorites + others).filter { wanted.isEmpty() || labels[it.key].orEmpty().contains(wanted, ignoreCase = true) }
+}
+
+/**
+ * The name of every group. A provider writes its tags into a group's name, and taking them out of thousands of names
+ * is work for once per list. [own] has the names the app gives, for the groups without one.
+ */
+internal fun pickerLabels(items: List<LiveRailItem>, own: Map<LiveKey, String>): Map<LiveKey, String> = items.associate { item ->
+    item.key to (own[item.key] ?: item.title.orEmpty().let {
+        if (item.key is LiveKey.Folder || item.key is LiveKey.Custom) ProviderTags.parse(it).name else it
+    })
 }
 
 /**

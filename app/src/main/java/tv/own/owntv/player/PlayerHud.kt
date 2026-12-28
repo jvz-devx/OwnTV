@@ -558,6 +558,7 @@ fun PlayerHud(
                     val num = digitBuffer.toIntOrNull()
                     digitBuffer = ""
                     if (num != null) { submissionRequest = num; submissionTick++ }
+                    okPress.finish()
                     return@onPreviewKeyEvent true
                 }
             }
@@ -605,9 +606,10 @@ fun PlayerHud(
                     }
                 }
             }
-            // Player buttons: OK with the controls hidden. No plan (the default) leaves OK to the code below.
+            // Player buttons: OK with the controls hidden. No plan (the default) shows the controls at once.
             if (isPlayerOkKey(e.key) && e.type != KeyEventType.Unknown) {
-                val okPlan = if (controlsVisible || showNextCard || showSkipPill || inert || dialog != HudDialog.NONE || digitsActive || onToastOk != null) null
+                val onlyPicture = !controlsVisible && !showNextCard && !showSkipPill && !inert && dialog == HudDialog.NONE && !digitsActive
+                val okPlan = if (!onlyPicture || onToastOk != null) null
                     else playerOkPlan(remoteOptions, PlayerOkTargets(channelList = onOpenChannelList != null, guide = isLive, programmeInfo = isLive))
                 val ok = okPress.onKey(e.type == KeyEventType.KeyDown, e.nativeKeyEvent.repeatCount, e.nativeKeyEvent.eventTime, okPlan)
                 if (ok is PlayerOkResult.Fire) when (ok.outcome) {
@@ -617,6 +619,13 @@ fun PlayerHud(
                     PlayerOkOutcome.PROGRAMME_INFO -> channelFlash++
                 }
                 if (ok != PlayerOkResult.Pass) return@onPreviewKeyEvent true
+                // No plan, so the press acts as it goes down. The rest of it must not reach the button that gets the
+                // focus next: holding OK to bring up the controls would pause, or open More.
+                if (onlyPicture && e.type == KeyEventType.KeyDown) {
+                    okPress.finish()
+                    if (onToastOk != null) onToastOk() else controlsVisible = true
+                    return@onPreviewKeyEvent true
+                }
             }
             // ---- Existing key handling (unchanged, but skip for digit KeyUp already consumed above) ----
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false

@@ -508,7 +508,7 @@ fun EpgScreen(
         val visibleRows = with(density) { rowsThatFit(rowsHeight.toPx() / px, GuideSize.ROW, GuideSize.ROW_GAP) }
         val span = with(density) { (cellsWidth.toPx() / px / GuideSize.PX_PER_MIN * 60_000f).toLong() }
         // Here and not in an effect: the rows below must be drawn with the focus already in its new place.
-        grid.update(state.category, state.channels, visibleRows, span, state.windowStart, state.windowEnd, liveNow)
+        grid.update(state.category, state.channels, visibleRows, span, state.windowStart, state.windowEnd, liveNow, state.query)
 
         if (besides) {
             StageHeader(

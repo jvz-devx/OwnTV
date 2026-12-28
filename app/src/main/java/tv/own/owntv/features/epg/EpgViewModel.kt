@@ -81,6 +81,8 @@ data class EpgUiState(
     val channels: List<ChannelEntity> = emptyList(),
     /** The group [channels] are of; null = all. Until a newly picked group is loaded this is the one before it. */
     val category: tv.own.owntv.core.live.LiveKey? = null,
+    /** The search [channels] were found with. */
+    val query: String = "",
     val windowStart: Long = 0,
     val windowEnd: Long = 0,
     val now: Long = 0,
@@ -122,6 +124,38 @@ class EpgViewModel(
     private val reminderManager: tv.own.owntv.core.reminder.ReminderManager,
     private val archiveGuide: tv.own.owntv.core.epg.ArchiveGuideFiller,
 ) : ViewModel() {
+
+    /** The profile that what is on screen was chosen and read for; null until it is known. */
+    private var followed: Long? = null
+
+    /**
+     * This view model lives as long as the activity, so it outlives a switch to another profile. Nothing the profile
+     * before chose or was shown stays then: not its group, its search or its channels, and no matches to review.
+     */
+    private fun follow(profileId: Long) {
+        val before = followed
+        followed = profileId
+        if (before == null || before == profileId) return
+        val reading = loadJob?.isActive == true
+        loadJob?.cancel()
+        prefetchJob?.cancel()
+        categoryMemory.placed()
+        _categoryFilter.value = null
+        _query.value = ""
+        _categoryQuery.value = ""
+        _review.value = emptyList()
+        _matchSummary.value = null
+        runApplied = emptyList()
+        lastTunedChannelId = null
+        focusPlayingOnLoad = false
+        focusedChannel = null
+        visit = null
+        // The rows as well: a profile has its own guide matches and shifts.
+        clearRows()
+        cachedWindow = null
+        _state.value = EpgUiState()
+        if (reading) load()
+    }
 
     /** The categories' search text, held here so it survives the player (see LiveViewModel). */
     private val _categoryQuery = kotlinx.coroutines.flow.MutableStateFlow("")
@@ -320,6 +354,8 @@ class EpgViewModel(
         rail: suspend () -> List<LiveRailItem>,
         opening: suspend (List<LiveRailItem>) -> tv.own.owntv.core.live.LiveKey?,
     ): Boolean {
+        // Before a category is placed for this profile, or following it later would take that away again.
+        follow(settings.activeProfileId.first())
         if (!settings.guideFollowsLiveCategory.first()) return restoreOwnCategory(rail, opening) != null
         val key = liveOpening() ?: return false
         placeCategoryFilter(key)
@@ -342,15 +378,15 @@ class EpgViewModel(
      * what the user is actually looking at and forgets the rest, so memory is a function of the
      * screen rather than of the catalogue.
      *
-     * Keyed by channel id and shift, not by EPG id: two channels can share one guide channel, and the
-     * same channel at two offsets is two different rows.
+     * Keyed by channel id, shift and guide id: two channels can share one guide channel, the same channel
+     * at two offsets is two different rows, and so is a channel whose match was made, changed or cleared.
      */
     private val rowCache = object : LinkedHashMap<String, List<EpgProgrammeEntity>>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<EpgProgrammeEntity>>?) =
             size > MAX_CACHED_ROWS
     }
 
-    private fun cacheKey(channel: ChannelEntity, shift: Int) = "${channel.id}|$shift"
+    private fun cacheKey(channel: ChannelEntity, shift: Int) = "${channel.id}|$shift|${currentEpgMatch(channel) ?: channel.epgChannelId.orEmpty()}"
 
     private fun cachedRow(key: String): List<EpgProgrammeEntity>? = synchronized(rowCache) { rowCache[key] }
 
@@ -468,6 +504,10 @@ class EpgViewModel(
         runCatching { epgDao.programmeById(programmeId) }.getOrNull()
 
     init {
+        settings.activeProfileId
+            .distinctUntilChanged()
+            .onEach { follow(it) }
+            .launchIn(viewModelScope)
         // Re-filter the grid as the user types (DB-level, so it searches ALL guide channels, not
         // just the visible rows). drop(1): the screen triggers the initial load itself.
         _query
@@ -701,6 +741,8 @@ class EpgViewModel(
                 matchInBackground(pid, mapOf(CustomizeKeys.channel(channel) to epgChannelId))
             } else {
                 customize.setEpgMatch(pid, MediaType.LIVE, CustomizeKeys.channel(channel), null)
+                // The rows read the match from `custom`, so it has to be gone there before they are read again.
+                withTimeoutOrNull(1_000) { custom.first { it.epgMatchResolver.epgIdFor(channel) == null } }
                 load()
             }
         }
@@ -809,11 +851,17 @@ class EpgViewModel(
                 val outcome = autoMatcher.run(cust, playlistIds)
                 if (!outcome.hadCandidates) { finishRun(EpgMatchSummary.NoData); return@launch }
 
+                val applied = outcome.applied.size
+                // Another profile came on screen while this ran: the sure matches are saved for the one that asked,
+                // and there is nobody to review the rest.
+                if (settings.activeProfileId.first() != pid) {
+                    if (applied > 0) runCatching { guideMatches.match(pid, outcome.applied.toMap()) }
+                    return@launch
+                }
                 runApplied = outcome.applied.map { it.second }
                 openReview(outcome.review.map {
                     EpgMatchSuggestion(it.channel, it.epgChannelId, it.displayName, it.score)
                 })
-                val applied = outcome.applied.size
                 finishRun(when {
                     applied == 0 && outcome.review.isEmpty() -> EpgMatchSummary.AllMatched
                     // Everything found pointed at a guide channel with nothing scheduled. Saying
@@ -972,7 +1020,8 @@ class EpgViewModel(
         // Respect customizations: hidden channels stay out of the guide, renames show.
         val cust = customize.observeVisible(pid, MediaType.LIVE).first()
         val q = _query.value.trim()
-        val rawChannels = if (settings.guideShowEmpty.first()) channelDao.channelsForGuide(playlistIds, nameKeyOf(q), MAX_CHANNELS)
+        val showEmpty = settings.guideShowEmpty.first()
+        val listed = if (showEmpty) channelDao.channelsForGuide(playlistIds, nameKeyOf(q), MAX_CHANNELS)
             else channelDao.channelsWithGuide(ids, nameKeyOf(q), MAX_CHANNELS)
         val favoriteIds = favoriteDao.observeFavoriteIds(pid, MediaType.LIVE).first().toSet()
         val sortGuideMode = settings.sortGuide.first()
@@ -1001,6 +1050,23 @@ class EpgViewModel(
             tv.own.owntv.core.live.LiveKey.History ->
                 historyDao.getForProfileType(pid, MediaType.LIVE).mapTo(HashSet()) { it.itemId }
             else -> null
+        }
+        // [listed] holds the first channels of all playlists together. In a longer list the open group can lie past
+        // them, so then its own channels are read instead.
+        val rawChannels = if (listed.size < MAX_CHANNELS) listed else when (filter) {
+            null, tv.own.owntv.core.live.LiveKey.All -> listed
+            is tv.own.owntv.core.live.LiveKey.Folder -> channelDao.snapshotByCategoryManual(filter.id, pid, folderKey.orEmpty(), false, MAX_CHANNELS)
+            is tv.own.owntv.core.live.LiveKey.Custom -> customCategoryDao.listChannels(
+                pid, filter.id, playlistIds, cust.foldersOf(filter.id), SettingsRepository.SortMode.PLAYLIST, MAX_CHANNELS,
+            )
+            tv.own.owntv.core.live.LiveKey.Catchup -> channelDao.snapshotCatchup(playlistIds, MAX_CHANNELS)
+            else -> memberIds.orEmpty().chunked(QUERY_CHUNK).flatMap { customCategoryDao.channelsByIds(it) }.filter { it.sourceId in playlistIds }
+        }.let { group ->
+            if (group === listed) return@let listed
+            withContext(Dispatchers.Default) {
+                val named = nameKeyOf(q).let { key -> if (key.isEmpty()) group else group.filter { key in it.nameKey } }
+                if (showEmpty) named else channelsWithProgrammes(named) { epgDao.epgIdsWithProgrammes(it) }
+            }
         }
         // Provider and A–Z are Live TV's own lists: in a folder, a custom category or Favourites the guide
         // takes the order the Live TV queries give, moved channels in their place; elsewhere, All included,
@@ -1092,12 +1158,12 @@ class EpgViewModel(
             stored == 0 && !unmatchedGuide -> null // handled by the "No EPG added" prompt (hasEpgSources=false)
             channels.isEmpty() && q.isNotBlank() -> EpgMessage.NoChannelsForQuery(q)
             channels.isEmpty() && filter == tv.own.owntv.core.live.LiveKey.Favorites && favoriteIds.isEmpty() -> EpgMessage.NoFavourites
-            channels.isEmpty() && filter != null && rawChannels.isNotEmpty() -> EpgMessage.EmptyGroup
+            channels.isEmpty() && filter != null && listed.isNotEmpty() -> EpgMessage.EmptyGroup
             channels.isEmpty() -> EpgMessage.MismatchedIds
             else -> null
         }
         _state.value = EpgUiState(
-            channels = channels, category = filter, windowStart = windowStart, windowEnd = windowEnd, now = now,
+            channels = channels, category = filter, query = q, windowStart = windowStart, windowEnd = windowEnd, now = now,
             loading = false, message = message, hasEpgSources = hasEpg,
         )
 
@@ -1205,3 +1271,14 @@ class EpgViewModel(
         private const val QUERY_CHUNK = 500
     }
 }
+
+/** The [channels] whose own guide id is among those [stored] says have programmes. It is asked in parts, see [GUIDE_ID_CHUNK]. */
+internal suspend fun channelsWithProgrammes(channels: List<ChannelEntity>, stored: suspend (List<String>) -> List<String>): List<ChannelEntity> {
+    fun idOf(channel: ChannelEntity) = channel.epgChannelId?.trim()?.lowercase().orEmpty()
+    val ids = channels.map(::idOf).filter { it.isNotEmpty() }.distinct()
+    val known = ids.chunked(GUIDE_ID_CHUNK).flatMapTo(HashSet()) { stored(it) }
+    return channels.filter { idOf(it) in known }
+}
+
+/** SQLite on older Android takes at most 999 bound values in one statement. */
+private const val GUIDE_ID_CHUNK = 500

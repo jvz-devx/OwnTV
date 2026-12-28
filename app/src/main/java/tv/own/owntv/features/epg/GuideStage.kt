@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +54,7 @@ import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.epg.displayLogoUrl
+import tv.own.owntv.core.model.RecordingStatus
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.features.home.durationText
 import tv.own.owntv.features.live.LivePlate
@@ -250,7 +252,7 @@ internal fun guideProgrammeActions(
         },
         seriesActive = seriesRule != null,
         onSeries = if (upcoming) ({ seriesRule?.let { vm.stopSeries(it) } ?: vm.recordSeries(ch, p) }) else null,
-        onRecordFromCatchup = if (!upcoming && canCatchup && recording == null) ({ vm.record(ch, p) }) else null,
+        onRecordFromCatchup = if (!upcoming && canCatchup && canRecordAgain(status)) ({ vm.record(ch, p) }) else null,
         isFavorite = ch.id in favoriteIds,
         onFavorite = onFavorite,
         onPickEpg = onPickEpg,
@@ -260,6 +262,13 @@ internal fun guideProgrammeActions(
         onEpgOffset = onEpgOffset,
     )
 }
+
+/**
+ * Whether a programme that is over can be taken from the archive while a recording of it is in the list with
+ * [status]. One that failed, or that never started because the TV was off, has no file. Core puts the new one in its place.
+ */
+internal fun canRecordAgain(status: RecordingStatus?): Boolean =
+    status == null || status == RecordingStatus.FAILED || status == RecordingStatus.MISSED
 
 /** Favourite the channel: the first item of both guide menus, and the one with the focus. */
 @Composable
@@ -495,7 +504,7 @@ internal fun GuideDayMenu(x: Float, days: List<Long>, currentDay: Long, onEarlie
 internal fun guideDayLabel(day: Long): String {
     val today = localMidnight(System.currentTimeMillis())
     val formatDay = tv.own.owntv.ui.format.rememberBestDateFormatter("EEEdMMM")
-    return when ((day - today) / DAY_MS_APPROX) {
+    return when (daysBetween(today, day)) {
         0L -> stringResource(R.string.content_epg_today)
         1L -> stringResource(R.string.content_epg_tomorrow)
         -1L -> stringResource(R.string.content_epg_yesterday)
@@ -503,7 +512,8 @@ internal fun guideDayLabel(day: Long): String {
     }
 }
 
-private const val DAY_MS_APPROX = 24L * 60 * 60 * 1000
+/** From the local midnight [from] to the local midnight [to], in days. Rounded, because a day on which the clock changes has 23 or 25 hours. */
+internal fun daysBetween(from: Long, to: Long): Long = Math.round((to - from) / (24.0 * 60 * 60 * 1000))
 
 /** Local midnight of [ms], so days are counted as the viewer lives them (DST included). */
 internal fun localMidnight(ms: Long): Long = java.util.Calendar.getInstance().apply {
@@ -536,14 +546,28 @@ internal fun GuideReviewPopup(
 ) {
     val a = stageAccent
     BackHandler { onDone() }
-    val rowFocus = remember { HashMap<Int, FocusRequester>() }
-    fun acceptFocus(i: Int) = rowFocus.getOrPut(i) { FocusRequester() }
+    val acceptFocuses = remember { HashMap<Int, FocusRequester>() }
+    val skipFocuses = remember { HashMap<Int, FocusRequester>() }
+    fun acceptFocus(i: Int) = acceptFocuses.getOrPut(i) { FocusRequester() }
+    fun skipFocus(i: Int) = skipFocuses.getOrPut(i) { FocusRequester() }
     val bulkFocus = remember { FocusRequester() }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var focusedRow by remember { mutableIntStateOf(0) }
     var listFocused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { acceptFocus(0).requestFocus() } }
+    // The row that was answered goes, with the focus on it. The row that takes its place gets the focus on the same
+    // button, so OK again answers the next match the same way.
+    var answered by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
+    LaunchedEffect(suggestions.size) {
+        val (row, skipped) = answered ?: return@LaunchedEffect
+        answered = null
+        if (suggestions.isEmpty()) return@LaunchedEffect
+        val next = row.coerceAtMost(suggestions.lastIndex)
+        withFrameNanos { }
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == next }) { listState.scrollToItem(next); withFrameNanos { } }
+        runCatching { (if (skipped) skipFocus(next) else acceptFocus(next)).requestFocus() }
+    }
     OwnTVPopup(onDismissRequest = onDone, stageLayout = true) {
         BoxWithConstraints(Modifier.fillMaxSize().background(StageColors.Scrim)) {
             Column(
@@ -595,8 +619,10 @@ internal fun GuideReviewPopup(
                 ) {
                     itemsIndexed(suggestions, key = { _, s -> s.channel.id }) { index, s ->
                         GuideReviewRow(
-                            s, onAccept = { onAccept(s) }, onSkip = { onSkip(s) },
-                            acceptFocus = acceptFocus(index), bulkFocus = bulkFocus,
+                            s,
+                            onAccept = { answered = index to false; onAccept(s) },
+                            onSkip = { answered = index to true; onSkip(s) },
+                            acceptFocus = acceptFocus(index), skipFocus = skipFocus(index), bulkFocus = bulkFocus,
                             onFocused = { focusedRow = index },
                         )
                     }
@@ -639,6 +665,7 @@ private fun GuideReviewRow(
     onAccept: () -> Unit,
     onSkip: () -> Unit,
     acceptFocus: FocusRequester,
+    skipFocus: FocusRequester,
     bulkFocus: FocusRequester,
     onFocused: () -> Unit,
 ) {
@@ -669,7 +696,7 @@ private fun GuideReviewRow(
         // ▶ from any row's Skip reaches Accept all (Done for a single match): no scrolling past thousands of rows.
         StageTool(
             text = stringResource(R.string.content_epg_skip), icon = OwnTVIcon.CLOSE, onClick = onSkip,
-            modifier = Modifier.focusProperties { end = bulkFocus },
+            modifier = Modifier.focusRequester(skipFocus).focusProperties { end = bulkFocus },
         )
     }
 }

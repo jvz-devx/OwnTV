@@ -98,6 +98,16 @@ internal fun openingIndex(list: List<EpgProgrammeEntity>, wantedStartMs: Long?, 
     return 0
 }
 
+/**
+ * The row to stay on when the same day is read again with other programmes in it: the one that starts at [startMs],
+ * else the one that runs then, else the first.
+ */
+internal fun indexAfterReload(list: List<EpgProgrammeEntity>, startMs: Long): Int =
+    list.indexOfLast { it.startMs <= startMs }.coerceAtLeast(0)
+
+/** What was read for the day that starts at [dayStart]. */
+private class DayList(val dayStart: Long, val programmes: List<EpgProgrammeEntity>)
+
 internal enum class PageAction { WATCH, WATCH_FROM_START, RECORD, RECORD_SERIES, RECORD_FROM_CATCHUP, REMIND }
 
 /** The buttons an open programme shows, by where it sits; ones the channel cannot do are dimmed, not hidden. */
@@ -183,7 +193,7 @@ internal fun ProgrammeDayPage(
     val oldest = remember(channel.id) { oldestDay(channel) }
     var day by remember {
         mutableIntStateOf(
-            focusStartMs?.let { Math.round((localMidnight(it) - today).toDouble() / DAY_MS).toInt() }?.coerceIn(oldest, NEWEST_DAY)
+            focusStartMs?.let { daysBetween(today, localMidnight(it)).toInt() }?.coerceIn(oldest, NEWEST_DAY)
                 ?: startDay.coerceIn(oldest, NEWEST_DAY),
         )
     }
@@ -193,17 +203,36 @@ internal fun ProgrammeDayPage(
     val dayEnd = dayStartAt(today, day + 1)
     // Bumped when the provider's archive adds past days of this channel, so the shown day is read again.
     var archiveRevision by remember { mutableIntStateOf(0) }
-    val loaded by produceState<List<EpgProgrammeEntity>?>(null, dayStart, archiveRevision) {
-        value = null
-        value = try {
+    var index by remember { mutableIntStateOf(0) }
+    var inActions by remember { mutableStateOf(false) }
+    var action by remember { mutableIntStateOf(0) }
+    // A CH+ / CH− page or a jump to an end scrolls at once: animating a long way janks on low-end TVs.
+    var pagingJump by remember { mutableStateOf(false) }
+    // The list and the row of the cursor change together, so a key can never act on a row of the list before.
+    val read by produceState<DayList?>(null, dayStart, archiveRevision) {
+        val programmes = try {
             vm.dayProgrammes(channel, dayStart, dayEnd)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             android.util.Log.w("ProgrammeDayPage", "Day read failed channelId=${channel.id}", e)
-            emptyList()
+            value?.takeIf { it.dayStart == dayStart }?.programmes.orEmpty()
         }
+        // The archive arrived for the day that is open: stay on the programme, with its buttons open.
+        val open = value?.takeIf { it.dayStart == dayStart }?.programmes?.getOrNull(index)
+        if (open != null) {
+            index = indexAfterReload(programmes, open.startMs)
+            if (programmes.getOrNull(index)?.startMs != open.startMs) inActions = false
+            pagingJump = true
+        } else {
+            index = openingIndex(programmes, wanted, now)
+            wanted = null
+            inActions = false
+        }
+        value = DayList(dayStart, programmes)
     }
+    // Another day has nothing to show until it is read. The same day keeps its list until the new one is there.
+    val loaded = read?.takeIf { it.dayStart == dayStart }?.programmes
     val list = loaded.orEmpty()
     // The stored guide lacks the provider's past days: ask for them once, as the Guide's rows do.
     LaunchedEffect(channel.id) {
@@ -211,16 +240,9 @@ internal fun ProgrammeDayPage(
         vm.archiveGuideAdded.collect { id -> if (id == channel.id) archiveRevision++ }
     }
 
-    var index by remember { mutableIntStateOf(0) }
-    var inActions by remember { mutableStateOf(false) }
-    var action by remember { mutableIntStateOf(0) }
     // The days panel holds the remote when the page opens on a day rather than on a programme.
     var onDays by remember { mutableStateOf(focusStartMs == null && startDay != 0) }
     val dayOrder = remember(oldest) { dayPanelOrder(oldest) }
-    LaunchedEffect(loaded) {
-        if (loaded == null) return@LaunchedEffect
-        index = openingIndex(list, wanted, now); wanted = null; inActions = false
-    }
 
     val earlier = stringResource(R.string.content_programmes_earlier)
     val onNow = stringResource(R.string.home_row_on_now)
@@ -239,8 +261,6 @@ internal fun ProgrammeDayPage(
         }
     }
     val listState = rememberLazyListState()
-    // A CH+ / CH− page or a jump to an end scrolls at once: animating a long way janks on low-end TVs.
-    var pagingJump by remember { mutableStateOf(false) }
     LaunchedEffect(index, lines) {
         val line = lines.indexOfFirst { it is PageLine.Programme && it.index == index }
         if (line < 0) return@LaunchedEffect

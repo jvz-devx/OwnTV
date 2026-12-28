@@ -86,10 +86,18 @@ internal object GuideSize {
     const val ROW = 64f
     const val ROW_GAP = 4f
 
-    /** From the start of the content to the first programme. The channel cell reaches [CHANNEL_OUT] outside it. */
-    const val CHANNEL = 300f
+    /** The channel cell from start to end: room for the dot, the logo, the name, the heart. About 14 letters fit in the name. */
+    const val DOT_ROOM = 12f
+    const val LOGO = 70f
+    const val CELL_GAP = 12f
+    const val NAME = 240f
+    const val HEART = 24f
+    const val CELL_END = 14f
+    const val CHANNEL_CELL = DOT_ROOM + LOGO + CELL_GAP + NAME + CELL_GAP + HEART + CELL_END
+
+    /** From the start of the content to the first programme. The channel cell begins [CHANNEL_OUT] before it. */
     const val CHANNEL_OUT = 12f
-    const val CHANNEL_CELL = 304f
+    const val CHANNEL = CHANNEL_CELL - CHANNEL_OUT + 8f
     const val PX_PER_MIN = 368f / 60f
 
     /** The time line above the rows. */
@@ -98,6 +106,9 @@ internal object GuideSize {
     /** The rows run to the edge of the screen. Their text stays this far from it. */
     const val END_ROOM = 64f
 }
+
+/** Every part of the channel cell is rounded to whole pixels, so the name can get this much less than [GuideSize.NAME]. */
+private const val NAME_ROUNDING = 4f
 
 /** How long a catch-up row stays on screen before its past days are asked for. */
 private const val ARCHIVE_ROW_VISIBLE_MS = 600L
@@ -248,7 +259,8 @@ internal fun GuideRow(
 ) {
     // The cache first, so a row that comes back is drawn at once. A miss reads this one channel.
     val cacheRevision by vm.cacheRevision.collectAsStateWithLifecycle()
-    val programmes by produceState(initialValue = vm.cachedProgrammes(channel), channel.id, windowStart, cacheRevision) {
+    // The guide id is a key too: a match that is made or cleared gives the same channel other programmes.
+    val programmes by produceState(initialValue = vm.cachedProgrammes(channel), channel.id, channel.epgChannelId, windowStart, cacheRevision) {
         value = vm.cachedProgrammes(channel) ?: vm.programmesFor(channel)
         // Still empty: ask again a little later, twice, before the row settles on "No program".
         repeat(2) {
@@ -281,21 +293,21 @@ private fun GuideChannelCell(channel: ChannelEntity, name: String, dot: Color?, 
     Box(Modifier.width(GuideSize.CHANNEL_CELL.mpx).fillMaxHeight()) {
         if (dot != null) Box(Modifier.align(Alignment.CenterStart).size(8.mpx).background(dot, CircleShape))
         Row(
-            Modifier.fillMaxSize().padding(start = 12.mpx, end = 14.mpx),
-            horizontalArrangement = Arrangement.spacedBy(12.mpx),
+            Modifier.fillMaxSize().padding(start = GuideSize.DOT_ROOM.mpx, end = GuideSize.CELL_END.mpx),
+            horizontalArrangement = Arrangement.spacedBy(GuideSize.CELL_GAP.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LivePlate(channel.displayLogoUrl, 70.mpx, 44.mpx, radius = 7.mpx)
+            LivePlate(channel.displayLogoUrl, GuideSize.LOGO.mpx, 44.mpx, radius = 7.mpx)
             val large = stageText(30, 600)
             val small = stageText(24, 600).copy(lineHeight = 28.mpxSp)
             val measurer = rememberTextMeasurer(cacheSize = 2)
-            val room = with(LocalDensity.current) { 172.mpx.toPx() }
+            val room = with(LocalDensity.current) { (GuideSize.NAME - NAME_ROUNDING).mpx.toPx() }
             val fits = remember(name, large, room) { measurer.measure(name, large, maxLines = 1, softWrap = false).size.width <= room }
             Text(
                 name, style = if (fits) large else small, color = if (active) stageAccent.accent else StageColors.Text,
                 maxLines = if (fits) 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
-            Box(Modifier.size(24.mpx)) { if (favorite || active) StageHeart(favorite, 24) }
+            Box(Modifier.size(GuideSize.HEART.mpx)) { if (favorite || active) StageHeart(favorite, 24) }
         }
     }
 }

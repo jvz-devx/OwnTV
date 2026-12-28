@@ -95,6 +95,27 @@ class PlayerOkPressTest {
     }
 
     @Test
+    fun aPressThatActedOnTheWayDownKeepsItsRepeatsAndItsRelease() {
+        val tracker = PlayerOkPressTracker()
+        assertEquals(PlayerOkResult.Pass, tracker.onKey(true, 0, 0, null))
+        tracker.finish()
+        assertEquals(PlayerOkResult.Swallow, tracker.onKey(true, 1, 500, null))
+        assertEquals(PlayerOkResult.Swallow, tracker.onKey(true, 2, 1_000, null))
+        assertEquals(PlayerOkResult.Swallow, tracker.onKey(false, 0, 1_100, null))
+        assertEquals(PlayerOkResult.Pass, tracker.onKey(true, 0, 1_500, null))
+        assertEquals(PlayerOkResult.Pass, tracker.onKey(false, 0, 1_600, null))
+    }
+
+    @Test
+    fun aReleaseThatNeverCameDoesNotHoldBackTheNextPress() {
+        val tracker = PlayerOkPressTracker()
+        tracker.onKey(true, 0, 0, null)
+        tracker.finish()
+        assertEquals(PlayerOkResult.Pass, tracker.onKey(true, 0, 5_000, null))
+        assertEquals(PlayerOkResult.Pass, tracker.onKey(false, 0, 5_100, null))
+    }
+
+    @Test
     fun okKeys() {
         assertTrue(isPlayerOkKey(Key.DirectionCenter))
         assertTrue(isPlayerOkKey(Key.Enter))

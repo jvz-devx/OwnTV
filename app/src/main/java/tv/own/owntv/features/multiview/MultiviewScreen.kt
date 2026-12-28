@@ -92,7 +92,6 @@ fun MultiviewScreen(
     var pickFor by remember { mutableStateOf<Int?>(null) }
     val focusRequesters = remember(state.tiles.size) { List(state.tiles.size) { FocusRequester() } }
 
-    LaunchedEffect(Unit) { runCatching { focusRequesters[state.focused].requestFocus() } }
     BackHandler(enabled = menuFor == null && pickFor == null) { onExit() }
     // The picker keeps the focus to itself while it is there, so the tile only gets it back once it is gone.
     var pickedFor by remember { mutableStateOf<Int?>(null) }
@@ -104,6 +103,16 @@ fun MultiviewScreen(
                 withFrameNanos { }
                 runCatching { focusRequesters[tile].requestFocus() }
             }
+        }
+    }
+    // The focus goes to the tile the grid calls focused: when it opens, and after the tile menu, which can add a
+    // tile or take away the one that had the focus. The menu is a window, which can hold on to the focus for a moment.
+    LaunchedEffect(state.tiles.size, menuFor == null) {
+        if (menuFor != null || pickFor != null) return@LaunchedEffect
+        val tile = state.focused
+        for (attempt in 0 until 3) {
+            withFrameNanos { }
+            if (runCatching { focusRequesters[tile].requestFocus() }.getOrDefault(false)) break
         }
     }
 

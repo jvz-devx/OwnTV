@@ -5,6 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.live.LiveKey
+import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.features.live.LiveRailItem
 
 class MultiviewPickerTest {
@@ -23,6 +24,20 @@ class MultiviewPickerTest {
     fun favoritesStandOnTopAndALockedGroupIsLeftOut() {
         val shown = pickerGroups(listOf(history, favorites, news, locked, sport), labels, "")
         assertEquals(listOf(favorites, history, news, sport), shown)
+    }
+
+    @Test
+    fun namesComeFromTheAppFirstAndOnlyGroupsLoseTheirTags() {
+        val tagged = LiveRailItem(LiveKey.Folder(4), title = "Cinema HD")
+        val all = LiveRailItem(LiveKey.All, title = "Everything HD")
+        val own = mapOf(LiveKey.Favorites to "Favorites", LiveKey.History to "Recently watched")
+        assertEquals(
+            mapOf(
+                LiveKey.Favorites to "Favorites", LiveKey.History to "Recently watched",
+                tagged.key to ProviderTags.parse("Cinema HD").name, LiveKey.All to "Everything HD",
+            ),
+            pickerLabels(listOf(favorites, history, tagged, all), own),
+        )
     }
 
     @Test

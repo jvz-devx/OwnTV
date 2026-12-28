@@ -119,7 +119,10 @@ internal fun MultiviewChannelPicker(
     val programmes by vm.nowProgrammes.collectAsStateWithLifecycle()
     val marks by vm.playlistMarks.collectAsStateWithLifecycle()
 
-    val labels = rail.associate { it.key to groupName(it) }
+    // Only the few groups the app names itself need the resources. The names of the others are worked out once per list.
+    val unnamed = remember(rail) { rail.filter { it.title == null || it.key == LiveKey.History } }
+    val ownNames = unnamed.associate { it.key to if (it.key == LiveKey.History) stringResource(R.string.content_category_recently_watched) else it.displayLabel() }
+    val labels = remember(rail, ownNames) { pickerLabels(rail, ownNames) }
     var query by remember { mutableStateOf("") }
     val groups = remember(rail, labels, query) { pickerGroups(rail, labels, query) }
     var picked by remember { mutableStateOf<LiveKey?>(null) }
@@ -405,13 +408,6 @@ private fun PickerRow(
 @Composable
 private fun PickerNote(text: String, modifier: Modifier = Modifier) {
     Text(text, style = stageText(24, 500), color = StageColors.Muted, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = modifier)
-}
-
-@Composable
-private fun groupName(item: LiveRailItem): String {
-    if (item.key == LiveKey.History) return stringResource(R.string.content_category_recently_watched)
-    val label = item.displayLabel()
-    return if (item.key is LiveKey.Folder || item.key is LiveKey.Custom) ProviderTags.parse(label).name else label
 }
 
 private fun groupIcon(item: LiveRailItem): OwnTVIcon? = when (item.key) {
