@@ -30,6 +30,13 @@ class LookPreferences(context: Context) {
         prefs.edit { choice.stored().forEach { (key, value) -> putString(key, value) } }
     }
 
+    /** The number of the last introduction the user saw or skipped; 0 when there was none yet. */
+    var introductionSeen: Int = runCatching { prefs.getInt(INTRODUCTION, 0) }.getOrDefault(0)
+        set(value) {
+            field = value
+            prefs.edit { putInt(INTRODUCTION, value) }
+        }
+
     /** The answer to that question: go on with a still picture, or let it move. */
     internal fun answer(movement: LookMovement) {
         // Only for this pattern: another one asks something else of the device.
@@ -40,5 +47,6 @@ class LookPreferences(context: Context) {
 
     private companion object {
         const val ANSWERED = "answered_for"
+        const val INTRODUCTION = "introduction_seen"
     }
 }

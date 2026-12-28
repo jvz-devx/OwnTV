@@ -49,11 +49,21 @@ class LookPreferencesTest {
         assertFalse(look.isAnswered)
     }
 
+    @Test
+    fun theIntroductionIsRememberedApartFromTheChoice() {
+        assertEquals("never seen", 0, open().introductionSeen)
+        open().introductionSeen = 1
+        assertEquals(1, open().introductionSeen)
+        assertEquals("skipping chooses nothing", LookChoice(), open().choice.value)
+        open().set(glow)
+        assertEquals(1, open().introductionSeen)
+    }
+
     private class Stored(private val all: HashMap<String, Any?>) : SharedPreferences, SharedPreferences.Editor {
         override fun getString(key: String, defValue: String?) = all[key] as String? ?: defValue
         override fun getBoolean(key: String, defValue: Boolean) = all[key] as Boolean? ?: defValue
         override fun getAll() = all
-        override fun getInt(key: String, defValue: Int) = throw UnsupportedOperationException()
+        override fun getInt(key: String, defValue: Int) = all[key] as Int? ?: defValue
         override fun getLong(key: String, defValue: Long) = throw UnsupportedOperationException()
         override fun getFloat(key: String, defValue: Float) = throw UnsupportedOperationException()
         override fun getStringSet(key: String, defValues: Set<String>?) = throw UnsupportedOperationException()
@@ -65,7 +75,7 @@ class LookPreferencesTest {
         override fun putString(key: String, value: String?) = apply { all[key] = value }
         override fun putBoolean(key: String, value: Boolean) = apply { all[key] = value }
         override fun putStringSet(key: String, values: Set<String>?) = throw UnsupportedOperationException()
-        override fun putInt(key: String, value: Int) = throw UnsupportedOperationException()
+        override fun putInt(key: String, value: Int) = apply { all[key] = value }
         override fun putLong(key: String, value: Long) = throw UnsupportedOperationException()
         override fun putFloat(key: String, value: Float) = throw UnsupportedOperationException()
         override fun remove(key: String) = apply { all.remove(key) }

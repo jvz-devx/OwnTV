@@ -3,9 +3,9 @@ package tv.own.owntv.features.look.intro
 import androidx.compose.animation.core.Easing
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import tv.own.owntv.features.look.FilmPart
 import tv.own.owntv.features.look.LookKey
 import tv.own.owntv.features.look.LookTrial
 import tv.own.owntv.ui.look.LookChoice
@@ -13,6 +13,7 @@ import tv.own.owntv.ui.look.LookHue
 import tv.own.owntv.ui.look.LookPattern
 import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.showsSecond
+import kotlin.math.abs
 
 /** What the introduction leaves out. */
 internal class IntroOptions(
@@ -48,7 +49,7 @@ internal data class IntroSaved(val isColor: Boolean, val pattern: LookPattern, v
 @Stable
 internal class Introduction(
     val situation: IntroSituation,
-    private val trial: LookTrial,
+    val trial: LookTrial,
     places: IntroPlaces,
     private val isLight: Boolean,
     private val options: IntroOptions = IntroOptions(),
@@ -100,12 +101,16 @@ internal class Introduction(
     var isTelling by mutableStateOf(false)
         private set
 
+    /** What can be chosen next, the nearest first: to be made ready while nothing moves. Empty as soon as something does. */
+    var next by mutableStateOf<List<LookChoice>>(emptyList())
+        private set
+
     /** Nothing of the introduction is on the screen any more. */
     var isGone by mutableStateOf(false)
         private set
 
-    /** Where the outline goes on each page; measured there, because text size and zoom move it. */
-    val goals = mutableStateMapOf<IntroPage, IntroBox>()
+    /** Where the outline goes on each page; measured there, because text size and zoom move it. Null while it is not there. */
+    val goals = HashMap<IntroPage, () -> IntroBox?>()
 
     /** The two ends of the way of the outline. */
     var outlineFrom: () -> IntroBox = { focusOnScreen() }
@@ -114,7 +119,7 @@ internal class Introduction(
         private set
 
     /** The page of the app that has no example. */
-    var realPage = realOf(end())
+    var realPage by mutableStateOf(realOf(end()))
         private set
 
     private var hasBegun = false
@@ -133,6 +138,9 @@ internal class Introduction(
     val look: LookChoice get() = before.copy(pattern = pattern, hue = hue)
     val saved: IntroSaved? get() = if (hasBegun && mode != Mode.ENDING && mode != Mode.OVER) IntroSaved(mode == Mode.COLOR, pattern, hue) else null
     val hasKeys: Boolean get() = mode != Mode.OVER
+
+    /** It opens with the question, so there is nothing to wait for. */
+    val isStill: Boolean get() = hasBegun || options.pace == 0f || options.isSpoken
 
     init {
         clock.put(stage.iconLit, if (situation == IntroSituation.SETTINGS) 1f else 0f)
@@ -524,12 +532,20 @@ internal class Introduction(
     /** Makes the page that comes next, when nothing has moved for a moment. */
     private fun prepareNext() {
         clock.callOff(Wait.NEXT)
+        next = emptyList()
         clock.later(QUIET_MS, Wait.NEXT, isWait = true) {
+            next = neighbors()
             if (isTouring) return@later
             if (mode == Mode.PATTERN && page == IntroPage.FILM) examples = setOf(IntroPage.FILM, homePage())
             val last = exampleOf(end())
             if (mode == Mode.COLOR && last != null && last != page) examples = setOf(page, last)
         }
+    }
+
+    private fun neighbors(): List<LookChoice> = if (mode == Mode.COLOR) {
+        (0..LookHue.entries.size).sortedBy { abs(it - hue.place) }.drop(1).map { look.copy(hue = LookHue.entries.getOrNull(it - 1)) }
+    } else {
+        LookPattern.entries.filter { it != LookPattern.NONE && it != pattern }.sortedBy { abs(it.ordinal - pattern.ordinal) }.map { look.copy(pattern = it) }
     }
 
     // ---- choosing ----
@@ -621,6 +637,7 @@ internal class Introduction(
         clock.callOff(Wait.REST)
         clock.callOff(Wait.HELD)
         clock.callOff(Wait.NEXT)
+        next = emptyList()
         ending = end()
         realPage = realOf(ending)
         val to = exampleOf(ending) ?: realPage
@@ -706,7 +723,13 @@ internal class Introduction(
         return IntroBox(stage.iconX.value - size * 0.393f, stage.iconY.value - size * 0.411f, size * 0.786f, size * 0.821f, size * 0.18f)
     }
 
-    fun goal(page: IntroPage): IntroBox = goals[page] ?: when (page) {
+    fun cornerOf(page: IntroPage) = when (page) {
+        IntroPage.HOME -> 16f
+        IntroPage.HOME_PLAIN -> 14f
+        else -> 12f
+    }
+
+    fun goal(page: IntroPage): IntroBox = goals[page]?.invoke() ?: when (page) {
         IntroPage.HOME_PLAIN -> IntroBox(624f, 175f, 410.6f, 78f, 14f)
         IntroPage.LIVE -> IntroBox(624f, 140f, 736f, 78f, 12f)
         IntroPage.PROFILES, IntroPage.REAL_PROFILES -> IntroBox(566f, 445f, 236f, 236f, 28f)
@@ -760,6 +783,7 @@ internal class Introduction(
         // First what is only in the example goes, and then what is really there comes.
         stage.pages.getValue(page).every.forEach { clock.to(it.alpha, 0f, 110, 0, IntroEase.Even) }
         clock.to(stage.app, 1f, if (isEarly) EARLY_MS else 220, if (isEarly) 0 else 60)
+        clock.to(stage.landing, 0f, if (isEarly) EARLY_MS else 220, if (isEarly) 0 else 60)
         landIn(300)
     }
 
@@ -794,6 +818,7 @@ internal class Introduction(
     /** Something else has to be on the screen now. Nothing is stored, so it comes back at the next start. */
     fun leave() {
         if (mode == Mode.OVER) return
+        hasBegun = true
         clock.stopAll()
         trial.drop()
         isTelling = false
@@ -878,6 +903,9 @@ internal class Introduction(
         const val NEXT_MS = 5000
         const val TOLD_MS = 5000
         const val LATEST_MS = 3000
+
+        /** The opening waits so long for the light, and then goes on without. */
+        const val LIGHT_MS = 700L
         private const val MAKE_MS = 1000
         private const val QUIET_MS = 700
         private const val MOST = 3

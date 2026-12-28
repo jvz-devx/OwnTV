@@ -7,4 +7,19 @@
     <string name="look_example_profiles">Wie kijkt er</string>
     <string name="look_example_plot">Als het water stijgt, weigert een oude boer zijn land te verlaten. Zijn dochter komt terug naar het dorp om hem op te halen, en ontdekt waarom hij blijft.</string>
     <string name="look_example_programme_about">Per boot langs de elf steden. Vandaag van Sneek naar Stavoren, met de wind mee.</string>
+    <string name="look_intro_ask_update">Nieuw: kies zelf je achtergrond.</string>
+    <string name="look_intro_ask_first">Welkom bij OwnTV. Kies je achtergrond.</string>
+    <string name="look_intro_ask">Kies je achtergrond.</string>
+    <string name="look_intro_ask_color">Kies een kleur.</string>
+    <string name="look_intro_none_about">Een effen scherm.</string>
+    <string name="look_intro_silk_about">Een doek met brede plooien.</string>
+    <string name="look_intro_glow_about">Een band licht met korrel.</string>
+    <string name="look_intro_ribbed_about">Licht achter geribd glas.</string>
+    <string name="look_intro_key_pattern">Ander patroon</string>
+    <string name="look_intro_key_color">Andere kleur</string>
+    <string name="look_intro_key_to_color">Kleur kiezen</string>
+    <string name="look_intro_key_yes">Zo gebruiken</string>
+    <string name="look_intro_key_skip">Overslaan</string>
+    <string name="look_intro_later">Je kunt dit later wijzigen bij %1$s, %2$s.</string>
+    <string name="look_intro_skipped">Je kunt later een achtergrond kiezen bij %1$s, %2$s.</string>
 </resources>

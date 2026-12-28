@@ -107,7 +107,7 @@ internal class IntroClock(var scale: Float = 1f) {
     fun advance(ms: Double) = pass(ms.coerceIn(0.0, LONGEST))
 
     /** Further while nothing moved, so the whole time counts. */
-    fun wait(ms: Double) = pass(ms.coerceIn(0.0, quietFor ?: 0.0))
+    fun wait(ms: Double) = pass(ms.coerceIn(0.0, quietFor ?: Double.MAX_VALUE))
 
     private fun pass(ms: Double) {
         now += ms
