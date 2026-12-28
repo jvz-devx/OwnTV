@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="setup_column_title">Instellen</string>
+    <string name="setup_stop_import">Import stoppen</string>
+    <string name="setup_stop_import_title">Import stoppen?</string>
+    <string name="setup_stop_import_body">Wat al binnen is, wordt verwijderd. Het formulier blijft ingevuld.</string>
+    <string name="setup_keep_importing">Doorgaan met importeren</string>
     <string name="setup_step_languages">Talen</string>
     <string name="setup_languages_ask">Gevonden in de groepsnamen van je playlist. De eerste die je kiest komt bovenaan.</string>
     <string name="setup_languages_continue_none">Doorgaan zonder voorkeur</string>

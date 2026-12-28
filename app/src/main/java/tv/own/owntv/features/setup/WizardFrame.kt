@@ -92,6 +92,8 @@ internal fun WizardFrame(
     back: WizardAction?,
     next: WizardAction?,
     onBack: (() -> Unit)? = back?.onClick,
+    /** What Back does, for the line with the keys. */
+    backHint: String = stringResource(R.string.setup_key_previous_step),
     /** More buttons beside Back (the display step's Reset). */
     extraLeft: List<WizardAction> = emptyList(),
     body: @Composable ColumnScope.() -> Unit = {},
@@ -169,7 +171,7 @@ internal fun WizardFrame(
         StageKeyHints(
             listOfNotNull(
                 stringResource(R.string.common_ok) to stringResource(R.string.content_key_select),
-                if (onBack != null) stringResource(R.string.common_back) to stringResource(R.string.setup_key_previous_step) else null,
+                if (onBack != null) stringResource(R.string.common_back) to backHint else null,
             ),
             Modifier
                 .align(Alignment.BottomStart)

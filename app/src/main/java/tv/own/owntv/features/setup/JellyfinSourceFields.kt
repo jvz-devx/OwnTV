@@ -37,14 +37,14 @@ internal fun JellyfinSourceFields(
     existing: SourceEntity?,
     onAdd: (String, JellyfinClient.Connection) -> Unit,
     onRename: ((String) -> Unit)?,
-    initialUser: String = String(),
-    initialPassword: String = String(),
+    user: String,
+    onUser: (String) -> Unit,
+    password: String,
+    onPassword: (String) -> Unit,
 ) {
     val client = koinInject<JellyfinClient>()
     val scope = rememberCoroutineScope()
     val signIn = remember(client, scope) { JellyfinSignIn(client, scope) }
-    var user by remember(initialUser) { mutableStateOf(initialUser) }
-    var password by remember(initialPassword) { mutableStateOf(initialPassword) }
     val connection = signIn.connection
     // Signing in removes the focused button; without this, focus falls to the rail. Each
     // change of step hands it to that step's main button instead (not on first show).
@@ -94,14 +94,14 @@ internal fun JellyfinSourceFields(
     if (existing == null) {
         field(OwnTVIcon.NETWORK, stringResource(R.string.setup_server_url), address, onAddress, uri = true)
     }
-    field(OwnTVIcon.PERSON, stringResource(R.string.setup_username), user, { user = it })
-    field(OwnTVIcon.LOCK, stringResource(R.string.setup_password), password, { password = it }, password = true)
+    field(OwnTVIcon.PERSON, stringResource(R.string.setup_username), user, onUser)
+    field(OwnTVIcon.LOCK, stringResource(R.string.setup_password), password, onPassword, password = true)
     val failure = signIn.failure?.let { stringResource(it) }
     if (address.isNotBlank()) {
         if (user.isNotBlank()) {
             action(OwnTVIcon.PERSON, stringResource(R.string.jellyfin_sign_in), failure, primaryModifier) {
                 signIn.start(address, user, password, quickConnect = false, existingUser = existing?.username)
-                password = ""
+                onPassword("")
             }
         }
         action(OwnTVIcon.PHONE, stringResource(R.string.jellyfin_quick_connect), failure.takeIf { user.isBlank() },
