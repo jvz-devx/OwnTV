@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guide_earlier_today">Eerder vandaag</string>
+    <string name="guide_key_more">Favoriet en meer</string>
+    <string name="guide_key_preview">Voorbeeld</string>
+    <string name="guide_no_favorites">Nog geen favorieten</string>
+    <string name="guide_no_favorites_help">Open een groep, houd OK ingedrukt op een programma en kies ‘Toevoegen aan favorieten’.</string>
+    <string name="guide_empty_group">Niets te tonen in deze groep</string>
+    <string name="guide_empty_group_help">De zenders hebben geen gids. Zet ‘Zenders zonder gids’ aan in het sorteermenu om ze toch te zien.</string>
+    <string name="guide_clear_search">Zoekopdracht wissen</string>
+</resources>
