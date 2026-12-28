@@ -40,6 +40,8 @@ import tv.own.owntv.features.home.ChannelPlate
 import tv.own.owntv.features.home.timeLeftText
 import tv.own.owntv.features.shell.components.ClearHistoryDialog
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.ShownTitles
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageTool
 import tv.own.owntv.ui.stage.stageStillBack
@@ -82,7 +84,6 @@ internal fun HistoryPage(
     val list = rememberListState(place)
     val rows = rememberRowFocus(place, list)
     val keys = remember(entries) { entries.map(::rowKey) }
-    rows.Follow(keys, keys::indexOf)
     // Derived, so a step to the next row of the same kind does not draw the page again.
     val spot by remember(rows, entries) {
         derivedStateOf {
@@ -98,8 +99,10 @@ internal fun HistoryPage(
         }
     }
     val toTabs: () -> Boolean = { runCatching { tabFocus.requestFocus() }.getOrDefault(false) }
+    rows.Follow(keys, toTabs, keys::indexOf)
     SideEffect { setEntry { rows.enter(keys, toTabs) } }
 
+    val titles = rememberShownTitles()
     val remove = stringResource(R.string.settings_customize_remove)
     LibraryPageFrame(
         title = stringResource(R.string.content_category_history),
@@ -160,7 +163,7 @@ internal fun HistoryPage(
                     },
                 ) {
                     HistoryArt(e)
-                    LibraryRowText(e.title, historyLine(e))
+                    LibraryRowText(if (e.type == MediaType.LIVE) e.title else titles.of(e.title), historyLine(e, titles))
                     if (e.durationMs > 0 && e.positionMs > 0) {
                         StageProgress((e.positionMs.toFloat() / e.durationMs).coerceIn(0f, 1f), Modifier.width(150.mpx), flat = true)
                     }
@@ -194,7 +197,7 @@ private fun HistoryArt(e: HistoryEntry) {
 
 /** "Movie · 1999 · Today 9:14 PM · 41 min left", or the episode for a show. */
 @Composable
-private fun historyLine(e: HistoryEntry): String {
+private fun historyLine(e: HistoryEntry, titles: ShownTitles): String {
     val left = when {
         e.durationMs > 0 && e.positionMs > 0 -> timeLeftText(((e.durationMs - e.positionMs).coerceAtLeast(0L) + 59_999L) / 60_000L)
         // "0:14 watched": hours and minutes.
@@ -207,7 +210,7 @@ private fun historyLine(e: HistoryEntry): String {
         MediaType.LIVE -> listOf(stringResource(R.string.common_nav_live_tv), recordingWhen(e.watchedAt))
         MediaType.MOVIE -> listOfNotNull(stringResource(R.string.search_movie), e.year?.toString(), recordingWhen(e.watchedAt), left)
         else -> listOfNotNull(
-            e.episode?.let { ep -> stringResource(R.string.content_season_episode, ep.seasonNumber, ep.episodeNumber) + (ep.name.takeIf { it.isNotBlank() }?.let { " $it" } ?: "") },
+            e.episode?.let { ep -> stringResource(R.string.content_season_episode, ep.seasonNumber, ep.episodeNumber) + (titles.episode(ep.name, e.title)?.let { " $it" } ?: "") },
             recordingWhen(e.watchedAt), left,
         )
     }.joinToString(stringResource(R.string.content_epg_bits_separator))

@@ -48,6 +48,17 @@ internal fun <T> keepListed(before: List<T>, now: List<T>, kept: Set<Long>, id: 
 internal fun <T> neighbourOf(list: List<T>, index: Int): T? = list.getOrNull(index + 1) ?: list.getOrNull(index - 1)
 
 /**
+ * Who gets the focus of [gone], a row of [before] that is not in [now]: the first row after it that is still there,
+ * else the last one before it. Null when none of them is left.
+ */
+internal fun <T> heirOf(before: List<T>, now: List<T>, gone: T): T? {
+    val at = before.indexOf(gone)
+    if (at < 0) return now.firstOrNull()
+    val left = now.toSet()
+    return before.drop(at + 1).firstOrNull { it in left } ?: before.take(at).lastOrNull { it in left } ?: now.firstOrNull()
+}
+
+/**
  * Which item of the Favorites list shows entry [index]. Every channel is an item of its own. The posters after
  * them are [perRow] to an item, and have a heading above them when there are channels. Below zero stays below zero.
  */

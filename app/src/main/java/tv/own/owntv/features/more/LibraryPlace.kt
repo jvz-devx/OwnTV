@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -72,7 +73,11 @@ fun <K> rememberListState(place: ListPlace<K>): LazyListState {
  */
 class RowFocus<K>(private val place: ListPlace<K>, private val list: LazyListState?, private val scope: CoroutineScope) {
     private val targets = HashMap<K, FocusRequester>()
+    private val cells = HashMap<K, FocusRequester>()
     private var itemOf: (K) -> Int = { -1 }
+
+    /** The rows as [Follow] saw them last. */
+    private var listed: List<K> = emptyList()
 
     /** The row the focus is on, or beside which it is on the cell. Null while the focus is somewhere else. */
     var focused by mutableStateOf<K?>(null)
@@ -84,9 +89,11 @@ class RowFocus<K>(private val place: ListPlace<K>, private val list: LazyListSta
 
     private fun of(key: K): FocusRequester = targets.getOrPut(key) { FocusRequester() }
 
+    private fun cellOf(key: K): FocusRequester = cells.getOrPut(key) { FocusRequester() }
+
     fun modifier(key: K): Modifier = Modifier.focusRequester(of(key)).onFocusChanged { moved(key, cell = false, here = it.hasFocus) }
 
-    fun cellModifier(key: K): Modifier = Modifier.onFocusChanged { moved(key, cell = true, here = it.hasFocus) }
+    fun cellModifier(key: K): Modifier = Modifier.focusRequester(cellOf(key)).onFocusChanged { moved(key, cell = true, here = it.hasFocus) }
 
     private fun moved(key: K, cell: Boolean, here: Boolean) {
         if (here) {
@@ -99,11 +106,12 @@ class RowFocus<K>(private val place: ListPlace<K>, private val list: LazyListSta
     /** The focus is on something else of the page. A row that was removed does not say itself that it lost it. */
     fun left() { focused = null }
 
-    fun request(key: K): Boolean = runCatching { of(key).requestFocus() }.getOrDefault(false)
+    fun request(key: K, cell: Boolean = false): Boolean =
+        runCatching { (if (cell) cellOf(key) else of(key)).requestFocus() }.getOrDefault(false)
 
-    /** Focuses the row [key]. A row outside the window of the list is not drawn, so the list scrolls to it first. */
-    suspend fun reveal(key: K): Boolean {
-        if (request(key)) return true
+    /** Focuses the row [key], or the [cell] at its end. A row outside the window of the list is not drawn, so the list scrolls to it first. */
+    suspend fun reveal(key: K, cell: Boolean = false): Boolean {
+        if (request(key, cell)) return true
         if (list == null) return false
         repeat(REVEAL_FRAMES) {
             // Looked up every time: the list can be read again meanwhile, with the row at another place.
@@ -111,7 +119,7 @@ class RowFocus<K>(private val place: ListPlace<K>, private val list: LazyListSta
             if (item < 0) return false
             if (list.layoutInfo.visibleItemsInfo.none { it.index == item }) list.scrollToItem(item)
             withFrameNanos { }
-            if (request(key)) return true
+            if (request(key, cell)) return true
         }
         return false
     }
@@ -133,17 +141,33 @@ class RowFocus<K>(private val place: ListPlace<K>, private val list: LazyListSta
     }
 
     /**
-     * What the list shows now: [keys], each in the item that [itemOf] gives. A row in focus that gets another
-     * place, such as a film that was just watched, stays in sight.
+     * What the list shows now: [keys], each in the item that [itemOf] gives. The focus goes along with a row that
+     * gets another place, such as a film that was just moved or watched. When the row in focus is gone, the one that
+     * came after it gets the focus, and [otherwise] when nothing is left.
      */
     @Composable
-    fun Follow(keys: List<K>, itemOf: (K) -> Int) {
+    fun Follow(keys: List<K>, otherwise: () -> Boolean, itemOf: (K) -> Int) {
         SideEffect { this.itemOf = itemOf }
+        // Read while the new list is being drawn. A poster that goes to another line is made again there, and the
+        // focus is lost before an effect could still see where it was.
+        val held = remember(keys) { Snapshot.withoutReadObservation { focused?.let { it to onCell } } }
         LaunchedEffect(keys) {
-            val key = focused ?: return@LaunchedEffect
+            val before = listed
+            listed = keys
+            val (key, cell) = held ?: return@LaunchedEffect
             withFrameNanos { }
-            val item = itemOf(key)
+            // The user went on to another row in the meantime.
+            if (focused.let { it != null && it != key }) return@LaunchedEffect
+            val target = if (key in keys) key else heirOf(before, keys, key)
+            if (target == null) {
+                focused = null
+                otherwise()
+                return@LaunchedEffect
+            }
+            // A row that is only out of sight still has the focus, so asking for it would not bring it back.
+            val item = itemOf(target)
             if (list != null && item >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == item }) list.scrollToItem(item)
+            reveal(target, cell)
         }
     }
 }
