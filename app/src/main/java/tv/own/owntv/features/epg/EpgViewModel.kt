@@ -368,7 +368,8 @@ class EpgViewModel(
     /** The guide is on screen. Only then is its list read again when something changes; it reads it when it opens. */
     private val onScreen = MutableStateFlow(false)
 
-    private val _state = MutableStateFlow(EpgUiState())
+    private val lists = GuideLists()
+    private val _state = lists.shown
     val state: StateFlow<EpgUiState> = _state.asStateFlow()
 
     private val _query = MutableStateFlow("")
@@ -437,11 +438,9 @@ class EpgViewModel(
 
     private fun cancelLoad() {
         loadJob?.cancel()
-        readAhead = null
+        lists.drop()
     }
 
-    /** What the load in flight, or the last one, read before the guide was opened. */
-    private var readAhead: GuideReadAhead? = null
     private var aheadJob: kotlinx.coroutines.Job? = null
 
     private val listKeeper = GuideListKeeper(viewModelScope, KEEP_LIST_MS) { if (!onScreen.value) letGo() }
@@ -601,10 +600,10 @@ class EpgViewModel(
 
     /** The locked channels leave at once, and not when the list is read again: the guide opens on the list it has. */
     private fun locksChanged(cust: SectionCustomizations) {
+        // A list that is being read, or was read ahead, can still have been read with the old locks.
+        if (!onScreen.value) cancelLoad()
         _state.value = _state.value.withoutLocked(cust)
         if (onScreen.value) return load()
-        // A list that is being read can still have been read with the old locks.
-        cancelLoad()
         outdated = true
         if (_state.value.channels.isEmpty()) _state.value = EpgUiState()
     }
@@ -1007,7 +1006,7 @@ class EpgViewModel(
      * a race between six stale ones, and the mutex closes the gap while a cancelled load unwinds.
      */
     private fun load(ahead: GuideReadAhead? = null) {
-        readAhead = ahead
+        if (ahead != null) lists.startAhead(ahead) else lists.drop()
         outdated = false
         val previous = loadJob
         loadJob = viewModelScope.launch {
@@ -1028,8 +1027,7 @@ class EpgViewModel(
             val profile = followed
             val key = category().takeUnless { it == tv.own.owntv.core.live.LiveKey.All }
             if (onScreen.value || (profile != null && profile != followed)) return@launch
-            val there = _state.value.let { it.channels.isNotEmpty() && it.category == key && it.query == _query.value.trim() }
-            if (!outdated && (there || isReadAhead(key))) return@launch
+            if (!outdated && (lists.holds(key, _query.value) || isReadAhead(key))) return@launch
             visit = null
             load(GuideReadAhead(_query.value, key))
         }
@@ -1037,7 +1035,7 @@ class EpgViewModel(
     }
 
     private fun isReadAhead(category: tv.own.owntv.core.live.LiveKey?): Boolean =
-        !outdated && readAhead?.serves(category, _query.value, android.os.SystemClock.elapsedRealtime()) == true
+        !outdated && lists.ahead?.serves(category, _query.value, android.os.SystemClock.elapsedRealtime()) == true
 
     /**
      * The guide comes on screen: its list may take up the favourites that changed since. A list that was read for
@@ -1047,8 +1045,10 @@ class EpgViewModel(
         aheadJob?.cancel()
         onScreen.value = true
         val ready = isReadAhead(_categoryFilter.value)
-        readAhead = null
+        lists.open(_categoryFilter.value, _query.value)
         if (ready) return
+        // The rows can be those of a list read ahead for the other guide, which began at another half hour.
+        if (cachedWindow != _state.value.let { it.windowStart to it.windowEnd }) cachedWindow = null
         visit = null
         load()
     }
@@ -1068,11 +1068,11 @@ class EpgViewModel(
         if (_state.value.channels.isEmpty()) _state.value = _state.value.copy(loading = true, message = null)
         val pid = currentProfileId()
         if (pid == null) {
-            _state.value = EpgUiState(
+            lists.put(EpgUiState(
                 loading = false,
                 message = EpgMessage.CreateProfile,
                 hasEpgSources = epgSourceStore.getAll().isNotEmpty(),
-            )
+            ), ahead)
             return@coroutineScope
         }
         val playlistIds = activeSourceIds(settings, sourceDao, pid, MediaType.LIVE)
@@ -1082,7 +1082,7 @@ class EpgViewModel(
         val ids = playlistIds + epgIds
 
         if (playlistIds.isEmpty()) {
-            _state.value = EpgUiState(loading = false, message = EpgMessage.AddPlaylist)
+            lists.put(EpgUiState(loading = false, message = EpgMessage.AddPlaylist), ahead)
             return@coroutineScope
         }
         // Beside the channels and not after them: it walks every stored programme, and the list waits for it.
@@ -1246,10 +1246,10 @@ class EpgViewModel(
             channels.isEmpty() -> EpgMessage.MismatchedIds
             else -> null
         }
-        _state.value = EpgUiState(
+        lists.put(EpgUiState(
             channels = channels, category = filter, query = q, windowStart = windowStart, windowEnd = windowEnd, now = now,
             loading = false, message = message, hasEpgSources = hasEpg,
-        )
+        ), ahead)
 
         tv.own.owntv.core.CorePerf.log {
             "guide_load channels=${channels.size} rawChannels=${rawChannels.size} " +

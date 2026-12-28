@@ -8,6 +8,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -86,12 +87,61 @@ internal class GuideReadAhead(private val query: String, val category: LiveKey?)
     /** When it was there; null while it is being read. */
     var readAt: Long? = null
 
+    /** What was read; null while it is being read. */
+    var list: EpgUiState? = null
+
+    fun isFor(category: LiveKey?, query: String): Boolean = category == this.category && query == this.query
+
     fun serves(category: LiveKey?, query: String, now: Long): Boolean =
-        category == this.category && query == this.query && readAt.let { it == null || now - it < FRESH_MS }
+        isFor(category, query) && readAt.let { it == null || now - it < FRESH_MS }
 
     private companion object {
         /** From the menu to the guide. After that the guide reads its list again behind the one that is there. */
         const val FRESH_MS = 5_000L
+    }
+}
+
+/**
+ * The list the guide shows, and the one read ahead for the menu item with the focus. They are apart because Live TV
+ * can be a guide too: going past the other one in the menu must not take away the list the user comes back to, nor
+ * may a guide open on the channels of the other.
+ */
+internal class GuideLists {
+    val shown = MutableStateFlow(EpgUiState())
+
+    var ahead: GuideReadAhead? = null
+        private set
+
+    fun startAhead(ahead: GuideReadAhead) {
+        drop()
+        this.ahead = ahead
+    }
+
+    /** [list] was read, for [readFor] when that was before the guide opened. */
+    fun put(list: EpgUiState, readFor: GuideReadAhead?) {
+        if (readFor != null && readFor === ahead) {
+            readFor.list = list
+            // With nothing to keep it goes in place already, so the first frame of the guide has it.
+            if (shown.value.channels.isNotEmpty()) return
+        }
+        shown.value = list
+    }
+
+    fun holds(category: LiveKey?, query: String): Boolean =
+        listOfNotNull(shown.value, ahead?.list).any { it.channels.isNotEmpty() && it.category == category && it.query == query.trim() }
+
+    /** The guide opens on [category]. One that is still being read for it is put in place when it is there. */
+    fun open(category: LiveKey?, query: String) {
+        val read = ahead?.takeIf { it.isFor(category, query) } ?: return drop()
+        ahead = null
+        read.list?.let { shown.value = it }
+    }
+
+    /** What was read ahead is not wanted any more. */
+    fun drop() {
+        val list = ahead?.list
+        if (list != null && shown.value === list) shown.value = EpgUiState()
+        ahead = null
     }
 }
 

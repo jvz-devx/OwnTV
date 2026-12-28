@@ -62,6 +62,52 @@ class GuideLoadingTest {
         assertFalse(ahead.serves(LiveKey.Folder(20), "", now = 7_000))
     }
 
+    private fun guideOf(category: LiveKey?, vararg ids: Long) =
+        EpgUiState(channels = ids.map { channel(it) }, category = category, loading = false)
+
+    private val groupA = LiveKey.Folder(20)
+    private val groupB = LiveKey.Folder(30)
+
+    @Test
+    fun `going past the other guide in the menu keeps the list of this one`() {
+        val lists = GuideLists()
+        lists.put(guideOf(groupB, 3, 4), readFor = null)
+        val ahead = GuideReadAhead("", groupA)
+        lists.startAhead(ahead)
+        lists.put(guideOf(groupA, 1, 2), ahead)
+        assertEquals(listOf(3L, 4L), ids(lists.shown.value.channels))
+        assertTrue(lists.holds(groupA, "") && lists.holds(groupB, ""))
+        lists.open(groupB, "")
+        assertEquals(groupB, lists.shown.value.category)
+        assertFalse(lists.holds(groupA, ""))
+    }
+
+    @Test
+    fun `the guide opens on the list read ahead for it, also when it is there later`() {
+        for (readFirst in listOf(true, false)) {
+            val lists = GuideLists()
+            lists.put(guideOf(groupB, 3, 4), readFor = null)
+            val ahead = GuideReadAhead("", groupA)
+            lists.startAhead(ahead)
+            if (readFirst) lists.put(guideOf(groupA, 1, 2), ahead)
+            lists.open(groupA, "")
+            if (!readFirst) lists.put(guideOf(groupA, 1, 2), ahead)
+            assertEquals(listOf(1L, 2L), ids(lists.shown.value.channels))
+            assertNull(lists.ahead)
+        }
+    }
+
+    @Test
+    fun `a guide that had no list does not open on the channels of the other`() {
+        val lists = GuideLists()
+        val ahead = GuideReadAhead("", groupA)
+        lists.startAhead(ahead)
+        lists.put(guideOf(groupA, 1, 2), ahead)
+        assertEquals(listOf(1L, 2L), ids(lists.shown.value.channels)) // there for the first frame
+        lists.open(groupB, "")
+        assertEquals(EpgUiState(), lists.shown.value)
+    }
+
     // --- How long the list is kept ---
 
     private fun keeping(test: suspend (GuideListKeeper, letGo: () -> Int) -> Unit) = runBlocking {
