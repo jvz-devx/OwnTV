@@ -46,12 +46,12 @@ import kotlinx.coroutines.launch
 
 /**
  * The in-app update dialog (used both from Settings → Check for updates and the automatic prompt).
- * Binds to [UpdateManager]'s state machine: checking → up-to-date / available → downloading.
+ * Binds to [AppUpdater]'s states: checking → up-to-date / available → downloading.
  * [checkOnOpen] makes opening the dialog trigger a fresh check (the Settings path).
  */
 @Composable
 fun UpdateDialog(onDismiss: () -> Unit, checkOnOpen: Boolean = false) {
-    val manager: UpdateManager = koinInject()
+    val manager: AppUpdater = koinInject()
     val state by manager.state.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
     val notesScroll = rememberScrollState()

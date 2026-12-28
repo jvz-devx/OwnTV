@@ -1060,22 +1060,56 @@
 1	json	app/src/main/java/tv/own/owntv/features/subtitles/SubtitleSearchViewModel.kt	machine_translated
 1	json	app/src/main/java/tv/own/owntv/features/subtitles/SubtitleSearchViewModel.kt	movie_name
 1	json	app/src/main/java/tv/own/owntv/features/subtitles/SubtitleSearchViewModel.kt	release
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	Accept
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	AppUpdater
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	OwnTV
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	User-Agent
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	application/vnd.github+json
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	assets
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	base.apk
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	base.dm
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	body
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	https://api.github.com/repos/${CoreBuildInfo.releaseRepo}/releases/latest
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	install cancelled by user
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	install refused status=$status message=$message
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	no list to compile: ${it.message}
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	owntv-update.apk
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	owntv-update.dm
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	tag_name
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	tv.own.owntv.UPDATE_INSTALL_STATUS
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	update check failed: ${e.message}
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	update failed: ${e.message}
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	update installed
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	updates
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	v
+1	technical	app/src/main/java/tv/own/owntv/features/update/AppUpdater.kt	x86_64
 1	regex	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	(\\d+)\\.(\\d+)\\.(\\d+)-dev\\.(\\d+)
 1	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	.apk.dev
 1	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	.dev
+1	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	.dm
 1	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	/latest
 1	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	/releases/latest
 1	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	100
 1	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	Content-Length
 1	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	api.github.com
-2	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	assets
+3	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	assets
 2	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	body
 2	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	browser_download_url
 1	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	draft
-3	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	name
+4	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	name
 1	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	per_page
 1	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	prerelease
 3	technical	app/src/main/java/tv/own/owntv/features/update/DevUpdates.kt	tag_name
+1	technical	app/src/main/java/tv/own/owntv/features/update/ReleaseFiles.kt	$name.$it.dm
+2	technical	app/src/main/java/tv/own/owntv/features/update/ReleaseFiles.kt	.apk
+1	technical	app/src/main/java/tv/own/owntv/features/update/ReleaseFiles.kt	android12
+1	technical	app/src/main/java/tv/own/owntv/features/update/ReleaseFiles.kt	android9
+1	technical	app/src/main/java/tv/own/owntv/features/update/ReleaseFiles.kt	assets
+3	technical	app/src/main/java/tv/own/owntv/features/update/ReleaseFiles.kt	browser_download_url
+3	technical	app/src/main/java/tv/own/owntv/features/update/ReleaseFiles.kt	name
+1	technical	app/src/main/java/tv/own/owntv/features/update/ReleaseFiles.kt	primary.prof
+1	technical	app/src/main/java/tv/own/owntv/features/update/ReleaseFiles.kt	size
+1	technical	app/src/main/java/tv/own/owntv/features/update/ReleaseFiles.kt	x86_64
 4	empty	app/src/main/java/tv/own/owntv/features/update/UpdateDialog.kt	\0
 2	technical	app/src/main/java/tv/own/owntv/features/update/UpdateDialog.kt	##
 2	technical	app/src/main/java/tv/own/owntv/features/update/UpdateDialog.kt	###

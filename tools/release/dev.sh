@@ -47,6 +47,14 @@ mkdir -p build/dev
 APK=build/dev/owntv-jvz-$VERSION.apk
 cp app/build/outputs/apk/standard/release/app-standard-release.apk "$APK"
 cp "$APK" "$APK.dev"
+# The lists of code Android compiles while it installs (see AppUpdater.kt). Android 12 reads another format than 9 to 11.
+LIST9=${APK%.apk}.android9.dm
+LIST12=${APK%.apk}.android12.dm
+BUILT=app/build/outputs/apk/standard/release/baselineProfiles
+cp "$BUILT/1/app-standard-release.dm" "$LIST9"
+cp "$BUILT/0/app-standard-release.dm" "$LIST12"
+[[ $(unzip -p "$LIST9" primary.prof | head -c 8 | xxd -p) == 70726f0030313000 ]] || die "$LIST9 is not in the format of Android 9"
+[[ $(unzip -p "$LIST12" primary.prof | head -c 8 | xxd -p) == 70726f0030313500 ]] || die "$LIST12 is not in the format of Android 12"
 
 TOOLS=$(ls -d "${ANDROID_HOME:?}"/build-tools/* | sort -V | tail -1)
 BADGING=$("$TOOLS/aapt2" dump badging "$APK")
@@ -58,7 +66,7 @@ echo "Built $APK"
 
 git tag -a "$VERSION" -m "Dev build $VERSION"
 git push -q "https://github.com/$REPO.git" "refs/tags/$VERSION"
-gh release create "$VERSION" "$APK.dev" -R "$REPO" --verify-tag --prerelease --latest=false \
+gh release create "$VERSION" "$APK.dev" "$LIST9" "$LIST12" -R "$REPO" --verify-tag --prerelease --latest=false \
   --title "Dev build $VERSION" --notes-file "$NOTES"
 
 # What a stable TV sees must be what it saw before.
