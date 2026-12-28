@@ -1411,13 +1411,6 @@ class LiveViewModel(
     private val _showCategoryBrowser = MutableStateFlow(false)
     val showCategoryBrowser: StateFlow<Boolean> = _showCategoryBrowser.asStateFlow()
 
-    /** Categories for the in-player category browser and the Multiview picker: the Live rail's own
-     *  folders, so custom categories, renames, hides, kids filtering and the order all match it. */
-    val browserCategories: StateFlow<List<Pair<LiveKey, String>>> = railItems
-        .map { items -> items.filter { (it.key is LiveKey.Folder || it.key is LiveKey.Custom) && !it.sealed }.map { it.key to it.title.orEmpty() } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    fun showCategories() { _showCategoryBrowser.value = true }
     fun hideCategoryBrowser() { _showCategoryBrowser.value = false }
 
     // --- Full-screen channel browser (◀◀: categories beside a category's channels) ---
@@ -1463,20 +1456,6 @@ class LiveViewModel(
         }
         _showCategoryBrowser.value = false
         ensurePlaying(channel)
-    }
-
-    /** Load channels for a category picked in the browser into the zap list. */
-    fun loadChannelsForCategory(key: LiveKey) {
-        val close = { _showCategoryBrowser.value = false }
-        when (key) {
-            is LiveKey.Folder -> zapList.armForCategory(key.id, close)
-            is LiveKey.Custom -> {
-                val title = browserCategories.value.firstOrNull { it.first == key }?.second.orEmpty()
-                zapList.armForKey(key, title, { channelsInCustom(key) }, close)
-            }
-            LiveKey.Favorites, LiveKey.History, LiveKey.Catchup, LiveKey.All ->
-                zapList.armForKey(key, null, { channelsInRail(key) }, close)
-        }
     }
 
     /** A built-in rail for the in-player category sheet, bounded like every zap list and with the hide /
