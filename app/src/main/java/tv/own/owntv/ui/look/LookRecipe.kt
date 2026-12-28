@@ -41,13 +41,16 @@ enum class LookScreen {
     /** Every other page with a list or a grid: the guide, films, series, search, sports, the library. */
     LISTS,
 
+    /** The programmes of one channel: a list over the whole width in a window of its own, so without the menu. */
+    PROGRAMMES,
+
     DETAILS, SETTINGS,
 
     /** The control panel of the player, never the video itself. */
     PLAYER;
 
-    /** Details are a window on top of the app and the panel lies over a video: both have the still picture. */
-    val canMove: Boolean get() = this != DETAILS && this != PLAYER
+    /** Details and programmes are a window on top of the app and the panel lies over a video: they have the still picture. */
+    val canMove: Boolean get() = this != DETAILS && this != PROGRAMMES && this != PLAYER
 }
 
 internal enum class LookArea {
@@ -69,11 +72,13 @@ internal class LookSpot(val picture: LookPicture, val area: LookArea = LookArea.
 private val SILK_STAGE = LookSpot(LookRecipes.silkStage, column = true)
 private val SILK_SHOW = LookSpot(LookRecipes.silkShow, column = true)
 private val SILK_QUIET = LookSpot(LookRecipes.silkQuiet)
+private val SILK_PROGRAMMES = LookSpot(LookRecipes.silkQuiet, lower = 90)
 private val GLOW_HERO = LookSpot(LookRecipes.grainHero)
 private val GLOW_DETAILS = LookSpot(LookRecipes.grainHero, column = true, lower = 270)
 private val GLOW_START = LookSpot(LookRecipes.grainStart, column = true)
 private val GLOW_LOW = LookSpot(LookRecipes.grainLow)
 private val GLOW_PLAYER = LookSpot(LookRecipes.grainLow, lower = 84)
+private val GLOW_PROGRAMMES = LookSpot(LookRecipes.grainLow, lower = 120)
 private val RIBBED_WIDE = LookSpot(LookRecipes.ribbedWide, column = true)
 private val RIBBED_MENU = LookSpot(LookRecipes.ribbedStrip, LookArea.MENU)
 private val RIBBED_FOOT = LookSpot(LookRecipes.ribbedFoot)
@@ -83,18 +88,22 @@ internal fun LookPattern.spotOn(screen: LookScreen): LookSpot? = when (this) {
     LookPattern.SILK -> when (screen) {
         LookScreen.PROFILES, LookScreen.DETAILS -> SILK_SHOW
         LookScreen.HOME -> SILK_STAGE
+        LookScreen.PROGRAMMES -> SILK_PROGRAMMES
         else -> SILK_QUIET
     }
     LookPattern.GLOW -> when (screen) {
         LookScreen.PROFILES -> GLOW_HERO
         LookScreen.DETAILS -> GLOW_DETAILS
         LookScreen.HOME -> GLOW_START
+        LookScreen.PROGRAMMES -> GLOW_PROGRAMMES
         LookScreen.PLAYER -> GLOW_PLAYER
         else -> GLOW_LOW
     }
     LookPattern.RIBBED -> when (screen) {
         LookScreen.PROFILES, LookScreen.DETAILS -> RIBBED_WIDE
         LookScreen.PLAYER -> RIBBED_FOOT
+        // The ribs are in the menu, and there is none.
+        LookScreen.PROGRAMMES -> null
         else -> RIBBED_MENU
     }
 }

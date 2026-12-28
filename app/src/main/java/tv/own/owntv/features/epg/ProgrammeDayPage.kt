@@ -286,7 +286,7 @@ internal fun ProgrammeDayPage(
     LaunchedEffect(Unit) { delay(60); runCatching { focus.requestFocus() } }
     tv.own.owntv.ui.components.OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true, stageScaled = false) {
         Box(
-            Modifier.fillMaxSize().lookBackdrop(LookScreen.LISTS)
+            Modifier.fillMaxSize().lookBackdrop(LookScreen.PROGRAMMES)
                 .focusRequester(focus)
                 .onPreviewKeyEvent { e ->
                     val up = e.type == KeyEventType.KeyUp

@@ -55,7 +55,9 @@ class LookChoiceTest {
     @Test
     fun `every other pattern has a picture for every screen`() {
         for (pattern in LookPattern.entries - LookPattern.NONE) {
-            for (screen in LookScreen.entries) assertNotNull("$pattern $screen", pattern.spotOn(screen))
+            // The ribs are only in the menu on a page with a list, and the programmes have no menu.
+            val screens = if (pattern == LookPattern.RIBBED) LookScreen.entries - LookScreen.PROGRAMMES else LookScreen.entries
+            for (screen in screens) assertNotNull("$pattern $screen", pattern.spotOn(screen))
         }
     }
 }

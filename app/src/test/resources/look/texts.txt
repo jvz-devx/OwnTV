@@ -1,4 +1,5 @@
 # Where the drawn screens have text on the picture itself: pattern, theme, screen, token, goal, left, top, right, bottom.
+# The programmes have dim text in the light theme too: 4.3 on the flat page, and hardly less on a picture.
 # Text on a panel, a focus fill or artwork is not in it: the picture does not change that.
 SILK dark PROFILES text 4.5 1192 701 1280 728
 SILK dark PROFILES text 4.5 1161 736 1311 763
@@ -985,3 +986,11 @@ RIBBED light PLAYER text 4.5 848 1001 990 1023
 RIBBED light PLAYER text 4.5 645 1001 680 1023
 RIBBED light PLAYER text 3 1768 779 1856 809
 RIBBED light PLAYER text 3 636 771 1189 816
+SILK dark PROGRAMMES dim 4.5 609 930 1785 955
+SILK dark PROGRAMMES dim 4.5 609 967 1785 992
+SILK light PROGRAMMES dim 4.2 609 930 1785 955
+SILK light PROGRAMMES dim 4.2 609 967 1785 992
+GLOW dark PROGRAMMES dim 4.5 609 930 1785 955
+GLOW dark PROGRAMMES dim 4.5 609 967 1785 992
+GLOW light PROGRAMMES dim 4.2 609 930 1785 955
+GLOW light PROGRAMMES dim 4.2 609 967 1785 992

@@ -97,5 +97,5 @@ class LookPainterTest {
         }
     }
 
-    private fun pictures() = PATTERNS.flatMap { pattern -> LookScreen.entries.map { pattern.spotOn(it)!!.picture } }.distinct()
+    private fun pictures() = PATTERNS.flatMap { pattern -> LookScreen.entries.mapNotNull { pattern.spotOn(it)?.picture } }.distinct()
 }
