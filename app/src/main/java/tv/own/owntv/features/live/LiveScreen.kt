@@ -684,7 +684,7 @@ fun LiveScreen(
             val shownCount = count.takeUnless { sealed }
             LiveHeader(
                 title = headerLabel,
-                count = shownCount?.let { pluralStringResource(R.plurals.content_live_channel_count, it, it) },
+                count = shownCount?.let { androidx.compose.ui.platform.LocalResources.current.channelCount(it) },
                 query = searchQuery,
                 onQueryChange = vm::setSearchQuery,
                 sort = sortMode,

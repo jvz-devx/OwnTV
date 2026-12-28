@@ -1,5 +1,6 @@
 package tv.own.owntv.features.live
 
+import android.content.res.Resources
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -25,11 +26,21 @@ import kotlinx.coroutines.delay
 import tv.own.owntv.R
 import tv.own.owntv.core.settings.SettingsRepository.SortMode
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.formatCount
 import tv.own.owntv.ui.components.onDpadLeft
 import tv.own.owntv.ui.stage.StageHeader
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StageTool
 import tv.own.owntv.ui.theme.mpx
+
+/**
+ * "55,118 channels", grouped as the counts in the group column are. The shared text takes a plain number, which
+ * would come out without the separator, so the grouped one is put in its place.
+ */
+internal fun Resources.channelCount(count: Int): String =
+    withGroupedCount(getQuantityText(R.plurals.content_live_channel_count, count).toString(), count)
+
+internal fun withGroupedCount(pattern: String, count: Int): String = pattern.replace("%1\$d", formatCount(count))
 
 /**
  * The search in the header is a small tool until it is used. The tool and the field are both on screen while
