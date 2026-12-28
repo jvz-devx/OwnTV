@@ -2,7 +2,6 @@ package tv.own.owntv.features.shell.components
 
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -89,6 +88,7 @@ import tv.own.owntv.features.settings.videoGroupCount
 import tv.own.owntv.features.sports.SportsSettingsScreen
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.restoreAfterDialogClose
+import tv.own.owntv.ui.stage.ArrivingPage
 import tv.own.owntv.ui.stage.StageColumn
 import tv.own.owntv.ui.stage.StageGroupItem
 import tv.own.owntv.ui.stage.StageSearchField
@@ -154,8 +154,14 @@ internal fun SettingsScreen(
     Row(modifier.fillMaxSize().onFocusChanged { focused = it.hasFocus }) {
         SettingsColumn(ui, panel, typeAtOnce, onTyping = { typeAtOnce = false }, onBack = onBack)
         CompositionLocalProvider(LocalBesideSettingsColumn provides true, LocalSettingsFocused provides focused) {
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                if (ui.tab == SettingsTab.ROOT) {
+            val root = ui.tab == SettingsTab.ROOT
+            // A page a row opens comes after the groups, so Back from it goes up.
+            ArrivingPage(
+                page = if (root) ui.group else ui.tab,
+                place = if (root) ui.group.ordinal else SettingsGroup.entries.size + ui.tab.ordinal,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            ) {
+                if (root) {
                     SettingsBackHandler { ui.backFromRows() }
                     SettingsGroupPage(vm, ui, look, app, panel)
                 } else {

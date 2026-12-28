@@ -140,10 +140,10 @@ internal class LookMotion(private val preferences: LookPreferences) {
         private set
     private var wantsToAsk = false
 
-    /** The columns on the screen that have a fill of their own. */
-    val panels = ArrayList<LookPanel>(2)
+    /** The columns on the screen that have a fill of their own: how much of it there is now. */
+    val panels = ArrayList<() -> Float>(2)
 
-    fun panelNow(): Float = Snapshot.withoutReadObservation { panels.maxOfOrNull { it.share } ?: 0f }
+    fun panelNow(): Float = Snapshot.withoutReadObservation { panels.maxOfOrNull { it() } ?: 0f }
 
     fun enter(new: LookClaim) {
         if (show == null) new.open = 0f

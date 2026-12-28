@@ -55,6 +55,7 @@ import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.settings.lock.SettingsPinViewModel
 import tv.own.owntv.player.PlaybackErrorLog
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.stage.ArrivingPage
 import tv.own.owntv.ui.stage.StageColumn
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageGroupItem
@@ -240,7 +241,7 @@ fun LibraryScreen(
         }
 
         CompositionLocalProvider(LocalLibraryColumnFocused provides columnFocused) {
-            Box(Modifier.fillMaxSize().onFocusChanged { pageFocused = it.hasFocus }) {
+            ArrivingPage(page, page.ordinal, Modifier.fillMaxSize().onFocusChanged { pageFocused = it.hasFocus }) {
                 val setEntry: (() -> Boolean) -> Unit = { pageEntry = it }
                 when {
                     shut -> LockedPage(page)

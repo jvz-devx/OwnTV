@@ -229,6 +229,16 @@ internal data class LookFit(val spot: LookSpot, val menu: Float, val columnFrom:
 internal fun lookSurface(width: Float, height: Float): IntRect =
     IntRect(0, (height - DESIGN_HEIGHT * width / DESIGN_WIDTH).roundToInt(), width.roundToInt(), height.roundToInt())
 
+/** Tells the picture behind the page how much of the panel color lies over its column, so that it can go on from that. */
+@Composable
+internal fun LookPanelOnScreen(share: () -> Float) {
+    val motion = koinInject<LookMotion>()
+    DisposableEffect(motion) {
+        motion.panels += share
+        onDispose { motion.panels -= share }
+    }
+}
+
 /**
  * The fill of a column that is not in the picture. It is a layer of its own: while it comes up after a change of the
  * picture, nothing else is drawn again.
@@ -237,11 +247,11 @@ internal fun lookSurface(width: Float, height: Float): IntRect =
 internal fun BoxScope.LookColumnFill() {
     val motion = koinInject<LookMotion>()
     val panel = remember { LookPanel() }
+    LookPanelOnScreen { panel.share }
     DisposableEffect(motion, panel) {
-        motion.panels += panel
         // This runs before the column is drawn for the first time.
         if (Snapshot.withoutReadObservation { motion.glides.isChanging }) panel.begin()
-        onDispose { motion.panels -= panel }
+        onDispose { }
     }
     LaunchedEffect(panel) {
         var last = 0L

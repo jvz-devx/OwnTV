@@ -44,7 +44,8 @@ class LookNetTest {
 
     @Test
     fun `every screen that can come after another has a place in the kit`() = everyKit { kit, pattern, _, name ->
-        for (screen in LookScreen.entries - LookScreen.PLAYER) assertTrue("$name $screen", kit.places.any { it.spot === pattern.spotOn(screen) })
+        // The programmes of a channel are a window of their own, and the player has only its panel.
+        for (screen in LookScreen.entries - LookScreen.PLAYER - LookScreen.PROGRAMMES) assertTrue("$name $screen", kit.places.any { it.spot === pattern.spotOn(screen) })
         assertTrue(name, kit.places.size <= LookShares.MOST)
         for (place in kit.places) assertTrue(name, place.texture in kit.textures.indices)
         assertEquals("a corner has to fit in a short", true, kit.net.columns * kit.net.rows < Short.MAX_VALUE)
@@ -106,7 +107,7 @@ class LookNetTest {
     @Test
     fun `at rest the surface shows a panel only where the picture has one`() {
         for (pattern in PATTERNS) for (screen in LookScreen.entries) {
-            val spot = pattern.spotOn(screen)!!
+            val spot = pattern.spotOn(screen) ?: continue
             val expected = if (screen == LookScreen.HOME && pattern != LookPattern.RIBBED) 1f else 0f
             assertEquals("$pattern $screen", expected, spot.columnShare)
             assertEquals("$pattern $screen", expected, spot.picture.column)

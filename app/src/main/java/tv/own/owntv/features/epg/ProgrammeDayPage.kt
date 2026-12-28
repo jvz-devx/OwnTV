@@ -284,7 +284,7 @@ internal fun ProgrammeDayPage(
     val ownPresses = remember { OwnKeyPresses() }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(60); runCatching { focus.requestFocus() } }
-    tv.own.owntv.ui.components.OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true, stageScaled = false) {
+    tv.own.owntv.ui.components.OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true, stageScaled = false, page = true) {
         Box(
             Modifier.fillMaxSize().lookBackdrop(LookScreen.PROGRAMMES)
                 .focusRequester(focus)

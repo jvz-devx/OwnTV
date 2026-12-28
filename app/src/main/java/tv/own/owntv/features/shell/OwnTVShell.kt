@@ -97,6 +97,7 @@ import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.look.LocalLook
 import tv.own.owntv.ui.look.LocalLookScreen
+import tv.own.owntv.ui.look.coversColumn
 import tv.own.owntv.ui.look.LookChoice
 import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.lookBackdrop
@@ -1330,7 +1331,12 @@ fun OwnTVShell(
                     // don't mount the fullscreen player over it.
                     if (playerMode != PlayerMode.MINI && liveVm.playsInApp(ch)) playerMode = PlayerMode.FULLSCREEN
                 }
-                Box(
+                // The pages of the Library are one screen; Live TV as a list and as a guide are two.
+                val menuPlace = tv.own.owntv.features.shell.components.menuPlace(selectedSection)
+                tv.own.owntv.ui.stage.PagesBesideMenu(
+                    page = menuPlace to (selectedSection == MainSection.LIVE_TV && liveAsGuide),
+                    place = menuPlace,
+                    columnInPicture = lookScreen?.let { look.pattern.coversColumn(it) } == true,
                     modifier = Modifier.weight(1f).fillMaxWidth()
                         .then(
                             // The menu has its own fixed column; every screen starts beside it.

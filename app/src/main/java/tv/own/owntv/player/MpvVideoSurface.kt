@@ -193,6 +193,8 @@ fun ExoPreviewSurface(
      */
     useTextureView: Boolean = false,
 ) {
+    // A page that is still coming in would move and fade the picture as well, and a video surface cannot do either.
+    if (!tv.own.owntv.ui.stage.rememberPageArrived()) return
     // Only the full-screen live player passes autoFrameRate = true — the in-pane preview must never
     // reconfigure the display while the user is just scrolling the channel list.
     val fps by engine.videoFps.collectAsStateWithLifecycle()

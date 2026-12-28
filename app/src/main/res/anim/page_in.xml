@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A page in a window of its own comes in over the page behind it, from 16 px lower. The system moves the window,
+     so it is smooth also while the app is busy. See PageMotion. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="240"
+    android:interpolator="@interpolator/page_ease"
+    android:shareInterpolator="true">
+    <alpha
+        android:fromAlpha="0"
+        android:toAlpha="1" />
+    <translate
+        android:fromYDelta="1.5%"
+        android:toYDelta="0" />
+</set>

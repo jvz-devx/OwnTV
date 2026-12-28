@@ -28,6 +28,7 @@ import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.sports.model.League
 import tv.own.owntv.core.sports.model.Match
 import tv.own.owntv.features.live.LiveViewModel
+import tv.own.owntv.ui.stage.ArrivingPage
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHintLine
 
@@ -119,73 +120,76 @@ fun SportsScreen(
     // A match or team page tells the shell when focus is on it, as every tab does. Without it, focus that
     // passed through the menu once (a page swap, or ◀ into the menu and back) left the shell believing
     // the menu still held it, and the next ◀ / ▶ inside the page opened the menu over the page.
-    val pageModifier = modifier.onFocusChanged { if (it.hasFocus) onChildFocused() }
-    when (val page = stack.lastOrNull()) {
-        is SportsPage.MatchPage -> {
-            SportsMatchScreen(
+    val pageModifier = Modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onChildFocused() }
+    // The three tabs are one page here: their header stays, and has the focus while they change.
+    ArrivingPage(page = stack.lastOrNull(), place = stack.size, modifier = modifier) {
+        when (val page = stack.lastOrNull()) {
+            is SportsPage.MatchPage -> {
+                SportsMatchScreen(
+                    vm = vm,
+                    liveVm = liveVm,
+                    onPlayChannel = { ch, zap -> playback.returnToMatch = page.match; onPlayChannel(ch, zap) },
+                    onOpenFilters = { filters = true },
+                    onOpenLeague = { m -> openLeague(League.keyOf(m.sport, m.leagueSlug)) },
+                    onOpenTeam = openTeam,
+                    onAddPlaylist = onAddPlaylist,
+                    onBack = {
+                        val ch = returnTo
+                        returnTo = null
+                        back()
+                        if (ch != null) onPlayChannel(ch, playback.session.value?.options?.map { it.channel }.orEmpty())
+                    },
+                    active = active,
+                    contentStart = contentStart,
+                    modifier = pageModifier,
+                )
+                val state = vm.matchPage.collectAsStateWithLifecycle().value
+                if (filters && state != null && state.hasPlaylist) {
+                    SportsFilterPanel(state, onFilter = vm::setFilter, onRemember = vm::setRememberFilters, onDismiss = { filters = false })
+                }
+            }
+            is SportsPage.TeamPage -> SportsTeamScreen(
                 vm = vm,
-                liveVm = liveVm,
-                onPlayChannel = { ch, zap -> playback.returnToMatch = page.match; onPlayChannel(ch, zap) },
-                onOpenFilters = { filters = true },
-                onOpenLeague = { m -> openLeague(League.keyOf(m.sport, m.leagueSlug)) },
+                ref = page.ref,
+                onOpenMatch = open,
                 onOpenTeam = openTeam,
-                onAddPlaylist = onAddPlaylist,
-                onBack = {
-                    val ch = returnTo
-                    returnTo = null
-                    back()
-                    if (ch != null) onPlayChannel(ch, playback.session.value?.options?.map { it.channel }.orEmpty())
-                },
+                onBack = back,
                 active = active,
                 contentStart = contentStart,
                 modifier = pageModifier,
             )
-            val state = vm.matchPage.collectAsStateWithLifecycle().value
-            if (filters && state != null && state.hasPlaylist) {
-                SportsFilterPanel(state, onFilter = vm::setFilter, onRemember = vm::setRememberFilters, onDismiss = { filters = false })
+            null -> when (tab) {
+                SportsTab.SCORES -> SportsHubScreen(
+                    vm = vm,
+                    onTab = onTab,
+                    tabFocus = tabFocus,
+                    onOpenMatch = open,
+                    onOpenTeam = openTeam,
+                    onPlayChannel = onPlayChannel,
+                    onChildFocused = onChildFocused,
+                    onEntryHook = onEntryHook,
+                    contentStart = contentStart,
+                    modifier = Modifier.fillMaxSize(),
+                    restoreKey = lastKey,
+                )
+                SportsTab.CALENDAR -> SportsCalendarScreen(
+                    vm = vm,
+                    frame = TabFrame(tab, onTab, tabFocus, onChildFocused, onEntryHook, contentStart, active),
+                    onOpenMatch = open,
+                    onOpenTeam = openTeam,
+                    onOpenLeague = openLeague,
+                    restoreKey = lastKey,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                SportsTab.LEAGUES -> SportsLeaguesScreen(
+                    vm = vm,
+                    frame = TabFrame(tab, onTab, tabFocus, onChildFocused, onEntryHook, contentStart, active),
+                    onOpenMatch = open,
+                    onOpenTeam = openTeam,
+                    restoreKey = lastKey,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
-        }
-        is SportsPage.TeamPage -> SportsTeamScreen(
-            vm = vm,
-            ref = page.ref,
-            onOpenMatch = open,
-            onOpenTeam = openTeam,
-            onBack = back,
-            active = active,
-            contentStart = contentStart,
-            modifier = pageModifier,
-        )
-        null -> when (tab) {
-            SportsTab.SCORES -> SportsHubScreen(
-                vm = vm,
-                onTab = onTab,
-                tabFocus = tabFocus,
-                onOpenMatch = open,
-                onOpenTeam = openTeam,
-                onPlayChannel = onPlayChannel,
-                onChildFocused = onChildFocused,
-                onEntryHook = onEntryHook,
-                contentStart = contentStart,
-                modifier = modifier,
-                restoreKey = lastKey,
-            )
-            SportsTab.CALENDAR -> SportsCalendarScreen(
-                vm = vm,
-                frame = TabFrame(tab, onTab, tabFocus, onChildFocused, onEntryHook, contentStart, active),
-                onOpenMatch = open,
-                onOpenTeam = openTeam,
-                onOpenLeague = openLeague,
-                restoreKey = lastKey,
-                modifier = modifier,
-            )
-            SportsTab.LEAGUES -> SportsLeaguesScreen(
-                vm = vm,
-                frame = TabFrame(tab, onTab, tabFocus, onChildFocused, onEntryHook, contentStart, active),
-                onOpenMatch = open,
-                onOpenTeam = openTeam,
-                restoreKey = lastKey,
-                modifier = modifier,
-            )
         }
     }
 }

@@ -64,6 +64,7 @@ import tv.own.owntv.ui.components.TextInputDialog
 import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.jumpLazyListTo
 import tv.own.owntv.ui.components.trapVerticalFocusExit
+import tv.own.owntv.ui.stage.ArrivingPage
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeartCell
 import tv.own.owntv.ui.theme.StageColors
@@ -217,8 +218,9 @@ fun CustomizeScreen(
 
     // Items screen, shown when the user presses OK on a category name. The items screen covers the
     // full panel including the dialogs, so when it's up, render nothing else.
+    ArrivingPage(page = selectedCategory?.key, place = if (selectedCategory == null) 0 else 1, modifier = modifier) {
     if (selectedCategory != null) {
-        CustomizeItemsScreen(onBack = { vm.closeItems() }, modifier = modifier.onFocusChanged { pageFocused = it.hasFocus }, contentStart = contentStart, setEntry = setEntry)
+        CustomizeItemsScreen(onBack = { vm.closeItems() }, modifier = Modifier.onFocusChanged { pageFocused = it.hasFocus }, contentStart = contentStart, setEntry = setEntry)
     } else {
     SideEffect {
         setEntry?.invoke {
@@ -233,7 +235,7 @@ fun CustomizeScreen(
     LibraryPageFrame(
         title = stringResource(R.string.settings_customize_title),
         contentStart = contentStart,
-        modifier = modifier.onFocusChanged { pageFocused = it.hasFocus },
+        modifier = Modifier.onFocusChanged { pageFocused = it.hasFocus },
         hints = listOf(
             stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open),
             end to stringResource(R.string.library_key_heart),
@@ -637,6 +639,7 @@ fun CustomizeScreen(
         }
     }
     } // else (selectedCategory == null)
+    } // ArrivingPage
 }
 
 /**

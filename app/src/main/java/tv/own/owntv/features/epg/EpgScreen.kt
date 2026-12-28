@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -83,6 +84,7 @@ import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.rememberFavouriteToast
 import tv.own.owntv.ui.components.rememberInAppToast
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
+import tv.own.owntv.ui.stage.LocalPageColumn
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeader
 import tv.own.owntv.ui.stage.StageHintLine
@@ -610,20 +612,23 @@ fun EpgScreen(
                     if (it.hasFocus) groupsEntered = true
                 },
             ) {
-                GroupColumn(
-                    title = stringResource(if (liveMode) R.string.common_nav_live_tv else R.string.content_epg_title),
-                    groups = railItems,
-                    openKey = categoryKey ?: LiveKey.All,
-                    counts = railCounts,
-                    state = column,
-                    onOpen = { enterJob?.cancel(); showGroup(it.key) },
-                    onEnter = ::enterGroup,
-                    onMenu = { groupMenu = it },
-                    marks = playlistMarks,
-                    query = groupQuery,
-                    onQueryChange = vm::setCategoryQuery,
-                    modifier = Modifier.groupColumnPaging(column, chNavEnabled, chNavUpSkip, chNavDownSkip),
-                )
+                // It lies over the guide for a moment, so it needs a panel of its own.
+                CompositionLocalProvider(LocalPageColumn provides null) {
+                    GroupColumn(
+                        title = stringResource(if (liveMode) R.string.common_nav_live_tv else R.string.content_epg_title),
+                        groups = railItems,
+                        openKey = categoryKey ?: LiveKey.All,
+                        counts = railCounts,
+                        state = column,
+                        onOpen = { enterJob?.cancel(); showGroup(it.key) },
+                        onEnter = ::enterGroup,
+                        onMenu = { groupMenu = it },
+                        marks = playlistMarks,
+                        query = groupQuery,
+                        onQueryChange = vm::setCategoryQuery,
+                        modifier = Modifier.groupColumnPaging(column, chNavEnabled, chNavUpSkip, chNavDownSkip),
+                    )
+                }
             }
         }
     }

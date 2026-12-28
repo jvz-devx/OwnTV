@@ -87,12 +87,19 @@ fun StageColumn(
     action: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    // Over a picture the column is part of that, or its fill comes up when the picture changes.
+    // In some looks the column is part of the picture behind the screen.
     val pattern = LocalLook.current.pattern
-    val screen = LocalLookScreen.current.takeIf { pattern != LookPattern.NONE && LocalLookOnSurface.current }
-    val inPicture = LocalLookScreen.current?.let(pattern::coversColumn) == true
-    Box(modifier.width(StageFrame.Column).fillMaxHeight().then(if (inPicture || screen != null) Modifier else Modifier.background(StageColors.Panel))) {
-        if (screen != null && !inPicture) LookColumnFill()
+    val screen = LocalLookScreen.current
+    val inPicture = screen?.let(pattern::coversColumn) == true
+    // Beside the menu the panel is there already, and stays when another page with a column comes.
+    val panel = LocalPageColumn.current
+    // Elsewhere its fill comes up when the picture under it changes.
+    val fills = panel == null && !inPicture && screen != null && pattern != LookPattern.NONE && LocalLookOnSurface.current
+    Box(
+        modifier.width(StageFrame.Column).fillMaxHeight().movesWithPanel(panel, inPicture)
+            .then(if (inPicture || panel != null || fills) Modifier else Modifier.background(StageColors.Panel)),
+    ) {
+        if (fills) LookColumnFill()
         Row(
             Modifier.padding(start = 28.mpx, end = 16.mpx, top = StageFrame.HeadTop).fillMaxWidth().height(StageFrame.HeadHeight),
             horizontalArrangement = Arrangement.spacedBy(12.mpx),

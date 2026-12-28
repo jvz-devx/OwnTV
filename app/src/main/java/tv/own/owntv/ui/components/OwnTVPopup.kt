@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import tv.own.owntv.R
 import tv.own.owntv.ui.theme.PopupFontTheme
 
 /**
@@ -51,6 +52,8 @@ fun OwnTVPopup(
     stageLayout: Boolean = false,
     /** Stage popups follow Popup size and popup font size (the drawn size = 100%). False for a full-screen player. */
     stageScaled: Boolean = true,
+    /** A full page over the page behind it, which it covers completely: it comes and goes softly, as pages do. */
+    page: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     // The app's own density (2.0 × UI Zoom). A dialog window starts again from the display's density,
@@ -62,9 +65,14 @@ fun OwnTVPopup(
         CompositionLocalProvider(
             tv.own.owntv.ui.stage.LocalMenuHints provides null,
             tv.own.owntv.ui.look.LocalLookOnSurface provides false,
+            tv.own.owntv.ui.stage.LocalPageArrival provides null,
+            tv.own.owntv.ui.stage.LocalPageColumn provides null,
             content = content,
         )
     }
+    // Over a video it opens as every popup does. 0 is no movement at all.
+    val pageMotion = if (!page || tv.own.owntv.ui.stage.LocalPageArrival.current == null) null
+        else if (tv.own.owntv.ui.stage.pageMotionMs(1) > 0) R.style.PageWindow else 0
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
@@ -91,6 +99,14 @@ fun OwnTVPopup(
             onDispose {
                 if (previousMode != null) dialogWindow.setSoftInputMode(previousMode)
             }
+        }
+        DisposableEffect(dialogWindow, pageMotion) {
+            if (pageMotion != null) {
+                dialogWindow?.setWindowAnimations(pageMotion)
+                // The page covers the screen: darkening what is behind it only shows as a dip while it fades.
+                dialogWindow?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            }
+            onDispose { }
         }
         SideEffect {
             // Compose/OEM code can update dialog attributes after initial attachment.

@@ -87,6 +87,13 @@ internal fun railItemOf(selected: MainSection, visible: Set<MainSection>): MainS
     else -> StageRailOrder.firstOrNull { it in visible } ?: MainSection.MORE
 }
 
+/** How far down the menu the item of a section stands. */
+internal fun menuPlace(section: MainSection): Int = when (section) {
+    MainSection.MORE, MainSection.DOWNLOADS, MainSection.FILES -> StageRailOrder.size
+    MainSection.SETTINGS -> StageRailOrder.size + 1
+    else -> StageRailOrder.indexOf(section)
+}
+
 /**
  * The menu: one fixed column at the start of every screen, each item an icon with its name under it. It never
  * opens, closes or covers anything, so every screen begins at the same place and the way back is always the
