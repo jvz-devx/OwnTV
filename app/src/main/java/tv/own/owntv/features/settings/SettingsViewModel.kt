@@ -47,8 +47,6 @@ import tv.own.owntv.core.database.entity.nameKeyOf
 import tv.own.owntv.core.launcher.LauncherIntegrationRepository
 import tv.own.owntv.core.settings.ChNavLimits
 import tv.own.owntv.core.settings.EpgRefresh
-import tv.own.owntv.core.settings.PanelSection
-import tv.own.owntv.core.settings.PanelShares
 import tv.own.owntv.core.settings.PlaylistRefresh
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.settings.SubtitleStyle
@@ -336,22 +334,10 @@ class SettingsViewModel(
     val surroundMode: StateFlow<SurroundMode> = settings.surroundMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SurroundMode.AUTO)
 
-    /** Picked from its list. Like [cycleSurroundMode], it gives the audio output another chance. */
+    /** Picked from its list. The user asks for it, so it gives the audio output another chance. */
     fun setSurroundMode(mode: SurroundMode) {
         AudioOutputPolicy.clearLatch()
         viewModelScope.launch { settings.setSurroundMode(mode) }
-    }
-
-    /** Cycle Auto → Stereo only → Surround → Auto. Any change clears the session's stereo latch: the
-     *  user touching this control is explicitly asking the audio output for another chance. */
-    fun cycleSurroundMode() {
-        val next = when (surroundMode.value) {
-            SurroundMode.AUTO -> SurroundMode.STEREO
-            SurroundMode.STEREO -> SurroundMode.SURROUND
-            SurroundMode.SURROUND -> SurroundMode.AUTO
-        }
-        AudioOutputPolicy.clearLatch()
-        viewModelScope.launch { settings.setSurroundMode(next) }
     }
 
     // Passthrough, night mode, volume levelling.
@@ -609,10 +595,6 @@ class SettingsViewModel(
         viewModelScope.launch { settings.setMenuLayout(menu, layout) }
     }
 
-    val resumeLastChannel: StateFlow<Boolean> =
-        settings.resumeLastChannel.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-    fun setResumeLastChannel(enabled: Boolean) { viewModelScope.launch { settings.setResumeLastChannel(enabled) } }
-
     // Per-profile startup landing (v4.0.0): Home / Last channel / Live·Favorites.
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val startupMode: StateFlow<tv.own.owntv.core.settings.StartupMode> =
@@ -769,27 +751,6 @@ class SettingsViewModel(
     }
     fun resetRemoteShortcutBindings() { viewModelScope.launch { settings.resetRemoteShortcutBindings() } }
 
-    // --- Manual panel widths: one StateFlow per section, so Live/Movies/Series each read their own ---
-    private fun <T> panelFlows(source: (PanelSection) -> kotlinx.coroutines.flow.Flow<T>, initial: T): Map<PanelSection, StateFlow<T>> =
-        PanelSection.entries.associateWith {
-            source(it).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
-        }
-
-    val panelWidthEnabled: Map<PanelSection, StateFlow<Boolean>> = panelFlows(settings::panelWidthEnabled, false)
-    val panelShares: Map<PanelSection, StateFlow<PanelShares?>> = panelFlows(settings::panelShares, null)
-
-    /** Cinematic's detail-block height per section — its own value, not one of the width shares. */
-    val cinematicDetailsHeights: Map<PanelSection, StateFlow<Int>> =
-        panelFlows(settings::cinematicDetailsHeight, tv.own.owntv.core.settings.CINEMATIC_DETAILS_DEFAULT)
-
-    fun cinematicDetailsHeight(s: PanelSection): StateFlow<Int> = cinematicDetailsHeights.getValue(s)
-
-    /** Cinematic's categories sheet width — its own value, so the Separate widths are never touched. */
-    private val cinematicSheetWidths: Map<PanelSection, StateFlow<Int>> =
-        panelFlows(settings::cinematicSheetWidth, tv.own.owntv.core.settings.LiveStageWidths.DEFAULT.sheet)
-
-    fun cinematicSheetWidth(s: PanelSection): StateFlow<Int> = cinematicSheetWidths.getValue(s)
-
     val preferredAudioLang: StateFlow<String> = settings.preferredAudioLang.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
     fun setPreferredAudioLang(lang: String) { viewModelScope.launch { settings.setPreferredAudioLang(lang) } }
 
@@ -901,11 +862,6 @@ class SettingsViewModel(
         settings.animationLevel.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.theme.AnimationLevel.FULL)
     fun setAnimationLevel(level: tv.own.owntv.core.theme.AnimationLevel) { viewModelScope.launch { settings.setAnimationLevel(level) } }
 
-    /** Separate panels (the default) or the Cinematic frame, shared by Movies and Series. */
-    val vodLayout: StateFlow<tv.own.owntv.core.settings.SettingsRepository.VodLayout> =
-        settings.vodLayout.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.settings.SettingsRepository.VodLayout.SEPARATE)
-    val liveLayout: StateFlow<tv.own.owntv.core.settings.SettingsRepository.LiveLayout> =
-        settings.liveLayout.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.settings.SettingsRepository.LiveLayout.STAGE)
     val liveView: StateFlow<tv.own.owntv.core.settings.SettingsRepository.LiveView> =
         settings.liveView.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.settings.SettingsRepository.LiveView.LIST)
     fun setLiveView(view: tv.own.owntv.core.settings.SettingsRepository.LiveView) { viewModelScope.launch { settings.setLiveView(view) } }
@@ -915,10 +871,6 @@ class SettingsViewModel(
     val reminderLeadMinutes: StateFlow<Int> =
         settings.reminderLeadMinutes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.reminder.ReminderSchedule.DEFAULT_LEAD_MINUTES)
     fun setReminderLeadMinutes(minutes: Int) { viewModelScope.launch { settings.setReminderLeadMinutes(minutes) } }
-    /** Live TV's Stage-layout widths: the categories sheet on its own, list + preview = 100. */
-    val liveStageWidths: StateFlow<tv.own.owntv.core.settings.LiveStageWidths?> =
-        settings.liveStageWidths.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
     // Weather chip: visibility toggle + manual location override (for VPN users).
     val weatherEnabled: StateFlow<Boolean> =
         settings.weatherEnabled.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
