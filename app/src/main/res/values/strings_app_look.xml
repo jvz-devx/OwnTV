@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The made-up screens that show what a background looks like. The names of channels and films in them are not translated. -->
+<resources>
+    <!-- The names of the examples: "Live TV, 2 of 5". -->
+    <string name="look_example_home">Home</string>
+    <string name="look_example_live">Live TV</string>
+    <string name="look_example_details">Film page</string>
+    <string name="look_example_player">Player</string>
+    <string name="look_example_profiles">Who is watching</string>
+    <!-- About the made-up film "De Laatste Polder". -->
+    <string name="look_example_plot">When the water rises, an old farmer refuses to leave his land. His daughter comes back to the village to fetch him, and finds out why he stays.</string>
+    <!-- About the made-up programme "Reis door Friesland". -->
+    <string name="look_example_programme_about">By boat past the eleven towns. Today from Sneek to Stavoren, with the wind behind us.</string>
+</resources>

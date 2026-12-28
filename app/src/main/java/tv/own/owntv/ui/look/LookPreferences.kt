@@ -19,29 +19,26 @@ class LookPreferences(context: Context) {
 
     val choice: StateFlow<LookChoice> = held.asStateFlow()
 
-    /** The question whether a still picture is better on this device has been answered for this pattern. */
-    var isAnswered: Boolean = runCatching { prefs.getBoolean(ANSWERED, false) }.getOrDefault(false)
-        private set
+    /** The pattern for which the question whether a still picture is better on this device was answered last. */
+    private var answered: String? = runCatching { prefs.getString(ANSWERED, null) }.getOrNull()
+
+    /** It has been answered for the pattern of now. Looking at other patterns and coming back does not change that. */
+    val isAnswered: Boolean get() = answered == held.value.pattern.name
 
     fun set(choice: LookChoice) {
-        // Another pattern asks something else of the device, so the question may come again.
-        val isOther = choice.pattern != held.value.pattern
         held.value = choice
-        if (isOther) isAnswered = false
-        prefs.edit {
-            choice.stored().forEach { (key, value) -> putString(key, value) }
-            if (isOther) remove(ANSWERED)
-        }
+        prefs.edit { choice.stored().forEach { (key, value) -> putString(key, value) } }
     }
 
     /** The answer to that question: go on with a still picture, or let it move. */
     internal fun answer(movement: LookMovement) {
-        isAnswered = true
-        prefs.edit { putBoolean(ANSWERED, true) }
+        // Only for this pattern: another one asks something else of the device.
+        answered = choice.value.pattern.name
+        prefs.edit { putString(ANSWERED, answered) }
         if (movement != choice.value.movement) set(choice.value.copy(movement = movement))
     }
 
     private companion object {
-        const val ANSWERED = "answered"
+        const val ANSWERED = "answered_for"
     }
 }

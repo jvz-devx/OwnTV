@@ -83,7 +83,7 @@ object PageMotion {
 internal fun pageMotionMs(ms: Int): Int = if (ValueAnimator.areAnimatorsEnabled()) LocalAnimationLevel.current.scale(ms) else 0
 
 /** Calls [step] on every frame with how far the movement is, from 0 to 1. */
-internal suspend fun glide(ms: Int, step: (Float) -> Unit) {
+internal suspend fun glide(ms: Int, ease: Easing = PageMotion.Ease, step: (Float) -> Unit) {
     val total = ms * 1_000_000f * (currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f)
     if (total <= 0f) return step(1f)
     var start = 0L
@@ -100,7 +100,7 @@ internal suspend fun glide(ms: Int, step: (Float) -> Unit) {
                 else -> (frame - last).coerceIn(0L, PageMotion.LONGEST_FRAME_NANOS).toFloat()
             }
             last = frame
-            step(PageMotion.Ease.transform((done / total).coerceAtMost(1f)))
+            step(ease.transform((done / total).coerceAtMost(1f)))
         }
     }
 }

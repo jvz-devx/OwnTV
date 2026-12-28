@@ -116,14 +116,17 @@ internal fun SettingsScreen(
     /** Open at a group, or in the search field. */
     start: SettingsStart? = null,
     onStartConsumed: () -> Unit = {},
+    /** Open as it was left for a page that took its place, on the row that opened it. */
+    place: SettingsPlace? = null,
+    onPlaceConsumed: () -> Unit = {},
     /** Sports, My teams: OK on a followed team opens its page in the Sports section. */
     onOpenSportsTeam: (FollowedTeam) -> Unit = {},
 ) {
     val vm: SettingsViewModel = koinViewModel()
-    val ui = rememberSettingsUi(start)
+    val ui = rememberSettingsUi(start, place)
     val lock = rememberSettingsLockState()
     val app = SettingsAppState(rememberAutoStartSettingsState(), lock, koinViewModel())
-    val panel = remember { SettingsPanelState() }
+    val panel = remember { SettingsPanelState().apply { isComingBack = place != null } }
     var focused by remember { mutableStateOf(false) }
     // The keyboard opens with the field when the search was asked for from another screen.
     var typeAtOnce by remember { mutableStateOf(false) }
@@ -139,6 +142,8 @@ internal fun SettingsScreen(
         }
         onStartConsumed()
     }
+    LaunchedEffect(Unit) { onPlaceConsumed() }
+    LaunchedEffect(ui.focus) { if (ui.focus == null) panel.isComingBack = false }
     LaunchedEffect(openEpgAdd) {
         if (openEpgAdd) { addEpg = true; ui.openFromOutside(SettingsTab.EPG); onEpgAddConsumed() }
     }
@@ -173,6 +178,12 @@ internal fun SettingsScreen(
                 }
             }
         }
+    }
+    // Back on the row that opened the page before this one, before the first frame. What follows here asks again and
+    // holds the scroll, for a row that comes later.
+    DisposableEffect(ui) {
+        if (panel.isComingBack) (ui.focus as? SettingsFocus.Row)?.let { row -> runCatching { ui.rowFocus(row.key).requestFocus() } }
+        onDispose { }
     }
     // The page's own panel, so a list or a number opens in its sheet and not in a popup.
     CompositionLocalProvider(LocalSettingsPanel provides panel, LocalBesideSettingsColumn provides true) {

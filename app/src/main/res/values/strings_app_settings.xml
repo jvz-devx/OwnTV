@@ -10,22 +10,16 @@
 
     <!-- The picture behind the screens. -->
     <string name="settings_look_pattern">Background</string>
-    <string name="settings_look_pattern_line">The picture behind the screens</string>
-    <string name="settings_look_pattern_help">Press OK for the next background. You never see it behind a video that fills the screen.</string>
+    <string name="settings_look_pattern_line">A pattern in your own colors behind every screen</string>
+    <string name="settings_look_pattern_help">Choose the pattern, the colors and the motion. You see right away how your screens look with it.</string>
+    <!-- Words that find "Background" in the search of Settings, besides its name and the names of the choices on its page. Separate them with commas. -->
+    <string name="settings_look_search_words">colour, colors, background color, gradient, movement, animation, animated, still image, wallpaper, achtergrond, patroon, kleur, beweging</string>
+    <!-- The page that opens from "Background": the names of its first two rows, before the choices. -->
+    <string name="settings_look_row_pattern">Pattern</string>
+    <string name="settings_look_row_color">Color</string>
     <string name="settings_look_motion">Motion</string>
-    <string name="settings_look_motion_line">Whether the background moves slowly</string>
-    <!-- Takes the place of "Whether the background moves slowly" while the Animations setting is off. -->
-    <string name="settings_look_motion_line_off">Stands still because Animations is off</string>
-    <string name="settings_look_motion_help">Press OK to switch between moving and still. A moving background pauses while you press keys. It always stands still when animations are off, in the app or on the TV, and when battery saver is on.</string>
-    <string name="settings_look_color">Background color</string>
-    <string name="settings_look_color_line">Follows the accent color until you pick one</string>
-    <string name="settings_look_color_help">The main color of the background. How light it gets is limited, so text stays readable.</string>
     <string name="settings_look_second">Second color</string>
-    <string name="settings_look_second_line">The color the background runs into</string>
-    <string name="settings_look_second_help">Automatic takes a color close to the first one.</string>
     <string name="settings_look_strength">Strength</string>
-    <string name="settings_look_strength_line">How much the background stands out</string>
-    <string name="settings_look_strength_help">Press OK to switch between calm, normal and strong.</string>
     <string name="settings_look_accent">Accent color</string>
     <string name="settings_look_automatic">Automatic</string>
     <string name="settings_look_none">None</string>
@@ -50,4 +44,19 @@
     <string name="settings_look_violet">Violet</string>
     <string name="settings_look_magenta">Magenta</string>
     <string name="settings_look_pink">Pink</string>
+    <!-- After "Moving" and "Still": why the background does not move at the moment. -->
+    <string name="settings_look_animations_off">Animations are off</string>
+    <string name="settings_look_still_player">Still in the player</string>
+    <string name="settings_look_still_details">Still on the film page</string>
+    <string name="settings_look_still_now">Standing still now</string>
+    <!-- Under the choices for "Second color", when the example on the screen does not have that color. -->
+    <string name="settings_look_second_elsewhere">The second color shows on the film page</string>
+    <!-- Keys on that page: OK shows the example without the choices, Back closes the page. -->
+    <string name="settings_look_full">Full screen</string>
+    <string name="settings_look_close">Close</string>
+    <!-- Keys while the example fills the screen: the arrows show the next example, OK brings the choices back. -->
+    <string name="settings_look_other">Another example</string>
+    <string name="settings_look_continue">Keep choosing</string>
+    <!-- A choice or an example and its place in the row, as in "Orange, 3 of 13". -->
+    <string name="settings_look_place"><xliff:g id="choice" example="Orange">%1$s</xliff:g>, <xliff:g id="place" example="3">%2$s</xliff:g> of <xliff:g id="count" example="13">%3$s</xliff:g></string>
 </resources>

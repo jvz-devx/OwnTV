@@ -207,6 +207,9 @@ class SettingsPanelState {
     var lastRow: FocusRequester? = null
         private set
 
+    /** The focus is on its way back to a row: until it is there, the keys of the column would be the wrong ones. */
+    var isComingBack by mutableStateOf(false)
+
     /** How many rows on the page have actions or notes for the side panel; with none, the rows get its room. */
     var sideRows by mutableIntStateOf(0)
 
@@ -404,7 +407,7 @@ fun StageSettingsPage(
             }
             if (editor == null) {
                 StageHintLine(
-                    if (inside || !beside) help?.hints.orEmpty() else listOf(
+                    if (inside || !beside || panel.isComingBack) help?.hints.orEmpty() else listOf(
                         stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open),
                         stringResource(R.string.common_back) to stringResource(R.string.content_key_menu),
                     ),

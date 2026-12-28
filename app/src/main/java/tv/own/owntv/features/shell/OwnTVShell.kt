@@ -74,6 +74,10 @@ import tv.own.owntv.features.home.HomeScreen
 import tv.own.owntv.features.home.HomeViewModel
 import tv.own.owntv.features.live.LiveScreen
 import tv.own.owntv.features.live.LiveViewModel
+import tv.own.owntv.features.look.LookChooser
+import tv.own.owntv.features.look.LookChooserPage
+import tv.own.owntv.features.look.LookExample
+import tv.own.owntv.features.look.rememberLookExampleArt
 import tv.own.owntv.features.movies.MoviesScreen
 import tv.own.owntv.features.movies.MovieViewModel
 import tv.own.owntv.features.search.SearchScreen
@@ -100,6 +104,7 @@ import tv.own.owntv.ui.look.LocalLookScreen
 import tv.own.owntv.ui.look.coversColumn
 import tv.own.owntv.ui.look.LookChoice
 import tv.own.owntv.ui.look.LookScreen
+import tv.own.owntv.ui.look.LookPreferences
 import tv.own.owntv.ui.look.lookBackdrop
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -251,6 +256,13 @@ fun OwnTVShell(
     val sportsMatchRequests = koinInject<tv.own.owntv.features.sports.SportsPlayback>()
     // More › Settings opens Settings at a group, or with its search open.
     var settingsStart by remember { mutableStateOf<tv.own.owntv.features.shell.components.SettingsStart?>(null) }
+    // The page that chooses the background, opened from Settings and in its place; and where Settings was then.
+    var openedLookChooser by remember { mutableStateOf<LookChooser?>(null) }
+    var settingsPlace by remember { mutableStateOf<tv.own.owntv.features.shell.components.SettingsPlace?>(null) }
+    val lookPreferences = koinInject<LookPreferences>()
+    // Its drawings, from the moment its row in Settings has the focus until Settings is left.
+    val lookArt = androidx.compose.runtime.key(selectedSection == MainSection.SETTINGS) { rememberLookExampleArt() }
+    val lookDensity = androidx.compose.ui.platform.LocalDensity.current
     // The playlist pill's place on screen, where the playlist menu redraws it above its scrim.
     var playlistPillBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var miniHasFocus by remember { mutableStateOf(false) }
@@ -1134,9 +1146,23 @@ fun OwnTVShell(
         }
     }
 
-    // Nothing but the flat page under a video or the music player that fills the screen.
+    // Leaving Settings any other way than Back (a shortcut, a deep link) closes the page over it as well.
+    LaunchedEffect(selectedSection) {
+        if (selectedSection != MainSection.SETTINGS) {
+            openedLookChooser = null
+            settingsPlace = null
+        }
+    }
+    val playerFillsScreen = playerMode == PlayerMode.FULLSCREEN || playerMode == PlayerMode.AUDIO_HUD
+    val lookChooser = openedLookChooser.takeIf { selectedSection == MainSection.SETTINGS && !playerFillsScreen }
+
+    // Nothing but the flat page under a video or the music player that fills the screen, and under the example of one.
     val look = LocalLook.current
-    val lookScreen = if (playerMode == PlayerMode.FULLSCREEN || playerMode == PlayerMode.AUDIO_HUD) null else selectedSection.lookScreen
+    val lookScreen = when {
+        playerFillsScreen -> null
+        lookChooser != null -> lookChooser.example.screen.takeIf { it != LookScreen.PLAYER }
+        else -> selectedSection.lookScreen
+    }
 
     // Long-press Back (the second way in). Deliberately timed from the FIRST KeyDown rather than counted from
     // key repeats: several TVs re-fire KeyDown while a key is held, so a repeat-counting version fires
@@ -1148,7 +1174,7 @@ fun OwnTVShell(
     var shortcutKeyCode by remember { mutableIntStateOf(android.view.KeyEvent.KEYCODE_UNKNOWN) }
     var shortcutLongFired by remember { mutableStateOf(false) }
     var shortcutHoldJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    val longPressBackArmed = playerMode == PlayerMode.MINI && !showExit && !showAvatarPicker && !showPlaylistPicker
+    val longPressBackArmed = playerMode == PlayerMode.MINI && lookChooser == null && !showExit && !showAvatarPicker && !showPlaylistPicker
     // Media keys (the third way in) act on the docked window wherever focus is — but only if nothing nearer
     // claimed them first, which is why this is a bubbling handler: a focused browse list still gets its
     // CH+/CH− paging, and the full-screen HUD still owns zapping.
@@ -1262,8 +1288,11 @@ fun OwnTVShell(
                 }
             },
     ) {
+      // In the place of the browse UI, menu included, so nothing under it can take the focus or draws for nothing.
+      if (lookChooser != null) LookChooserPage(lookChooser, onClose = { openedLookChooser = null }, Modifier.focusRequester(shellContentFocus), lookArt)
+
       // Browse UI — hidden while the player is fullscreen (stays visible behind the docked mini-player).
-      if (playerMode != PlayerMode.FULLSCREEN && playerMode != PlayerMode.AUDIO_HUD) {
+      if (!playerFillsScreen && lookChooser == null) {
         Column(
             modifier = Modifier.fillMaxSize()
                 // One group with a restorer: leaving for the mini player and coming back lands on the
@@ -1443,8 +1472,14 @@ fun OwnTVShell(
                                 .focusGroup(),
                         )
 
-                        selectedSection == MainSection.SETTINGS -> tv.own.owntv.features.settings.lock.SettingsPinGate(onDismiss = { settingsStart = null; openEpgAdd = false; openSourceAdd = false; restoreFocus = true; onSelectSection(shellVm.sectionToLeaveLockedSettings()) }) { SettingsScreen(
-                            look = tv.own.owntv.features.shell.components.SettingsLook(themeMode, uiZoomPercent, onSetZoom, fontCustomization, onSetFontCustomization),
+                        selectedSection == MainSection.SETTINGS -> tv.own.owntv.features.settings.lock.SettingsPinGate(onDismiss = { settingsStart = null; openEpgAdd = false; openSourceAdd = false; restoreFocus = true; onSelectSection(shellVm.sectionToLeaveLockedSettings()) }, comesBack = settingsPlace != null) { SettingsScreen(
+                            look = tv.own.owntv.features.shell.components.SettingsLook(
+                                themeMode, uiZoomPercent, onSetZoom, fontCustomization, onSetFontCustomization,
+                                onNearBackground = { scope.launch { lookArt.prepare(LookExample.HOME, lookDensity) } },
+                            ) { place ->
+                                settingsPlace = place
+                                openedLookChooser = LookChooser(lookPreferences.choice.value, onLook = lookPreferences::set)
+                            },
                             onBack = { focusRail() },
                             onEntryHook = { settingsEntry = it },
                             openEpgAdd = openEpgAdd,
@@ -1453,6 +1488,8 @@ fun OwnTVShell(
                             onSourceAddConsumed = { openSourceAdd = false },
                             start = settingsStart,
                             onStartConsumed = { settingsStart = null },
+                            place = settingsPlace,
+                            onPlaceConsumed = { settingsPlace = null },
                             onOpenSportsTeam = { t ->
                                 sportsMatchRequests.pendingTeam.value = t
                                 onSelectSection(MainSection.SPORTS)
@@ -1697,7 +1734,7 @@ fun OwnTVShell(
 
       // Unobtrusive background-sync pill (bottom end, beside the key hints): visible while any catalog sync runs —
       // backgrounded first import, remainder worker, auto refresh — but never over fullscreen video.
-      if (playerMode != PlayerMode.FULLSCREEN) {
+      if (playerMode != PlayerMode.FULLSCREEN && lookChooser == null) {
           tv.own.owntv.features.shell.components.SyncStatusPill(modifier = Modifier.align(Alignment.BottomEnd))
       }
 
@@ -2279,13 +2316,13 @@ fun OwnTVShell(
     // player itself; behind Multiview and in the small window of another app they are.
     tv.own.owntv.ui.look.LookMotionOff(on = multiview != null || inPip)
     tv.own.owntv.ui.look.LookMotionQuestion(
-        enabled = playerMode != PlayerMode.FULLSCREEN && playerMode != PlayerMode.AUDIO_HUD && multiview == null && !inPip &&
+        enabled = !playerFillsScreen && multiview == null && !inPip && lookChooser == null &&
             !showExit && incompleteRestore == null,
     )
 
     // Once per profile, when its playlist is in: which languages go first in the group lists.
     tv.own.owntv.features.groups.GroupLanguagesQuestion(
-        enabled = playerMode == PlayerMode.NONE && multiview == null && incompleteRestore == null,
+        enabled = playerMode == PlayerMode.NONE && multiview == null && incompleteRestore == null && lookChooser == null,
         // The question comes right after the start, with the focus in the menu. Asking the whole page for it
         // then put it on Search, the first item, instead of on the page that is open.
         onClosed = { if (focusedLayer == ShellLayer.SIDEBAR) focusRail() else runCatching { shellContentFocus.requestFocus() } },

@@ -262,6 +262,61 @@
 1	log	app/src/main/java/tv/own/owntv/features/live/ZapTuneDelay.kt	(single-connection)
 1	log	app/src/main/java/tv/own/owntv/features/live/ZapTuneDelay.kt	isolated$panel
 1	log	app/src/main/java/tv/own/owntv/features/live/ZapTuneDelay.kt	rapid (previous press ${nowMs - (lastPressMs ?: nowMs)}ms ago)$panel
+1	empty	app/src/main/java/tv/own/owntv/features/look/LookChooserPage.kt	\0
+1	preference-key	app/src/main/java/tv/own/owntv/features/look/LookChooserPage.kt	.
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookChooserPage.kt	strip
+3	empty	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	\0
+2	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	1080p
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	16:9
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	2025
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	25 FPS
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	38:04
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Boer en Dijk
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Daan
+2	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	De Avondshow
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	De Haven
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	De Laatste Polder
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	De Laatste Polder (2025)
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Dijk 7
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Drama
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Duin TV
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	EEEEdMMMM
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Fleur
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Gracht TV
+2	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Het Journaal
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Kanaal 1
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Kanaal 2
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Kanaal 3
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Klusjesman
+2	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Koken met Sanne
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Langs de Kust
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Late Film: De Haven
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Lise Veen
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Molen 8
+2	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Natuur in Beeld
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Noor Mees
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Noordzee 6
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Polder 4
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Polder 5
+2	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Quiz van de Week
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Reis door Friesland
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Sanne Brink
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Studio Voetbal
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Tijn Duin
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Tulp TV
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	Wout Berk
+3	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	tnum
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	·
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExample.kt	−1:13:56
+1	empty	app/src/main/java/tv/own/owntv/features/look/LookExampleParts.kt	\0
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExampleParts.kt	24/7 MUZIEK
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExampleParts.kt	KINDEREN
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExampleParts.kt	NEDERLAND
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExampleParts.kt	REGIONAAL
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExampleParts.kt	SPORT
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExampleParts.kt	nl
+1	technical	app/src/main/java/tv/own/owntv/features/look/LookExampleParts.kt	tnum
+1	empty	app/src/main/java/tv/own/owntv/features/look/LookStrip.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/features/more/ErrorLogPage.kt	dMMM
 1	technical	app/src/main/java/tv/own/owntv/features/more/FavoritesPage.kt	heading
 2	technical	app/src/main/java/tv/own/owntv/features/more/FavoritesPage.kt	live
@@ -508,11 +563,7 @@
 3	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	fonts
 2	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	guide_days
 2	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	live_opens_in
-1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	look_color
-1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	look_motion
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	look_pattern
-1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	look_second
-1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	look_strength
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	pb_dpad_up_down
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	pb_hold_ok
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	pb_number_keys
@@ -741,12 +792,6 @@
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/AutoStartSettingsRows.kt	auto_start_wake
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/AvatarPickerDialog.kt	\0
 1	empty	app/src/main/java/tv/own/owntv/features/shell/components/ChannelBrowserOverlay.kt	\0
-1	empty	app/src/main/java/tv/own/owntv/features/shell/components/LookRows.kt	\0
-3	technical	app/src/main/java/tv/own/owntv/features/shell/components/LookRows.kt	look_color
-2	technical	app/src/main/java/tv/own/owntv/features/shell/components/LookRows.kt	look_motion
-2	technical	app/src/main/java/tv/own/owntv/features/shell/components/LookRows.kt	look_pattern
-3	technical	app/src/main/java/tv/own/owntv/features/shell/components/LookRows.kt	look_second
-2	technical	app/src/main/java/tv/own/owntv/features/shell/components/LookRows.kt	look_strength
 1	empty	app/src/main/java/tv/own/owntv/features/shell/components/MediaDetailsScreen.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/MediaDetailsScreen.kt	,
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/MediaDetailsScreen.kt	▲▼
@@ -783,6 +828,7 @@
 2	technical	app/src/main/java/tv/own/owntv/features/shell/components/SettingsRows.kt	guide_days
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/SettingsRows.kt	https://
 3	technical	app/src/main/java/tv/own/owntv/features/shell/components/SettingsRows.kt	live_opens_in
+2	technical	app/src/main/java/tv/own/owntv/features/shell/components/SettingsRows.kt	look_pattern
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/SettingsRows.kt	online_covers
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/SettingsRows.kt	online_lyrics
 3	technical	app/src/main/java/tv/own/owntv/features/shell/components/SettingsRows.kt	popup_size
@@ -1133,7 +1179,7 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no graphics memory
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no memory for a picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no picture
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	answered
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	answered_for
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	owntv_look
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero-dark
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero-dark.look

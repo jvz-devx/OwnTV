@@ -57,6 +57,9 @@ internal object HomeSize {
     const val TILE = 296f
     const val TILE_HEIGHT = 206f
     const val TILE_GAP = 4f
+
+    /** From the top of a tile to its name. */
+    const val TILE_TO_NAME = PICTURE_TOP + PICTURE_HEIGHT + PICTURE_GAP
     const val CELL = 410.6f
     const val CELL_HEIGHT = 78f
     const val CELL_GAP = 6f
@@ -103,8 +106,8 @@ private fun NameLine(name: String, favorite: Boolean?, modifier: Modifier = Modi
 }
 
 @Composable
-private fun QuietLine(text: String) = Text(
-    text, style = stageText(24, 500).copy(lineHeight = 30.mpxSp), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+private fun QuietLine(text: String, modifier: Modifier = Modifier) = Text(
+    text, style = stageText(24, 500).copy(lineHeight = 30.mpxSp), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier,
 )
 
 /**
@@ -129,16 +132,20 @@ internal fun HomeTile(
         focusStyle = StageFocus.FX,
         contentAlignment = Alignment.TopStart,
         modifier = modifier.size(HomeSize.TILE.mpx, HomeSize.TILE_HEIGHT.mpx),
-    ) {
-        Column(Modifier.fillMaxSize().padding(start = 12.mpx, end = 12.mpx, top = 10.mpx, bottom = 11.mpx)) {
-            Box(Modifier.fillMaxWidth().height(PICTURE_HEIGHT.mpx).clip(RoundedCornerShape(StageRadii.Poster)), content = picture)
+    ) { HomeTileFace(name, line, progress, favorite, picture = picture) }
+}
+
+/** [lineModifier] goes on what is under the name: the line and how far it is. */
+@Composable
+internal fun HomeTileFace(name: String, line: String?, progress: Float?, favorite: Boolean?, lineModifier: Modifier = Modifier, picture: @Composable BoxScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().padding(start = 12.mpx, end = 12.mpx, top = PICTURE_TOP.mpx, bottom = 11.mpx)) {
+        Box(Modifier.fillMaxWidth().height(PICTURE_HEIGHT.mpx).clip(RoundedCornerShape(StageRadii.Poster)), content = picture)
+        Spacer(Modifier.height(PICTURE_GAP.mpx))
+        NameLine(name, favorite)
+        if (line != null) QuietLine(line, lineModifier)
+        if (progress != null) {
             Spacer(Modifier.height(8.mpx))
-            NameLine(name, favorite)
-            if (line != null) QuietLine(line)
-            if (progress != null) {
-                Spacer(Modifier.height(8.mpx))
-                StageProgress(progress, Modifier.fillMaxWidth(), flat = true)
-            }
+            StageProgress(progress, lineModifier.fillMaxWidth(), flat = true)
         }
     }
 }
@@ -176,17 +183,20 @@ internal fun ChannelCell(
         radius = 14.mpx,
         focusStyle = StageFocus.FX,
         modifier = modifier.size(HomeSize.CELL.mpx, HomeSize.CELL_HEIGHT.mpx),
+    ) { ChannelCellFace(channel.shownName(), line, favorite) { ChannelPlate(channel, it) } }
+}
+
+@Composable
+internal fun ChannelCellFace(name: String, line: String?, favorite: Boolean?, plate: @Composable (Modifier) -> Unit) {
+    Row(
+        Modifier.fillMaxSize().padding(horizontal = 12.mpx),
+        horizontalArrangement = Arrangement.spacedBy(18.mpx),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 12.mpx),
-            horizontalArrangement = Arrangement.spacedBy(18.mpx),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ChannelPlate(channel, Modifier.size(96.mpx, 60.mpx))
-            Column(Modifier.weight(1f)) {
-                NameLine(channel.shownName(), favorite)
-                if (line != null) QuietLine(line)
-            }
+        plate(Modifier.size(96.mpx, 60.mpx))
+        Column(Modifier.weight(1f)) {
+            NameLine(name, favorite)
+            if (line != null) QuietLine(line)
         }
     }
 }
@@ -294,4 +304,6 @@ private fun ExampleKey(key: String) {
 
 /** The low picture of a tile. A still of 16:9 fills its width and is cut at the top and bottom. */
 internal const val PICTURE_HEIGHT = 98f
+private const val PICTURE_TOP = 10f
+private const val PICTURE_GAP = 8f
 internal const val PICTURE_WIDTH = HomeSize.TILE - 24f

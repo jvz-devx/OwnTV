@@ -34,7 +34,7 @@ enum class OwnTVIcon {
     SORT, SWAP, HEADPHONES, EXPAND,
     IMAGE, INFO, LANGUAGE, GEAR, SPARKLE,
     CATCHUP,
-    WEATHER, NETWORK, TEXT_SIZE, BACKUP, REFRESH, POWER, MOTION, GLOW, WARNING, LIST_GRID,
+    WEATHER, NETWORK, TEXT_SIZE, BACKUP, REFRESH, POWER, MOTION, WARNING, LIST_GRID,
     // Marks that exist so one glyph stops doing two jobs: NETWORK was both proxy and DNS, EXPAND was
     // both panel width and focus highlight, SKIP_NEXT was both channel paging and autoplay-next.
     DNS, PANEL_WIDTH, FOCUS_HIGHLIGHT, CH_NAV, AUTOPLAY_NEXT, LIVE_DOT, SEEK_BACK, SEEK_FORWARD, MORE,
@@ -366,13 +366,6 @@ fun OwnTVIcon(
                 drawLineStroke(p(2.5f, 8.5f), p(7.5f, 8.5f), tint, stroke)
                 drawLineStroke(p(1.6f, 12.4f), p(6.6f, 12.4f), tint, stroke)
                 drawLineStroke(p(2.8f, 16.3f), p(6.8f, 16.3f), tint, stroke)
-            }
-            OwnTVIcon.GLOW -> { // Light spilling from a centre: a solid core inside two pairs of arcs.
-                drawCircle(tint, 3.2f * s, p(12f, 12f))
-                drawArc(tint, -134.2f, -91.6f, false, p(5.89f, 6f), Size(12f * s, 12f * s), style = stroke)
-                drawArc(tint, -45.8f, 91.6f, false, p(6.12f, 6f), Size(12f * s, 12f * s), style = stroke)
-                drawArc(tint, -134.6f, -90.8f, false, p(1.51f, 1.6f), Size(20.8f * s, 20.8f * s), style = stroke)
-                drawArc(tint, -45.4f, 90.8f, false, p(1.69f, 1.6f), Size(20.8f * s, 20.8f * s), style = stroke)
             }
             OwnTVIcon.LIST_GRID -> { // Four tiles — the browsing lists themselves.
                 drawRoundRectStroke(p(3f, 4f), p(10.5f, 10.5f), 1.5f * s, tint, stroke)

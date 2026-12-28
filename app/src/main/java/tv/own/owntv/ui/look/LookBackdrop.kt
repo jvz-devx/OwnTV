@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -84,8 +85,8 @@ fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.cur
     val ground = LookGround(palette.page, columnColor, request.columnFrom, request.columnTo)
     val fit = LookFit(spot, menu, (menu * DESIGN_WIDTH / screenWidth).roundToInt(), (side * DESIGN_WIDTH / screenWidth).roundToInt())
     // A device with little memory gets no surface for the way to a picture that then stands still.
-    val moves = screen.canMove && LocalLookOnSurface.current && (choice.moves || !pictures.small)
-    val claim = if (moves) lookClaim(request, fit, stays = choice.moves) else null
+    val stays = screen.canMove && choice.moves
+    val claim = if (screen.canGlide && LocalLookOnSurface.current && (stays || !pictures.small)) lookClaim(request, fit, stays) else null
     val first = remember(request) { pictures.ready(request) }
     // Until the surface is there for the way from the last picture, that one stays.
     val shown = remember { ShownLook(claim?.start ?: first?.let { ShownPicture(it, spot, ground) }) }
@@ -190,10 +191,13 @@ private fun DrawScope.picture(shown: ShownPicture, menu: Float, alpha: Float) {
     val image = shown.image
     val place = shown.placeOn(size, menu)
     val exact = image.width == place.width && image.height == place.height
-    drawImage(
-        image, IntOffset.Zero, IntSize(image.width, image.height), place.topLeft, place.size, alpha = alpha,
-        filterQuality = if (exact) FilterQuality.None else FilterQuality.Low,
-    )
+    // The panel of the player shows only the bottom of a picture that is higher: over it is the video.
+    clipRect {
+        drawImage(
+            image, IntOffset.Zero, IntSize(image.width, image.height), place.topLeft, place.size, alpha = alpha,
+            filterQuality = if (exact) FilterQuality.None else FilterQuality.Low,
+        )
+    }
 }
 
 /** Everything around [hole]: the page, and the column in its own color where it is part of the picture. */
@@ -263,6 +267,27 @@ internal fun BoxScope.LookColumnFill() {
     Box(
         Modifier.matchParentSize().graphicsLayer {
             alpha = panel.share
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }.background(StageColors.Panel),
+    )
+}
+
+/**
+ * The other way around: the panel color of the column before this one, over a column that is in the picture. The surface
+ * goes on with that color by itself, but only from its next picture on, and until then there was no column at all.
+ */
+@Composable
+internal fun BoxScope.LookColumnLeaves() {
+    val motion = koinInject<LookMotion>()
+    // While this is composed for the first time the column before it is still there. Without the surface the still
+    // picture takes care of this: see LastPanel.
+    val from = remember { Snapshot.withoutReadObservation { if (motion.claim?.open == 1f) motion.panelNow() else 0f } }
+    if (from == 0f) return
+    var share by remember { mutableFloatStateOf(from) }
+    LaunchedEffect(motion) { animate(from, 0f, animationSpec = tween(LookPanel.LENGTH_MS.toInt())) { value, _ -> share = value } }
+    Box(
+        Modifier.matchParentSize().graphicsLayer {
+            alpha = share
             compositingStrategy = CompositingStrategy.ModulateAlpha
         }.background(StageColors.Panel),
     )

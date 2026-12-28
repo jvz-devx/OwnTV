@@ -6,21 +6,14 @@
 
     <!-- The picture behind the screens. -->
     <string name="settings_look_pattern">Achtergrond</string>
-    <string name="settings_look_pattern_line">De afbeelding achter de schermen</string>
-    <string name="settings_look_pattern_help">Druk op OK voor de volgende achtergrond. Je ziet hem nooit achter een video op volledig scherm.</string>
+    <string name="settings_look_pattern_line">Een patroon in je eigen kleuren achter elk scherm</string>
+    <string name="settings_look_pattern_help">Kies het patroon, de kleuren en de beweging. Je ziet meteen hoe dat op je schermen staat.</string>
+    <string name="settings_look_search_words">kleuren, achtergrondkleur, gradient, verloop, animatie, geanimeerd, stilstaand beeld, wallpaper, background, pattern</string>
+    <string name="settings_look_row_pattern">Patroon</string>
+    <string name="settings_look_row_color">Kleur</string>
     <string name="settings_look_motion">Beweging</string>
-    <string name="settings_look_motion_line">Of de achtergrond langzaam beweegt</string>
-    <string name="settings_look_motion_line_off">Staat stil omdat Animaties uit staat</string>
-    <string name="settings_look_motion_help">Druk op OK om te wisselen tussen bewegend en stil. Een bewegende achtergrond pauzeert als je toetsen indrukt. Hij staat altijd stil als animaties uit staan, in de app of op de tv, en als batterijbesparing aan is.</string>
-    <string name="settings_look_color">Kleur van de achtergrond</string>
-    <string name="settings_look_color_line">Volgt de accentkleur tot je er een kiest</string>
-    <string name="settings_look_color_help">De hoofdkleur van de achtergrond. Hij wordt nooit te licht of te donker, zodat tekst leesbaar blijft.</string>
     <string name="settings_look_second">Tweede kleur</string>
-    <string name="settings_look_second_line">De kleur waar de achtergrond in overloopt</string>
-    <string name="settings_look_second_help">Automatisch neemt een kleur dicht bij de eerste.</string>
     <string name="settings_look_strength">Sterkte</string>
-    <string name="settings_look_strength_line">Hoe sterk de achtergrond opvalt</string>
-    <string name="settings_look_strength_help">Druk op OK om te wisselen tussen rustig, normaal en sterk.</string>
     <string name="settings_look_accent">Accentkleur</string>
     <string name="settings_look_automatic">Automatisch</string>
     <string name="settings_look_none">Geen</string>
@@ -44,4 +37,14 @@
     <string name="settings_look_violet">Violet</string>
     <string name="settings_look_magenta">Magenta</string>
     <string name="settings_look_pink">Roze</string>
+    <string name="settings_look_animations_off">Animaties staan uit</string>
+    <string name="settings_look_still_player">Stil in de speler</string>
+    <string name="settings_look_still_details">Stil op de filmpagina</string>
+    <string name="settings_look_still_now">Staat nu stil</string>
+    <string name="settings_look_second_elsewhere">De tweede kleur zie je op de filmpagina</string>
+    <string name="settings_look_full">Hele scherm</string>
+    <string name="settings_look_close">Sluiten</string>
+    <string name="settings_look_other">Ander voorbeeld</string>
+    <string name="settings_look_continue">Verder kiezen</string>
+    <string name="settings_look_place"><xliff:g id="choice" example="Oranje">%1$s</xliff:g>, <xliff:g id="place" example="3">%2$s</xliff:g> van <xliff:g id="count" example="13">%3$s</xliff:g></string>
 </resources>

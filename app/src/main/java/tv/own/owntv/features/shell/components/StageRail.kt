@@ -1,5 +1,6 @@
 package tv.own.owntv.features.shell.components
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -42,6 +44,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.coerceAtMost
 import androidx.tv.material3.Text
@@ -126,18 +129,15 @@ fun StageRail(
     val scope = rememberCoroutineScope()
     var hasFocus by remember { mutableStateOf(false) }
     val open = railItemOf(selected, visibleSections)
-    val items = StageRailOrder.filter { it == MainSection.SEARCH || it in visibleSections } + MainSection.MORE + MainSection.SETTINGS
+    val items = railSections(visibleSections)
 
     BoxWithConstraints(modifier.width(StageFrame.Nav).fillMaxHeight()) {
-        val top = 128.mpx
-        val rows = items.size + 1 + (if (nowPlaying != null) 1 else 0)
-        // Full height when there is room; with every section on, and something playing, the items move closer.
-        val itemHeight = ((maxHeight - top - 28.mpx) / rows).coerceAtMost(94.mpx)
+        val itemHeight = railItemHeight(maxHeight, rows = items.size + 1 + (if (nowPlaying != null) 1 else 0))
         BrandMark(rememberAppliedIcon(), 60.mpx, Modifier.align(Alignment.TopCenter).offset(y = 44.mpx))
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(top = top, bottom = 28.mpx)
+                .padding(top = RailTop, bottom = RailBottom)
                 .onFocusChanged {
                     // Every entry from the content lands on the open section, not on whatever item happens to
                     // line up; moves inside the menu do not re-trigger this.
@@ -185,7 +185,7 @@ fun StageRail(
             items.forEach { section ->
                 RailItem(
                     icon = section.stageIcon,
-                    label = stringResource(if (section == MainSection.MORE) R.string.nav_library else section.labelRes),
+                    label = stringResource(section.railLabelRes),
                     active = section == open,
                     onClick = { onSelect(section) },
                     modifier = Modifier.height(itemHeight).onFocusChanged { onItemFocus(section, it.isFocused) }.then(if (section == open) Modifier.focusRequester(selectedItemFocusRequester) else Modifier),
@@ -197,7 +197,22 @@ fun StageRail(
     }
 }
 
-private val MainSection.stageIcon: OwnTVIcon
+/** Where the items begin under the mark, and end above the edge of the screen. */
+internal val RailTop = 128.mpx
+internal val RailBottom = 28.mpx
+internal val RailItemWidth = 132.mpx
+
+/** The items of the menu, without the profile. */
+internal fun railSections(visible: Set<MainSection>): List<MainSection> =
+    StageRailOrder.filter { it == MainSection.SEARCH || it in visible } + MainSection.MORE + MainSection.SETTINGS
+
+/** Full height when there is room; with every section on, and something playing, the items move closer. */
+internal fun railItemHeight(menu: Dp, rows: Int): Dp = ((menu - RailTop - RailBottom) / rows).coerceAtMost(94.mpx)
+
+@get:StringRes
+internal val MainSection.railLabelRes: Int get() = if (this == MainSection.MORE) R.string.nav_library else labelRes
+
+internal val MainSection.stageIcon: OwnTVIcon
     get() = when (this) {
         MainSection.SEARCH -> OwnTVIcon.SEARCH
         MainSection.HOME -> OwnTVIcon.HOME
@@ -216,30 +231,37 @@ private val MainSection.stageIcon: OwnTVIcon
 @Composable
 private fun RailItem(icon: OwnTVIcon, label: String, active: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val a = stageAccent
-    // On ribbed glass the accent needs the flat page behind it to be read.
-    val onGlass = if (LocalLook.current.pattern == LookPattern.RIBBED) Modifier.background(StageColors.Page, RoundedCornerShape(StageRadii.Nav)) else Modifier
     StageSurface(
         onClick = onClick,
         radius = StageRadii.Nav,
-        modifier = modifier.width(132.mpx),
-        idle = if (!active) Modifier else onGlass.stageSelectedBar(a.accent, 18.mpx),
+        modifier = modifier.width(RailItemWidth),
+        idle = if (active) Modifier.railOpenMark() else Modifier,
         contentAlignment = Alignment.Center,
-    ) { focused ->
-        val color = if (focused) a.onAccent else if (active) a.accent else StageColors.NavText
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            OwnTVIcon(icon, color, Modifier.size(36.mpx))
-            Spacer(Modifier.height(5.mpx))
-            // A long name ("Einstellungen") gets a little smaller and the full width rather than being cut.
-            BasicText(
-                label,
-                style = stageText(22, 600).copy(color = color, textAlign = TextAlign.Center),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                softWrap = false,
-                autoSize = TextAutoSize.StepBased(minFontSize = 20.mpxSp, maxFontSize = 22.mpxSp, stepSize = 0.5.mpxSp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+    ) { focused -> RailItemFace(icon, label, if (focused) a.onAccent else if (active) a.accent else StageColors.NavText) }
+}
+
+/** What marks the open item. On ribbed glass the accent needs the flat page behind it to be read. */
+@Composable
+internal fun Modifier.railOpenMark(): Modifier {
+    val onGlass = if (LocalLook.current.pattern == LookPattern.RIBBED) background(StageColors.Page, RoundedCornerShape(StageRadii.Nav)) else this
+    return onGlass.stageSelectedBar(stageAccent.accent, 18.mpx)
+}
+
+@Composable
+internal fun RailItemFace(icon: OwnTVIcon, label: String, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        OwnTVIcon(icon, color, Modifier.size(36.mpx))
+        Spacer(Modifier.height(5.mpx))
+        // A long name ("Einstellungen") gets a little smaller and the full width rather than being cut.
+        BasicText(
+            label,
+            style = stageText(22, 600).copy(color = color, textAlign = TextAlign.Center),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            softWrap = false,
+            autoSize = TextAutoSize.StepBased(minFontSize = 20.mpxSp, maxFontSize = 22.mpxSp, stepSize = 0.5.mpxSp),
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -250,17 +272,20 @@ private fun RailProfile(name: String, avatarId: Int, avatarPath: String, onSwitc
         onClick = onSwitchProfile,
         onLongClick = onPickAvatar,
         radius = StageRadii.Nav,
-        modifier = modifier.width(132.mpx),
+        modifier = modifier.width(RailItemWidth),
         contentAlignment = Alignment.Center,
-    ) { focused ->
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            RailAvatar(name.trim().take(1).uppercase().ifEmpty { "?" }, size = 40, textSize = 22, avatarId = avatarId, imagePath = avatarPath)
-            Spacer(Modifier.height(4.mpx))
-            Text(
-                name, style = stageText(22, 600), color = if (focused) stageAccent.onAccent else StageColors.NavText,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 8.mpx),
-            )
-        }
+    ) { focused -> RailProfileFace(name, avatarId, avatarPath, if (focused) stageAccent.onAccent else StageColors.NavText) }
+}
+
+@Composable
+internal fun RailProfileFace(name: String, avatarId: Int, avatarPath: String, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        RailAvatar(name.trim().take(1).uppercase().ifEmpty { "?" }, size = 40, textSize = 22, avatarId = avatarId, imagePath = avatarPath)
+        Spacer(Modifier.height(4.mpx))
+        Text(
+            name, style = stageText(22, 600), color = color,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 8.mpx),
+        )
     }
 }
 

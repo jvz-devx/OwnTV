@@ -51,6 +51,9 @@ enum class LookScreen {
 
     /** Details and programmes are a window on top of the app and the panel lies over a video: they have the still picture. */
     val canMove: Boolean get() = this != DETAILS && this != PROGRAMMES && this != PLAYER
+
+    /** The page of a film can be an example in the main window. Its picture comes from that of the last one, and then stays. */
+    internal val canGlide: Boolean get() = canMove || this == DETAILS
 }
 
 internal enum class LookArea {
@@ -110,6 +113,9 @@ internal fun LookPattern.spotOn(screen: LookScreen): LookSpot? = when (this) {
 
 /** True when the column of this screen is in the picture: it then draws no panel color of its own. */
 fun LookPattern.coversColumn(screen: LookScreen): Boolean = spotOn(screen)?.column == true
+
+/** False where only the menu has the pattern: the second color of Ribbed glass does not come that far. */
+internal fun LookPattern.showsSecond(screen: LookScreen): Boolean = spotOn(screen)?.let { it.area != LookArea.MENU } == true
 
 internal fun LookPattern.list(isLight: Boolean): LookList = when (this) {
     LookPattern.NONE, LookPattern.SILK -> if (isLight) LookRecipes.silkLight else LookRecipes.silkDark

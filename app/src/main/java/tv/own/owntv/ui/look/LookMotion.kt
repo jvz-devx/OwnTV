@@ -131,14 +131,8 @@ internal class LookMotion(private val preferences: LookPreferences) {
     private var failures by mutableIntStateOf(0)
     val isBroken get() = failures >= MOST_FAILURES
 
-    /** The still picture is wanted, to see whether the app is faster with it. */
-    var isComparing by mutableStateOf(false)
-        private set
-
-    /** Ask whether a still picture is better. */
-    var isAsking by mutableStateOf(false)
-        private set
-    private var wantsToAsk = false
+    /** What is known about the pattern of now, and whether to ask for a still picture. */
+    val inquiry = LookInquiry()
 
     /** The columns on the screen that have a fill of their own: how much of it there is now. */
     val panels = ArrayList<() -> Float>(2)
@@ -275,31 +269,21 @@ internal class LookMotion(private val preferences: LookPreferences) {
         }
         keys.value = false
         // Not over a popup that the last key opened: then it waits for the next quiet moment.
-        if (wantsToAsk && hasFocus) {
-            wantsToAsk = false
-            isAsking = true
-        }
+        if (hasFocus && trials == 0) inquiry.quiet()
         pace()
     }
 
     // -- is it too much for this device ---------------------------------------------------------------------------
 
-    private var judge = LookJudge()
-    private var judged = LookPattern.NONE
     private val watch by lazy { LookWatch(main) }
 
     private fun measure(window: Window?) {
         val claim = claim ?: return
         val choice = preferences.choice.value
         // Only what the user has chosen, not what the settings page shows for a moment.
-        if (window == null || preferences.isAnswered || !choice.moves || claim.request.choice.pattern != choice.pattern) return
-        if (judged != choice.pattern) {
-            judged = choice.pattern
-            judge = LookJudge()
-            isComparing = false
-            isAsking = false
-            wantsToAsk = false
-        }
+        if (window == null || trials > 0 || preferences.isAnswered || !choice.moves || claim.request.choice.pattern != choice.pattern) return
+        inquiry.turnTo(choice)
+        val judge = inquiry.judge
         if (judge.isDone || watch.isRunning) return
         // The stretch must be what it says it is: open and moving, or closed with no surface left.
         if (if (judge.wantsStill) renderer != null || !claim.isReady else claim.open != 1f) return
@@ -307,23 +291,34 @@ internal class LookMotion(private val preferences: LookPreferences) {
         val pictureMs = renderer?.pictureMs ?: 0f
         watch.start(window) { frames, late ->
             // The user may have gone somewhere else in this second.
-            if (judge.step != step || (renderer == null) != judge.wantsStill) return@start
-            judge.burst(frames, late, pictureMs)
+            if (inquiry.judge !== judge || judge.step != step || (renderer == null) != judge.wantsStill) return@start
+            inquiry.burst(frames, late, pictureMs)
             if (judge.step != step) Log.i(LOOK_TAG, "moving picture: $step, then ${judge.step} ($pictureMs ms a picture)")
-            isComparing = judge.wantsStill
-            if (judge.step == LookJudge.Step.SLOWED) wantsToAsk = true
             if (judge.isDone) watch.end()
         }
     }
 
+    /** Pages that try looks out: what they do says nothing about how fast the app is, and the picture moves on them. */
+    private var trials by mutableIntStateOf(0)
+
+    fun tryOut(on: Boolean) {
+        trials += if (on) 1 else -1
+        if (on) watch.end()
+        // What was found out before says nothing about another pattern that was chosen there.
+        if (!on && trials == 0) inquiry.turnTo(preferences.choice.value)
+    }
+
+    /** The picture has to stand still for the comparison. */
+    val standsForComparing get() = inquiry.isComparing && trials == 0
+
     fun answer(movement: LookMovement) {
-        isAsking = false
+        inquiry.answered()
         preferences.answer(movement)
     }
 
     /** Nothing moves for now, so there is nothing to measure either; unless that is what is being compared. */
     fun stopWatching() {
-        if (!isComparing) watch.end()
+        if (!inquiry.isComparing) watch.end()
     }
 
     /** No screen with a moving picture is left. */
@@ -361,6 +356,16 @@ fun Modifier.lookKeys(): Modifier {
     }
 }
 
+/** While this is there: it is not measured whether the movement makes the app slow. For a page where looks are tried out. */
+@Composable
+fun LookNotMeasured() {
+    val motion = koinInject<LookMotion>()
+    DisposableEffect(motion) {
+        motion.tryOut(true)
+        onDispose { motion.tryOut(false) }
+    }
+}
+
 /** While [on]: no moving picture and no surface for it. For video that fills the screen. */
 @Composable
 fun LookMotionOff(on: Boolean) {
@@ -393,7 +398,7 @@ fun LookMotionRest(on: Boolean) {
 @Composable
 fun LookMotionQuestion(enabled: Boolean) {
     val motion = koinInject<LookMotion>()
-    if (!enabled || !motion.isAsking || !LocalLook.current.moves) return
+    if (!enabled || !motion.inquiry.isAsking || !LocalLook.current.moves) return
     StageConfirm(
         title = stringResource(R.string.look_motion_slow_title),
         body = stringResource(R.string.look_motion_slow_body),
@@ -406,22 +411,44 @@ fun LookMotionQuestion(enabled: Boolean) {
     )
 }
 
-/** Whether a picture may move now: the user's animations, those of the system, battery saver, and somebody watching. */
+/** Why no picture moves on this device, for as long as that is not changed. */
+enum class LookStillness {
+    /** Those of the app or those of the system are off. */
+    ANIMATIONS,
+
+    /** Battery saver, or a device that cannot draw it. */
+    OTHER,
+}
+
+/** Null when a picture can move. */
 @Composable
-private fun mayMove(motion: LookMotion): Boolean {
+fun lookStillness(): LookStillness? {
+    val motion = koinInject<LookMotion>()
     val context = LocalContext.current
-    fun systemAllows() = ValueAnimator.areAnimatorsEnabled() && context.getSystemService(PowerManager::class.java)?.isPowerSaveMode != true
-    var system by remember { mutableStateOf(systemAllows()) }
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { system = systemAllows() }
+    fun animators() = ValueAnimator.areAnimatorsEnabled()
+    fun saves() = context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+    var animators by remember { mutableStateOf(animators()) }
+    var saves by remember { mutableStateOf(saves()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        animators = animators()
+        saves = saves()
+    }
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                system = systemAllows()
+                saves = saves()
             }
         }
         context.registerReceiver(receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
         onDispose { context.unregisterReceiver(receiver) }
     }
+    return if (!animationsOn || !animators) LookStillness.ANIMATIONS else if (saves || motion.isBroken) LookStillness.OTHER else null
+}
+
+/** Whether a picture may move now: the user's animations, those of the system, battery saver, and somebody watching. */
+@Composable
+private fun mayMove(motion: LookMotion): Boolean {
+    val can = lookStillness() == null
     // A television that is switched off while the app keeps running.
     val visibility = koinInject<PlaybackVisibilityWatch>()
     var visible by remember { mutableStateOf(visibility.visible) }
@@ -431,7 +458,7 @@ private fun mayMove(motion: LookMotion): Boolean {
         visible = visibility.visible
         onDispose { visibility.removeListener(listener) }
     }
-    return animationsOn && system && visible && motion.closed == 0 && !motion.isBroken && !motion.isComparing
+    return can && visible && motion.closed == 0 && !motion.standsForComparing
 }
 
 @Composable

@@ -30,6 +30,7 @@ import tv.own.owntv.ui.look.LocalLook
 import tv.own.owntv.ui.look.LocalLookOnSurface
 import tv.own.owntv.ui.look.LocalLookScreen
 import tv.own.owntv.ui.look.LookColumnFill
+import tv.own.owntv.ui.look.LookColumnLeaves
 import tv.own.owntv.ui.look.LookPattern
 import tv.own.owntv.ui.look.coversColumn
 import tv.own.owntv.ui.theme.StageColors
@@ -99,7 +100,7 @@ fun StageColumn(
         modifier.width(StageFrame.Column).fillMaxHeight().movesWithPanel(panel, inPicture)
             .then(if (inPicture || panel != null || fills) Modifier else Modifier.background(StageColors.Panel)),
     ) {
-        if (fills) LookColumnFill()
+        if (fills) LookColumnFill() else if (panel == null && inPicture && LocalLookOnSurface.current) LookColumnLeaves()
         Row(
             Modifier.padding(start = 28.mpx, end = 16.mpx, top = StageFrame.HeadTop).fillMaxWidth().height(StageFrame.HeadHeight),
             horizontalArrangement = Arrangement.spacedBy(12.mpx),
