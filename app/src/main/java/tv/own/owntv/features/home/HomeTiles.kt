@@ -129,16 +129,19 @@ internal fun HomeTile(
         focusStyle = StageFocus.FX,
         contentAlignment = Alignment.TopStart,
         modifier = modifier.size(HomeSize.TILE.mpx, HomeSize.TILE_HEIGHT.mpx),
-    ) {
-        Column(Modifier.fillMaxSize().padding(start = 12.mpx, end = 12.mpx, top = 10.mpx, bottom = 11.mpx)) {
-            Box(Modifier.fillMaxWidth().height(PICTURE_HEIGHT.mpx).clip(RoundedCornerShape(StageRadii.Poster)), content = picture)
+    ) { HomeTileFace(name, line, progress, favorite, picture) }
+}
+
+@Composable
+internal fun HomeTileFace(name: String, line: String?, progress: Float?, favorite: Boolean?, picture: @Composable BoxScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().padding(start = 12.mpx, end = 12.mpx, top = 10.mpx, bottom = 11.mpx)) {
+        Box(Modifier.fillMaxWidth().height(PICTURE_HEIGHT.mpx).clip(RoundedCornerShape(StageRadii.Poster)), content = picture)
+        Spacer(Modifier.height(8.mpx))
+        NameLine(name, favorite)
+        if (line != null) QuietLine(line)
+        if (progress != null) {
             Spacer(Modifier.height(8.mpx))
-            NameLine(name, favorite)
-            if (line != null) QuietLine(line)
-            if (progress != null) {
-                Spacer(Modifier.height(8.mpx))
-                StageProgress(progress, Modifier.fillMaxWidth(), flat = true)
-            }
+            StageProgress(progress, Modifier.fillMaxWidth(), flat = true)
         }
     }
 }
@@ -176,17 +179,20 @@ internal fun ChannelCell(
         radius = 14.mpx,
         focusStyle = StageFocus.FX,
         modifier = modifier.size(HomeSize.CELL.mpx, HomeSize.CELL_HEIGHT.mpx),
+    ) { ChannelCellFace(channel.shownName(), line, favorite) { ChannelPlate(channel, it) } }
+}
+
+@Composable
+internal fun ChannelCellFace(name: String, line: String?, favorite: Boolean?, plate: @Composable (Modifier) -> Unit) {
+    Row(
+        Modifier.fillMaxSize().padding(horizontal = 12.mpx),
+        horizontalArrangement = Arrangement.spacedBy(18.mpx),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 12.mpx),
-            horizontalArrangement = Arrangement.spacedBy(18.mpx),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ChannelPlate(channel, Modifier.size(96.mpx, 60.mpx))
-            Column(Modifier.weight(1f)) {
-                NameLine(channel.shownName(), favorite)
-                if (line != null) QuietLine(line)
-            }
+        plate(Modifier.size(96.mpx, 60.mpx))
+        Column(Modifier.weight(1f)) {
+            NameLine(name, favorite)
+            if (line != null) QuietLine(line)
         }
     }
 }

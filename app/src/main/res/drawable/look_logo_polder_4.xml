@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made-up art for the examples of the background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp" android:height="60dp" android:viewportWidth="96" android:viewportHeight="60">
+    <path android:fillColor="#2F8A57" android:pathData="M0,0L96,0L96,60L0,60L0,0Z" />
+    <path android:fillColor="#DDF5DC" android:fillAlpha="0.9" android:pathData="M0,60L34,18L44,18L20,60L0,60ZM32,60L50,18L60,18L54,60L32,60ZM66,60L66,18L76,18L88,60L66,60Z" />
+    <path android:fillColor="#2F8A57" android:pathData="M60,0L96,0L96,36L60,36L60,0Z" />
+    <path android:fillColor="#DDF5DC" android:pathData="M79.05,32L79.05,26.56L67.83,26.56L67.83,22.14L78.71,6.67L84.32,6.67L84.32,22.14L88.23,22.14L88.23,26.56L84.32,26.56L84.32,32ZM71.68,24.04L70.69,22.14L79.05,22.14L79.05,10.75L80.38,11.16Z" />
+</vector>

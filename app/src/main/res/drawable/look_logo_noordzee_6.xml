@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made-up art for the examples of the background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp" android:height="60dp" android:viewportWidth="96" android:viewportHeight="60">
+    <path android:fillColor="#2C6BB3" android:pathData="M0,0L96,0L96,60L0,60L0,0Z" />
+    <path android:strokeColor="#fff" android:strokeWidth="6" android:strokeAlpha="0.95" android:pathData="M-4,40Q8,26 21,40Q34,54 46,40Q58,26 71,40Q84,54 101,40" />
+    <path android:strokeColor="#D6E9FF" android:strokeWidth="6" android:strokeAlpha="0.6" android:pathData="M-4,53Q8,39 21,53Q34,67 46,53Q58,39 71,53Q84,67 101,53" />
+    <path android:fillColor="#D6E9FF" android:pathData="M24,29.36Q21.69,29.36 19.89,28.38Q18.09,27.41 17.07,25.73Q16.05,24.05 16.05,21.95Q16.05,20.9 16.26,19.85Q16.47,18.8 17.1,17.54Q17.73,16.28 18.99,14.66L25.2,6.65L30.75,6.65L23.22,16.28L22.47,15.23Q22.89,15.02 23.28,14.9Q23.67,14.78 24.05,14.72Q24.42,14.66 24.84,14.66Q26.91,14.66 28.51,15.59Q30.12,16.52 31.03,18.12Q31.95,19.73 31.95,21.74Q31.95,23.93 30.93,25.66Q29.91,27.38 28.12,28.37Q26.34,29.36 24,29.36ZM24,25.16Q24.93,25.16 25.66,24.74Q26.4,24.32 26.85,23.55Q27.3,22.79 27.3,21.8Q27.3,20.78 26.85,20.05Q26.4,19.31 25.66,18.89Q24.93,18.47 24,18.47Q23.1,18.47 22.35,18.89Q21.6,19.31 21.15,20.05Q20.7,20.78 20.7,21.8Q20.7,22.79 21.15,23.55Q21.6,24.32 22.35,24.74Q23.1,25.16 24,25.16Z" />
+</vector>

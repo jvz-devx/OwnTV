@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_example_home">Start</string>
+    <string name="look_example_live">Live-tv</string>
+    <string name="look_example_details">Filmpagina</string>
+    <string name="look_example_player">Speler</string>
+    <string name="look_example_profiles">Wie kijkt er</string>
+    <string name="look_example_plot">Als het water stijgt, weigert een oude boer zijn land te verlaten. Zijn dochter komt terug naar het dorp om hem op te halen, en ontdekt waarom hij blijft.</string>
+    <string name="look_example_programme_about">Per boot langs de elf steden. Vandaag van Sneek naar Stavoren, met de wind mee.</string>
+</resources>
