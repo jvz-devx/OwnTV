@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,12 +100,13 @@ internal fun GroupLanguagesPage(onDismiss: () -> Unit, question: Boolean = false
     val vm: GroupLanguagesViewModel = koinViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
-    val shown = remember(state.profileId) { mutableListOf<String>() }
+    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+    var picked by rememberSaveable(state.profileId) { mutableStateOf(languagesPicked(state, locale.language)) }
+    // What is picked as the page opens is on top, so it is in sight in a playlist with thirty languages.
+    val shown = remember(state.profileId) { picked.toMutableList() }
     val found = remember(state.profileId, state.found) {
         steadyOrder(shown, state.found).also { now -> shown.clear(); now.mapTo(shown) { it.code } }
     }
-    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
-    var picked by rememberSaveable(state.profileId) { mutableStateOf(languagesPicked(state, locale.language)) }
     val close = { vm.save(state.profileId, picked); onDismiss() }
     val button = remember { FocusRequester() }
     val firstRow = remember { FocusRequester() }
@@ -124,7 +126,9 @@ internal fun GroupLanguagesPage(onDismiss: () -> Unit, question: Boolean = false
             if (!hasFocus) runCatching { button.requestFocus() }
         }
         BoxWithConstraints(
-            Modifier.fillMaxSize().stageBackground().longPressMenuGuard().trapAllFocusExit().onFocusChanged { hasFocus = it.hasFocus },
+            Modifier.fillMaxSize().stageBackground().longPressMenuGuard().onFocusChanged { hasFocus = it.hasFocus }
+                // Without the group the trap would sit on the list itself, and Left could never leave it for the button.
+                .trapAllFocusExit().focusGroup(),
         ) {
             val width = with(LocalDensity.current) { constraints.maxWidth.toDp() }
             // With a large zoom there is not room for everything: the column goes first, then the preview.

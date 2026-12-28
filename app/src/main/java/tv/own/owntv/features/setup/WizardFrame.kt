@@ -24,11 +24,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -63,7 +65,7 @@ import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 
 /** One button of a setup page: its label and what OK on it does. */
-internal class WizardAction(val label: String, val onClick: () -> Unit, val focus: FocusRequester? = null, val enabled: Boolean = true)
+internal data class WizardAction(val label: String, val onClick: () -> Unit, val focus: FocusRequester? = null, val enabled: Boolean = true)
 
 /** The steps the column lists, in order: which one a page belongs to. */
 internal enum class WizardStep(val label: Int) {
@@ -149,10 +151,19 @@ internal fun WizardFrame(
                 }
             }
             if (hasButtons) {
+                val buttons = (listOfNotNull(next, back) + extraLeft).map { it.copy(focus = it.focus ?: remember(it.label) { FocusRequester() }) }
                 Row(
-                    Modifier.padding(start = StageFrame.RowInset, top = gap(8, 22)),
+                    Modifier
+                        .padding(start = StageFrame.RowInset, top = gap(8, 22))
+                        // The rows above are wide, so the button under their middle is often Back. Down means the first one.
+                        .focusProperties {
+                            onEnter = {
+                                if (requestedFocusDirection == FocusDirection.Down) buttons.firstOrNull { it.enabled }?.focus?.let { runCatching { it.requestFocus() } }
+                            }
+                        }
+                        .focusGroup(),
                     horizontalArrangement = Arrangement.spacedBy(14.mpx),
-                ) { (listOfNotNull(next, back) + extraLeft).forEach { SetupButton(it) } }
+                ) { buttons.forEach { SetupButton(it) } }
             }
         }
         StageKeyHints(
