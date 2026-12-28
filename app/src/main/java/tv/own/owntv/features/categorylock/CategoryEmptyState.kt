@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.Text
 import tv.own.owntv.R
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -35,7 +36,7 @@ internal fun CategoryEmptyState(
     onNavigateLeft: (() -> Unit)? = null,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(20.mpx), horizontalAlignment = horizontalAlignment) {
-        Text(text, style = stageText(20, 500), color = StageColors.Muted)
+        Text(text, style = stageText(28, 500), color = StageColors.Muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (sealed) {
             StageButton(
                 text = stringResource(R.string.settings_customize_enter_pin),
