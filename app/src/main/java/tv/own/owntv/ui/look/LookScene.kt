@@ -1,0 +1,334 @@
+package tv.own.owntv.ui.look
+
+import java.io.IOException
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.hypot
+
+/*
+ * A moving picture, prepared on the processor: everything the renderer hands to the graphics chip once. Nothing here
+ * knows Android. The picture itself is the same pattern file and the same color table as the still one; what moves is
+ * only the place where the pattern is read, so at the start of a movement both are the same picture.
+ */
+
+/**
+ * One slow wave that pushes the place where the pattern is read. [across] and [down] are how many waves fit in the
+ * width and the height of a screen, [seconds] is how long one takes (below zero it runs the other way), and it never
+ * pushes further than [reachX] and [reachY] pixels of a 1920 x 1080 screen.
+ */
+internal class LookWave(val across: Float, val down: Float, val seconds: Float, val reachX: Float, val reachY: Float)
+
+// Long waves only: the cloth bends as a whole, and a fold never crosses another one.
+private val SILK_WAVES = listOf(
+    LookWave(across = 0.7f, down = 0.35f, seconds = 19f, reachX = 14f, reachY = 24f),
+    LookWave(across = 1.5f, down = -0.4f, seconds = -13f, reachX = 8f, reachY = 12f),
+    LookWave(across = 0.4f, down = 1.1f, seconds = 16f, reachX = 14f, reachY = 0f),
+)
+private val GLOW_WAVES = listOf(
+    LookWave(across = 0.9f, down = 0.1f, seconds = 17f, reachX = 16f, reachY = 26f),
+    LookWave(across = 2.1f, down = 0f, seconds = -12f, reachX = 0f, reachY = 10f),
+)
+// Only up and down: the ribs stand in the pattern itself, and this way they stay where they are.
+private val RIBBED_WAVES = listOf(
+    LookWave(across = 1.1f, down = 0.3f, seconds = 18f, reachX = 0f, reachY = 40f),
+    LookWave(across = 2.3f, down = -0.4f, seconds = -12f, reachX = 0f, reachY = 18f),
+)
+
+/** At most three: that is what look_place.vert has room for. */
+internal val LookPattern.waves: List<LookWave>
+    get() = when (this) {
+        LookPattern.NONE -> emptyList()
+        LookPattern.SILK -> SILK_WAVES
+        LookPattern.GLOW -> GLOW_WAVES
+        LookPattern.RIBBED -> RIBBED_WAVES
+    }
+
+internal val LookPattern.reachX: Float get() = waves.sumOf { it.reachX.toDouble() }.toFloat()
+internal val LookPattern.reachY: Float get() = waves.sumOf { it.reachY.toDouble() }.toFloat()
+
+/** A place on the screen, in pixels of 1920 x 1080, where the picture stays as it is. */
+private class LookPin(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+/*
+ * Text that stands so close to a bright part that the movement would push that under it. LookColorsTest finds these:
+ * it checks every text with everything the movement can bring there.
+ */
+private val PINS: Map<LookPicture, List<LookPin>> = mapOf(
+    LookRecipes.silkStage to listOf(LookPin(636, 44, 980, 180)),
+    LookRecipes.silkQuiet to listOf(LookPin(1290, 44, 1500, 104)),
+    LookRecipes.grainHero to listOf(LookPin(920, 990, 1060, 1034)),
+    LookRecipes.grainStart to listOf(LookPin(1220, 990, 1380, 1034), LookPin(1810, 785, 1920, 830), LookPin(0, 1000, 148, 1060)),
+    LookRecipes.grainLow to listOf(LookPin(1610, 890, 1810, 945), LookPin(0, 1000, 148, 1060)),
+)
+
+private const val PIN_SOFT = 180f
+
+/** How free the picture is to move at a place of its own: 0 where it is pinned, 1 at some distance. */
+internal fun LookPicture.freedom(x: Float, y: Float): Float = PINS[this].orEmpty().minOfOrNull { pin ->
+    val far = hypot(
+        maxOf(pin.left - left - x, x - (pin.right - left), 0f),
+        maxOf(pin.top - top - y, y - (pin.bottom - top), 0f),
+    )
+    // The freedom counts at the corners of the cells, so the ones around the text have to hold still as well.
+    smooth(0f, PIN_SOFT, far - LookScene.CELL * 1.5f)
+} ?: 1f
+
+/**
+ * How many pixels of the picture one pixel of the moving one covers, across and down. Silk is stored at half size and
+ * has no fine lines. A rib has a sharp edge across and nothing fine down. Grain is as fine as the screen, so glow needs
+ * every pixel, except on a device where the still picture is at half size too.
+ */
+internal fun LookPattern.steps(isSmall: Boolean): Pair<Int, Int> = when (this) {
+    LookPattern.RIBBED -> 1 to 4
+    LookPattern.GLOW -> if (isSmall) 2 to 2 else 1 to 1
+    else -> 2 to 2
+}
+
+/** The moving picture, ready for the renderer. Places are pixels of the picture, as in [LookPicture]. */
+internal class LookScene(
+    val request: LookRequest,
+    /** The part that has something in it. The rest is page and is left to the screen itself. */
+    val left: Int,
+    val top: Int,
+    val width: Int,
+    val height: Int,
+    val stepX: Int,
+    val stepY: Int,
+    /** Ten bits for each of three values, the first one lowest. Glow: place in the list, reach of the grain. */
+    val pattern: IntArray,
+    val patternWidth: Int,
+    val patternHeight: Int,
+    /** From a pixel of the picture to a place 0..1 in the pattern: times the first two, then plus the last two. */
+    val toPattern: FloatArray,
+    /** [COLOR_WIDTH] wide; 256 rows, and 256 more for the column when that is in the picture. */
+    val colors: IntArray,
+    /** Both kinds of noise next to each other, 256 x 256; only for glow. */
+    val noise: ByteArray?,
+    /** Corners of the cells: x, y and how free they are to move. Three per triangle: the plain ones first, then the column. */
+    val points: FloatArray,
+    val triangles: ShortArray,
+    val plainCorners: Int,
+    val page: Int,
+    /** The color of the empty column, and where it is; the same as [page] when it is not in the picture. */
+    val columnPage: Int,
+    val columnFrom: Int,
+    val columnTo: Int,
+) {
+    val bufferWidth get() = width / stepX
+    val bufferHeight get() = height / stepY
+    val hasColumn get() = columnTo > columnFrom
+    val isGlow get() = noise != null
+
+    companion object {
+        const val COLOR_WIDTH = 258
+
+        /** Where in a row of [colors] the color without chroma is: twice, so nothing next to it mixes in. */
+        const val BARE = 256
+        const val CELL = 40
+
+        /** The largest reach of the grain that fits in the pattern. */
+        const val GRAIN_ROOM = 0.5f
+
+        /**
+         * @param visible how much of the width of the picture is on the screen, in its own pixels.
+         * @throws IOException when a file is damaged. Null when there is nothing in the picture to move.
+         */
+        fun make(request: LookRequest, visible: Int, isSmall: Boolean, read: (String) -> ByteArray, check: () -> Unit): LookScene? {
+            val picture = request.picture
+            val look = request.choice.pattern
+            val isLight = request.tokens.isLight
+            val shape = LookShape.read(read(if (isLight) picture.light else picture.dark))
+            check()
+            val grain = if (isLight) picture.lightGrain else picture.darkGrain
+            val across = shape.planes.minOf { it.across }
+            val down = shape.planes.minOf { it.down }
+            val columns = shape.planes.maxOf { it.columns }
+            val rows = shape.planes.maxOf { it.rows }
+            // Some pictures are stored at half size: a pixel of the picture is half a pixel of the file.
+            val scale = picture.width / shape.width
+            val values = packed(shape, columns, rows, across, down, grain)
+            check()
+
+            val isEmpty: (Int) -> Boolean = if (grain != null) { value -> value and 1023 == 0 } else {
+                val page = LookTable.pageAt(isLight) * 4
+                ({ value -> abs((value and 1023) - page) <= 1 })
+            }
+            val mesh = LookMesh.around(
+                picture.width.coerceAtMost(visible), picture.height, look.reachX, look.reachY,
+                request.columnFrom, request.columnTo,
+            ) { mark ->
+                for (y in 0 until rows) for (x in 0 until columns) {
+                    if (!isEmpty(values[y * columns + x])) mark((x shl across) * scale, (y shl down) * scale)
+                }
+            } ?: return null
+            check()
+
+            val plain = LookTable.of(request.choice, request.tokens, picture, column = false)
+            val column = if (request.columnTo > request.columnFrom) LookTable.of(request.choice, request.tokens, picture, column = true) else null
+            val (stepX, stepY) = look.steps(isSmall)
+            return LookScene(
+                request, mesh.left, mesh.top, mesh.right - mesh.left, mesh.bottom - mesh.top, stepX, stepY,
+                pattern = values, patternWidth = columns, patternHeight = rows,
+                // Values lie in the middle of a pixel, in the file and on the graphics chip.
+                toPattern = floatArrayOf(
+                    1f / (scale shl across) / columns, 1f / (scale shl down) / rows,
+                    (0.5f - 0.5f / (1 shl across)) / columns, (0.5f - 0.5f / (1 shl down)) / rows,
+                ),
+                colors = colors(listOfNotNull(plain, column)),
+                noise = grain?.let { besideEachOther(read(LOOK_NOISE)) },
+                points = corners(mesh.points, picture), triangles = mesh.triangles, plainCorners = mesh.plainCorners,
+                page = request.tokens.page,
+                columnPage = column?.let { it.emptyColor(grain != null, isLight) } ?: request.tokens.page,
+                columnFrom = request.columnFrom, columnTo = request.columnTo,
+            )
+        }
+
+        private fun corners(points: FloatArray, picture: LookPicture): FloatArray {
+            val out = FloatArray(points.size / 2 * 3)
+            for (i in 0 until points.size / 2) {
+                out[i * 3] = points[i * 2]
+                out[i * 3 + 1] = points[i * 2 + 1]
+                out[i * 3 + 2] = picture.freedom(points[i * 2], points[i * 2 + 1])
+            }
+            return out
+        }
+
+        /** The planes at the size of the finest one, in one number per place. */
+        private fun packed(shape: LookShape, columns: Int, rows: Int, across: Int, down: Int, grain: LookGrain?): IntArray {
+            val out = IntArray(columns * rows)
+            val width = (columns - 1 shl across) + 1
+            val lines = Array(shape.planes.size) { IntArray(width) }
+            val gain = grain?.let(LookPainter::gainOf)
+            for (row in 0 until rows) {
+                shape.planes.forEachIndexed { i, plane -> plane.row(row shl down, lines[i], width) }
+                for (i in 0 until columns) {
+                    val x = i shl across
+                    // A value is 256 for every step of the table, and there are four steps of ten bits in one of those.
+                    val first = lines[0][x] + 32 shr 6
+                    out[row * columns + i] = if (gain != null) {
+                        val place = lines[0][x]
+                        val reach = gain[place shr 8].toLong() * lines[1][x] / 65280
+                        first or ((reach * 1020 / (GRAIN_ROOM * 65280)).toInt().coerceAtMost(1023) shl 10)
+                    } else {
+                        first or (lines[1][x] + 32 shr 6 shl 10) or (lines[2][x] + 32 shr 6 shl 20)
+                    }
+                }
+            }
+            return out
+        }
+
+        private fun colors(tables: List<LookTable>): IntArray {
+            val out = IntArray(COLOR_WIDTH * 256 * tables.size)
+            tables.forEachIndexed { i, table ->
+                for (row in 0..255) {
+                    val at = (i * 256 + row) * COLOR_WIDTH
+                    table.full.copyInto(out, at, row shl 8, (row shl 8) + 256)
+                    out.fill(table.bare[row], at + BARE, at + COLOR_WIDTH)
+                }
+            }
+            return out
+        }
+
+        private fun LookTable.emptyColor(isGlow: Boolean, isLight: Boolean): Int {
+            val color = if (isGlow) full[128] else bare[LookTable.pageAt(isLight)]
+            fun part(shift: Int) = ((color shr shift and 1023) + 2) / 4
+            return (0xFF shl 24) or (part(20) shl 16) or (part(10) shl 8) or part(0)
+        }
+
+        private fun besideEachOther(tile: ByteArray): ByteArray {
+            if (tile.size != LOOK_NOISE_BYTES) throw IOException("damaged noise")
+            val half = tile.size / 2
+            return ByteArray(tile.size) { if (it and 1 == 0) tile[it shr 1] else tile[half + (it shr 1)] }
+        }
+    }
+}
+
+/**
+ * The part of a picture that gets drawn, in cells. A cell the pattern never reaches is left out: two thirds of most
+ * pictures is empty page, and filling that costs the graphics chip nothing.
+ */
+internal class LookMesh private constructor(
+    val left: Int, val top: Int, val right: Int, val bottom: Int,
+    val points: FloatArray, val triangles: ShortArray, val plainCorners: Int,
+) {
+    companion object {
+        private const val CELL = LookScene.CELL
+
+        /** [marks] calls back with every place that has something in it. [reachX] and [reachY]: how far that can move. */
+        fun around(
+            width: Int, height: Int, reachX: Float, reachY: Float, columnFrom: Int, columnTo: Int,
+            marks: (mark: (x: Int, y: Int) -> Unit) -> Unit,
+        ): LookMesh? {
+            val across = (width + CELL - 1) / CELL
+            val down = (height + CELL - 1) / CELL
+            val used = BooleanArray(across * down)
+            // One more for the line that is drawn between a value and the next.
+            val aroundX = ceil(reachX).toInt() + 4
+            val aroundY = ceil(reachY).toInt() + 4
+            marks { x, y ->
+                val firstX = ((x - aroundX) / CELL).coerceAtLeast(0)
+                val lastX = ((x + aroundX) / CELL).coerceAtMost(across - 1)
+                for (row in ((y - aroundY) / CELL).coerceAtLeast(0)..((y + aroundY) / CELL).coerceAtMost(down - 1)) {
+                    for (column in firstX..lastX) used[row * across + column] = true
+                }
+            }
+            val columns = (0 until across).filter { c -> (0 until down).any { used[it * across + c] } }
+            val rows = (0 until down).filter { r -> (0 until across).any { used[r * across + it] } }
+            if (columns.isEmpty()) return null
+
+            // The column has other colors, so a line of the mesh runs along each of its sides.
+            val linesX = ((0 until across).map { it * CELL } + width + listOf(columnFrom, columnTo).filter { columnTo > columnFrom && it in 1 until width }).distinct().sorted()
+            val linesY = (0 until down).map { it * CELL } + height
+            val points = FloatArray(linesX.size * linesY.size * 2)
+            for ((r, y) in linesY.withIndex()) for ((c, x) in linesX.withIndex()) {
+                points[(r * linesX.size + c) * 2] = x.toFloat()
+                points[(r * linesX.size + c) * 2 + 1] = y.toFloat()
+            }
+            fun triangles(inColumn: Boolean) = buildList {
+                for (r in 0 until down) for (c in 0 until linesX.size - 1) {
+                    if ((linesX[c] in columnFrom until columnTo) != inColumn || !used[r * across + linesX[c] / CELL]) continue
+                    val at = r * linesX.size + c
+                    val below = at + linesX.size
+                    for (corner in intArrayOf(at, below, at + 1, at + 1, below, below + 1)) add(corner.toShort())
+                }
+            }
+            val plain = triangles(inColumn = false)
+            return LookMesh(
+                columns.first() * CELL, rows.first() * CELL,
+                minOf((columns.last() + 1) * CELL, width), minOf((rows.last() + 1) * CELL, height),
+                points, (plain + triangles(inColumn = true)).toShortArray(), plain.size,
+            )
+        }
+    }
+}
+
+/**
+ * How far the movement is. It starts and stops slowly, and it begins at the still picture: the waves grow from nothing
+ * in the first seconds.
+ */
+internal class LookTempo {
+    /** Seconds of movement so far, the slow start and stop worked in. */
+    var seconds = 0.0
+        private set
+    private var speed = 0f
+
+    /** True as long as something has to be drawn. */
+    fun isMoving(go: Boolean) = go || speed > 0f
+
+    fun step(passed: Float, go: Boolean) {
+        speed = if (go) (speed + passed / START_SECONDS).coerceAtMost(1f) else (speed - passed / STOP_SECONDS).coerceAtLeast(0f)
+        seconds += passed * smooth(0f, 1f, speed)
+    }
+
+    /** The share of its reach a wave has. */
+    val share: Float get() = smooth(0f, GROW_SECONDS, seconds.toFloat())
+
+    /** Where a wave is, as an angle. It stays small, so it is exact after a day as well. */
+    fun angle(wave: LookWave): Float = (seconds / wave.seconds % 1.0 * 2 * Math.PI).toFloat()
+
+    companion object {
+        const val START_SECONDS = 2f
+        const val STOP_SECONDS = 0.5f
+        const val GROW_SECONDS = 8f
+    }
+}

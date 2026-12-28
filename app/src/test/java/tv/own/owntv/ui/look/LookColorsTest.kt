@@ -3,6 +3,7 @@ package tv.own.owntv.ui.look
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.math.ceil
 import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -36,12 +37,18 @@ class LookColorsTest {
      * text on a pattern: screens use muted there.
      */
     @Test
-    fun `text stays readable on every picture`() {
+    fun `text stays readable on every picture`() = everyText(moving = false)
+
+    /** The moving picture can bring everything within its reach under a text, so all of that has to be good. */
+    @Test
+    fun `text stays readable wherever the movement takes the pattern`() = everyText(moving = true)
+
+    private fun everyText(moving: Boolean) {
         val fails = ConcurrentLinkedQueue<String>()
         for (isLight in listOf(false, true)) {
-            for ((spot, texts) in textsOn(isLight)) {
+            for ((spot, texts) in textsOn(isLight, moving)) {
                 val (pattern, picture) = spot
-                val grounds = texts.filter { it.box[1] >= picture.top }.map { it to cellsUnder(it, picture, isLight) }
+                val grounds = texts.filter { it.box[1] >= picture.top }.map { it to cellsUnder(it, picture, isLight, if (moving) reachAt(it, pattern, picture) else 0f to 0f) }
                 val choices = choicesOf(pattern).map { it to tokensOf(isLight) } +
                     ACCENTS.drop(1).flatMap { accent -> choicesOf(pattern, listOf(null)).map { it to tokensOf(isLight, accent) } }
                 choices.parallelStream().forEach { (choice, tokens) ->
@@ -85,10 +92,22 @@ class LookColorsTest {
         }
     }
 
-    private fun textsOn(isLight: Boolean): Map<Pair<LookPattern, LookPicture>, List<TextPlace>> =
+    /** How far the movement can push the pattern under this text: the corners of the cells it lies in decide. */
+    private fun reachAt(text: TextPlace, pattern: LookPattern, picture: LookPicture): Pair<Float, Float> {
+        val (left, top, right, bottom) = text.box
+        val step = LookScene.CELL
+        var free = 0f
+        for (y in (top - picture.top) / step..(bottom - picture.top) / step + 1) for (x in (left - picture.left) / step..(right - picture.left) / step + 1) {
+            free = maxOf(free, picture.freedom(x * step.toFloat(), y * step.toFloat()))
+        }
+        return pattern.reachX * free to pattern.reachY * free
+    }
+
+    /** The panel of the player always has the still picture. */
+    private fun textsOn(isLight: Boolean, moving: Boolean): Map<Pair<LookPattern, LookPicture>, List<TextPlace>> =
         javaClass.getResource("/look/texts.txt")!!.readText().lines()
             .filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split(' ') }
-            .filter { it[1] == if (isLight) "light" else "dark" }
+            .filter { it[1] == (if (isLight) "light" else "dark") && !(moving && it[2] == LookScreen.PLAYER.name) }
             .groupBy({ LookPattern.valueOf(it[0]).let { pattern -> pattern to pattern.spotOn(LookScreen.valueOf(it[2]))!!.picture } }) {
                 TextPlace(it[3], it[4].toDouble(), it.drop(5).map(String::toInt))
             }
@@ -105,11 +124,15 @@ class LookColorsTest {
     }
 
     /** What lies under a text. Grain counts as patches of 3 by 3 pixels: one dark pixel hides no letter. */
-    private fun cellsUnder(text: TextPlace, picture: LookPicture, isLight: Boolean): Set<Cell> {
+    private fun cellsUnder(text: TextPlace, picture: LookPicture, isLight: Boolean, reach: Pair<Float, Float>): Set<Cell> {
         val shape = shapes.getOrPut(if (isLight) picture.light else picture.dark) { LookShape.read(asset(if (isLight) picture.light else picture.dark)) }
         val gain = (if (isLight) picture.lightGrain else picture.darkGrain)?.let(LookPainter::gainOf)
         // Some pictures are stored at half size.
-        val (left, top, right, bottom) = text.box.mapIndexed { i, at -> (if (i % 2 == 0) at - picture.left else at - picture.top) * shape.width / picture.width }
+        val (left, top, right, bottom) = text.box.mapIndexed { i, at ->
+            val far = ceil(if (i % 2 == 0) reach.first else reach.second).toInt() * if (i < 2) -1 else 1
+            val most = if (i % 2 == 0) picture.width else picture.height
+            ((if (i % 2 == 0) at - picture.left else at - picture.top) + far).coerceIn(0, most) * shape.width / picture.width
+        }
         val cells = HashSet<Cell>()
         val lines = Array(3) { IntArray(shape.width) }
         val sums = IntArray(shape.width)

@@ -1112,6 +1112,32 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-show-light.look
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-stage-dark.look
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-stage-light.look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	$what 0x${Integer.toHexString(code)}
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	EGL_IMG_context_priority
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	area
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	colors
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	config
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	context
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	current
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	display
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	draw
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	no moving picture
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	noise
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	pattern
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	picture
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	program $why
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	reaches
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	rows
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	side
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	skip
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	surface
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	swap
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	the moving picture did not stop in time
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	toPattern
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	upload
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	waves
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookScene.kt	damaged noise
 1	technical	app/src/main/java/tv/own/owntv/ui/stage/StageComponents.kt	+
 1	technical	app/src/main/java/tv/own/owntv/ui/stage/StageComponents.kt	UNUSED_PARAMETER
 1	technical	app/src/main/java/tv/own/owntv/ui/stage/StageComponents.kt	−

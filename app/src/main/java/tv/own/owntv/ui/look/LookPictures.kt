@@ -21,6 +21,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+internal const val LOOK_TAG = "OwnTVLook"
+
+/** A file of tools/look, whole. */
+internal fun lookFile(context: Context, name: String): ByteArray = context.assets.open("look/$name").use { it.readBytes() }
+
+/** The noise of the grain, for every picture that has it. */
+internal const val LOOK_NOISE = "grain.tile"
+internal const val LOOK_NOISE_BYTES = 2 * 65536
+
 /** One finished picture: which one, in which colors. [columnFrom] and [columnTo] are 1920ths of the screen. */
 internal data class LookRequest(
     val picture: LookPicture,
@@ -47,11 +56,7 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
     private var workshop: Workshop? = null
     private var closing: Job? = null
 
-    private val small: Boolean by lazy {
-        val manager = app.getSystemService(ActivityManager::class.java) ?: return@lazy false
-        val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
-        manager.isLowRamDevice || memory.totalMem < SMALL_DEVICE_BYTES
-    }
+    private val small: Boolean by lazy { isSmallDevice(app) }
 
     init {
         app.registerComponentCallbacks(this)
@@ -99,10 +104,10 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "no picture", e)
+            Log.w(LOOK_TAG, "no picture", e)
             null
         } catch (e: OutOfMemoryError) {
-            Log.w(TAG, "no memory for a picture", e)
+            Log.w(LOOK_TAG, "no memory for a picture", e)
             workshop = null
             null
         } finally {
@@ -143,7 +148,7 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
             val name = if (isLight) picture.light else picture.dark
             val pattern = pattern.takeIf { file == name } ?: LookShape.read(asset(name)).also { pattern = it; file = name }
             val grain = if (isLight) picture.lightGrain else picture.darkGrain
-            val tile = grain?.let { noise ?: asset(NOISE).also { if (it.size != NOISE_BYTES) throw java.io.IOException("damaged noise"); noise = it } }
+            val tile = grain?.let { noise ?: asset(LOOK_NOISE).also { if (it.size != LOOK_NOISE_BYTES) throw java.io.IOException("damaged noise"); noise = it } }
             check()
             val parts = lookParts(request, pattern.width)
             check()
@@ -162,17 +167,22 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
             }
         }
 
-        private fun asset(name: String) = app.assets.open("look/$name").use { it.readBytes() }
+        private fun asset(name: String) = lookFile(app, name)
     }
 
     private companion object {
-        const val TAG = "OwnTVLook"
-        const val NOISE = "grain.tile"
-        const val NOISE_BYTES = 2 * 65536
         const val IDLE_MS = 10_000L
         const val SMALL_PICTURE = 960
-        const val SMALL_DEVICE_BYTES = 1_250_000_000L
     }
+}
+
+private const val SMALL_DEVICE_BYTES = 1_250_000_000L
+
+/** A device with little memory gets the full-screen pictures at half size. */
+internal fun isSmallDevice(context: Context): Boolean {
+    val manager = context.getSystemService(ActivityManager::class.java) ?: return false
+    val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
+    return manager.isLowRamDevice || memory.totalMem < SMALL_DEVICE_BYTES
 }
 
 /** The tables of a picture that is [width] pixels wide: one, or three parts when the column has its panel in it. */

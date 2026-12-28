@@ -37,6 +37,33 @@ node tools/look/check.mjs <folder with pictures> [folder for the comparisons]
 The first folder has `<look>/<picture>-<theme>-<accent>.png` from the prototype. A mean difference under 2 of 255 is
 good: grain falls differently every time, and edges move by a fraction of a pixel.
 
+## The moving picture
+
+The same files also make the picture that moves (`LookMotion.kt`, `LookScene.kt`, `LookRenderer.kt`). The graphics chip
+gets the pattern and the color table as textures. Slow waves move the place where the pattern is read; without them it is
+the still picture, so the one can take over from the other. Grain and ribs stand still.
+
+It has a surface of its own under the window, with fifteen pictures a second. Only cells of 40 pixels with something in them
+are drawn:
+
+| Picture | Surface | Pixels drawn |
+| --- | --- | --- |
+| Silk, home | 960 x 300 | 0.23 million |
+| Silk, details and profiles | 960 x 340 | 0.21 million |
+| Silk, lists | 780 x 540 | 0.16 million |
+| Glow, home | 1920 x 480 | 0.67 million |
+| Glow, details and profiles | 1920 x 1080 | 1.02 million |
+| Glow, lists | 1920 x 420 | 0.49 million |
+| Ribbed, menu | 148 x 270 | 0.04 million |
+| Ribbed, details | 596 x 270 | 0.16 million |
+| Ribbed, profiles | 1920 x 270 | 0.52 million |
+
+Every pixel takes three texture reads and twenty to twenty-five simple operations. Glow has a surface as fine as the screen,
+because its grain is; a rib is only fine across, so ribbed glass has a quarter of the lines.
+
+Some text stands close to a bright part. `PINS` in `LookScene.kt` keeps the picture still there. When `LookColorsTest` fails
+on a moving picture after a recipe has changed, add the place it names, or give the waves a shorter reach.
+
 ## What is where
 
 | File | What it does |
