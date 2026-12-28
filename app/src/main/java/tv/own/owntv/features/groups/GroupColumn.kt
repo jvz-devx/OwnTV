@@ -81,6 +81,7 @@ import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeart
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StageSurface
+import tv.own.owntv.ui.stage.inTurns
 import tv.own.owntv.ui.stage.shownColor
 import tv.own.owntv.ui.stage.stageSelectedBar
 import tv.own.owntv.ui.theme.StageColors
@@ -264,7 +265,9 @@ internal fun GroupColumn(
                             .focusRequester(state.requester)
                             .onFocusChanged { state.onFocusChanged(it.isFocused) }
                             .focusProperties { canFocus = rows.isNotEmpty() || !searching }
-                            .focusable(),
+                            .focusable()
+                            // The column has the focus as one element, so no row of it has to wait for another.
+                            .inTurns(state.listState, first = RowPitch * 4, step = RowPitch),
                     ) {
                         itemsIndexed(rows, key = { _, row -> row.id }, contentType = { _, row -> row is GroupColumnRow.Heading }) { i, _ -> line(i, geometry.gapAbove(i) > 0) }
                     }
