@@ -62,7 +62,19 @@ internal fun PinLockedScreen(
  * limit, so guessing at one lock never makes another wait.
  */
 @Composable
-internal fun PinPrompt(pin: String, door: PinDoor, onUnlock: () -> Unit, onDismiss: () -> Unit) {
+internal fun PinPrompt(pin: String, door: PinDoor, onUnlock: () -> Unit, onDismiss: () -> Unit) =
+    PinPrompt(door, check = { Pin.verifyCustomize(it, pin) }, onUnlock = onUnlock, onDismiss = onDismiss)
+
+/** The same for a PIN that [check] knows. [title] is the first thing it says; without one it asks for the PIN. */
+@Composable
+internal fun PinPrompt(
+    door: PinDoor,
+    check: (String) -> Boolean,
+    onUnlock: () -> Unit,
+    onDismiss: () -> Unit,
+    title: String? = null,
+    compact: Boolean = true,
+) {
     val limiter = koinInject<PinAttemptLimiters>().of(door)
     var wrong by remember { mutableStateOf(false) }
     var waitSeconds by remember { mutableIntStateOf(limiter.waitSeconds()) }
@@ -75,16 +87,16 @@ internal fun PinPrompt(pin: String, door: PinDoor, onUnlock: () -> Unit, onDismi
     }
     key(attempt) {
         PinDialog(
-            title = pinEntryTitle(wrong = wrong, waitSeconds = waitSeconds),
+            title = title?.takeIf { !wrong && waitSeconds == 0 } ?: pinEntryTitle(wrong = wrong, waitSeconds = waitSeconds),
             onSubmit = { entered ->
-                when (val result = limiter.attempt { Pin.verifyCustomize(entered, pin) }) {
+                when (val result = limiter.attempt { check(entered) }) {
                     PinAttempt.Accepted -> onUnlock()
                     PinAttempt.Wrong -> { wrong = true; attempt++ }
                     is PinAttempt.Wait -> { wrong = false; waitSeconds = result.seconds; attempt++ }
                 }
             },
             onDismiss = onDismiss,
-            compact = true,
+            compact = compact,
         )
     }
 }
