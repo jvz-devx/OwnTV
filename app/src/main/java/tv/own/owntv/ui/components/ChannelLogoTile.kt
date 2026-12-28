@@ -50,27 +50,29 @@ fun ChannelLogoTile(
     contentScale: ContentScale = ContentScale.Fit,
     fallback: @Composable () -> Unit,
 ) {
-    // null = still loading, true = loaded, false = failed. Keyed on the URL so a recycled row
-    // re-evaluates rather than inheriting the previous channel's outcome.
-    var loaded by remember(logoUrl) { mutableStateOf<Boolean?>(null) }
+    // Only a failure is noted: a logo that loads changes nothing here, so the tile is not drawn again for it.
+    // Keyed on the URL so a recycled row re-evaluates rather than inheriting the previous channel's outcome.
+    var failed by remember(logoUrl) { mutableStateOf(false) }
     var ink by remember(logoUrl) { mutableIntStateOf(logoUrl?.let(logoInk::get) ?: LOGO_INK_NONE) }
     var pending by remember(logoUrl) { mutableStateOf<Bitmap?>(null) }
-    val showLogo = !logoUrl.isNullOrBlank() && loaded != false
+    val showLogo = !logoUrl.isNullOrBlank() && !failed
 
     // Measuring means reading every sampled pixel, so it happens off the main thread, once per logo
     // per run — the cache is consulted above before a row ever asks for it again.
-    LaunchedEffect(logoUrl, pending) {
-        val bitmap = pending ?: return@LaunchedEffect
-        val url = logoUrl ?: return@LaunchedEffect
-        val measured = withContext(Dispatchers.Default) {
-            if (bitmap.isRecycled) LOGO_INK_NONE else bitmap.measureInk()
+    // Most tiles have nothing to measure, so there is no effect for them at all.
+    val unmeasured = pending
+    if (unmeasured != null && logoUrl != null) {
+        LaunchedEffect(logoUrl, unmeasured) {
+            val measured = withContext(Dispatchers.Default) {
+                if (unmeasured.isRecycled) LOGO_INK_NONE else unmeasured.measureInk()
+            }
+            // One int per logo, but a catalog can hold six figures of them. Start over rather than grow
+            // without limit; re-measuring a logo the user scrolls back to costs a fraction of a frame.
+            if (logoInk.size > MAX_MEASURED_LOGOS) logoInk.clear()
+            logoInk[logoUrl] = measured
+            ink = measured
+            pending = null
         }
-        // One int per logo, but a catalog can hold six figures of them. Start over rather than grow
-        // without limit; re-measuring a logo the user scrolls back to costs a fraction of a frame.
-        if (logoInk.size > MAX_MEASURED_LOGOS) logoInk.clear()
-        logoInk[url] = measured
-        ink = measured
-        pending = null
     }
 
     val surfaceLuminance = tv.own.owntv.ui.theme.StageColors.Raised.luminance()
@@ -98,13 +100,12 @@ fun ChannelLogoTile(
                 onState = { state ->
                     when (state) {
                         is AsyncImagePainter.State.Success -> {
-                            loaded = true
                             val url = logoUrl
                             if (url != null && !logoInk.containsKey(url)) {
                                 pending = (state.result.image as? BitmapImage)?.bitmap
                             }
                         }
-                        is AsyncImagePainter.State.Error -> loaded = false
+                        is AsyncImagePainter.State.Error -> failed = true
                         else -> Unit
                     }
                 },
