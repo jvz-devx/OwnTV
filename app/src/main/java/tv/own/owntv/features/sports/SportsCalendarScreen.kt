@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -157,12 +158,16 @@ internal fun SportsCalendarScreen(
         val key = restoreKey ?: return@LaunchedEffect
         for (attempt in 0 until 10) {
             withFrameNanos { }
-            if (runCatching { focusOf(key).requestFocus() }.getOrDefault(false)) break
+            if (runCatching { focusOf(key).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
         }
+        runCatching { gridFocus.requestFocus() }
     }
 
     val calLayoutDirection = LocalLayoutDirection.current
     val dayMatches = days[day].orEmpty()
+    // ▶ from the month goes back to the row the day's list was left on: the first may be scrolled away by then.
+    var lastRow by remember(day) { mutableStateOf(restoreKey) }
+    val entryRow = lastRow?.takeIf { k -> dayMatches.any { it.key == k } }
     val reminders by vm.reminderSet.collectAsStateWithLifecycle()
     val spoilerHidden = { m: Match -> config.spoilerFree && m.state == MatchState.POST && m.key !in revealed }
     val hints = when (focusAt) {
@@ -242,7 +247,7 @@ internal fun SportsCalendarScreen(
             DayPanel(
                 day = day, matches = dayMatches, cal = cal, filter = filter, locale = locale,
                 nextAfter = days.filterKeys { it > day }.toSortedMap().values.firstOrNull()?.firstOrNull(),
-                onOpenLeague = onOpenLeague, gridFocus = gridFocus,
+                onOpenLeague = onOpenLeague, gridFocus = gridFocus, openAt = restoreKey,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             ) { i, m ->
                 val requester = focusOf(m.key)
@@ -252,11 +257,11 @@ internal fun SportsCalendarScreen(
                     onClick = { if (spoilerHidden(m)) revealed.add(m.key) else onOpenMatch(m) },
                     onHold = { menuFor = m },
                     modifier = Modifier
-                        .then(if (i == 0) Modifier.focusRequester(listFocus) else Modifier)
+                        .then(if (if (entryRow != null) m.key == entryRow else i == 0) Modifier.focusRequester(listFocus) else Modifier)
                         .focusRequester(requester)
                         .focusProperties { start = gridFocus }
                         .onFocusChanged {
-                            if (it.isFocused) { focusAt = CalendarFocus.LIST; rowFocused = m }
+                            if (it.isFocused) { focusAt = CalendarFocus.LIST; rowFocused = m; lastRow = m.key }
                             else if (rowFocused?.key == m.key) { focusAt = CalendarFocus.ELSEWHERE; rowFocused = null }
                         },
                 )
@@ -447,6 +452,8 @@ private fun DayPanel(
     nextAfter: Match?,
     onOpenLeague: (String) -> Unit,
     gridFocus: FocusRequester,
+    /** The match whose row the list opens at (Back from its page). */
+    openAt: String?,
     modifier: Modifier,
     row: @Composable (Int, Match) -> Unit,
 ) {
@@ -460,7 +467,7 @@ private fun DayPanel(
             Text(
                 stringResource(R.string.sports_offline_saved, savedText(off.savedAt, locale)),
                 style = stageText(22, 500), color = StageColors.Warn, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.mpx).background(StageColors.Warn.copy(alpha = 0.12f), RoundedCornerShape(14.mpx)).padding(horizontal = 16.mpx, vertical = 12.mpx),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.mpx).background(StageColors.Warn.copy(alpha = 0.12f), RoundedCornerShape(StageRadii.Row)).padding(horizontal = 16.mpx, vertical = 12.mpx),
             )
         }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
@@ -472,8 +479,8 @@ private fun DayPanel(
             matches.isEmpty() && loading -> Column(Modifier.padding(top = 14.mpx), verticalArrangement = Arrangement.spacedBy(16.mpx)) {
                 repeat(6) { i ->
                     Row(Modifier.height(36.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(52.mpx, 18.mpx).background(StageColors.ControlFill, RoundedCornerShape(6.mpx)))
-                        Box(Modifier.size((280 + i * 20).mpx, 18.mpx).background(StageColors.ControlFill, RoundedCornerShape(6.mpx)))
+                        Box(Modifier.size(52.mpx, 18.mpx).background(StageColors.ControlFill, RoundedCornerShape(StageRadii.Tag)))
+                        Box(Modifier.size((280 + i * 20).mpx, 18.mpx).background(StageColors.ControlFill, RoundedCornerShape(StageRadii.Tag)))
                     }
                 }
             }
@@ -498,7 +505,8 @@ private fun DayPanel(
                     .sortedWith(compareBy({ filter.config.rankOf(it.second.first().sport, it.first).first }, { filter.config.rankOf(it.second.first().sport, it.first).second }))
                 // A new day, or a new chip choice, starts the list at the top.
                 key(day, groups.map { it.first }) {
-                    LazyColumn(Modifier.fillMaxSize().padding(top = 6.mpx).focusGroup(), contentPadding = PaddingValues(bottom = 24.mpx)) {
+                    val state = rememberLazyListState(indexUnderHeadings(groups.map { it.second }) { it.key == openAt })
+                    LazyColumn(Modifier.fillMaxSize().padding(top = 6.mpx).focusGroup(), state = state, contentPadding = PaddingValues(bottom = 24.mpx)) {
                         var index = 0
                         groups.forEach { (feed, list) ->
                             item(key = "h:$feed") { GroupHeading(feed, list, onOpenLeague, gridFocus) }
@@ -521,7 +529,7 @@ private fun GroupHeading(feed: String, list: List<Match>, onOpenLeague: (String)
     val sport = list.first().sport
     val name = if (league == null || sport == Sport.CRICKET) sportLabel(sport) else league.name
     StageSurface(
-        onClick = { if (league != null) onOpenLeague(feed) }, radius = 10.mpx, enabled = league != null,
+        onClick = { if (league != null) onOpenLeague(feed) }, radius = StageRadii.Row, enabled = league != null,
         modifier = Modifier.fillMaxWidth().padding(top = 14.mpx).focusProperties { start = gridFocus },
     ) { focused ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.mpx, vertical = 6.mpx), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.mpx)) {

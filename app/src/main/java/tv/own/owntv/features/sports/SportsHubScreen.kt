@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -116,13 +117,6 @@ fun SportsHubScreen(
     val state by vm.hub.collectAsStateWithLifecycle()
     val cardFocus = remember { HashMap<String, FocusRequester>() }
     fun focusOf(key: String) = cardFocus.getOrPut(key) { FocusRequester() }
-    androidx.compose.runtime.LaunchedEffect(restoreKey) {
-        val key = restoreKey ?: return@LaunchedEffect
-        for (attempt in 0 until 10) {
-            androidx.compose.runtime.withFrameNanos { }
-            if (runCatching { focusOf(key).requestFocus() }.isSuccess) break
-        }
-    }
     val config = state.config
     val now = System.currentTimeMillis()
     val chips by vm.chips.collectAsStateWithLifecycle()
@@ -148,15 +142,38 @@ fun SportsHubScreen(
     val featuredFocus = remember { FocusRequester() }
     val chipFocus = remember { FocusRequester() }
     val entry by rememberUpdatedState(if (live.isNotEmpty()) featuredFocus else chipFocus)
+    // The first live card can be scrolled out of its row; the chips are always there.
+    fun enter() = runCatching { entry.requestFocus() }.getOrDefault(false) || runCatching { chipFocus.requestFocus() }.getOrDefault(false)
     DisposableEffect(onEntryHook) {
-        onEntryHook?.invoke { runCatching { entry.requestFocus() }.getOrDefault(false) }
+        onEntryHook?.invoke { enter() }
         onDispose { onEntryHook?.invoke(null) }
+    }
+    // Back from a match: the rows open at its card, because a card outside the picture cannot take the focus.
+    val liveState = rememberLazyListState(live.indexOfFirst { it.key == restoreKey }.coerceAtLeast(0))
+    val soonState = rememberLazyListState(soon.indexOfFirst { it.key == restoreKey }.coerceAtLeast(0))
+    val fromSoon = live.none { it.key == restoreKey } && soon.any { it.key == restoreKey }
+    val rowsState = rememberLazyListState(if (fromSoon) listOf(live, onNow).count { it.isNotEmpty() } else 0)
+    // A new filter starts the row at its first card, not where the old list was scrolled.
+    var soonFilter by remember { mutableStateOf(chips to leagues) }
+    androidx.compose.runtime.LaunchedEffect(chips, leagues) {
+        if (soonFilter == chips to leagues) return@LaunchedEffect
+        soonFilter = chips to leagues
+        soonState.scrollToItem(0)
+    }
+    androidx.compose.runtime.LaunchedEffect(restoreKey) {
+        val key = restoreKey ?: return@LaunchedEffect
+        for (attempt in 0 until 10) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (runCatching { focusOf(key).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+        }
+        // The match has left the lists since.
+        enter()
     }
     var focusedCard by remember { mutableStateOf<String?>(null) }
     val trackCard: (Match) -> Modifier = { m ->
         Modifier.onFocusChanged { if (it.isFocused) focusedCard = m.key else if (focusedCard == m.key) focusedCard = null }
     }
-    RefocusWhenGone(focusedCard, (live + soon).map { it.key }) { runCatching { entry.requestFocus() } }
+    RefocusWhenGone(focusedCard, (live + soon).map { it.key }) { enter() }
     Box(modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onChildFocused() }) {
         Column(Modifier.fillMaxSize().padding(bottom = StageFrame.BodyBottom).focusGroup()) {
             SportsHeader(SportsTab.SCORES, onTab, tabFocus, { tabFocused = it }, contentStart) {
@@ -165,7 +182,7 @@ fun SportsHubScreen(
                 } else HubSubtitle(today.filter { it.passes() })
             }
             SportsChipRows(vm, filter, contentStart, tabFocus, chipFocus)
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().focusGroup(), contentPadding = PaddingValues(bottom = 24.mpx)) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().focusGroup(), state = rowsState, contentPadding = PaddingValues(bottom = 24.mpx)) {
                 val nothing = live.isEmpty() && soon.isEmpty() && onNow.isEmpty()
                 if (config.followedLeagues().isEmpty()) {
                     item(key = "none") { NothingFollowedNote(Modifier.padding(start = contentStart, top = 80.mpx, end = 360.mpx)) }
@@ -186,7 +203,8 @@ fun SportsHubScreen(
                             RowHeader(contentStart, stringResource(R.string.sports_live_now), null, live = true)
                             LazyRow(
                                 Modifier.focusRestorer().focusGroup(),
-                                contentPadding = PaddingValues(start = contentStart, end = 64.mpx, top = 6.mpx, bottom = 6.mpx),
+                                state = liveState,
+                                contentPadding = PaddingValues(start = contentStart, end = StageFrame.End, top = 6.mpx, bottom = 6.mpx),
                                 horizontalArrangement = Arrangement.spacedBy(18.mpx),
                             ) {
                                 itemsIndexed(live, key = { _, m -> m.key }) { i, m ->
@@ -206,7 +224,7 @@ fun SportsHubScreen(
                     item(key = "onNow") {
                         Column {
                             RowHeader(contentStart, stringResource(R.string.sports_on_channels_now), stringResource(R.string.sports_on_channels_now_hint))
-                            Column(Modifier.padding(start = contentStart - 18.mpx, end = 40.mpx).focusGroup()) {
+                            Column(Modifier.padding(start = contentStart - 18.mpx, end = StageFrame.End).focusGroup()) {
                                 onNow.chunked(3).forEach { row ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(21.mpx)) {
                                         row.forEach { item ->
@@ -227,13 +245,10 @@ fun SportsHubScreen(
                         val context = LocalContext.current
                         Column {
                             RowHeader(contentStart, stringResource(R.string.sports_starting_soon), null)
-                            // A new filter starts the row at its first card, not where the old list was scrolled.
-                            val soonState = androidx.compose.foundation.lazy.rememberLazyListState()
-                            androidx.compose.runtime.LaunchedEffect(chips, leagues) { soonState.scrollToItem(0) }
                             LazyRow(
                                 state = soonState,
                                 modifier = Modifier.focusRestorer().focusGroup(),
-                                contentPadding = PaddingValues(start = contentStart, end = 64.mpx, top = 6.mpx, bottom = 6.mpx),
+                                contentPadding = PaddingValues(start = contentStart, end = StageFrame.End, top = 6.mpx, bottom = 6.mpx),
                                 horizontalArrangement = Arrangement.spacedBy(18.mpx),
                             ) {
                                 items(soon, key = { it.key }) { m ->
@@ -303,7 +318,8 @@ internal fun SportsHeader(
                 )
             }
         }
-        Box(Modifier.weight(1f)) { subtitle() }
+        // The title needs little of its share, so the line of text gets the larger one.
+        Box(Modifier.weight(3f)) { subtitle() }
     }
 }
 
@@ -366,7 +382,7 @@ internal fun SportsChipRows(
     if (sportLeagues.size > 1) {
         LazyRow(
             Modifier.padding(top = 12.mpx).focusRestorer().focusGroup(),
-            contentPadding = PaddingValues(start = contentStart, end = 64.mpx),
+            contentPadding = PaddingValues(start = contentStart, end = StageFrame.End),
             horizontalArrangement = Arrangement.spacedBy(12.mpx),
         ) {
             item { SportsChip(stringResource(R.string.content_epg_all), activeLeagues.isEmpty()) { vm.setChips(chips, emptySet()) } }
@@ -589,7 +605,7 @@ private fun OnChannelsRow(item: GuideSportItem, now: Long, modifier: Modifier, o
     StageRow(onClick = onClick, height = 96.mpx, modifier = modifier, horizontalPadding = 18.mpx) { _ ->
         ChannelLogoTile(
             logoUrl = ch.logoUrl,
-            modifier = Modifier.size(78.mpx, 48.mpx).background(stageStillBack, RoundedCornerShape(10.mpx)),
+            modifier = Modifier.size(78.mpx, 48.mpx).background(stageStillBack, RoundedCornerShape(StageRadii.Plate)),
             fill = Color.Transparent,
         ) {}
         Column(Modifier.weight(1f)) {
@@ -676,4 +692,4 @@ internal fun MatchMenu(
 
 /** A side's name on a card: the short name, unless ESPN gives only a code ("GHA" in cricket), then the full name. */
 internal fun teamLabel(t: tv.own.owntv.core.sports.model.Team): String =
-    if (t.shortName.length <= 4 && t.shortName == t.shortName.uppercase() && t.name.length > t.shortName.length) t.name else t.shortName
+    if (t.shortName.length <= 4 && t.shortName == t.shortName.uppercase(java.util.Locale.ROOT) && t.name.length > t.shortName.length) t.name else t.shortName

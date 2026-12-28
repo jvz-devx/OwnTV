@@ -78,8 +78,8 @@ internal fun Crest(team: Team?, size: Int) {
         val url = team?.logoUrl
         if (url.isNullOrBlank()) {
             Text(
-                team?.abbreviation?.ifBlank { null } ?: initials(team?.shortName.orEmpty()),
-                style = stageText(size * 0.3f, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                crestLetters(team?.abbreviation.orEmpty(), team?.shortName.orEmpty(), size),
+                style = stageText(maxOf(18f, size * 0.3f), 700), color = StageColors.Text, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
             )
         } else {
             AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding((size * 0.1f).mpx))
@@ -90,7 +90,25 @@ internal fun Crest(team: Team?, size: Int) {
 /** "J. Sinner" → "JS": an athlete has no crest and no abbreviation, so the crest shows the initials. */
 private fun initials(name: String): String {
     val words = name.split(' ', '.', '-').filter { it.isNotBlank() }
-    return (words.firstOrNull()?.take(1).orEmpty() + words.drop(1).lastOrNull()?.take(1).orEmpty()).uppercase()
+    return (words.firstOrNull()?.take(1).orEmpty() + words.drop(1).lastOrNull()?.take(1).orEmpty()).uppercase(Locale.ROOT)
+}
+
+/** What a crest without a logo shows: the abbreviation, else the initials. A small crest has room for two letters at a readable size. */
+internal fun crestLetters(abbreviation: String, shortName: String, size: Int): String =
+    abbreviation.ifBlank { initials(shortName) }.take(if (size < 60) 2 else 3)
+
+/**
+ * Where [key] stands in a list drawn as groups with a heading above each, headings counted; 0 when it is not there.
+ * A list that opens there has that row on screen, so it can take the focus.
+ */
+internal fun <T> indexUnderHeadings(groups: List<List<T>>, isIt: (T) -> Boolean): Int {
+    var index = 0
+    for (group in groups) {
+        val at = group.indexOfFirst(isIt)
+        if (at >= 0) return index + 1 + at
+        index += 1 + group.size
+    }
+    return 0
 }
 
 /** `.pill-live`: the red dot and a white caps label ("LIVE", "LIVE · 63'"). */
