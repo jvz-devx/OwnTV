@@ -1,6 +1,5 @@
 package tv.own.owntv.features.shell.components
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +57,7 @@ import tv.own.owntv.features.settings.HomeSettingsScreen
 import tv.own.owntv.features.settings.LanguageSettingsScreen
 import tv.own.owntv.features.settings.LocalBesideSettingsColumn
 import tv.own.owntv.features.settings.LocalOpenSubtitleStyle
+import tv.own.owntv.features.settings.LocalSettingsFocused
 import tv.own.owntv.features.settings.LocalSettingsPanel
 import tv.own.owntv.features.settings.LocalSubtitleStyleRowFocus
 import tv.own.owntv.features.settings.ManageSourcesScreen
@@ -67,9 +67,12 @@ import tv.own.owntv.features.settings.OpenSubtitlesAccountScreen
 import tv.own.owntv.features.settings.ProfileSettingsRows
 import tv.own.owntv.features.settings.ProfileWatchingRows
 import tv.own.owntv.features.settings.RecordingSettingsRows
+import tv.own.owntv.features.settings.SettingValue
+import tv.own.owntv.features.settings.SettingsBackHandler
 import tv.own.owntv.features.settings.SettingsPanelState
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.settings.StageSearchResultRow
+import tv.own.owntv.features.settings.StageSettingRow
 import tv.own.owntv.features.settings.StageSettingsHeading
 import tv.own.owntv.features.settings.StageSettingsNote
 import tv.own.owntv.features.settings.StageSettingsPage
@@ -81,6 +84,7 @@ import tv.own.owntv.features.settings.WeatherSettingsScreen
 import tv.own.owntv.features.settings.lock.SettingsLockDialogHost
 import tv.own.owntv.features.settings.lock.rememberSettingsLockState
 import tv.own.owntv.features.settings.profileCount
+import tv.own.owntv.features.settings.settingHelp
 import tv.own.owntv.features.settings.videoGroupCount
 import tv.own.owntv.features.sports.SportsSettingsScreen
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -149,10 +153,10 @@ internal fun SettingsScreen(
 
     Row(modifier.fillMaxSize().onFocusChanged { focused = it.hasFocus }) {
         SettingsColumn(ui, panel, typeAtOnce, onTyping = { typeAtOnce = false }, onBack = onBack)
-        CompositionLocalProvider(LocalBesideSettingsColumn provides true) {
+        CompositionLocalProvider(LocalBesideSettingsColumn provides true, LocalSettingsFocused provides focused) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 if (ui.tab == SettingsTab.ROOT) {
-                    BackHandler { ui.backFromRows() }
+                    SettingsBackHandler { ui.backFromRows() }
                     SettingsGroupPage(vm, ui, look, app, panel)
                 } else {
                     SettingsTabPage(ui, look, onOpenSportsTeam, addEpg = addEpg, addSource = addSource) {
@@ -283,6 +287,25 @@ private fun LanguagesItem(ui: SettingsUi) {
     )
 }
 
+/** The same choice as a row on Live TV: that is where people look for it when they think of the group list. */
+@Composable
+private fun LanguagesRow(ui: SettingsUi) {
+    val languages by koinViewModel<GroupLanguagesViewModel>().state.collectAsStateWithLifecycle()
+    val title = stringResource(R.string.groups_languages_title)
+    val line = stringResource(R.string.groups_languages_body)
+    val value = SettingValue.Opens(languagesValue(languages.chosen, LocalConfiguration.current.locales[0]))
+    StageSettingsHeading(stringResource(R.string.content_live_groups), 1, first = true)
+    StageSettingRow(
+        icon = OwnTVIcon.LANGUAGE,
+        title = title,
+        desc = line,
+        value = value,
+        onClick = { ui.open(SettingsDialog.LANGUAGES, LANGUAGES_ROW) },
+        help = settingHelp(null, title, line, value, pinnable = false),
+        modifier = Modifier.focusRequester(ui.rowFocus(LANGUAGES_ROW)),
+    )
+}
+
 /** "NL, EN": the codes as the group names carry them, or how many there are when they do not fit. */
 internal fun languagesValue(chosen: List<String>, locale: java.util.Locale): String? = when {
     chosen.isEmpty() -> null
@@ -356,7 +379,8 @@ private fun ColumnScope.GroupRows(
     onMenu: (RootRow) -> Unit,
 ) {
     if (group.video != null) {
-        VideoPlayerGroupRows(group.video, ui.scroll, focusRowKey = ui.videoRowKey)
+        if (group == SettingsGroup.LIVE) LanguagesRow(ui)
+        VideoPlayerGroupRows(group.video, ui.scroll, focusRowKey = ui.videoRowKey, firstHeading = group != SettingsGroup.LIVE)
         if (group == SettingsGroup.WATCHING) {
             RecordingSettingsRows(ui.scroll)
             ProfileWatchingRows(ui.scroll)

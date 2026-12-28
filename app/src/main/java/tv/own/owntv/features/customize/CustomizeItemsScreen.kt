@@ -37,6 +37,7 @@ import tv.own.owntv.core.customize.SpanSelector
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.features.more.LibraryPageFrame
 import tv.own.owntv.features.settings.PickerDialog
+import tv.own.owntv.features.settings.SettingsBackHandler
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.TextInputDialog
@@ -125,7 +126,7 @@ fun CustomizeItemsScreen(
     // Focus the first row once the screen opens (rows arrive via paging, so wait for them).
     var firstLanding by remember { mutableStateOf(true) }
 
-    BackHandler(enabled = pageFocused || setEntry == null) { if (rangeAnchorKey != null) vm.cancelRange() else onBack() }
+    SettingsBackHandler(enabled = pageFocused || setEntry == null) { if (rangeAnchorKey != null) vm.cancelRange() else onBack() }
 
     LaunchedEffect(items.itemCount) {
         if (firstLanding && items.itemCount > 0) {

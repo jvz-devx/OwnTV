@@ -61,6 +61,9 @@ internal sealed interface SettingsFocus {
 /** The key of the Languages item in the column, for the focus to come back to. */
 internal const val LANGUAGES_ITEM = "languages"
 
+/** The key of the row on Live TV that opens the same question. */
+internal const val LANGUAGES_ROW = "languages_row"
+
 /** The key of the nth search result. */
 internal fun resultKey(index: Int) = "result_$index"
 

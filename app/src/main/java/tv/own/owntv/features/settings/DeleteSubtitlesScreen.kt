@@ -53,6 +53,18 @@ fun DeleteSubtitlesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val dialogFocus = rememberDialogFocusRestore(showDeleteAll, scrollState)
     val deleteAllFocus = remember { FocusRequester() }
 
+    // A deleted file takes its row along: the focus goes to the file that took its place, or to
+    // Movies | Series when there is none.
+    val rowFocuses = remember { mutableMapOf<Pair<Long, String>, FocusRequester>() }
+    var deletedAt by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(items) {
+        val at = deletedAt ?: return@LaunchedEffect
+        deletedAt = null
+        withFrameNanos { }
+        val next = items.getOrNull(at.coerceAtMost(items.lastIndex))?.let { rowFocuses[it.focusKey] }
+        runCatching { (next ?: tabsFocus).requestFocus() }
+    }
+
     // Movies | Series and Delete all in the tool row, the files as rows, Delete in the panel.
     val total = movieCount + seriesCount
     val openSubtitles = stringResource(R.string.settings_open_subtitles)
@@ -104,7 +116,7 @@ fun DeleteSubtitlesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         val separator = dotSeparator()
         items.forEach { item ->
             val title = item.displayTitle()
-            val rowFocus = remember { FocusRequester() }
+            val rowFocus = rowFocuses.getOrPut(item.focusKey) { FocusRequester() }
             val delete = StageAction(OwnTVIcon.TRASH, stringResource(R.string.common_delete), { confirmDelete = item }, danger = true)
             StageSettingRow(
                 icon = OwnTVIcon.SUBTITLE,
@@ -126,7 +138,7 @@ fun DeleteSubtitlesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 item.languageName ?: item.language ?: item.fileName,
                 item.displayTitle(),
             ),
-            onConfirm = { vm.deleteOne(item); confirmDelete = null },
+            onConfirm = { deletedAt = items.indexOf(item).coerceAtLeast(0); vm.deleteOne(item); confirmDelete = null },
             onDismiss = { confirmDelete = null },
         )
     }
@@ -141,6 +153,8 @@ fun DeleteSubtitlesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             ),
             selected = "",
             onSelect = { choice ->
+                // Delete all goes away with the last file; Movies | Series stays.
+                dialogFocus.value = tabsFocus
                 when (choice) {
                     "ALL" -> vm.deleteAll()
                     "MOVIES" -> vm.deleteAllMovies()
@@ -152,6 +166,9 @@ fun DeleteSubtitlesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         )
     }
 }
+
+/** One file can belong to several films or episodes, and each has a row. */
+private val LinkedSubtitle.focusKey: Pair<Long, String> get() = cacheId to contentKey
 
 @Composable
 private fun LinkedSubtitle.displayTitle(): String {

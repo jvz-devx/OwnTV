@@ -41,6 +41,7 @@ import androidx.tv.material3.Text
 import tv.own.owntv.R
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
+import tv.own.owntv.features.settings.LocalBesideSettingsColumn
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.longPressMenuGuard
 import tv.own.owntv.ui.stage.StageFrame
@@ -75,7 +76,8 @@ val LocalLibraryColumnFocused = compositionLocalOf { false }
 /**
  * One page of the Library: the header line, a line of tabs and tools, the body, and the hint line. Downloads,
  * Files and Customize use it as well, so a page looks the same however it was reached. [contentStart] is
- * [StageFrame.Main] beside the column and [StageFrame.Start] when the page has the screen to itself.
+ * [StageFrame.Main] beside the column and [StageFrame.Start] when the page has the screen to itself, or stands
+ * beside the column of Settings, which has already taken its room.
  *
  * The body starts [StageFrame.RowInset] before the header text, so the text in a row lines up with the
  * header while its focus fill reaches past it.
@@ -93,7 +95,7 @@ fun LibraryPageFrame(
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(modifier.fillMaxSize().focusGroup()) {
-        StageHeader(title, Modifier.padding(start = contentStart), count = count, large = contentStart == StageFrame.Start, tools = headerTools)
+        StageHeader(title, Modifier.padding(start = contentStart), count = count, large = contentStart == StageFrame.Start && !LocalBesideSettingsColumn.current, tools = headerTools)
         if (tools != null) {
             Row(
                 Modifier

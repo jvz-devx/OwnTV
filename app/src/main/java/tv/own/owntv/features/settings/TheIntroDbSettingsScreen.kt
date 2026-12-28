@@ -10,6 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.rememberScrollState
+import tv.own.owntv.ui.components.rememberDialogFocusRestore
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -68,6 +70,10 @@ fun TheIntroDbSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) 
 
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
+    // The account popup and the phone's page follow one another; the row gets the focus after the last.
+    val scroll = rememberScrollState()
+    val accountFocus = remember { FocusRequester() }
+    val dialogFocus = rememberDialogFocusRestore(showAccount || showHandover, scroll)
 
     val back = stringResource(R.string.common_back)
     val content = stringResource(R.string.settings_group_content_metadata)
@@ -79,6 +85,7 @@ fun TheIntroDbSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) 
         count = pluralStringResource(R.plurals.settings_setting_count, rows, rows),
         onBack = onBack,
         modifier = modifier,
+        scroll = scroll,
         rowsFocus = firstFocus,
     ) {
         StageSettingsHeading(stringResource(R.string.settings_skip_group), null, first = true)
@@ -118,7 +125,8 @@ fun TheIntroDbSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) 
             title = accountTitle,
             desc = stringResource(R.string.settings_line_theintrodb),
             value = SettingValue.Opens(if (storedKey.isBlank()) stringResource(R.string.settings_shared) else maskSecret(storedKey)),
-            onClick = { keyDraft = storedKey; showAccount = true },
+            onClick = { dialogFocus.value = accountFocus; keyDraft = storedKey; showAccount = true },
+            modifier = Modifier.focusRequester(accountFocus),
             help = SettingHelp(
                 accountTitle,
                 stringResource(R.string.settings_theintrodb_key_steps),
@@ -137,13 +145,13 @@ fun TheIntroDbSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) 
             )
             Text(
                 stringResource(R.string.settings_theintrodb_attribution),
-                style = stageText(20, 500),
+                style = stageText(22, 500),
                 color = StageColors.Muted,
                 modifier = Modifier.padding(top = 10.mpx),
             )
             Text(
                 stringResource(R.string.settings_theintrodb_contribute),
-                style = stageText(20, 500),
+                style = stageText(22, 500),
                 color = StageColors.Muted,
                 modifier = Modifier.padding(top = 4.mpx),
             )
@@ -288,7 +296,11 @@ private fun TheIntroDbPopup(
         buttons = {
             // Only a stored key can be removed.
             if (hasStoredKey) {
-                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_metadata_clear_advanced_title), onClick = onRemove, height = 60.mpx, textSize = 22)
+                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_metadata_clear_advanced_title), onClick = {
+                    // The button goes with the key, so the focus moves on first.
+                    runCatching { firstFocus.requestFocus() }
+                    onRemove()
+                }, height = 60.mpx, textSize = 22)
             }
             tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 60.mpx, textSize = 22)
             tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_theintrodb_check), onClick = onCheck, height = 60.mpx, textSize = 22, tinted = true)

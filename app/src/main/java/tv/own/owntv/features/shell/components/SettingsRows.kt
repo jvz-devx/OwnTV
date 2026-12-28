@@ -686,8 +686,12 @@ private fun serviceExtras(vm: SettingsViewModel): Map<String, RowExtra> {
 /** Rows a Video player group's page shows right now — for the count in its header. */
 @Composable
 internal fun videoCardCount(group: SettingsGroup, vm: SettingsViewModel): Int =
-    videoGroupCount(requireNotNull(group.video), vm) +
-        if (group == SettingsGroup.WATCHING) 4 + tv.own.owntv.features.settings.PROFILE_WATCHING_ROW_COUNT else 0
+    videoGroupCount(requireNotNull(group.video), vm) + when (group) {
+        SettingsGroup.WATCHING -> 4 + tv.own.owntv.features.settings.PROFILE_WATCHING_ROW_COUNT
+        // The languages you watch.
+        SettingsGroup.LIVE -> 1
+        else -> 0
+    }
 
 @Composable
 internal fun epgShiftLabel(minutes: Int): String {

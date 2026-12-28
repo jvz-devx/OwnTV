@@ -57,6 +57,7 @@ import tv.own.owntv.features.more.LibraryTabs
 import tv.own.owntv.features.more.neighbourOf
 import tv.own.owntv.features.profiles.PinDialog
 import tv.own.owntv.features.settings.PickerDialog
+import tv.own.owntv.features.settings.SettingsBackHandler
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.TextInputDialog
@@ -212,7 +213,7 @@ fun CustomizeScreen(
 
     // While a span selection is in progress, Back cancels the selection instead of leaving the screen.
     // In the Library's column Back belongs to the Library.
-    BackHandler(enabled = pageFocused || setEntry == null) { if (rangeAnchorKey != null) vm.cancelRange() else if (selectedCategory != null) vm.closeItems() else onBack() }
+    SettingsBackHandler(enabled = pageFocused || setEntry == null) { if (rangeAnchorKey != null) vm.cancelRange() else if (selectedCategory != null) vm.closeItems() else onBack() }
 
     // Items screen, shown when the user presses OK on a category name. The items screen covers the
     // full panel including the dialogs, so when it's up, render nothing else.

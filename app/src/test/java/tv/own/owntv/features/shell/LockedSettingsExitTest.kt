@@ -16,12 +16,12 @@ class LockedSettingsExitTest {
     }
 
     @Test
-    fun `falls back to More when that section has left the rail`() {
-        assertEquals(MainSection.MORE, sectionAfterLockedSettings(MainSection.SERIES, visible))
+    fun `falls back to Home when that section has left the menu`() {
+        assertEquals(MainSection.HOME, sectionAfterLockedSettings(MainSection.SERIES, visible))
     }
 
     @Test
     fun `never returns to Settings itself`() {
-        assertEquals(MainSection.MORE, sectionAfterLockedSettings(MainSection.SETTINGS, visible))
+        assertEquals(MainSection.HOME, sectionAfterLockedSettings(MainSection.SETTINGS, visible))
     }
 }

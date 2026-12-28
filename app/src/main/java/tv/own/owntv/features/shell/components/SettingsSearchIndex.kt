@@ -3,8 +3,13 @@ package tv.own.owntv.features.shell.components
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.R
+import tv.own.owntv.features.groups.GroupLanguage
+import tv.own.owntv.features.groups.GroupLanguagesViewModel
 import tv.own.owntv.features.settings.DNS_SEARCH_ROWS
 import tv.own.owntv.features.settings.PLAYER_BUTTONS_SEARCH_ROWS
 import tv.own.owntv.features.settings.PROFILE_WATCHING_SEARCH_ROWS
@@ -19,6 +24,7 @@ import tv.own.owntv.features.settings.videoGroupOf
 import tv.own.owntv.features.settings.videoQuickBinding
 import tv.own.owntv.features.settings.videoRowPath
 import tv.own.owntv.ui.components.OwnTVIcon
+import java.util.Locale
 
 /*
  * What Settings search finds. The rows of the groups and of the Video player are taken from the rows
@@ -40,10 +46,31 @@ internal fun settingsSearchResults(vm: SettingsViewModel, ui: SettingsUi, look: 
 /** What stands in the column itself, or is a page without rows of its own to find. */
 @Composable
 private fun columnEntries(ui: SettingsUi): List<SettingsSearchEntry> = listOf(
-    SettingsSearchEntry(stringResource(R.string.common_nav_settings), stringResource(R.string.settings_languages_item), OwnTVIcon.LANGUAGE, otherTitle = stringResource(R.string.groups_languages_title)) { ui.open(SettingsDialog.LANGUAGES) },
+    languagesEntry(ui),
     SettingsSearchEntry(stringResource(R.string.settings_group_profile), stringResource(R.string.profiles_title), OwnTVIcon.PERSON) { ui.openGroup(SettingsGroup.PROFILE) },
     SettingsSearchEntry(stringResource(R.string.settings_group_watching_recording), stringResource(R.string.recording_settings_group), OwnTVIcon.REC) { ui.openGroup(SettingsGroup.WATCHING) },
 )
+
+/** The languages you watch: found by what people call it and by the languages themselves, "Dutch" as well as "Nederlands". */
+@Composable
+private fun languagesEntry(ui: SettingsUi): SettingsSearchEntry {
+    val languages by koinViewModel<GroupLanguagesViewModel>().state.collectAsStateWithLifecycle()
+    val locale = LocalConfiguration.current.locales[0]
+    return SettingsSearchEntry(
+        stringResource(R.string.settings_live_tv), stringResource(R.string.settings_languages_item), OwnTVIcon.LANGUAGE,
+        chip = languagesValue(languages.chosen, locale),
+        otherTitle = stringResource(R.string.groups_languages_title),
+        words = stringResource(R.string.settings_languages_search_words).split(',').map(String::trim) + languageNames(languages.found.map { it.code }, locale),
+    ) { ui.open(SettingsDialog.LANGUAGES) }
+}
+
+/** What the languages with these [codes] are called: in the language of the app, in English and in their own. */
+internal fun languageNames(codes: List<String>, locale: Locale): List<String> =
+    codes.flatMap { code ->
+        // A code in capitals is a country, which has no language of its own to be written in.
+        val own = Locale.forLanguageTag(code).takeIf { code.first().isLowerCase() }
+        listOfNotNull(locale, Locale.ENGLISH, own).map { GroupLanguage.label(code, it) }
+    }.distinct()
 
 /** Every row of every group, doing what the row does: open its page or list, or switch right here. */
 @Composable
@@ -113,7 +140,6 @@ private fun screenRowEntries(ui: SettingsUi): List<SettingsSearchEntry> {
 private fun subScreenSearchEntries(ui: SettingsUi): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(stringResource(R.string.settings_group_sources), stringResource(R.string.settings_epg_sources_auto_refresh_title), OwnTVIcon.EPG) { ui.open(SettingsTab.EPG) },
     SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.home_row_now_trending), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },
-    SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.home_trending_style), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },
     SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_hero_preview), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },
     SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_live_keep_watching), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },
     SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_movies_keep_watching), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },

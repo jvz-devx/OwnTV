@@ -2467,7 +2467,7 @@ private fun SubtitlePreview(
         if (!enabled) {
             Text(
                 stringResource(R.string.settings_subtitle_preview_stock),
-                style = tv.own.owntv.ui.theme.stageText(20, 500), color = tv.own.owntv.ui.theme.StageColors.Muted,
+                style = tv.own.owntv.ui.theme.stageText(22, 500), color = tv.own.owntv.ui.theme.StageColors.Muted,
                 modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
             )
         }

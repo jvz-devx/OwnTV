@@ -83,6 +83,8 @@ fun DnsSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     }
 
     val rowsFocus = remember { FocusRequester() }
+    // Again when the rows under the switch go: saving an empty server turns DNS off while one of them has the focus.
+    LaunchedEffect(toggleOn) { if (!toggleOn) runCatching { rowsFocus.requestFocus() } }
     LaunchedEffect(Unit) { runCatching { rowsFocus.requestFocus() } }
 
     // The switch, then (while it is on) the presets, the server and Test DNS; the explanation in the panel.

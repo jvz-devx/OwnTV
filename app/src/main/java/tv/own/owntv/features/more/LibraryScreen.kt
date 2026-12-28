@@ -132,8 +132,7 @@ fun LibraryScreen(
     // Resting on an item shows its page. The pause keeps a fast walk through the column from drawing them all.
     LaunchedEffect(focusedItem) {
         val item = focusedItem ?: return@LaunchedEffect
-        // Developer takes the focus as soon as it is drawn, so it opens with OK only.
-        if (item == page || item == LibraryPage.DEVELOPER) return@LaunchedEffect
+        if (item == page) return@LaunchedEffect
         delay(PREVIEW_DELAY_MS)
         open(item)
     }
@@ -221,10 +220,6 @@ fun LibraryScreen(
         CompositionLocalProvider(LocalLibraryColumnFocused provides columnFocused) {
             Box(Modifier.fillMaxSize().onFocusChanged { pageFocused = it.hasFocus }) {
                 val setEntry: (() -> Boolean) -> Unit = { pageEntry = it }
-                // These pages are Settings' own and bring their title along.
-                val settingsPage = Modifier
-                    .padding(start = StageFrame.Main, top = StageFrame.HeadTop, end = StageFrame.End, bottom = StageFrame.HintBottom)
-                    .fillMaxSize()
                 when {
                     shut -> LockedPage(page)
                     page == LibraryPage.FAVORITES -> FavoritesPage(
@@ -239,11 +234,11 @@ fun LibraryScreen(
                     page == LibraryPage.DOWNLOADS -> downloads?.invoke { pageEntry = it }
                     page == LibraryPage.FILES -> files?.invoke { pageEntry = it }
                     page == LibraryPage.CUSTOMIZE -> CustomizeScreen(onBack = { toColumn() }, contentStart = StageFrame.Main, setEntry = setEntry)
-                    page == LibraryPage.BACKUP -> BackupScreen(entry = pageTarget, modifier = settingsPage)
-                    page == LibraryPage.LOCAL_SYNC -> LocalSyncScreen(entry = pageTarget, modifier = settingsPage)
+                    page == LibraryPage.BACKUP -> BackupScreen(entry = pageTarget)
+                    page == LibraryPage.LOCAL_SYNC -> LocalSyncScreen(entry = pageTarget)
                     page == LibraryPage.ERROR_LOG -> ErrorLogPage(setEntry = setEntry, onCountChanged = { logVersion++ })
                     page == LibraryPage.ABOUT -> AboutPage(vm = vm, entry = pageTarget)
-                    page == LibraryPage.DEVELOPER -> Box(settingsPage.focusRequester(pageTarget).focusGroup()) { DeveloperScreen(onBack = { toColumn() }) }
+                    page == LibraryPage.DEVELOPER -> DeveloperScreen(entry = pageTarget)
                 }
             }
         }
