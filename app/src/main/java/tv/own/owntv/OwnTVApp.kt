@@ -31,6 +31,7 @@ import tv.own.owntv.di.appModule
 import tv.own.owntv.di.playerModule
 import tv.own.owntv.ui.components.FailedPictures
 import tv.own.owntv.ui.components.FailedPicturesInterceptor
+import tv.own.owntv.ui.stage.forgetLightTitleArt
 import tv.own.owntv.ui.theme.subtitleFontResource
 
 class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Configuration.Provider {
@@ -236,6 +237,7 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         @Suppress("DEPRECATION")
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
             runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
+            forgetLightTitleArt()
         }
         // The engines judge the level themselves: UI_HIDDEN (every Home press) is not pressure for them,
         // and used to leave mpv on a trimmed cache for the rest of the session.
