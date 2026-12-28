@@ -55,6 +55,19 @@ internal fun <T> besideFavourites(channels: List<T>, above: Set<Long>, count: In
     channels.filter { id(it) !in above }.take(count)
 
 /**
+ * What the row to continue films or series shows ([items] of [row]): not what Keep watching has already ([kept])
+ * when that is one of the [rows] above it. When it comes later, or is off, everything stays.
+ */
+internal fun <T> beyondKeepWatching(rows: List<HomeRow>, row: HomeRow, items: List<T>, kept: Set<String>, key: (T) -> String): List<T> =
+    if (rows.indexOf(HomeRow.HERO) in 0 until rows.indexOf(row)) items.filter { key(it) !in kept } else items
+
+/** [items] in the order of [ids]. One that is not in there comes last, in the order it had. */
+internal fun <T> inOrderOf(items: List<T>, ids: List<Long>, id: (T) -> Long): List<T> {
+    val places = ids.withIndex().associate { (place, it) -> it to place }
+    return items.sortedBy { places[id(it)] ?: Int.MAX_VALUE }
+}
+
+/**
  * The favourites to show: [fresh], and those of [removed] that were in [shown], each still behind the channel
  * it stood behind. So the row does not close up under the user's finger when they take a favourite away.
  */

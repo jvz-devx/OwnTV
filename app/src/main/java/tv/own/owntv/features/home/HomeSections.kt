@@ -92,7 +92,8 @@ internal sealed class HomeSection(val id: String) {
 /**
  * The sections to draw, in order, without the ones that have nothing in them. The favourites are the exception:
  * without any, they say how to add one. [favourites] are the ones to show, with those taken away on this visit.
- * The channels of [group] that are among them are not shown a second time.
+ * The channels of [group] that are among them are not shown a second time, nor is a film or episode that Keep
+ * watching shows further up.
  */
 internal fun homeSections(
     state: HomeUiState,
@@ -100,10 +101,28 @@ internal fun homeSections(
     group: HomeGroupChannels?,
     matches: List<Match>,
     hidden: Set<Long>,
-): List<HomeSection> = homeRowOrder(state.config).flatMap { row ->
+): List<HomeSection> {
+    val rows = homeRowOrder(state.config)
+    val kept = state.heroItems.mapNotNullTo(HashSet()) { it.continuation?.stableKey }
+    return rows.flatMap { row -> homeSectionsOf(row, rows, kept, state, favourites, group, matches, hidden) }
+}
+
+/** What the row [row] of Home shows. [kept] is what Keep watching has. */
+private fun homeSectionsOf(
+    row: HomeRow,
+    rows: List<HomeRow>,
+    kept: Set<String>,
+    state: HomeUiState,
+    favourites: List<ChannelEntity>,
+    group: HomeGroupChannels?,
+    matches: List<Match>,
+    hidden: Set<Long>,
+): List<HomeSection> {
+    fun continued(from: List<LauncherContinuationItem>) =
+        beyondKeepWatching(rows, row, from, kept, LauncherContinuationItem::stableKey).takeIf { it.isNotEmpty() }?.let { HomeSection.Continue(row, it) }
     fun channels(from: List<ChannelEntity>, mode: HomeLiveRowMode) =
         from.filter { it.id !in hidden }.takeIf { it.isNotEmpty() }?.let { HomeSection.Channels(row, it, mode == HomeLiveRowMode.ON_NOW) }
-    when (row) {
+    return when (row) {
         HomeRow.FAVORITE_CHANNELS -> listOf(
             channels(favourites, state.config.favoriteLiveMode) ?: HomeSection.Welcome(),
             group?.let { besideFavourites(it.channels, hidden + favourites.map(ChannelEntity::id), GROUP_CHANNELS, ChannelEntity::id) }
@@ -112,8 +131,8 @@ internal fun homeSections(
         HomeRow.RECENT_CHANNELS -> listOf(channels(state.recentLive, state.config.recentLiveMode))
         HomeRow.HERO -> listOf(state.heroItems.takeIf { it.isNotEmpty() }?.let(HomeSection::KeepWatching))
         HomeRow.LIVE_SPORTS -> listOf(matches.takeIf { it.isNotEmpty() }?.let(HomeSection::Sports))
-        HomeRow.CONTINUE_MOVIES -> listOf(state.continueMovies.takeIf { it.isNotEmpty() }?.let { HomeSection.Continue(row, it) })
-        HomeRow.CONTINUE_SERIES -> listOf(state.continueSeries.takeIf { it.isNotEmpty() }?.let { HomeSection.Continue(row, it) })
+        HomeRow.CONTINUE_MOVIES -> listOf(continued(state.continueMovies))
+        HomeRow.CONTINUE_SERIES -> listOf(continued(state.continueSeries))
         HomeRow.FAVORITE_MOVIES -> listOf(state.favoriteMovies.takeIf { it.isNotEmpty() }?.let(HomeSection::Movies))
         HomeRow.FAVORITE_SERIES -> listOf(state.favoriteSeries.takeIf { it.isNotEmpty() }?.let(HomeSection::Series))
         // A handful of titles is no trend, so the row waits until there are enough.
@@ -122,6 +141,14 @@ internal fun homeSections(
             listOf(state.tmdbRows[row]?.takeIf { it.isNotEmpty() }?.let { HomeSection.Titles(row, it) })
     }.filterNotNull()
 }
+
+/** The film or episode of a Keep watching tile as the rows to continue have it. A channel is in neither. */
+private val HeroItem.continuation: LauncherContinuationItem?
+    get() = when (this) {
+        is HeroItem.MovieHero -> item
+        is HeroItem.SeriesHero -> item
+        is HeroItem.LiveHero -> null
+    }
 
 /** The section as the D-pad sees it. */
 internal val HomeSection.shape: HomeShape

@@ -129,4 +129,37 @@ class HomeOrderTest {
         assertEquals(0.5f, OnNow("News", 100, 200).progress(150), 0.001f)
         assertEquals(1f, OnNow("News", 100, 200).progress(900), 0.001f)
     }
+
+    private val films = listOf("a", "b", "c")
+    private fun toContinue(rows: List<HomeRow>, kept: Set<String>) = beyondKeepWatching(rows, HomeRow.CONTINUE_MOVIES, films, kept) { it }
+
+    @Test
+    fun whatKeepWatchingShowsAboveIsNotShownAgain() {
+        val rows = listOf(HomeRow.HERO, HomeRow.FAVORITE_CHANNELS, HomeRow.CONTINUE_MOVIES)
+        assertEquals(listOf("b"), toContinue(rows, setOf("a", "c")))
+        assertEquals(emptyList<String>(), toContinue(rows, films.toSet()))
+        assertEquals(films, toContinue(rows, emptySet()))
+    }
+
+    @Test
+    fun aRowAboveKeepWatchingOrWithoutItStaysWhole() {
+        assertEquals(films, toContinue(listOf(HomeRow.CONTINUE_MOVIES, HomeRow.HERO), films.toSet()))
+        assertEquals(films, toContinue(listOf(HomeRow.CONTINUE_MOVIES), films.toSet()))
+    }
+
+    @Test
+    fun favouritesStandInTheOrderOfTheFavouritesList() {
+        assertEquals(listOf(3L, 1L, 2L), inOrderOf(listOf(1L, 2L, 3L), listOf(3, 9, 1, 2)) { it })
+        assertEquals(listOf(3L, 1L, 2L), inOrderOf(listOf(1L, 2L, 3L), listOf(3)) { it })
+    }
+
+    @Test
+    fun aLockedFolderLeavesTheChannelsOfAGroup() {
+        val locked = channel(1).copy(categoryId = 7)
+        val shown = HomeGroupChannels(LiveKey.Custom("mine"), listOf(channel(2), locked), listOf(locked, channel(2)))
+        val left = shown.without(setOf(7))
+        assertEquals(listOf(2L), left.channels.map { it.id })
+        assertEquals(listOf(2L), left.all.map { it.id })
+        assertEquals(shown, shown.without(setOf(8)))
+    }
 }

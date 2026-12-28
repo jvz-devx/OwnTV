@@ -37,6 +37,7 @@ import tv.own.owntv.core.database.dao.SourceDao
 import tv.own.owntv.core.database.dao.TrendingDao
 import tv.own.owntv.core.database.dao.resolveExistingProfileId
 import tv.own.owntv.core.database.entity.ChannelEntity
+import tv.own.owntv.core.database.entity.ContentOrderEntity
 import tv.own.owntv.core.database.entity.MovieEntity
 import tv.own.owntv.core.database.entity.SeriesEntity
 import tv.own.owntv.core.database.entity.MetadataCacheEntity
@@ -420,6 +421,7 @@ class HomeViewModel(
     private suspend fun loadHomeData(profileId: Long) {
         val previous = _uiState.value
         val data = feed.load(profileId)
+        val favoriteLive = inFavoritesOrder(profileId, data.favoriteLive)
         _uiState.value = HomeUiState(
             trendingItems = data.trendingItems,
             tmdbRows = data.tmdbRows,
@@ -428,7 +430,7 @@ class HomeViewModel(
             continueSeries = data.continueSeries,
             heroBackdrops = previous.heroBackdrops.filterKeys { key -> data.heroItems.any { it.homeKey == key } },
             recentLive = data.recentLive,
-            favoriteLive = data.favoriteLive,
+            favoriteLive = favoriteLive,
             favoriteMovies = data.favoriteMovies,
             favoriteSeries = data.favoriteSeries,
             config = data.config,
@@ -439,6 +441,16 @@ class HomeViewModel(
         tv.own.owntv.core.util.Perf.stamp("home-data")
         // Keep watching shows every tile as a still, so each needs its artwork up front, not on focus.
         data.heroItems.forEach(::resolveBackdrop)
+    }
+
+    /** Core lists the favourite channels by name. Here they stand as in Live TV, the guide and the Library: in the
+     *  user's own order, then newest first. Core reads the favourite films and series in that order already. */
+    private suspend fun inFavoritesOrder(profileId: Long, channels: List<ChannelEntity>): List<ChannelEntity> {
+        if (channels.size < 2) return channels
+        val ids = withContext(Dispatchers.IO) {
+            channelDao.snapshotFavoritesManual(profileId, ContentOrderEntity.FAV_CONTEXT, channels.map { it.sourceId }.distinct(), Int.MAX_VALUE).map { it.id }
+        }
+        return inOrderOf(channels, ids) { it.id }
     }
 
     private fun resolveBackdrop(item: HeroItem) {
