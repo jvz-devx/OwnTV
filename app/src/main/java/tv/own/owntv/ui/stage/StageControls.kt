@@ -1,6 +1,7 @@
 package tv.own.owntv.ui.stage
 
 import tv.own.owntv.ui.components.EndTypingWithKeyboard
+import tv.own.owntv.ui.components.holdFocus
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusDirection
@@ -106,6 +107,7 @@ fun StageSearchField(
     val interaction = remember { MutableInteractionSource() }
     val pillFocused by interaction.collectIsFocusedAsState()
     var editing by remember { mutableStateOf(false) }
+    var textFocused by remember { mutableStateOf(false) }
     // After the page's own focus restore has run, so it cannot take the field straight back.
     LaunchedEffect(autoEdit) { if (autoEdit) { kotlinx.coroutines.delay(250); editing = true } }
     val pillFocus = remember { FocusRequester() }
@@ -128,7 +130,8 @@ fun StageSearchField(
         onEditingChange(editing)
         if (editing) {
             imeWatcher?.onImeRequested()
-            runCatching { fieldFocus.requestFocus() }
+            // Without the focus no keyboard comes and what is typed goes nowhere, so it does not stay open for typing.
+            if (!holdFocus({ textFocused }) { fieldFocus.requestFocus() }) { editing = false; return@LaunchedEffect }
             keyboard?.show()
             kotlinx.coroutines.delay(120)
             runCatching { bringIntoView.bringIntoView() }
@@ -202,7 +205,7 @@ fun StageSearchField(
                                 .bringIntoViewRequester(bringIntoView)
                                 .focusRequester(fieldFocus)
                                 .focusProperties { canFocus = editing }
-                                .onFocusChanged { if (editing && !it.isFocused) editing = false }
+                                .onFocusChanged { textFocused = it.isFocused; if (editing && !it.isFocused) editing = false }
                                 .onPreviewKeyEvent { e ->
                                     when (e.key) {
                                         Key.Back -> { if (e.type == KeyEventType.KeyUp) stop(); true }

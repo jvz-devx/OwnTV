@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -151,6 +152,8 @@ internal fun GuideHeader(
             StageSearchField(
                 query = query, onQueryChange = onQueryChange,
                 placeholder = stringResource(R.string.content_epg_search_hint).trimEnd('…'),
+                // Just asked for: start typing. A search that was still there only shows what it found.
+                autoEdit = remember { query.isEmpty() },
                 fieldModifier = Modifier.focusRequester(tools.searchField),
                 // What the other tools leave over, so none of them is pushed off the line.
                 modifier = Modifier.weight(1f, fill = false).widthIn(max = 380.mpx)
