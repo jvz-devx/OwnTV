@@ -33,12 +33,9 @@ import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.theme.AccentColor
 import tv.own.owntv.core.theme.AnimationLevel
 import tv.own.owntv.core.theme.AppFontFamily
-import tv.own.owntv.core.theme.PopupSizeScale
 import tv.own.owntv.core.theme.ThemeMode
-import tv.own.owntv.core.theme.UiZoom
 import tv.own.owntv.features.settings.AccentSwatches
 import tv.own.owntv.features.settings.LanguageSettingsViewModel
-import tv.own.owntv.features.settings.STEP_KEYS
 import tv.own.owntv.features.settings.SettingValue
 import tv.own.owntv.features.settings.SettingWords
 import tv.own.owntv.features.settings.SettingsViewModel

@@ -2143,8 +2143,7 @@ internal fun KeyedSettingRow(
 /**
  * External player defaults, one independent toggle per section. Unlike [PickerDialog] these aren't
  * mutually exclusive, so the dialog stays open as rows are flipped and closes only on Close/Back.
- * A Stage popup like every other settings popup, so it follows the Glass setting instead of
- * hard-coding a solid panel.
+ * A Stage popup like every other settings popup, in the shared panel colour.
  */
 @Composable
 private fun ExternalPlayerDialog(
@@ -2163,7 +2162,7 @@ private fun ExternalPlayerDialog(
         PanelSwitches(sections.map { (section, v) -> Triple(v.first, v.second) { onToggle(section, !v.second) } }, onDone = onDismiss)
     }
     // Three switches: in the page's panel, a Stage popup elsewhere.
-    if (panelEditor(onDismiss) { switches() }) return
+    if (panelEditor(onDismiss, stringResource(R.string.settings_external_player), stringResource(R.string.settings_external_player_description)) { switches() }) return
     tv.own.owntv.ui.stage.StagePopup(onDismiss = onDismiss, title = stringResource(R.string.settings_external_player), body = stringResource(R.string.settings_external_player_description)) { switches() }
 }
 
@@ -2188,7 +2187,7 @@ private fun PreviewOnOkDialog(guide: Boolean, live: Boolean, onGuide: () -> Unit
             onDone = onDismiss,
         )
     }
-    if (panelEditor(onDismiss) { switches() }) return
+    if (panelEditor(onDismiss, stringResource(R.string.settings_preview_on_ok), stringResource(R.string.settings_preview_on_ok_description)) { switches() }) return
     tv.own.owntv.ui.stage.StagePopup(onDismiss = onDismiss, title = stringResource(R.string.settings_preview_on_ok), body = stringResource(R.string.settings_preview_on_ok_description)) { switches() }
 }
 

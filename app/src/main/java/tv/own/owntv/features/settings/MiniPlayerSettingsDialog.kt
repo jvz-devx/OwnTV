@@ -55,7 +55,7 @@ fun MiniPlayerSettingsDialog(onDismiss: () -> Unit) {
         val stepLayoutDirection = LocalLayoutDirection.current
         val first = remember { FocusRequester() }
         LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); runCatching { first.requestFocus() } }
-        val label = tv.own.owntv.ui.theme.stageText(14, 800, androidx.compose.ui.unit.TextUnit(0.12f, androidx.compose.ui.unit.TextUnitType.Em))
+        val label = tv.own.owntv.ui.theme.stageText(20, 800, androidx.compose.ui.unit.TextUnit(0.12f, androidx.compose.ui.unit.TextUnitType.Em))
         Column(Modifier.trapAllFocusExit().focusGroup()) {
             Text(stringResource(R.string.settings_size).uppercase(), style = label, color = tv.own.owntv.ui.theme.StageColors.Dim, modifier = Modifier.padding(start = 8.mpx, bottom = 6.mpx))
             // ◀ ▶ step the size, clamped at the ends.
@@ -72,7 +72,7 @@ fun MiniPlayerSettingsDialog(onDismiss: () -> Unit) {
             ) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 22.mpx), verticalAlignment = Alignment.CenterVertically) {
                     tv.own.owntv.ui.components.OwnTVIcon(tv.own.owntv.ui.components.OwnTVIcon.CHEVRON, tv.own.owntv.ui.theme.StageColors.Muted, Modifier.size(24.mpx).graphicsLayer { rotationZ = 180f })
-                    Text(stringResource(R.string.common_percent, sizePct), style = tv.own.owntv.ui.theme.stageText(30, 800), color = tv.own.owntv.ui.theme.stageAccent.accent, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.common_percent, sizePct), style = tv.own.owntv.ui.theme.stageText(30, 800), color = tv.own.owntv.ui.theme.StageColors.Text, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
                     tv.own.owntv.ui.components.OwnTVIcon(tv.own.owntv.ui.components.OwnTVIcon.CHEVRON, tv.own.owntv.ui.theme.StageColors.Muted, Modifier.size(24.mpx))
                 }
             }
@@ -89,12 +89,12 @@ fun MiniPlayerSettingsDialog(onDismiss: () -> Unit) {
                 tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_reset), onClick = {
                     vm.setMiniPlayerSize(MiniPlayerSize.DEFAULT)
                     vm.setMiniPlayerPosition(MiniPlayerPosition.DEFAULT)
-                }, height = 52.mpx, textSize = 18)
-                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_done), onClick = onDismiss, height = 52.mpx, textSize = 18, tinted = true)
+                }, height = 60.mpx, textSize = 22)
+                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_done), onClick = onDismiss, height = 60.mpx, textSize = 22, tinted = true)
             }
         }
     }
     // Two settings: in the page's panel, a Stage popup elsewhere.
-    if (panelEditor(onDismiss) { form() }) return
+    if (panelEditor(onDismiss, stringResource(R.string.settings_mini_player), stringResource(R.string.settings_mini_player_description)) { form() }) return
     tv.own.owntv.ui.stage.StagePopup(onDismiss = onDismiss, title = stringResource(R.string.settings_mini_player), body = stringResource(R.string.settings_mini_player_description)) { form() }
 }

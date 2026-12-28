@@ -206,7 +206,7 @@ private fun PlaylistEpgPicker(
         val opts = options
         when {
             opts == null -> Box(Modifier.fillMaxWidth().height(80.mpx), contentAlignment = Alignment.Center) { OwnTVSpinner(sizeDp = 28) }
-            opts.isEmpty() -> Text(stringResource(R.string.settings_epg_sources_none_playlist), style = tv.own.owntv.ui.theme.stageText(17, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
+            opts.isEmpty() -> Text(stringResource(R.string.settings_epg_sources_none_playlist), style = tv.own.owntv.ui.theme.stageText(22, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
             else -> Column(Modifier.trapAllFocusExit().focusGroup()) {
                 opts.forEach { opt ->
                     // A portal guide has no address to show — say what it is instead.
@@ -220,6 +220,6 @@ private fun PlaylistEpgPicker(
             }
         }
     }
-    if (panelEditor(onDismiss) { list() }) return
+    if (panelEditor(onDismiss, stringResource(R.string.settings_epg_sources_fill_playlist)) { list() }) return
     tv.own.owntv.ui.stage.StagePopup(onDismiss = onDismiss, title = stringResource(R.string.settings_epg_sources_fill_playlist)) { list() }
 }

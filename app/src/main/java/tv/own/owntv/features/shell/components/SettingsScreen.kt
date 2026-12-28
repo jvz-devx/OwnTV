@@ -46,8 +46,6 @@ import tv.own.owntv.R
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.core.sports.FollowedTeam
-import tv.own.owntv.core.theme.FontCustomization
-import tv.own.owntv.core.theme.ThemeMode
 import tv.own.owntv.features.customize.CustomizeScreen
 import tv.own.owntv.features.groups.GroupLanguagesViewModel
 import tv.own.owntv.features.settings.BrowsingListsSettingsScreen

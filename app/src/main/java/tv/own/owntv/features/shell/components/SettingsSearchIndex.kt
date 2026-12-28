@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import tv.own.owntv.R
 import tv.own.owntv.features.settings.DNS_SEARCH_ROWS
 import tv.own.owntv.features.settings.PLAYER_BUTTONS_SEARCH_ROWS

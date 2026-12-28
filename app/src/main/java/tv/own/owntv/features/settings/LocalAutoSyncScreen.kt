@@ -142,7 +142,7 @@ fun LocalAutoSyncSheet(device: PairedDevice, onDismiss: () -> Unit) {
             }
             Text(
                 stringResource(R.string.local_auto_sync_note),
-                style = stageText(18, 400),
+                style = stageText(22, 400),
                 color = StageColors.Muted,
                 modifier = Modifier.padding(top = 10.mpx),
             )
@@ -154,7 +154,7 @@ fun LocalAutoSyncSheet(device: PairedDevice, onDismiss: () -> Unit) {
 private fun StatusText(text: String, danger: Boolean = false) {
     Text(
         text,
-        style = stageText(18, 500),
+        style = stageText(22, 500),
         color = if (danger) StageColors.Danger else StageColors.Muted,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,

@@ -59,7 +59,7 @@ fun TheIntroDbCheckHost() {
         body = result?.let { theIntroDbCheckText(it) } ?: "…",
         buttons = {
             tv.own.owntv.ui.stage.StageButton(
-                stringResource(R.string.common_ok), onClick = close, height = 56.mpx, textSize = 19, tinted = true,
+                stringResource(R.string.common_ok), onClick = close, height = 60.mpx, textSize = 22, tinted = true,
                 modifier = Modifier.focusRequester(okFocus),
             )
         },

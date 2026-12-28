@@ -3,7 +3,6 @@ package tv.own.owntv.features.settings
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.key
 import tv.own.owntv.ui.stage.stageGlass
-import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 import tv.own.owntv.ui.theme.StageColors
 import androidx.activity.compose.BackHandler
@@ -269,9 +268,9 @@ fun ManageSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier, start
                         color = StageColors.Text,
                     )
                     Spacer(Modifier.height(9.mpx))
-                    Text(display?.primaryText() ?: stringResource(R.string.settings_sources_preparing), style = stageText(30, 800), color = stageAccent.accent)
+                    Text(display?.primaryText() ?: stringResource(R.string.settings_sources_preparing), style = stageText(30, 800), color = StageColors.Text)
                     Spacer(Modifier.height(6.mpx))
-                    Text(display?.detailText() ?: stringResource(R.string.settings_sources_preparing), style = stageText(18, 400), color = StageColors.Muted)
+                    Text(display?.detailText() ?: stringResource(R.string.settings_sources_preparing), style = stageText(22, 400), color = StageColors.Muted)
                     Spacer(Modifier.height(30.mpx))
                     tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = { showAdd = false; vm.cancelImport() })
                 }
@@ -283,14 +282,14 @@ fun ManageSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier, start
                         CenterStatus {
                             Text(stringResource(R.string.settings_sources_import_title), style = stageText(38, 800), color = StageColors.Text)
                             Spacer(Modifier.height(12.mpx))
-                            Text(s.counts.summaryText(), style = stageText(18, 400), color = StageColors.Muted)
+                            Text(s.counts.summaryText(), style = stageText(22, 400), color = StageColors.Muted)
                             s.warnings.warningText()?.let { warning ->
                                 Spacer(Modifier.height(6.mpx))
-                                Text(warning, style = stageText(18, 400), color = StageColors.Muted)
+                                Text(warning, style = stageText(22, 400), color = StageColors.Muted)
                             }
                             s.remainder.remainderText()?.let { remainder ->
                                 Spacer(Modifier.height(6.mpx))
-                                Text(remainder, style = stageText(18, 400), color = StageColors.Muted)
+                                Text(remainder, style = stageText(22, 400), color = StageColors.Muted)
                             }
                             Spacer(Modifier.height(30.mpx))
                             tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_done), onClick = { showAdd = false; vm.resetImport() }, tinted = true)
@@ -302,7 +301,7 @@ fun ManageSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier, start
                 is SettingsViewModel.ImportState.Failed -> CenterStatus {
                     Text(stringResource(R.string.settings_sources_import_failed), style = stageText(38, 800), color = StageColors.Text)
                     Spacer(Modifier.height(12.mpx))
-                    Text(s.failure.displayText(), style = stageText(18, 400), color = StageColors.Muted)
+                    Text(s.failure.displayText(), style = stageText(22, 400), color = StageColors.Muted)
                     Spacer(Modifier.height(30.mpx))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
                         tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_back), onClick = { showAdd = false; vm.resetImport() })
@@ -519,7 +518,7 @@ private fun SourceRow(
                 if (isDeleting) {
                     Text(
                         stringResource(R.string.settings_sources_removing_detail),
-                        style = tv.own.owntv.ui.theme.stageText(16, 500), color = tv.own.owntv.ui.theme.StageColors.Muted,
+                        style = tv.own.owntv.ui.theme.stageText(22, 500), color = tv.own.owntv.ui.theme.StageColors.Muted,
                         modifier = Modifier.padding(top = 14.mpx),
                     )
                 } else {
@@ -651,7 +650,7 @@ internal fun SourceTestDialog(
             // Only once the quick check has finished: a measurement on top of a running request would
             // race it for the same connection.
             if (onRetest != null && state is SourceTestUi.Done) {
-                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_sources_retest), onClick = onRetest, height = 56.mpx, textSize = 19)
+                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_sources_retest), onClick = onRetest, height = 60.mpx, textSize = 22)
             }
             // Beside Re-test: for a provider that allows more than it says, when measuring cannot show it.
             if (ignoreLimit != null && state is SourceTestUi.Done) {
@@ -659,18 +658,18 @@ internal fun SourceTestDialog(
                     stringResource(R.string.settings_sources_ignore_limit),
                     onClick = onToggleIgnoreLimit,
                     trailing = stringResource(if (ignoreLimit) R.string.common_on else R.string.common_off),
-                    height = 56.mpx, textSize = 19,
+                    height = 60.mpx, textSize = 22,
                 )
             }
             // While measuring, the only honest button abandons it: OK would suggest the answer is in.
             if (state is SourceTestUi.Measuring) {
-                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_sources_probe_skip), onClick = onSkip ?: onDismiss, height = 56.mpx, textSize = 19, tinted = true, modifier = Modifier.focusRequester(focus))
+                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_sources_probe_skip), onClick = onSkip ?: onDismiss, height = 60.mpx, textSize = 22, tinted = true, modifier = Modifier.focusRequester(focus))
             } else {
-                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_ok), onClick = onDismiss, height = 56.mpx, textSize = 19, tinted = true, modifier = Modifier.focusRequester(focus))
+                tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_ok), onClick = onDismiss, height = 60.mpx, textSize = 22, tinted = true, modifier = Modifier.focusRequester(focus))
             }
         },
     ) {
-        val line = tv.own.owntv.ui.theme.stageText(18, 500)
+        val line = tv.own.owntv.ui.theme.stageText(22, 500)
         when (state) {
             is SourceTestUi.Running -> Row(verticalAlignment = Alignment.CenterVertically) {
                 OwnTVSpinner(sizeDp = 22)
@@ -686,7 +685,7 @@ internal fun SourceTestDialog(
             is SourceTestUi.Done -> Column(verticalArrangement = Arrangement.spacedBy(8.mpx)) {
                 SourceTestReport(state.result, state.limit)
                 if (ignoreLimit == true) {
-                    Text(stringResource(R.string.settings_sources_ignore_limit_on), style = tv.own.owntv.ui.theme.stageText(17, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
+                    Text(stringResource(R.string.settings_sources_ignore_limit_on), style = tv.own.owntv.ui.theme.stageText(22, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
                 }
             }
         }
@@ -702,7 +701,7 @@ private fun SourceTestReport(result: SourceTestResult, limit: tv.own.owntv.core.
             color = if (result is SourceTestResult.Ok) tv.own.owntv.ui.theme.StageColors.Ok else tv.own.owntv.ui.theme.StageColors.Danger,
         )
         result.detailLines(res, limit).forEach {
-            Text(it, style = tv.own.owntv.ui.theme.stageText(17, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
+            Text(it, style = tv.own.owntv.ui.theme.stageText(22, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
         }
     }
 }

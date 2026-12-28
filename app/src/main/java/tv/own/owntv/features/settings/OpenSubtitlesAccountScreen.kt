@@ -310,7 +310,7 @@ fun OpenSubtitlesAccountScreen(onBack: () -> Unit, modifier: Modifier = Modifier
             )
             Text(
                 stringResource(R.string.player_subtitles_api_notice),
-                style = stageText(15, 500),
+                style = stageText(20, 500),
                 color = StageColors.Muted,
                 modifier = Modifier.padding(top = 8.mpx),
             )
@@ -453,7 +453,7 @@ private fun OpenSubtitlesSetupChooser(onRemote: () -> Unit, onLocal: () -> Unit,
         onDismiss = onDismiss,
         title = stringResource(R.string.settings_open_subtitles_setup_title),
         body = stringResource(R.string.settings_open_subtitles_setup_description),
-        buttons = { tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19) },
+        buttons = { tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 60.mpx, textSize = 22) },
     ) {
         tv.own.owntv.ui.stage.StagePopupOption(
             title = stringResource(R.string.settings_open_subtitles_setup_remote),
@@ -490,9 +490,9 @@ private fun OpenSubtitlesApiPopup(
         title = stringResource(R.string.settings_open_subtitles_advanced),
         body = stringResource(R.string.settings_open_subtitles_advanced_description),
         buttons = {
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_remove_custom_access), onClick = onRemove, height = 56.mpx, textSize = 19)
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19)
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_save), onClick = onSave, height = 56.mpx, textSize = 19, tinted = true)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.settings_remove_custom_access), onClick = onRemove, height = 60.mpx, textSize = 22)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 60.mpx, textSize = 22)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_save), onClick = onSave, height = 60.mpx, textSize = 22, tinted = true)
         },
     ) {
         tv.own.owntv.ui.stage.StagePopupOption(
@@ -519,7 +519,7 @@ private fun OpenSubtitlesApiPopup(
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = stringResource(R.string.settings_metadata_optional),
             )
-            Text(stringResource(R.string.settings_open_subtitles_access_priority), style = tv.own.owntv.ui.theme.stageText(15, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
+            Text(stringResource(R.string.settings_open_subtitles_access_priority), style = tv.own.owntv.ui.theme.stageText(20, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
         }
     }
 }
@@ -556,8 +556,8 @@ private fun OpenSubtitlesSignInDialog(
         title = stringResource(R.string.player_subtitles_sign_in_title),
         body = stringResource(R.string.player_subtitles_sign_in_to_use),
         buttons = {
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19)
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.player_subtitles_sign_in), onClick = onSubmit, height = 56.mpx, textSize = 19, tinted = true)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 60.mpx, textSize = 22)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.player_subtitles_sign_in), onClick = onSubmit, height = 60.mpx, textSize = 22, tinted = true)
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.mpx)) {
@@ -586,7 +586,7 @@ private fun OpenSubtitlesSignInDialog(
         // field right above Sign in reads like something is missing.
         tv.own.owntv.ui.stage.StagePopupDivider()
         tv.own.owntv.ui.stage.StagePopupLabel(stringResource(R.string.settings_open_subtitles_advanced).uppercase(androidx.compose.ui.platform.LocalConfiguration.current.locales[0]))
-        Text(stringResource(R.string.settings_open_subtitles_advanced_description), style = tv.own.owntv.ui.theme.stageText(15, 500), color = tv.own.owntv.ui.theme.StageColors.Muted, modifier = Modifier.padding(bottom = 12.mpx))
+        Text(stringResource(R.string.settings_open_subtitles_advanced_description), style = tv.own.owntv.ui.theme.stageText(20, 500), color = tv.own.owntv.ui.theme.StageColors.Muted, modifier = Modifier.padding(bottom = 12.mpx))
         Column(verticalArrangement = Arrangement.spacedBy(12.mpx)) {
             tv.own.owntv.features.settings.StageFieldRow(
                 icon = tv.own.owntv.ui.components.OwnTVIcon.PENCIL,
@@ -604,7 +604,7 @@ private fun OpenSubtitlesSignInDialog(
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = stringResource(R.string.settings_metadata_optional),
             )
-            Text(stringResource(R.string.settings_open_subtitles_access_priority), style = tv.own.owntv.ui.theme.stageText(15, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
+            Text(stringResource(R.string.settings_open_subtitles_access_priority), style = tv.own.owntv.ui.theme.stageText(20, 500), color = tv.own.owntv.ui.theme.StageColors.Muted)
         }
     }
 }

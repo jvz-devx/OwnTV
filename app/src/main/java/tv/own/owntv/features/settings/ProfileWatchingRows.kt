@@ -86,7 +86,7 @@ internal fun ProfileWatchingRows(
             )
         }
         // Three switches: in the page's panel, a Stage popup elsewhere — as External player does.
-        if (!panelEditor(close) { switches() }) {
+        if (!panelEditor(close, stringResource(R.string.profiles_save_history), stringResource(R.string.profiles_save_history_description)) { switches() }) {
             tv.own.owntv.ui.stage.StagePopup(
                 onDismiss = close,
                 title = stringResource(R.string.profiles_save_history),

@@ -77,7 +77,7 @@ internal fun PickerDialog(
                 placeholder = stringResource(R.string.common_search_hint),
                 modifier = Modifier.fillMaxWidth(),
                 fieldModifier = Modifier.focusRequester(searchFr),
-                height = 56.mpx,
+                height = 60.mpx,
                 radius = 18.mpx,
             )
             Spacer(Modifier.height(14.mpx))
