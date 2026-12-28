@@ -18,8 +18,8 @@ class LookChoiceTest {
     @Test
     fun `every choice comes back the way it was stored`() {
         val hues = LookHue.entries + null
-        for (pattern in LookPattern.entries) for (hue in hues) for (second in hues) for (strength in LookStrength.entries) {
-            val choice = LookChoice(pattern, hue, second, strength)
+        for (pattern in LookPattern.entries) for (hue in hues) for (second in hues) for (strength in LookStrength.entries) for (movement in LookMovement.entries) {
+            val choice = LookChoice(pattern, hue, second, strength, movement)
             assertEquals(choice, LookChoice.of(choice.stored()::get))
         }
     }
@@ -33,6 +33,14 @@ class LookChoiceTest {
         assertEquals(LookChoice(LookPattern.SILK, null, LookHue.PINK, LookStrength.STRONG), with("hue", "blue"))
         assertEquals(LookChoice(LookPattern.SILK, LookHue.BLUE, null, LookStrength.STRONG), with("second", ""))
         assertEquals(LookChoice(LookPattern.SILK, LookHue.BLUE, LookHue.PINK, LookStrength.NORMAL), with("strength", "7"))
+        assertEquals(LookMovement.MOVING, with("movement", "FAST").movement)
+    }
+
+    @Test
+    fun `a new pattern moves, no pattern never does`() {
+        assertTrue(LookChoice(LookPattern.SILK).moves)
+        assertFalse(LookChoice(LookPattern.SILK, movement = LookMovement.STILL).moves)
+        assertFalse(LookChoice().moves)
     }
 
     @Test

@@ -18,6 +18,7 @@ import tv.own.owntv.features.recordings.RecordingsViewModel
 import tv.own.owntv.features.epg.EpgViewModel
 import tv.own.owntv.features.groups.GroupLanguagesViewModel
 import tv.own.owntv.features.groups.GroupPreferencesStore
+import tv.own.owntv.ui.look.LookMotion
 import tv.own.owntv.ui.look.LookPictures
 import tv.own.owntv.ui.look.LookPreferences
 import tv.own.owntv.core.content.SearchReader
@@ -76,6 +77,7 @@ val appModule = module {
     // The pattern and colors behind the screens. LookPictures is lazy: without a pattern nothing asks for it.
     singleOf(::LookPreferences)
     singleOf(::LookPictures)
+    singleOf(::LookMotion)
     // Picture-in-picture when leaving the app: one instance shared by the activity and the shell.
     singleOf(::PictureInPicture)
     // Process-long scope for work that must outlive the screen that started it (a first-run restore).

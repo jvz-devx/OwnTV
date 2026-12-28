@@ -23,8 +23,10 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import org.koin.compose.koinInject
 import tv.own.owntv.ui.stage.StageFrame
@@ -39,6 +41,8 @@ import tv.own.owntv.ui.theme.OwnTVTheme
  * It goes on something as wide as the screen that ends at the bottom of it: the screen itself, or the control panel of
  * the player, which shows the bottom of its picture. Until the picture is made, or when it cannot be, there is the
  * flat page. A picture that comes later than the page fades in once, unless animations are off.
+ *
+ * When the picture may move (see LookMotion.kt) this draws nothing where the moving one shows through.
  */
 @Composable
 fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.current): Modifier {
@@ -55,21 +59,35 @@ fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.cur
     val request = remember(spot, choice, palette, accent, menu, side, screenWidth) {
         LookRequest(
             picture = spot.picture,
-            choice = choice,
+            // The colors are the same whether it moves or not.
+            choice = choice.copy(movement = LookMovement.MOVING),
             // The accent only counts when it is used: another one must not make the same picture again.
             tokens = LookTokens(palette, if (choice.hue == null) accent else Color.Black),
             columnFrom = if (inColumn) (menu * DESIGN_WIDTH / screenWidth).roundToInt() else 0,
             columnTo = if (inColumn) (side * DESIGN_WIDTH / screenWidth).roundToInt() else 0,
         )
     }
+    val claim = if (choice.moves && screen != LookScreen.PLAYER) lookClaim(request, LookFit(spot, menu, side, screenWidth)) else null
     val first = remember(request) { pictures.ready(request) }
     val shown = remember { ShownLook(first?.let { ShownPicture(it, spot) }) }
-    val fadeMs by rememberUpdatedState(LocalAnimationLevel.current.scale(FADE_MS))
-    LaunchedEffect(request, spot) {
-        pictures.use(request, first) { image -> shown.show(image?.let { ShownPicture(it, spot) }, fadeMs) }
+    val fadeMs by rememberUpdatedState(LocalAnimationLevel.current.scale(LOOK_FADE_MS))
+    LaunchedEffect(request, spot, claim) {
+        pictures.use(request, first) { image ->
+            shown.show(image?.let { ShownPicture(it, spot) }, fadeMs)
+            // From here on the moving picture may take over: it starts as exactly this one.
+            claim?.isReady = image != null
+        }
     }
     val page = palette.page
     return drawBehind {
+        val open = claim?.open ?: 0f
+        val scene = claim?.scene
+        if (open > 0f && scene != null) {
+            // The surface behind the window shows here: nothing is drawn over it but the rest of the page.
+            drawAround(scene, claim.fit, page)
+            if (open < 1f) shown.now?.let { drawPicture(it, page, menu, side, alpha = 1f - open, onlyPicture = true) }
+            return@drawBehind
+        }
         val now = shown.now
         val fade = shown.fade
         if (fade >= 1f) {
@@ -115,7 +133,9 @@ private class ShownLook(first: ShownPicture?) {
     }
 }
 
-private fun DrawScope.drawPicture(shown: ShownPicture, page: Color, menu: Float, side: Float, alpha: Float = 1f) {
+private fun DrawScope.drawPicture(
+    shown: ShownPicture, page: Color, menu: Float, side: Float, alpha: Float = 1f, onlyPicture: Boolean = false,
+) {
     val (image, spot) = shown.image to shown.spot
     val picture = spot.picture
     val toScreen = size.width / DESIGN_WIDTH
@@ -132,9 +152,9 @@ private fun DrawScope.drawPicture(shown: ShownPicture, page: Color, menu: Float,
 
     fun DrawScope.draw() {
         // The page only where the picture is not: no pixel is painted twice.
-        if (place.y > 0) drawRect(page, size = Size(size.width, place.y.toFloat()), alpha = alpha)
+        if (place.y > 0 && !onlyPicture) drawRect(page, size = Size(size.width, place.y.toFloat()), alpha = alpha)
         val end = (place.x + target.width).toFloat()
-        if (end < size.width) drawRect(page, Offset(end, 0f), Size(size.width - end, size.height), alpha = alpha)
+        if (end < size.width && !onlyPicture) drawRect(page, Offset(end, 0f), Size(size.width - end, size.height), alpha = alpha)
         drawImage(
             image, IntOffset.Zero, source, place, target, alpha = alpha,
             filterQuality = if (exact) FilterQuality.None else FilterQuality.Low,
@@ -144,6 +164,57 @@ private fun DrawScope.drawPicture(shown: ShownPicture, page: Color, menu: Float,
     if (layoutDirection == LayoutDirection.Rtl) scale(-1f, 1f) { draw() } else draw()
 }
 
+/** The page where the moving picture is not: around the part that has something in it. */
+private fun DrawScope.drawAround(scene: LookScene, fit: LookFit, page: Color) {
+    val box = fit.boxOf(scene, size.width, size.height)
+    val (left, right) = box.left.toFloat() to box.right.toFloat()
+    val (top, bottom) = box.top.coerceAtLeast(0).toFloat() to box.bottom.toFloat()
+
+    fun DrawScope.fill(color: Color, from: Float, to: Float) {
+        if (top > 0f) drawRect(color, Offset(from, 0f), Size(to - from, top))
+        if (bottom < size.height) drawRect(color, Offset(from, bottom), Size(to - from, size.height - bottom))
+    }
+
+    fun DrawScope.draw() {
+        fill(page, 0f, size.width)
+        if (left > 0f) drawRect(page, Offset(0f, top), Size(left, bottom - top))
+        if (right < size.width) drawRect(page, Offset(right, top), Size(size.width - right, bottom - top))
+        if (scene.hasColumn) {
+            val toScreen = size.width / DESIGN_WIDTH
+            fill(Color(scene.columnPage), scene.columnFrom * toScreen, scene.columnTo * toScreen)
+        }
+    }
+    if (layoutDirection == LayoutDirection.Rtl) scale(-1f, 1f) { draw() } else draw()
+}
+
+/** Where a picture lies on a screen [screenWidth] pixels wide, with the menu and the column at their size of now. */
+internal data class LookFit(val spot: LookSpot, val menu: Float, val side: Float, val screenWidth: Int) {
+
+    /** How much of the width of the picture is on the screen, in its own pixels. */
+    val visibleWidth: Int
+        get() = if (spot.area != LookArea.SIDE) spot.picture.width
+        else ceil(side * DESIGN_WIDTH / screenWidth).toInt().coerceIn(1, spot.picture.width)
+
+    /** The place of the moving part, on something [width] wide that ends at the bottom of the screen. */
+    fun boxOf(scene: LookScene, width: Float, height: Float): IntRect {
+        val picture = spot.picture
+        val toScreen = width / DESIGN_WIDTH
+        val across = if (spot.area == LookArea.MENU) menu / picture.width else toScreen
+        val top = height - (DESIGN_HEIGHT - picture.top - scene.top) * toScreen
+        val left = picture.left * toScreen + scene.left * across
+        return IntRect(
+            left.roundToInt(), top.roundToInt(),
+            (left + scene.width * across).roundToInt(), (top + scene.height * toScreen).roundToInt(),
+        )
+    }
+}
+
+@Composable
+private fun lookClaim(request: LookRequest, fit: LookFit): LookClaim {
+    val motion = koinInject<LookMotion>()
+    return remember(motion, request, fit) { LookClaim(request, fit, motion) }
+}
+
 private const val DESIGN_WIDTH = 1920
 private const val DESIGN_HEIGHT = 1080
-private const val FADE_MS = 220
+internal const val LOOK_FADE_MS = 220

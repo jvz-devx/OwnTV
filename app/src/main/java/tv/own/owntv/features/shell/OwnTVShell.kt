@@ -1102,8 +1102,6 @@ fun OwnTVShell(
         }
     }
 
-    val shellBase = tv.own.owntv.ui.theme.LocalStagePalette.current.page
-
     // Long-press Back (the second way in). Deliberately timed from the FIRST KeyDown rather than counted from
     // key repeats: several TVs re-fire KeyDown while a key is held, so a repeat-counting version fires
     // the long-press the instant Back is touched. Short Back is never consumed, so every existing Back
@@ -1131,7 +1129,8 @@ fun OwnTVShell(
         tv.own.owntv.ui.stage.LocalMenuHints provides menuHints.takeIf { menuFocused },
     ) {
     Box(
-        modifier = modifier.fillMaxSize().background(shellBase)
+        // No page color of its own: the root of the app has it, and the moving picture lies between the two.
+        modifier = modifier.fillMaxSize()
             .onFocusChanged { shellHasFocus[0] = it.hasFocus }
             .onPreviewKeyEvent { e ->
                 if (e.key != Key.Back) return@onPreviewKeyEvent false
@@ -2230,6 +2229,14 @@ fun OwnTVShell(
                 onDismiss = dismissRestoreNotice,
             )
     }
+
+    // Video over the whole screen leaves nothing to see of the moving picture. The pages are not there during the
+    // player itself; behind Multiview and in the small window of another app they are.
+    tv.own.owntv.ui.look.LookMotionOff(on = multiview != null || inPip)
+    tv.own.owntv.ui.look.LookMotionQuestion(
+        enabled = playerMode != PlayerMode.FULLSCREEN && playerMode != PlayerMode.AUDIO_HUD && multiview == null && !inPip &&
+            !showExit && incompleteRestore == null,
+    )
 
     // Once per profile, when its playlist is in: which languages go first in the group lists.
     tv.own.owntv.features.groups.GroupLanguagesQuestion(

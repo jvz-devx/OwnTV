@@ -19,8 +19,29 @@ class LookPreferences(context: Context) {
 
     val choice: StateFlow<LookChoice> = held.asStateFlow()
 
+    /** The question whether a still picture is better on this device has been answered for this pattern. */
+    var isAnswered: Boolean = runCatching { prefs.getBoolean(ANSWERED, false) }.getOrDefault(false)
+        private set
+
     fun set(choice: LookChoice) {
+        // Another pattern asks something else of the device, so the question may come again.
+        val isOther = choice.pattern != held.value.pattern
         held.value = choice
-        prefs.edit { choice.stored().forEach { (key, value) -> putString(key, value) } }
+        if (isOther) isAnswered = false
+        prefs.edit {
+            choice.stored().forEach { (key, value) -> putString(key, value) }
+            if (isOther) remove(ANSWERED)
+        }
+    }
+
+    /** The answer to that question: go on with a still picture, or let it move. */
+    internal fun answer(movement: LookMovement) {
+        isAnswered = true
+        prefs.edit { putBoolean(ANSWERED, true) }
+        if (movement != choice.value.movement) set(choice.value.copy(movement = movement))
+    }
+
+    private companion object {
+        const val ANSWERED = "answered"
     }
 }

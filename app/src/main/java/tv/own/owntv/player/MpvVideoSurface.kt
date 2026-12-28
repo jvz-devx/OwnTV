@@ -47,12 +47,20 @@ private fun LayoutUntilSurface(generation: Int, hasSurface: () -> Boolean) {
     }
 }
 
+/**
+ * Puts a video one step above the moving picture behind the screens (LookMotion.kt), which is a surface under the
+ * window too. Two surfaces on the same step lie in the order they were made in, and the picture may be the newer one.
+ * It is still under the window, so what the app draws over a video stays over it.
+ */
+private fun SurfaceView.overLook() = setZOrderMediaOverlay(true)
+
 private class MpvSurfaceView(context: Context, private val player: OwnTVPlayer) :
     SurfaceView(context), SurfaceHolder.Callback {
 
     private var pendingFps = 0f
 
     init {
+        overLook()
         holder.addCallback(this)
     }
 
@@ -235,6 +243,7 @@ fun ExoPreviewSurface(
                     modifier = viewModifier,
                     factory = { ctx ->
                         SurfaceView(ctx).apply {
+                            overLook()
                             holder.addCallback(object : SurfaceHolder.Callback {
                                 override fun surfaceCreated(holder: SurfaceHolder) = engine.setSurface(holder.surface)
                                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}

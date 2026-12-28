@@ -16,4 +16,8 @@
     <string name="menu_key_page">Naar de pagina</string>
     <string name="nav_library">Bibliotheek</string>
     <string name="sync_slow_notice">Je afspeellijst wordt nog geladen. Tot dat klaar is, kan de app traag zijn.</string>
+    <string name="look_motion_slow_title">Je achtergrond beweegt</string>
+    <string name="look_motion_slow_body">Op deze tv maakt dat de app trager. Wil je een stilstaand beeld gebruiken?</string>
+    <string name="look_motion_slow_still">Stilstaand beeld</string>
+    <string name="look_motion_slow_keep">Laten bewegen</string>
 </resources>

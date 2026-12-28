@@ -22,6 +22,9 @@ enum class LookStrength(private val dark: Float, private val light: Float, inter
     internal fun factor(isLight: Boolean) = if (isLight) light else dark
 }
 
+/** Whether the pattern moves slowly or is a still picture. A still picture is also what a device that cannot move it shows. */
+enum class LookMovement { MOVING, STILL }
+
 /** What the user chose. No [hue] follows the accent; no [second] is what the pattern does by itself. */
 @Immutable
 data class LookChoice(
@@ -29,15 +32,21 @@ data class LookChoice(
     val hue: LookHue? = null,
     val second: LookHue? = null,
     val strength: LookStrength = LookStrength.NORMAL,
+    val movement: LookMovement = LookMovement.MOVING,
 ) {
-    internal fun stored(): Map<String, String?> =
-        mapOf(PATTERN to pattern.name, HUE to hue?.name, SECOND to second?.name, STRENGTH to strength.name)
+    /** True when there is something that moves. */
+    val moves: Boolean get() = pattern != LookPattern.NONE && movement == LookMovement.MOVING
+
+    internal fun stored(): Map<String, String?> = mapOf(
+        PATTERN to pattern.name, HUE to hue?.name, SECOND to second?.name, STRENGTH to strength.name, MOVEMENT to movement.name,
+    )
 
     internal companion object {
         private const val PATTERN = "pattern"
         private const val HUE = "hue"
         private const val SECOND = "second"
         private const val STRENGTH = "strength"
+        private const val MOVEMENT = "movement"
 
         /** A name this version does not know is the default of that one choice; the others stay. */
         fun of(stored: (String) -> String?) = LookChoice(
@@ -45,6 +54,7 @@ data class LookChoice(
             hue = named<LookHue>(stored(HUE)),
             second = named<LookHue>(stored(SECOND)),
             strength = named<LookStrength>(stored(STRENGTH)) ?: LookStrength.NORMAL,
+            movement = named<LookMovement>(stored(MOVEMENT)) ?: LookMovement.MOVING,
         )
 
         private inline fun <reified T : Enum<T>> named(name: String?): T? = enumValues<T>().firstOrNull { it.name == name }

@@ -27,4 +27,9 @@
     <string name="menu_key_page">To the page</string>
     <!-- Shown while a playlist is being imported or refreshed. -->
     <string name="sync_slow_notice">Your playlist is still loading. The app can be slow until it is done.</string>
+    <!-- Question that comes once when the moving background makes the app slow. -->
+    <string name="look_motion_slow_title">Your background is moving</string>
+    <string name="look_motion_slow_body">On this TV that slows the app down. Do you want to use a still image?</string>
+    <string name="look_motion_slow_still">Still image</string>
+    <string name="look_motion_slow_keep">Keep it moving</string>
 </resources>

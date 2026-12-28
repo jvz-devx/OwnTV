@@ -1,0 +1,513 @@
+package tv.own.owntv.ui.look
+
+import android.animation.ValueAnimator
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.Window
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.RememberObserver
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import org.koin.compose.koinInject
+import tv.own.owntv.R
+import tv.own.owntv.core.player.PlaybackVisibilityWatch
+import tv.own.owntv.core.ui.findActivity
+import tv.own.owntv.ui.stage.StageConfirm
+import tv.own.owntv.ui.theme.LocalAnimationLevel
+import tv.own.owntv.ui.theme.animationsOn
+
+/*
+ * The moving picture behind the screens.
+ *
+ * It lies on a surface of its own, under the window of the app and under every video. A screen first draws its still
+ * picture as always. When it has been quiet for a second, the surface shows exactly that picture, the screen stops
+ * drawing its own (it leaves that part of the window empty) and the surface starts to move. So the interface draws
+ * nothing for the movement, and whenever the movement cannot be there, the still picture is.
+ */
+
+/** A screen that has a picture behind it which may move. */
+internal class LookClaim(val request: LookRequest, val fit: LookFit, private val motion: LookMotion) : RememberObserver {
+
+    /** The still picture is on the screen, whole. Nothing may lie behind it before that. */
+    var isReady by mutableStateOf(false)
+
+    /** The scene on the surface, once it is this screen's. */
+    var scene: LookScene? = null
+
+    /** 0: the screen draws its still picture. 1: it leaves its place empty and the surface shows through. */
+    var open by mutableFloatStateOf(0f)
+
+    init {
+        // From one list to the next the picture is the same: it just goes on.
+        Snapshot.withoutReadObservation {
+            motion.claim?.takeIf { it.open == 1f && it.isLike(this) }?.let {
+                scene = it.scene
+                open = 1f
+            }
+        }
+    }
+
+    /** The same picture at the same place. */
+    fun isLike(other: LookClaim) = request == other.request && fit == other.fit
+
+    override fun onRemembered() = motion.enter(this)
+    override fun onForgotten() = motion.leave(this)
+    override fun onAbandoned() = Unit
+}
+
+/** A scene that has to come on the surface for a screen. */
+internal class LookShow(val scene: LookScene, val claim: LookClaim)
+
+/** Everything about the movement that outlives a screen. For the main thread. */
+internal class LookMotion(private val preferences: LookPreferences) {
+    private val main = Handler(Looper.getMainLooper())
+    private val claims = mutableStateListOf<LookClaim>()
+
+    /** The screen in front; the last one that came. */
+    val claim: LookClaim? get() = claims.lastOrNull()
+
+    var show by mutableStateOf<LookShow?>(null)
+
+    /** Goes up when the surface was taken away, so it is made again. */
+    var lost by mutableIntStateOf(0)
+        private set
+
+    /** Reasons to have no surface at all, and reasons to stand still. */
+    var closed by mutableIntStateOf(0)
+    private var rests = 0
+
+    private var failures by mutableIntStateOf(0)
+    val isBroken get() = failures >= MOST_FAILURES
+
+    /** The still picture is wanted, to see whether the app is faster with it. */
+    var isComparing by mutableStateOf(false)
+        private set
+
+    /** Ask whether a still picture is better. */
+    var isAsking by mutableStateOf(false)
+        private set
+    private var wantsToAsk = false
+
+    fun enter(new: LookClaim) {
+        claims.forEach { it.open = 0f }
+        claims += new
+        pace()
+    }
+
+    fun leave(old: LookClaim) {
+        claims -= old
+        pace()
+    }
+
+    // -- the surface --------------------------------------------------------------------------------------------
+
+    var renderer: LookRenderer? = null
+        set(value) {
+            field = value
+            pace()
+        }
+    var hasFocus = false
+        set(value) {
+            field = value
+            pace()
+        }
+
+    fun rest(on: Boolean) {
+        rests += if (on) 1 else -1
+        pace()
+    }
+
+    private fun pace() {
+        renderer?.move(go = !keys.value && hasFocus && rests == 0 && claim?.open == 1f)
+    }
+
+    fun shown(scene: LookScene) {
+        val show = show ?: return
+        if (show.scene !== scene || show.claim !== claim) return
+        show.claim.scene = scene
+        show.claim.open = 1f
+        pace()
+    }
+
+    /** Back to the still picture. The surface goes after this. */
+    suspend fun close(fadeMs: Int) {
+        val claim = claim
+        try {
+            if (claim != null && claim.open > 0f && fadeMs > 0) {
+                animate(claim.open, 0f, animationSpec = tween(fadeMs)) { value, _ -> claim.open = value }
+            }
+        } finally {
+            shut()
+        }
+    }
+
+    /** The surface was on its way out and is wanted after all. */
+    fun again() {
+        if (show == null) lost++
+    }
+
+    fun shut() {
+        claims.forEach { it.open = 0f }
+        show = null
+    }
+
+    fun surfaceLost() {
+        if (show == null) return
+        shut()
+        lost++
+    }
+
+    fun failed() {
+        Log.i(LOOK_TAG, "the picture stands still")
+        shut()
+        failures++
+        lost++
+    }
+
+    // -- the keys -----------------------------------------------------------------------------------------------
+
+    private val keys = MutableStateFlow(false)
+    private var lastKey = 0L
+
+    /** Waits until no key has been pressed for a second. */
+    suspend fun awaitQuiet() {
+        keys.first { !it }
+    }
+
+    fun keyPressed(window: Window?) {
+        lastKey = SystemClock.uptimeMillis()
+        if (keys.value) return
+        measure(window)
+        keys.value = true
+        pace()
+        main.postDelayed(::checkQuiet, QUIET_MS)
+    }
+
+    private fun checkQuiet() {
+        val left = lastKey + QUIET_MS - SystemClock.uptimeMillis()
+        if (left > 0) {
+            main.postDelayed(::checkQuiet, left)
+            return
+        }
+        keys.value = false
+        if (wantsToAsk) {
+            wantsToAsk = false
+            isAsking = true
+        }
+        pace()
+    }
+
+    // -- is it too much for this device ---------------------------------------------------------------------------
+
+    private var judge = LookJudge()
+    private var judged = LookPattern.NONE
+    private val watch by lazy { LookWatch(main) }
+
+    private fun measure(window: Window?) {
+        val claim = claim ?: return
+        val choice = preferences.choice.value
+        // Only what the user has chosen, not what the settings page shows for a moment.
+        if (window == null || preferences.isAnswered || !choice.moves || claim.request.choice.pattern != choice.pattern) return
+        if (judged != choice.pattern) {
+            judged = choice.pattern
+            judge = LookJudge()
+            isComparing = false
+            isAsking = false
+            wantsToAsk = false
+        }
+        if (judge.isDone || watch.isRunning) return
+        // The stretch must be what it says it is: open and moving, or closed with no surface left.
+        if (if (judge.wantsStill) renderer != null || !claim.isReady else claim.open != 1f) return
+        val step = judge.step
+        val pictureMs = renderer?.pictureMs ?: 0f
+        watch.start(window) { frames, late ->
+            // The user may have gone somewhere else in this second.
+            if (judge.step != step || (renderer == null) != judge.wantsStill) return@start
+            judge.burst(frames, late, pictureMs)
+            if (judge.step != step) Log.i(LOOK_TAG, "moving picture: $step, then ${judge.step} ($pictureMs ms a picture)")
+            isComparing = judge.wantsStill
+            if (judge.step == LookJudge.Step.SLOWED) wantsToAsk = true
+            if (judge.isDone) watch.end()
+        }
+    }
+
+    fun answer(movement: LookMovement) {
+        isAsking = false
+        preferences.answer(movement)
+    }
+
+    /** No screen with a moving picture is left. */
+    fun allGone() {
+        shut()
+        watch.end()
+    }
+
+    private companion object {
+        const val QUIET_MS = 1000L
+        const val MOST_FAILURES = 2
+    }
+}
+
+/**
+ * The surface for the moving picture. It must be the first thing in the root of the app: what comes after it lies on
+ * top. Without a pattern, or with a still one, there is no surface and no thread.
+ */
+@Composable
+fun LookMotionSurface() {
+    val motion = koinInject<LookMotion>()
+    if (motion.claim != null) MotionSurface(motion)
+}
+
+/** Tells the movement that keys are pressed: it comes to rest until a second after the last one. Goes on the root. */
+@Composable
+fun Modifier.lookKeys(): Modifier {
+    val motion = koinInject<LookMotion>()
+    if (motion.claim == null) return this
+    val context = LocalContext.current
+    val window = remember(context) { context.findActivity()?.window }
+    return onPreviewKeyEvent {
+        if (it.type == KeyEventType.KeyDown) motion.keyPressed(window)
+        false
+    }
+}
+
+/** While [on]: no moving picture and no surface for it. For video that fills the screen. */
+@Composable
+fun LookMotionOff(on: Boolean) {
+    if (!on) return
+    val motion = koinInject<LookMotion>()
+    DisposableEffect(motion) {
+        motion.closed++
+        onDispose { motion.closed-- }
+    }
+}
+
+/**
+ * While [on]: the picture stands still where it is. For something that covers the screen but is part of the same
+ * window. A popup is a window of its own and does this by itself.
+ */
+@Composable
+fun LookMotionRest(on: Boolean) {
+    if (!on) return
+    val motion = koinInject<LookMotion>()
+    DisposableEffect(motion) {
+        motion.rest(true)
+        onDispose { motion.rest(false) }
+    }
+}
+
+/**
+ * The question whether a still picture is better, when the movement turned out to make the app slow. It comes once.
+ * [enabled] is false while a video fills the screen or another question is open; it waits for that.
+ */
+@Composable
+fun LookMotionQuestion(enabled: Boolean) {
+    val motion = koinInject<LookMotion>()
+    if (!enabled || !motion.isAsking || !LocalLook.current.moves) return
+    StageConfirm(
+        title = stringResource(R.string.look_motion_slow_title),
+        body = stringResource(R.string.look_motion_slow_body),
+        cancel = stringResource(R.string.look_motion_slow_keep),
+        confirm = stringResource(R.string.look_motion_slow_still),
+        onConfirm = { motion.answer(LookMovement.STILL) },
+        // Back changes nothing, and it was an answer: the question does not come again.
+        onCancel = { motion.answer(LookMovement.MOVING) },
+        eyebrow = null,
+    )
+}
+
+/** Whether a picture may move now: the user's animations, those of the system, battery saver, and somebody watching. */
+@Composable
+private fun mayMove(motion: LookMotion): Boolean {
+    val context = LocalContext.current
+    fun systemAllows() = ValueAnimator.areAnimatorsEnabled() && context.getSystemService(PowerManager::class.java)?.isPowerSaveMode != true
+    var system by remember { mutableStateOf(systemAllows()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { system = systemAllows() }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                system = systemAllows()
+            }
+        }
+        context.registerReceiver(receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    // A television that is switched off while the app keeps running.
+    val visibility = koinInject<PlaybackVisibilityWatch>()
+    var visible by remember { mutableStateOf(visibility.visible) }
+    DisposableEffect(visibility) {
+        val listener: (Boolean) -> Unit = { visible = it }
+        visibility.addListener(listener)
+        visible = visibility.visible
+        onDispose { visibility.removeListener(listener) }
+    }
+    return animationsOn && system && visible && motion.closed == 0 && !motion.isBroken && !motion.isComparing
+}
+
+@Composable
+private fun MotionSurface(motion: LookMotion) {
+    val context = LocalContext.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val may = mayMove(motion)
+    val fadeMs by rememberUpdatedState(LocalAnimationLevel.current.scale(LOOK_FADE_MS))
+    var isPresent by remember { mutableStateOf(false) }
+    LaunchedEffect(may) {
+        if (!may) motion.close(fadeMs) else if (isPresent) motion.again()
+        isPresent = may
+    }
+    DisposableEffect(motion) { onDispose { motion.allGone() } }
+    if (!isPresent) return
+
+    // Asked for once, before the first surface: changing it when that comes would show as a flash.
+    LaunchedEffect(context) { context.findActivity()?.window?.setFormat(PixelFormat.TRANSLUCENT) }
+    val claim = motion.claim
+    LaunchedEffect(claim, claim?.isReady, motion.lost, isRtl) {
+        if (claim == null || !claim.isReady || claim.open == 1f) return@LaunchedEffect
+        // The screen goes first: it is opening at this very moment.
+        delay(SETTLE_MS)
+        motion.awaitQuiet()
+        val scene = motion.show?.takeIf { it.claim.isLike(claim) }?.scene ?: prepare(context, claim) ?: return@LaunchedEffect
+        motion.awaitQuiet()
+        motion.show = LookShow(scene, claim)
+    }
+
+    val show = motion.show ?: return
+    AndroidView(
+        factory = { LookSurfaceView(it, motion) },
+        update = { it.show(show, isRtl) },
+        onRelease = { it.release() },
+        modifier = Modifier.fillMaxSize().layout { measurable, constraints ->
+            val width = constraints.maxWidth
+            val height = constraints.maxHeight
+            val box = show.claim.fit.boxOf(show.scene, width.toFloat(), height.toFloat())
+            val surface = measurable.measure(Constraints.fixed(box.width, box.height))
+            layout(width, height) {
+                surface.place(if (isRtl) width - box.right else box.left, box.top)
+            }
+        },
+    )
+}
+
+private suspend fun prepare(context: Context, claim: LookClaim): LookScene? = withContext(Dispatchers.Default) {
+    val thread = Process.myTid()
+    val priority = Process.getThreadPriority(thread)
+    Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 5)
+    try {
+        LookScene.make(claim.request, claim.fit.visibleWidth, isSmallDevice(context), { lookFile(context, it) }) { ensureActive() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(LOOK_TAG, "nothing to move", e)
+        null
+    } catch (e: OutOfMemoryError) {
+        Log.w(LOOK_TAG, "no memory to move", e)
+        null
+    } finally {
+        Process.setThreadPriority(priority)
+    }
+}
+
+/**
+ * The surface itself. It keeps the place every surface starts with: under the window and, because they ask for one
+ * step higher, under the video of the player and the preview.
+ */
+private class LookSurfaceView(context: Context, private val motion: LookMotion) : SurfaceView(context), SurfaceHolder.Callback {
+    private var renderer: LookRenderer? = null
+    private var show: LookShow? = null
+    private var isRtl = false
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        // Without transparency, so the display has nothing to mix it with.
+        holder.setFormat(PixelFormat.RGBX_8888)
+        holder.addCallback(this)
+    }
+
+    fun show(show: LookShow, isRtl: Boolean) {
+        if (this.show === show && this.isRtl == isRtl) return
+        this.show = show
+        this.isRtl = isRtl
+        holder.setFixedSize(show.scene.bufferWidth, show.scene.bufferHeight)
+        renderer?.show(show.scene, isRtl)
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        val new = LookRenderer(context, holder.surface, onShown = motion::shown, onFailed = motion::failed)
+        renderer = new
+        show?.let { new.show(it.scene, isRtl) }
+        motion.hasFocus = hasWindowFocus()
+        motion.renderer = new
+    }
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        renderer?.resized(width, height)
+    }
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        end()
+        motion.surfaceLost()
+    }
+
+    /** A popup, a menu of the system or another app in front takes the focus of the window. */
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        motion.hasFocus = hasWindowFocus
+    }
+
+    fun release() {
+        holder.removeCallback(this)
+        end()
+    }
+
+    private fun end() {
+        val old = renderer ?: return
+        renderer = null
+        if (motion.renderer === old) motion.renderer = null
+        old.release()
+    }
+}
+
+private const val SETTLE_MS = 1000L
