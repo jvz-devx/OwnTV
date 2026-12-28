@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Movies and Series: the posters of a group, the details page and the page of a show. -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- The empty Favorites group, and the line under it that says how to fill it. -->
+    <string name="vod_no_favourite_movies">Nog geen favoriete films</string>
+    <string name="vod_no_favourite_series">Nog geen favoriete series</string>
+    <string name="vod_add_favourite_movie">Houd OK ingedrukt op een film en kies Aan favorieten toevoegen.</string>
+    <string name="vod_add_favourite_series">Houd OK ingedrukt op een serie en kies Aan favorieten toevoegen.</string>
+    <!-- Key hint on the details page for the arrows up and down. -->
+    <string name="vod_key_scroll">Scrollen</string>
+    <!-- How many episodes a season has, behind its name. -->
+    <plurals name="vod_episode_count">
+        <item quantity="one"><xliff:g id="count" example="1">%1$d</xliff:g> aflevering</item>
+        <item quantity="other"><xliff:g id="count" example="24">%1$d</xliff:g> afleveringen</item>
+    </plurals>
+</resources>

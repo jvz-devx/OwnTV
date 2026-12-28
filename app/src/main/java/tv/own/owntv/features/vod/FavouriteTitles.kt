@@ -1,0 +1,73 @@
+package tv.own.owntv.features.vod
+
+import androidx.paging.LoadState
+import androidx.paging.LoadStates
+import androidx.paging.PagingData
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import tv.own.owntv.core.database.entity.nameKeyOf
+
+/**
+ * [fresh], with the titles of [kept] still where they are in [shown], the list on screen. The ones that left
+ * [fresh] stay in place, and the ones that came back do not jump to the front.
+ */
+internal fun <T> keepInPlace(shown: List<T>, fresh: List<T>, kept: Set<Long>, id: (T) -> Long): List<T> {
+    val held = shown.mapNotNullTo(HashSet()) { title -> id(title).takeIf { it in kept } }
+    if (held.isEmpty()) return fresh
+    val newest = fresh.associateBy(id)
+    val result = fresh.filterTo(ArrayList()) { id(it) !in held }
+    // Each one goes behind the title that was in front of it.
+    var place = 0
+    for (title in shown) {
+        val key = id(title)
+        if (key in held) result.add(place++, newest[key] ?: title)
+        else result.indexOfFirst { id(it) == key }.let { if (it >= 0) place = it + 1 }
+    }
+    return result
+}
+
+/**
+ * The Favorites list of Movies or Series. A title that stops being a favourite stays where it is, with an empty
+ * heart, until the user leaves the list: a mistake can be undone at once and the focus has nowhere to jump to.
+ *
+ * It is read whole and not in pages, because keeping a title in its place needs the list around it. A list of
+ * favourites is made by hand, so it stays short.
+ */
+internal class FavouriteTitles<T : Any>(private val id: (T) -> Long, private val name: (T) -> String) {
+    private val toggled = HashSet<Long>()
+    private var shown: List<T> = emptyList()
+    private var shownFor: Any? = null
+    private val readAgain = MutableStateFlow(0)
+
+    /** The heart of [id] is about to change while the list is open. */
+    fun onToggled(id: Long) { toggled += id }
+
+    /** The user left the list. The next visit starts from what is a favourite then. */
+    fun leave() { toggled.clear(); shown = emptyList(); refresh() }
+
+    /** Something changed that [titles] is not told about, such as the order. */
+    fun refresh() { readAgain.value++ }
+
+    /** The list of [owner], a profile with its playlists, for [query]. Read again after each of [changes]. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun titles(owner: Any, query: String, changes: Flow<Any>, read: suspend () -> List<T>): Flow<PagingData<T>> {
+        if (owner != shownFor) { toggled.clear(); shown = emptyList(); shownFor = owner }
+        return combine(changes, readAgain) { _, _ -> }
+            .mapLatest { keepInPlace(shown, read(), toggled, id).also { shown = it } }
+            .distinctUntilChanged()
+            .map { titles ->
+                val wanted = nameKeyOf(query)
+                PagingData.from(if (query.isBlank()) titles else titles.filter { wanted in nameKeyOf(name(it)) }, Loaded)
+            }
+    }
+
+    private companion object {
+        // Without these a list that is not paged never says it has loaded, and an empty one looks busy for ever.
+        val Loaded = LoadState.NotLoading(endOfPaginationReached = true).let { LoadStates(it, it, it) }
+    }
+}
