@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The TV guide. -->
+<resources>
+    <!-- Item of the day menu, above Today: goes back a few hours. -->
+    <string name="guide_earlier_today">Earlier today</string>
+    <!-- Key hint for holding OK on a program: the first things its menu offers. -->
+    <string name="guide_key_more">Favorite and more</string>
+    <!-- Key hint for OK while the small video still shows another channel: OK plays this one there. -->
+    <string name="guide_key_preview">Preview</string>
+    <string name="guide_no_favorites">No favorites yet</string>
+    <string name="guide_no_favorites_help">Open a group, then hold OK on a program and choose “Add to favorites”.</string>
+    <string name="guide_empty_group">Nothing to show in this group</string>
+    <!-- "Channels without guide" is an item of the sort menu. -->
+    <string name="guide_empty_group_help">Its channels have no guide. To list them anyway, turn on “Channels without guide” in the sort menu.</string>
+    <!-- Button under "No guide channels found". -->
+    <string name="guide_clear_search">Clear search</string>
+</resources>

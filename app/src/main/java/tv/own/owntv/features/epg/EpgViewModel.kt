@@ -5,7 +5,6 @@ package tv.own.owntv.features.epg
 import tv.own.owntv.core.content.allItemIds
 import tv.own.owntv.core.content.listChannels
 import tv.own.owntv.core.content.providerOrder
-import tv.own.owntv.core.epg.displayLogoUrl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.FlowPreview
@@ -50,7 +49,6 @@ import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.core.parser.XtreamClient
 import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.customize.CustomizeKeys
-import tv.own.owntv.core.customize.railCategories
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.database.entity.nameKeyOf
@@ -58,13 +56,15 @@ import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.network.ConnectivityObserver
 import tv.own.owntv.core.repository.activeSourceIds
 import tv.own.owntv.core.settings.SettingsRepository
-import tv.own.owntv.core.settings.GuideWidthShares
 
 sealed interface EpgMessage {
     data object CreateProfile : EpgMessage
     data object AddPlaylist : EpgMessage
     data class NoChannelsForQuery(val query: String) : EpgMessage
     data object MismatchedIds : EpgMessage
+    data object NoFavourites : EpgMessage
+    /** The open group has no channel with a guide, while other groups do. */
+    data object EmptyGroup : EpgMessage
 }
 
 sealed interface EpgMatchSummary {
@@ -79,6 +79,8 @@ sealed interface EpgMatchSummary {
 data class EpgUiState(
     /** All channels with guide data in the window; each row loads its own programmes lazily. */
     val channels: List<ChannelEntity> = emptyList(),
+    /** The group [channels] are of; null = all. Until a newly picked group is loaded this is the one before it. */
+    val category: tv.own.owntv.core.live.LiveKey? = null,
     val windowStart: Long = 0,
     val windowEnd: Long = 0,
     val now: Long = 0,
@@ -323,12 +325,6 @@ class EpgViewModel(
         placeCategoryFilter(key)
         return true
     }
-
-    val guideWidthShares: StateFlow<GuideWidthShares?> = combine(
-        settings.guideWidthEnabled,
-        settings.guideWidthShares,
-    ) { enabled, shares -> shares.takeIf { enabled } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _state = MutableStateFlow(EpgUiState())
     val state: StateFlow<EpgUiState> = _state.asStateFlow()
@@ -627,7 +623,7 @@ class EpgViewModel(
         .map { it.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
-    /** Add/remove a channel from Favourites directly from the Guide (channel long-press / detail). */
+    /** Add/remove a channel from Favourites directly from the Guide. The list does not change: see [GuideVisit]. */
     fun toggleFavoriteChannel(channel: ChannelEntity) {
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
@@ -636,8 +632,6 @@ class EpgViewModel(
             } else {
                 favoriteDao.add(tv.own.owntv.core.database.entity.FavoriteEntity(profileId = pid, mediaType = MediaType.LIVE, itemId = channel.id))
             }
-            // The "Favorites" guide sort shows only favourited channels — refresh it to match.
-            if (settings.sortGuide.first() == SettingsRepository.GuideSort.FAVORITES) load()
         }
     }
 
@@ -927,6 +921,14 @@ class EpgViewModel(
         }
     }
 
+    /** The guide comes on screen: its list may take up the favourites that changed since. */
+    fun open() {
+        visit = null
+        load()
+    }
+
+    private var visit: GuideVisit? = null
+
     private suspend fun runLoad() {
         val loadStartedAt = android.os.SystemClock.elapsedRealtime()
         // Show the spinner only on the FIRST load. The EpgViewModel is shared, so on re-entry the guide
@@ -987,12 +989,15 @@ class EpgViewModel(
         )
     }
         val filter = _categoryFilter.value
+        val visit = listOf(pid, playlistIds, filter, sortGuideMode).let { list ->
+            this.visit?.takeIf { it.list == list } ?: GuideVisit(list, favoriteIds).also { this.visit = it }
+        }
         // A provider folder keeps out the channels the user moved from it into a custom category.
         val folderKey = (filter as? tv.own.owntv.core.live.LiveKey.Folder)
             ?.let { categoryDao.getById(it.id) }?.let(CustomizeKeys::category)
         val memberIds: Set<Long>? = when (filter) {
             is tv.own.owntv.core.live.LiveKey.Custom -> if (filter.id in cust.sealedCategories) emptySet() else customCategoryDao.allItemIds(pid, MediaType.LIVE, filter.id, cust.foldersOf(filter.id))
-            tv.own.owntv.core.live.LiveKey.Favorites -> favoriteIds
+            tv.own.owntv.core.live.LiveKey.Favorites -> visit.listed(favoriteIds)
             tv.own.owntv.core.live.LiveKey.History ->
                 historyDao.getForProfileType(pid, MediaType.LIVE).mapTo(HashSet()) { it.itemId }
             else -> null
@@ -1012,6 +1017,7 @@ class EpgViewModel(
                 channelDao.snapshotFavoritesManual(pid, tv.own.owntv.core.database.entity.ContentOrderEntity.FAV_CONTEXT, playlistIds, MAX_CHANNELS)
             else -> null
         }?.withIndex()?.associate { (i, ch) -> ch.id to i }
+            ?.let { if (filter == tv.own.owntv.core.live.LiveKey.Favorites) visit.keepPlaces(it) else it }
         // Heavy work — filter hidden, apply renames + manual EPG matches, sort, category-filter — runs off
         // the main thread (#3/#5) so a 50k-channel playlist never freezes the UI building the guide list.
         val channels = withContext(Dispatchers.Default) {
@@ -1030,7 +1036,7 @@ class EpgViewModel(
                 SettingsRepository.GuideSort.ALPHA -> matched.sortedWith(byLiveTv ?: byAlpha)
                 SettingsRepository.GuideSort.PROVIDER -> matched.sortedWith(byLiveTv ?: byProvider)
                 SettingsRepository.GuideSort.CATCHUP -> matched.sortedWith(compareByDescending<ChannelEntity> { it.catchup }.then(byProvider))
-                SettingsRepository.GuideSort.FAVORITES -> matched.sortedWith(compareByDescending<ChannelEntity> { it.id in favoriteIds }.then(byProvider))
+                SettingsRepository.GuideSort.FAVORITES -> matched.sortedWith(compareByDescending<ChannelEntity> { it.id in visit.favourites }.then(byProvider))
                 // LIVE_TV, the old default, is the provider's order too (Channel number was the same thing).
                 SettingsRepository.GuideSort.LIVE_TV -> matched.sortedWith(byLiveTv ?: byProvider)
             }.let { sorted ->
@@ -1085,11 +1091,13 @@ class EpgViewModel(
         val message = when {
             stored == 0 && !unmatchedGuide -> null // handled by the "No EPG added" prompt (hasEpgSources=false)
             channels.isEmpty() && q.isNotBlank() -> EpgMessage.NoChannelsForQuery(q)
+            channels.isEmpty() && filter == tv.own.owntv.core.live.LiveKey.Favorites && favoriteIds.isEmpty() -> EpgMessage.NoFavourites
+            channels.isEmpty() && filter != null && rawChannels.isNotEmpty() -> EpgMessage.EmptyGroup
             channels.isEmpty() -> EpgMessage.MismatchedIds
             else -> null
         }
         _state.value = EpgUiState(
-            channels = channels, windowStart = windowStart, windowEnd = windowEnd, now = now,
+            channels = channels, category = filter, windowStart = windowStart, windowEnd = windowEnd, now = now,
             loading = false, message = message, hasEpgSources = hasEpg,
         )
 

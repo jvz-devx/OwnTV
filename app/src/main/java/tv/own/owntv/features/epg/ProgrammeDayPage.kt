@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,7 +65,9 @@ import tv.own.owntv.ui.format.rememberBestDateFormatter
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageTag
+import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageAccent
@@ -258,7 +261,7 @@ internal fun ProgrammeDayPage(
     val ownPresses = remember { OwnKeyPresses() }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(60); runCatching { focus.requestFocus() } }
-    val page = tv.own.owntv.ui.theme.stageTone(Color(0xFF070B0E), tv.own.owntv.ui.theme.LocalStagePalette.current.page)
+    val page = StageColors.Page
     tv.own.owntv.ui.components.OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true, stageScaled = false) {
         Box(
             Modifier.fillMaxSize().background(page)
@@ -325,7 +328,7 @@ internal fun ProgrammeDayPage(
                     when {
                         loaded == null -> tv.own.owntv.ui.components.OwnTVSpinner(sizeDp = 28, modifier = Modifier.align(Alignment.Center))
                         list.isEmpty() -> Text(
-                            stringResource(R.string.content_epg_no_programme), style = stageText(20, 500), color = StageColors.Muted,
+                            stringResource(R.string.content_epg_no_programme), style = stageText(26, 500), color = StageColors.Muted,
                             modifier = Modifier.align(Alignment.Center),
                         )
                         else -> LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 200.mpx)) {
@@ -333,7 +336,7 @@ internal fun ProgrammeDayPage(
                                 when (val line = lines[i]) {
                                     is PageLine.Heading -> Text(
                                         line.text.uppercase(androidx.compose.ui.text.intl.Locale.current.platformLocale),
-                                        style = stageText(14, 800, 0.14.em), color = StageColors.Dim,
+                                        style = stageText(22, 700, 0.08.em), color = StageColors.Dim,
                                         modifier = Modifier.padding(start = 8.mpx, top = 18.mpx, bottom = 8.mpx),
                                     )
                                     is PageLine.Programme -> {
@@ -370,9 +373,9 @@ private fun PageHeader(channel: ChannelEntity, showNumber: Boolean) {
         Column(Modifier.weight(1f)) {
             Text(
                 listOfNotNull(channel.number?.takeIf { showNumber }?.toString(), ProviderTags.parse(channel.name).name).joinToString(" · "),
-                style = stageText(32, 800), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = stageText(40, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Text(stringResource(R.string.content_programme_details), style = stageText(17, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.content_programme_details), style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -396,9 +399,9 @@ private fun DayPanel(days: List<Int>, day: Int, today: Long, focused: Boolean, m
             val d = days[i]
             val chosen = d == day
             val bg = when {
-                chosen && focused -> a.accent
-                chosen -> Color(0xFF1D2A1D)
-                else -> Color(0xFF141D21)
+                chosen && focused -> a.focus
+                chosen -> StageColors.Raised
+                else -> Color.Transparent
             }
             val fg = when {
                 chosen && focused -> a.onAccent
@@ -412,8 +415,8 @@ private fun DayPanel(days: List<Int>, day: Int, today: Long, focused: Boolean, m
                     NEWEST_DAY -> tomorrowLabel
                     else -> weekdayDate(dayStartAt(today, d) + DAY_MS / 2)
                 },
-                style = stageText(18, 700), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().background(bg, RoundedCornerShape(14.mpx)).padding(horizontal = 20.mpx, vertical = 12.mpx),
+                style = stageText(26, 600), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().background(bg, RoundedCornerShape(StageRadii.Row)).padding(horizontal = 20.mpx, vertical = 12.mpx),
             )
         }
     }
@@ -427,20 +430,20 @@ private fun ProgrammeLine(p: EpgProgrammeEntity, now: Long, highlighted: Boolean
     val titleColor = if (time == ProgrammeTime.PAST) StageColors.Dim else StageColors.Text
     Row(
         Modifier.fillMaxWidth().padding(vertical = 3.mpx)
-            .background(if (time == ProgrammeTime.NOW) Color(0xFF111B14) else Color.Transparent, RoundedCornerShape(16.mpx))
-            .then(if (highlighted) Modifier.border(2.mpx, stageAccent.accent.copy(alpha = 0.5f), RoundedCornerShape(16.mpx)) else Modifier)
+            .background(if (time == ProgrammeTime.NOW) StageColors.Panel else Color.Transparent, RoundedCornerShape(StageRadii.Row))
+            .then(if (highlighted) Modifier.border(2.mpx, StageColors.LineStrong, RoundedCornerShape(StageRadii.Row)) else Modifier)
             .padding(horizontal = 20.mpx, vertical = 12.mpx),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(20.mpx),
     ) {
-        Column(Modifier.width(110.mpx)) {
-            Text(formatTime(p.startMs), style = stageText(18, 700), color = if (time == ProgrammeTime.PAST) StageColors.Dim else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(formatTime(p.stopMs), style = stageText(13, 600), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.width(130.mpx)) {
+            Text(formatTime(p.startMs), style = stageText(26, 600), color = if (time == ProgrammeTime.PAST) StageColors.Dim else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(formatTime(p.stopMs), style = stageText(22, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(Modifier.weight(1f)) {
-            Text(p.title, style = stageText(20, 700).copy(textDirection = TextDirection.Content), color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(p.title, style = stageText(28, 600).copy(textDirection = TextDirection.Content), color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
             p.description?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = stageText(15, 400).copy(textDirection = TextDirection.Content), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.mpx))
+                Text(it, style = stageText(22, 400).copy(textDirection = TextDirection.Content), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.mpx))
             }
             if (time == ProgrammeTime.NOW) StageProgress(progressOf(p, now), Modifier.width(340.mpx).padding(top = 8.mpx))
         }
@@ -461,7 +464,6 @@ private fun OpenProgramme(
     onWatch: () -> Unit,
     onPlayFromStart: () -> Unit,
 ) {
-    val a = stageAccent
     val formatTime = rememberSystemTimeFormatter()
     val time = programmeTime(p, now)
     val actions = guideProgrammeActions(
@@ -496,20 +498,22 @@ private fun OpenProgramme(
         stringResource(R.string.content_live_now).takeIf { time == ProgrammeTime.NOW },
         stringResource(R.string.content_live_time_range_plain, formatTime(shown.startMs), formatTime(shown.stopMs)),
     ) + programmeFacts(shown.details, length)
+    // The block has the focus until one of its buttons does. Then it steps back and the button is filled.
+    val outer = LocalStagePalette.current
+    CompositionLocalProvider(LocalStagePalette provides if (inActions) outer else outer.onFocus) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 6.mpx)
-            .background(Color(0xFF0F1619), RoundedCornerShape(20.mpx))
-            .border(2.mpx, a.accent, RoundedCornerShape(20.mpx))
+            .background(if (inActions) outer.raised else outer.focusFill, RoundedCornerShape(StageRadii.Row))
             .padding(horizontal = 24.mpx, vertical = 20.mpx),
         horizontalArrangement = Arrangement.spacedBy(20.mpx),
     ) {
-        Column(Modifier.width(110.mpx)) {
-            Text(formatTime(shown.startMs), style = stageText(18, 700), color = a.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(formatTime(shown.stopMs), style = stageText(13, 600), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.width(130.mpx)) {
+            Text(formatTime(shown.startMs), style = stageText(26, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(formatTime(shown.stopMs), style = stageText(22, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(Modifier.weight(1f)) {
-            Text(shown.title, style = stageText(30, 800, (-0.5).mpxSp).copy(textDirection = TextDirection.Content), color = StageColors.Text)
-            Text(facts.joinToString(" · "), style = stageText(16, 600), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
+            Text(shown.title, style = stageText(34, 700, (-0.5).mpxSp).copy(textDirection = TextDirection.Content), color = StageColors.Text)
+            Text(facts.joinToString(" · "), style = stageText(24, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
             if (time == ProgrammeTime.NOW) StageProgress(progressOf(shown, now), Modifier.width(560.mpx).padding(top = 10.mpx))
             val tags = shown.details.categoryList
             if (tags.isNotEmpty()) {
@@ -519,7 +523,7 @@ private fun OpenProgramme(
             }
             shown.description?.takeIf { it.isNotBlank() }?.let {
                 Text(
-                    it, style = stageText(18, 400).copy(lineHeight = (18 * 1.55f).mpxSp, textDirection = TextDirection.Content),
+                    it, style = stageText(24, 400).copy(lineHeight = 35.mpxSp, textDirection = TextDirection.Content),
                     color = StageColors.ItemText, modifier = Modifier.padding(top = 12.mpx).widthIn(max = 1300.mpx),
                 )
             }
@@ -528,15 +532,16 @@ private fun OpenProgramme(
                     val on = inActions && i == action
                     Text(
                         (if (checked[i]) "✓ " else "") + label,
-                        style = stageText(16, 700), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = when { on -> a.onFill; enabled -> StageColors.Text; else -> StageColors.Dim },
+                        style = stageText(24, 600), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = when { on -> outer.focusInk; enabled -> StageColors.Text; else -> StageColors.Dim },
                         modifier = Modifier
-                            .background(if (on) a.accent else Color(0xFF1A2427), RoundedCornerShape(12.mpx))
+                            .background(if (on) outer.focusFill else StageColors.Ink.copy(alpha = 0.08f), RoundedCornerShape(StageRadii.Row))
                             .padding(horizontal = 18.mpx, vertical = 10.mpx),
                     )
                 }
             }
         }
+    }
     }
 }
 
@@ -547,7 +552,7 @@ private fun PageHints(inActions: Boolean, onDays: Boolean) {
         onDays -> listOf("▲ ▼" to stringResource(R.string.content_key_browse), HorizontalDirection.END.arrow(LocalLayoutDirection.current) to stringResource(R.string.content_key_programmes), stringResource(R.string.common_back) to stringResource(R.string.content_close))
         else -> listOf("▲ ▼" to stringResource(R.string.content_key_programmes), HorizontalDirection.END.arrow(LocalLayoutDirection.current) to stringResource(R.string.settings_key_actions), stringResource(R.string.common_back) to stringResource(R.string.content_close))
     }
-    tv.own.owntv.ui.stage.StageKeyHints(hints, textSize = 16, modifier = Modifier.padding(top = 14.mpx))
+    tv.own.owntv.ui.stage.StageKeyHints(hints, modifier = Modifier.padding(top = 14.mpx))
 }
 
 private fun progressOf(p: EpgProgrammeEntity, now: Long): Float =
