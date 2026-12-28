@@ -76,6 +76,7 @@ fun ChannelBrowserOverlay(
     /** The channels' programmes, opened past the heart as in the channel list. */
     guide: ChannelListGuide? = null,
     onMinute: (List<ChannelEntity>) -> Unit = {},
+    onNearRows: ((List<ChannelEntity>) -> Unit)? = null,
     onToggleFavorite: ((ChannelEntity) -> Unit)? = null,
 ) {
     val column = rememberGroupColumnState(MediaType.LIVE)
@@ -147,6 +148,7 @@ fun ChannelBrowserOverlay(
             autoFocus = false,
             onFocusChannel = onFocusChannel,
             onMinute = onMinute,
+            onNearRows = onNearRows,
             guide = guide,
             onToggleFavorite = onToggleFavorite,
             idleHints = listOf(
