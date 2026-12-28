@@ -75,7 +75,7 @@ import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 
 /** The sheet's items, top to bottom. [DEVELOPER] exists only in local builds (BuildConfig.DEV_TOOLS). */
-private enum class MoreItem { SETTINGS, FAVORITES, HISTORY, BACKUP, LOCAL_SYNC, ERROR_LOG, ABOUT, DEVELOPER }
+private enum class MoreItem { SETTINGS, FAVORITES, HISTORY, DOWNLOADS, FILES, BACKUP, LOCAL_SYNC, ERROR_LOG, ABOUT, DEVELOPER }
 
 /** The pages that ask for the Settings PIN when it is on. */
 private val PIN_PAGES = setOf(MoreItem.BACKUP, MoreItem.LOCAL_SYNC, MoreItem.DEVELOPER)
@@ -100,6 +100,9 @@ fun MoreScreen(
     onPlayMovie: (Long, Long) -> Unit,
     onPlayEpisode: (seriesId: Long, episodeId: Long, positionMs: Long) -> Unit,
     onOpenSeries: (Long) -> Unit,
+    /** Downloads and Files are screens of their own; these rows open them. */
+    onOpenDownloads: () -> Unit,
+    onOpenFiles: () -> Unit,
     onChildFocused: () -> Unit,
     modifier: Modifier = Modifier,
     onEntryHook: (((() -> Boolean)?) -> Unit)? = null,
@@ -131,6 +134,8 @@ fun MoreScreen(
     // ▶ goes into the page that is shown.
     val choose: (MoreItem) -> Unit = { item ->
         when {
+            item == MoreItem.DOWNLOADS -> onOpenDownloads()
+            item == MoreItem.FILES -> onOpenFiles()
             !pinShut(item) -> if (item != selected) { chosen = item; pageEntry = null }
             pinLock.loaded -> askPinFor = item
         }
@@ -190,6 +195,8 @@ fun MoreScreen(
             GroupLabel(stringResource(R.string.more_group_your_things))
             item(MoreItem.FAVORITES, OwnTVIcon.FAVORITE, stringResource(R.string.content_category_favorites), favorites.total.toString(), false)
             item(MoreItem.HISTORY, OwnTVIcon.HISTORY, stringResource(R.string.content_category_history), history.total.toString(), false)
+            item(MoreItem.DOWNLOADS, OwnTVIcon.DOWNLOADS, stringResource(R.string.common_nav_downloads), null, false)
+            item(MoreItem.FILES, OwnTVIcon.FOLDER, stringResource(R.string.files_title), null, false)
             GroupLabel(stringResource(R.string.more_group_keep_safe))
             item(
                 MoreItem.BACKUP, OwnTVIcon.DOWNLOADS, stringResource(R.string.settings_backup_restore),
@@ -236,6 +243,7 @@ fun MoreScreen(
                     onClearHistory = { settingsVm.clearWatchHistory(it) },
                     onPlayChannel = onPlayChannel, onPlayMovie = onPlayMovie, onPlayEpisode = onPlayEpisode, onOpenSeries = onOpenSeries,
                 )
+                MoreItem.DOWNLOADS, MoreItem.FILES -> Unit // They leave this screen, so they are never the open page.
                 MoreItem.BACKUP -> BackupScreen(entry = pageTarget, modifier = Modifier.fillMaxSize())
                 MoreItem.LOCAL_SYNC -> LocalSyncScreen(entry = pageTarget, modifier = Modifier.fillMaxSize())
                 MoreItem.ERROR_LOG -> ErrorLogPage(setEntry = setEntry, onCountChanged = { logVersion++ })

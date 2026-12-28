@@ -49,7 +49,7 @@ internal object GuideGridDefaults {
     /** The channel column when the guide widths are not customised (48 → 344 of 1920). */
     const val ChannelColShare = 296f / 1920f
     /** `.gcell` rows: 56 high, 62 apart. */
-    val RowHeight = 56.mpx
+    val RowHeight = 68.mpx
     val RowGap = 6.mpx
     /** 3.5 hours across the 1512 px timeline. */
     val PxPerMin = 7.2.mpx
@@ -144,11 +144,8 @@ internal fun ProgrammeStripCanvas(
             val focused = focusTime != null && focusTime in p.startMs until p.stopMs
             val isNow = now in p.startMs until p.stopMs
             val fade = if (!focused && p.stopMs <= now) 0.5f else 1f
-            val box = androidx.compose.ui.geometry.Rect(x, 0f, x + w, h)
             if (focused) {
-                drawBoxShadow(a.accent.copy(alpha = 0.4f), 34 * px, r.x, dy = 12 * px, bounds = box)
-                drawRoundRect(a.accent, Offset(x, 0f), Size(w, h), r)
-                focusRing(x, w, h, r)
+                drawRoundRect(a.focus, Offset(x, 0f), Size(w, h), r)
             } else {
                 drawRoundRect(ink.copy(alpha = (if (isNow) 0.085f else 0.045f) * fade), Offset(x, 0f), Size(w, h), r)
             }
