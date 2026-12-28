@@ -43,6 +43,8 @@ import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
+import tv.own.owntv.ui.look.LookScreen
+import tv.own.owntv.ui.look.lookBackdrop
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageKeyHints
 import tv.own.owntv.ui.stage.StageProgress
@@ -139,7 +141,7 @@ internal fun BoxScope.HudSheet(
 ) {
     val meta by player.currentMeta.collectAsStateWithLifecycle()
     val behindLive = collectBehindLive(timeline.goLive)
-    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(HUD_SHEET_HEIGHT).background(StageColors.Page)) {
+    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(HUD_SHEET_HEIGHT).lookBackdrop(LookScreen.PLAYER)) {
         HudWho(meta, player, isChannel, chips, timeline.durationMs, guide, matchLine)
         Column(Modifier.padding(start = SHEET_MAIN, top = 20.mpx).width(SHEET_MAIN_WIDTH.mpx)) {
             Row(Modifier.fillMaxWidth().height(60.mpx), horizontalArrangement = Arrangement.spacedBy(28.mpx), verticalAlignment = Alignment.CenterVertically) {
@@ -453,7 +455,7 @@ internal fun BoxScope.HudErrorSheet(
     buttons: @Composable () -> Unit,
 ) {
     val meta by player.currentMeta.collectAsStateWithLifecycle()
-    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().heightIn(min = HUD_SHEET_HEIGHT).background(StageColors.Page)) {
+    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().heightIn(min = HUD_SHEET_HEIGHT).lookBackdrop(LookScreen.PLAYER)) {
         HudWho(meta, player, isChannel, emptyList(), 0L, null, null)
         Column(Modifier.padding(start = SHEET_MAIN, top = 28.mpx, bottom = StageFrame.HintBottom).width(SHEET_MAIN_WIDTH.mpx)) {
             Text(title, style = stageText(40, 700, (-0.6).mpxSp), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -21,12 +21,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Alignment
@@ -46,6 +48,7 @@ import tv.own.owntv.core.epg.displayLogoUrl
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -90,6 +93,11 @@ import androidx.compose.ui.res.stringResource
 import tv.own.owntv.player.alignment
 import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.rememberShownTitles
+import tv.own.owntv.ui.look.LocalLook
+import tv.own.owntv.ui.look.LocalLookScreen
+import tv.own.owntv.ui.look.LookChoice
+import tv.own.owntv.ui.look.LookScreen
+import tv.own.owntv.ui.look.lookBackdrop
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.LocalRemoteShortcuts
@@ -401,20 +409,28 @@ fun OwnTVShell(
     val showCategoryBrowser by liveVm.showCategoryBrowser.collectAsStateWithLifecycle()
     val browserRailItems = liveVm.railItems.collectAsStateWithLifecycle().value.let { all -> remember(all) { all.filterNot { it.sealed } } }
     // By the name the group column shows it under, so the two agree also after a rename.
-    val zapOverlayTitle = browserRailItems.firstOrNull { it.key == zapListKey }?.title?.takeIf { it.isNotBlank() }
+    val zapOverlayTitle = remember(browserRailItems, zapListKey) { browserRailItems.firstOrNull { it.key == zapListKey }?.title?.takeIf { it.isNotBlank() } }
         ?: zapListTitle ?: builtInListTitle(zapListKey)
     // The channel browser's right-hand list (◀◀ in the player) and its heading.
     val peekChannels by liveVm.peekChannels.collectAsStateWithLifecycle()
     val peekKey by liveVm.peekKey.collectAsStateWithLifecycle()
-    val peekTitle = browserRailItems.firstOrNull { it.key == peekKey }?.title?.takeIf { it.isNotBlank() }
-        ?: (if (peekChannels == zapChannels) zapOverlayTitle else builtInListTitle(peekKey)) ?: anyChannelsTitle
+    val peekIsZapList = remember(peekChannels, zapChannels) { peekChannels == zapChannels }
+    val peekTitle = remember(browserRailItems, peekKey) { browserRailItems.firstOrNull { it.key == peekKey }?.title?.takeIf { it.isNotBlank() } }
+        ?: (if (peekIsZapList) zapOverlayTitle else builtInListTitle(peekKey)) ?: anyChannelsTitle
+    // In Live TV this follows the row with the focus, so it changes with every step through the list. Read here
+    // only what the shell itself draws, by way of the derived values below; read in the shell's own scope, it
+    // would draw the whole shell again at each step. The player's own branch may read it: there it is a zap.
     val previewChannel by liveVm.previewChannel.collectAsStateWithLifecycle()
+    val hasPreviewChannel by remember { derivedStateOf { previewChannel != null } }
+    val previewSourceId by remember { derivedStateOf { previewChannel?.sourceId } }
+    val previewLogo by remember { derivedStateOf { previewChannel?.displayLogoUrl } }
     val playerRecording by liveVm.playerRecording.collectAsStateWithLifecycle()
     val overlayProgrammes by liveVm.nowProgrammes.collectAsStateWithLifecycle()
     val overlayFavoriteIds by liveVm.favoriteIds.collectAsStateWithLifecycle()
     val overlayPlaylistMarks by liveVm.playlistMarks.collectAsStateWithLifecycle()
     // Favorite state for the player HUD's in-stream favorite toggle (live channel / movie / series).
     val liveFavoriteIds by liveVm.favoriteIds.collectAsStateWithLifecycle()
+    val previewIsFavorite by remember { derivedStateOf { previewChannel?.let { it.id in liveFavoriteIds } ?: false } }
     val playingMovie by movieVm.playingMovie.collectAsStateWithLifecycle()
     val movieFavoriteIds by movieVm.favoriteIds.collectAsStateWithLifecycle()
     val playingSeries by seriesVm.playingSeries.collectAsStateWithLifecycle()
@@ -423,13 +439,13 @@ fun OwnTVShell(
     // favorite their parent series). Picked by the section that armed the stream. Hoisted here because
     // the audio capsule in the top bar carries the same control as the fullscreen HUD.
     val favToggle: (() -> Unit)? = when (zapSource) {
-        MainSection.LIVE_TV -> previewChannel?.let { ch -> { liveVm.toggleFavorite(ch) } }
+        MainSection.LIVE_TV -> if (hasPreviewChannel) { { previewChannel?.let(liveVm::toggleFavorite) } } else null
         MainSection.MOVIES -> playingMovie?.let { m -> { movieVm.toggleFavorite(m) } }
         MainSection.SERIES -> playingSeries?.let { s -> { seriesVm.toggleFavorite(s) } }
         else -> null
     }
     val favActive = when (zapSource) {
-        MainSection.LIVE_TV -> previewChannel?.let { liveFavoriteIds.contains(it.id) } ?: false
+        MainSection.LIVE_TV -> playerMode != PlayerMode.NONE && previewIsFavorite
         MainSection.MOVIES -> playingMovie?.let { movieFavoriteIds.contains(it.id) } ?: false
         MainSection.SERIES -> playingSeries?.let { seriesFavoriteIds.contains(it.id) } ?: false
         else -> false
@@ -444,7 +460,7 @@ fun OwnTVShell(
         null
     } else {
         when (zapSource) {
-            MainSection.LIVE_TV -> previewChannel?.sourceId
+            MainSection.LIVE_TV -> previewSourceId
             MainSection.MOVIES -> playingMovie?.sourceId
             MainSection.SERIES -> playingSeries?.sourceId
             else -> null
@@ -461,9 +477,11 @@ fun OwnTVShell(
     // Only resolved while the overlay is actually open. Keyed on the channel set so a zap-list change re-resolves.
     // Shares the Live list's resolved titles, so opening the overlay over a list already on screen
     // asks for nothing, and only genuinely new channels cost a query.
-    val overlayNowPlaying by liveVm.nowPlaying.collectAsStateWithLifecycle()
+    // A list armed from the Guide can hold 20,000 channels, many times what is remembered. That one asks for the
+    // rows near the screen instead.
+    val longZapList = zapChannels.size > LiveViewModel.ZAP_LIST_LIMIT
     LaunchedEffect(showChannelList, zapChannels) {
-        if (showChannelList && zapChannels.size > 1) liveVm.ensureNowPlaying(zapChannels)
+        if (showChannelList && zapChannels.size > 1 && !longZapList) liveVm.ensureNowPlaying(zapChannels)
     }
     LaunchedEffect(showChannelList, showCategoryBrowser, peekChannels) {
         if (showChannelList && showCategoryBrowser && peekChannels.isNotEmpty()) liveVm.ensureNowPlaying(peekChannels)
@@ -471,7 +489,8 @@ fun OwnTVShell(
     // Recently-watched channels for the right-hand history overlay — re-read each time it opens (and
     // after a zap, since tuning writes a new history row) so the newest channel is always on top.
     val historyEmpty = stringResource(R.string.more_history_empty)
-    val historyEntries by produceState(emptyList<tv.own.owntv.core.database.dao.ChannelWithWatchedAt>(), showHistoryList, previewChannel?.id) {
+    val historyAfter = if (showHistoryList) previewChannel?.id else null
+    val historyEntries by produceState(emptyList<tv.own.owntv.core.database.dao.ChannelWithWatchedAt>(), showHistoryList, historyAfter) {
         if (!showHistoryList) { value = emptyList(); return@produceState }
         value = runCatching { liveVm.historyChannels() }.getOrDefault(emptyList())
         // Nothing to list (a new profile, history switched off): say so and close, or the controls stay
@@ -483,7 +502,6 @@ fun OwnTVShell(
     }
     val historyChannels = remember(historyEntries) { historyEntries.map { it.channel } }
     val historyWatchedAt = remember(historyEntries) { historyEntries.associate { it.channel.id to it.watchedAt } }
-    val historyNowPlaying = overlayNowPlaying // one shared map; the history rail adds to it below
     LaunchedEffect(historyChannels) { liveVm.ensureNowPlaying(historyChannels) }
     // The single most-recent resumable item, surfaced as a shared top-bar "Continue" chip.
     val continueTarget by homeVm.continueTarget.collectAsStateWithLifecycle()
@@ -585,17 +603,6 @@ fun OwnTVShell(
         onStartupSettled()
     }
 
-    // Movies/Series/Live load on first open via their reactive Paging flows — their indexed first page is
-    // cheap, so they need NO preloading (a Live-TV-only user pays nothing for them). The TV Guide is the ONE
-    // exception: load() pulls every guide channel + a programme window, which is heavy enough that doing it on
-    // open felt slow. So warm EPG in the background shortly after the shell renders — opening the Guide is then
-    // instant, matching how it behaved before. (EpgScreen also calls load() on mount, so this is a pure pre-warm
-    // and is skipped if the user is already on EPG.)
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(1_200)
-        if (selectedSection != MainSection.EPG) { tv.own.owntv.core.util.Perf.stamp("epg-preload"); epgVm.load() }
-    }
-
     /** Puts the Multiview grid away, its streams with it. Nothing when none is open. */
     fun closeMultiview() {
         multiview?.releaseAll()
@@ -611,6 +618,24 @@ fun OwnTVShell(
     LaunchedEffect(selectedSection) { if (selectedSection != MainSection.LIVE_TV) listThisVisit = false }
     /** Live TV shows the guide, or would when it is opened. */
     fun liveInGuide(): Boolean = !listThisVisit && liveVm.liveView.value == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE
+
+    // Movies/Series/Live load on first open via their reactive Paging flows — their indexed first page is
+    // cheap, so they need NO preloading (a Live-TV-only user pays nothing for them). The TV Guide is the ONE
+    // exception: it reads every guide channel, up to 20,000, which is heavy enough that doing it on open felt
+    // slow. So it is read when the focus rests on it in the menu, one press before it opens. Not at every start,
+    // where most users pay for a guide they do not open, and not while something plays.
+    val menuItem = remember { mutableStateOf<MainSection?>(null) }
+    LaunchedEffect(epgVm, liveVm) {
+        snapshotFlow { menuItem.value.takeIf { playerMode == PlayerMode.NONE } }.collectLatest { item ->
+            if (item != MainSection.EPG && !(item == MainSection.LIVE_TV && liveInGuide())) return@collectLatest
+            kotlinx.coroutines.delay(GUIDE_READ_AHEAD_MS)
+            tv.own.owntv.core.util.Perf.stamp("epg-preload")
+            epgVm.readAhead {
+                if (item == MainSection.LIVE_TV) liveVm.selectedKey.value
+                else epgVm.openingCategory({ liveVm.guideOpeningKey() }, { liveVm.completeRail() }, liveVm::openingKey) ?: epgVm.categoryFilter.value
+            }
+        }
+    }
     fun openFullscreen(source: MainSection = selectedSection) {
         // A link or shortcut can open something while the grid is up, which draws over the player.
         closeMultiview()
@@ -748,7 +773,8 @@ fun OwnTVShell(
     }
     // The kept selection is spent the moment a channel actually starts playing full screen: that
     // press is the "and now open it" the plan describes, and nothing else in the app claims it.
-    LaunchedEffect(playerMode, previewChannel?.id, multiviewSelection.size) {
+    val fullScreenChannelId = if (playerMode == PlayerMode.FULLSCREEN) previewChannel?.id else null
+    LaunchedEffect(playerMode, fullScreenChannelId, multiviewSelection.size) {
         if (multiviewEnabled &&
             multiview == null &&
             multiviewSelection.isNotEmpty() &&
@@ -805,7 +831,7 @@ fun OwnTVShell(
     val nowPlayingRail = when (playerMode) {
         PlayerMode.MINI, PlayerMode.AUDIO -> tv.own.owntv.features.shell.components.NowPlayingRail(
             // Only a live channel has a logo to show; a movie or an episode falls back to the play mark.
-            logoUrl = if (zapSource == MainSection.LIVE_TV) previewChannel?.displayLogoUrl else null,
+            logoUrl = if (zapSource == MainSection.LIVE_TV) previewLogo else null,
             audioMode = playerMode == PlayerMode.AUDIO,
             playing = dockedPlaying,
         )
@@ -1102,6 +1128,10 @@ fun OwnTVShell(
         }
     }
 
+    // Nothing but the flat page under a video or the music player that fills the screen.
+    val look = LocalLook.current
+    val lookScreen = if (playerMode == PlayerMode.FULLSCREEN || playerMode == PlayerMode.AUDIO_HUD) null else selectedSection.lookScreen
+
     // Long-press Back (the second way in). Deliberately timed from the FIRST KeyDown rather than counted from
     // key repeats: several TVs re-fire KeyDown while a key is held, so a repeat-counting version fires
     // the long-press the instant Back is touched. Short Back is never consumed, so every existing Back
@@ -1127,10 +1157,10 @@ fun OwnTVShell(
         LocalShowChannelNumbers provides directTuneEnabled,
         tv.own.owntv.features.shell.components.LocalClockWeather provides (weatherInfo to weatherFahrenheit),
         tv.own.owntv.ui.stage.LocalMenuHints provides menuHints.takeIf { menuFocused },
+        LocalLookScreen provides lookScreen,
     ) {
     Box(
-        // No page color of its own: the root of the app has it, and the moving picture lies between the two.
-        modifier = modifier.fillMaxSize()
+        modifier = modifier.fillMaxSize().lookBackdrop(lookScreen ?: LookScreen.LISTS, if (lookScreen == null) LookChoice() else look)
             .onFocusChanged { shellHasFocus[0] = it.hasFocus }
             .onPreviewKeyEvent { e ->
                 if (e.key != Key.Back) return@onPreviewKeyEvent false
@@ -1628,6 +1658,9 @@ fun OwnTVShell(
                 profileName = profileName.ifBlank { stringResource(R.string.common_own_tv_user) },
                 onSwitchProfile = onSwitchProfile,
                 onPickAvatar = { showAvatarPicker = true },
+                onItemFocus = { section, focused ->
+                    if (focused) menuItem.value = section else if (menuItem.value == section) menuItem.value = null
+                },
                 modifier = Modifier.onFocusChanged { menuFocused = it.hasFocus },
                 avatarId = avatarId,
                 avatarPath = avatarPath,
@@ -2038,7 +2071,6 @@ fun OwnTVShell(
                                 liveVm.hideCategoryBrowser(); showChannelList = false; playCatchup(ch, p)
                             },
                             onDismiss = { liveVm.hideCategoryBrowser(); showChannelList = false },
-                            nowPlaying = overlayNowPlaying,
                             nowProgrammes = overlayProgrammes,
                             onMinute = liveVm::refreshNowPlaying,
                             favoriteIds = overlayFavoriteIds,
@@ -2057,9 +2089,9 @@ fun OwnTVShell(
                         tv.own.owntv.features.shell.components.ChannelListOverlay(
                             channels = zapChannels,
                             currentId = previewChannel?.id,
-                            nowPlaying = overlayNowPlaying,
                             nowProgrammes = overlayProgrammes,
                             onMinute = liveVm::refreshNowPlaying,
+                            onNearRows = if (longZapList) liveVm::ensureNowPlaying else null,
                             favoriteIds = overlayFavoriteIds,
                             onToggleFavorite = favoriteInList,
                             playlistMarks = overlayPlaylistMarks,
@@ -2079,7 +2111,6 @@ fun OwnTVShell(
                     tv.own.owntv.features.shell.components.ChannelListOverlay(
                         channels = historyChannels,
                         currentId = previewChannel?.id,
-                        nowPlaying = historyNowPlaying,
                         nowProgrammes = overlayProgrammes,
                         onMinute = liveVm::refreshNowPlaying,
                         favoriteIds = overlayFavoriteIds,
@@ -2156,9 +2187,10 @@ fun OwnTVShell(
     // there the line beside the button, or the review window, already says it.
     val epgMatchToast = tv.own.owntv.ui.components.rememberInAppToast()
     val shellLiveView by liveVm.liveView.collectAsStateWithLifecycle()
-    val guideOnScreen = playerMode != PlayerMode.FULLSCREEN && multiview == null &&
-        (selectedSection == MainSection.EPG ||
-            (selectedSection == MainSection.LIVE_TV && !listThisVisit && shellLiveView == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE))
+    val inGuide = selectedSection == MainSection.EPG ||
+        (selectedSection == MainSection.LIVE_TV && !listThisVisit && shellLiveView == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE)
+    LaunchedEffect(inGuide) { epgVm.keepList(inGuide) }
+    val guideOnScreen = playerMode != PlayerMode.FULLSCREEN && multiview == null && inGuide
     val currentGuideOnScreen by rememberUpdatedState(guideOnScreen)
     var finishedMatch by remember { mutableStateOf<tv.own.owntv.features.epg.EpgMatchSummary?>(null) }
     LaunchedEffect(epgVm) {
@@ -2289,9 +2321,20 @@ fun OwnTVShell(
     }
 }
 
+/** How long the focus rests on the guide in the menu before its list is read. Passing by takes less. */
+private const val GUIDE_READ_AHEAD_MS = 300L
+
 /** A goal toast stays this long. */
 private const val GOAL_TOAST_MS = 8_000L
 
 /** Long enough to read "Auto-matched 12 channels. 40 channels need review." from the sofa. */
 private const val EPG_MATCH_TOAST_MS = 6_000L
 
+/** Which picture of the chosen look lies behind a section. */
+private val MainSection.lookScreen: LookScreen
+    get() = when (this) {
+        MainSection.HOME -> LookScreen.HOME
+        MainSection.LIVE_TV -> LookScreen.LIVE
+        MainSection.SETTINGS -> LookScreen.SETTINGS
+        else -> LookScreen.LISTS
+    }

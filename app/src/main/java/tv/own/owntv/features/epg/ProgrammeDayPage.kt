@@ -63,6 +63,8 @@ import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.format.rememberBestDateFormatter
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
+import tv.own.owntv.ui.look.LookScreen
+import tv.own.owntv.ui.look.lookBackdrop
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageTag
 import tv.own.owntv.ui.theme.LocalStagePalette
@@ -281,10 +283,9 @@ internal fun ProgrammeDayPage(
     val ownPresses = remember { OwnKeyPresses() }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(60); runCatching { focus.requestFocus() } }
-    val page = StageColors.Page
     tv.own.owntv.ui.components.OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true, stageScaled = false) {
         Box(
-            Modifier.fillMaxSize().background(page)
+            Modifier.fillMaxSize().lookBackdrop(LookScreen.LISTS)
                 .focusRequester(focus)
                 .onPreviewKeyEvent { e ->
                     val up = e.type == KeyEventType.KeyUp

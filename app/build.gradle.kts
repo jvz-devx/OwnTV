@@ -66,6 +66,12 @@ android {
             (providers.gradleProperty("diagnosticBuild").orNull == "true").toString(),
         )
 
+        // Which releases the app updates itself to: "stable" or "dev" (see DevUpdates.kt). Stable unless a build asks
+        // for dev, so no build ends up on the dev builds by accident.
+        val updateChannel = System.getenv("UPDATE_CHANNEL") ?: "stable"
+        require(updateChannel == "stable" || updateChannel == "dev") { "UPDATE_CHANNEL must be stable or dev, not '$updateChannel'" }
+        buildConfigField("String", "UPDATE_CHANNEL", "\"$updateChannel\"")
+
         // Maintainer-only tools (today: the "Rebuild Now Trending" button in Home settings, which
         // bypasses the multi-day Trending fetch timer so a reported problem can be reproduced on the
         // spot). Off unless `owntv.devTools=true` is set as a Gradle property or in the out-of-repo

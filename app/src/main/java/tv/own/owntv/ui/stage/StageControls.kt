@@ -64,6 +64,8 @@ import tv.own.owntv.features.search.rememberVoiceInput
 import tv.own.owntv.ui.components.LocalTvImeMetrics
 import tv.own.owntv.ui.components.LocalTvImeWatcher
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.look.LocalLook
+import tv.own.owntv.ui.look.LookPattern
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.LocalStagePalette
@@ -253,6 +255,10 @@ private const val MIN_VOICE_ROW = 232
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun StageKeyHints(hints: List<Pair<String, String>>, modifier: Modifier = Modifier, textSize: Int = 24, maxLines: Int = Int.MAX_VALUE) {
+    // The band of Glow rises from right under this line.
+    val onGlow = LocalLook.current.pattern == LookPattern.GLOW
+    val ink = if (onGlow) StageColors.Body else StageColors.Muted
+    val cap = if (onGlow) Modifier.background(StageColors.Page, RoundedCornerShape(StageRadii.Plate)) else Modifier
     androidx.compose.foundation.layout.FlowRow(
         modifier,
         horizontalArrangement = Arrangement.spacedBy(34.mpx),
@@ -265,12 +271,13 @@ fun StageKeyHints(hints: List<Pair<String, String>>, modifier: Modifier = Modifi
                     Modifier
                         .defaultMinSize(minWidth = 38.mpx)
                         .height(38.mpx)
+                        .then(cap)
                         .border(2.mpx, StageColors.LineStrong, RoundedCornerShape(StageRadii.Plate))
                         .padding(horizontal = 9.mpx),
                     contentAlignment = Alignment.Center,
                 ) { Text(key, style = stageText(22, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 Box(Modifier.size(12.mpx, 1.mpx))
-                Text(label, style = stageText(textSize, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(label, style = stageText(textSize, 500), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

@@ -194,6 +194,7 @@ private fun appearanceRows(vm: SettingsViewModel, ui: SettingsUi, look: Settings
             chip = if (customAccent.isNotBlank()) customAccent.uppercase() else stringResource(accent.labelRes),
             onClick = { ui.open(SettingsDialog.ACCENT, "accent") },
         ),
+        *lookRows(ui).toTypedArray(),
         RootRow(
             "fonts", OwnTVIcon.TEXT_SIZE,
             title = stringResource(R.string.settings_font_customization),
@@ -650,7 +651,7 @@ internal fun rowExtras(vm: SettingsViewModel, look: SettingsLook): Map<String, R
         "brand_accent" to RowExtra(SettingValue.Switch(brandAccent), onClick = { vm.setBrandAccentTriangle(!brandAccent) }),
         "check_updates" to RowExtra(SettingValue.Action(stringResource(R.string.settings_check_now))),
         "tab_LANGUAGE" to RowExtra(help = pluralStringResource(R.plurals.settings_help_language, languages, languages)),
-    ) + serviceExtras(vm)
+    ) + lookExtras() + serviceExtras(vm)
 }
 
 /** What EPG sources, the metadata services, proxy and DNS are set to. */

@@ -227,6 +227,9 @@ internal fun GroupColumn(
                 SideEffect { state.applyScroll() }
                 val line: @Composable (Int, Boolean) -> Unit = { i, gap ->
                     val row = rows[i]
+                    // Asked again at the press: what [holdOn] gives is new each time, and handed to the row it would
+                    // draw every row again when another group opens or one of them is counted.
+                    val canHold = holdOn(row) != null
                     GroupColumnLine(
                         row = row,
                         text = text,
@@ -236,7 +239,7 @@ internal fun GroupColumn(
                         count = (row as? GroupColumnRow.Group)?.group?.item?.takeUnless { it.sealed }?.let { counts[it.key] },
                         mark = (row as? GroupColumnRow.Group)?.group?.item?.sourceId?.let(marks::get),
                         onClick = { state.hold(); state.moveTo(i); state.release(); press(row) },
-                        onLongClick = holdOn(row)?.let { hold -> { state.moveTo(i); hold() } },
+                        onLongClick = if (canHold) { { state.moveTo(i); holdOn(row)?.invoke() } } else null,
                     )
                 }
                 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)

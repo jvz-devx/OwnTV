@@ -3,4 +3,39 @@
     <string name="settings_languages_item">Talen</string>
     <string name="settings_languages_search_words">taal, talen, language, languages, Nederlands, Dutch, Engels, Duits, Frans, groep, groepen, land</string>
     <string name="settings_recommended_value">Aanbevolen: <xliff:g id="choice" example="Automatisch">%1$s</xliff:g>.</string>
+
+    <!-- The picture behind the screens. -->
+    <string name="settings_look_pattern">Achtergrond</string>
+    <string name="settings_look_pattern_line">De afbeelding achter de schermen</string>
+    <string name="settings_look_pattern_help">Druk op OK voor de volgende achtergrond. Hij staat stil en je ziet hem nooit achter een video op volledig scherm.</string>
+    <string name="settings_look_color">Kleur van de achtergrond</string>
+    <string name="settings_look_color_line">Volgt de accentkleur tot je er een kiest</string>
+    <string name="settings_look_color_help">De hoofdkleur van de achtergrond. Hij wordt nooit te licht of te donker, zodat tekst leesbaar blijft.</string>
+    <string name="settings_look_second">Tweede kleur</string>
+    <string name="settings_look_second_line">De kleur waar de achtergrond in overloopt</string>
+    <string name="settings_look_second_help">Automatisch neemt een kleur dicht bij de eerste.</string>
+    <string name="settings_look_strength">Sterkte</string>
+    <string name="settings_look_strength_line">Hoe sterk de achtergrond opvalt</string>
+    <string name="settings_look_strength_help">Druk op OK om te wisselen tussen rustig, normaal en sterk.</string>
+    <string name="settings_look_accent">Accentkleur</string>
+    <string name="settings_look_automatic">Automatisch</string>
+    <string name="settings_look_none">Geen</string>
+    <string name="settings_look_silk">Zijde</string>
+    <string name="settings_look_glow">Gloed</string>
+    <string name="settings_look_ribbed">Ribbelglas</string>
+    <string name="settings_look_calm">Rustig</string>
+    <string name="settings_look_normal">Normaal</string>
+    <string name="settings_look_strong">Sterk</string>
+    <string name="settings_look_red">Rood</string>
+    <string name="settings_look_orange">Oranje</string>
+    <string name="settings_look_yellow">Geel</string>
+    <string name="settings_look_lime">Limoen</string>
+    <string name="settings_look_green">Groen</string>
+    <string name="settings_look_teal">Blauwgroen</string>
+    <string name="settings_look_cyan">Cyaan</string>
+    <string name="settings_look_sky">Hemelsblauw</string>
+    <string name="settings_look_blue">Blauw</string>
+    <string name="settings_look_violet">Violet</string>
+    <string name="settings_look_magenta">Magenta</string>
+    <string name="settings_look_pink">Roze</string>
 </resources>

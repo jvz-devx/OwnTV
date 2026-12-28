@@ -138,7 +138,8 @@ internal fun GuideGrid(
     now: Long,
     requester: FocusRequester,
     actions: GuideGridActions,
-    description: String,
+    /** Read by the semantics only, as it changes with every key press. */
+    description: () -> String,
     onFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
@@ -188,7 +189,7 @@ internal fun GuideGrid(
             }
             .guideGridKeys(state, { latestNow }, { latest })
             // The programmes are no focus stops of their own, so a screen reader hears them from here.
-            .semantics { contentDescription = description; liveRegion = LiveRegionMode.Polite }
+            .semantics { contentDescription = description(); liveRegion = LiveRegionMode.Polite }
             .focusRequester(requester)
             .onFocusChanged { onFocusChanged(it.isFocused) }
             .focusable(),
@@ -229,11 +230,11 @@ private fun Modifier.guideGridKeys(state: GuideGridState, now: () -> Long, actio
 
 /** The rows on screen. [row] draws one, in the state the focus is in there. */
 @Composable
-internal fun GuideRows(state: GuideGridState, row: @Composable (channel: ChannelEntity, selected: Boolean) -> Unit) {
+internal fun GuideRows(state: GuideGridState, row: @Composable (index: Int, channel: ChannelEntity, selected: Boolean) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(GuideSize.ROW_GAP.mpx)) {
         for (i in state.firstRow until minOf(state.firstRow + state.visibleRows, state.channels.size)) {
             val channel = state.channels[i]
-            key(channel.id) { row(channel, i == state.row) }
+            key(channel.id) { row(i, channel, i == state.row) }
         }
     }
 }
@@ -246,6 +247,7 @@ internal fun GuideRows(state: GuideGridState, row: @Composable (channel: Channel
 internal fun GuideRow(
     vm: EpgViewModel,
     state: GuideGridState,
+    index: Int,
     channel: ChannelEntity,
     name: String,
     dot: Color?,
@@ -261,12 +263,12 @@ internal fun GuideRow(
     val cacheRevision by vm.cacheRevision.collectAsStateWithLifecycle()
     // The guide id is a key too: a match that is made or cleared gives the same channel other programmes.
     val programmes by produceState(initialValue = vm.cachedProgrammes(channel), channel.id, channel.epgChannelId, windowStart, cacheRevision) {
-        value = vm.cachedProgrammes(channel) ?: vm.programmesFor(channel)
+        value = vm.cachedProgrammes(channel) ?: vm.programmesFor(channel, index)
         // Still empty: ask again a little later, twice, before the row settles on "No program".
         repeat(2) {
             if (value?.isNotEmpty() == true) return@produceState
             delay(3_000)
-            value = vm.programmesFor(channel)
+            value = vm.programmesFor(channel, index)
         }
     }
     SideEffect { state.loaded(channel.id, programmes) }
@@ -278,8 +280,7 @@ internal fun GuideRow(
     Row(Modifier.fillMaxWidth().height(GuideSize.ROW.mpx)) {
         GuideChannelCell(channel, name, dot, favorite, active = selected && focused)
         Box(Modifier.padding(start = (GuideSize.CHANNEL + GuideSize.CHANNEL_OUT - GuideSize.CHANNEL_CELL).mpx).weight(1f).fillMaxHeight()) {
-            val catchupIds = remember(programmes, channel, now) { programmes.orEmpty().filter { vm.canCatchup(channel, it, now) }.mapTo(HashSet()) { it.id } }
-            GuideCells(state, programmes, now, focused = selected && focused, catchupIds, recordingStarts, reminderStarts)
+            GuideCells(state, programmes, now, focused = selected && focused, { vm.canCatchup(channel, it, now) }, recordingStarts, reminderStarts)
         }
     }
 }
@@ -342,7 +343,8 @@ private fun GuideCells(
     programmes: List<EpgProgrammeEntity>?,
     now: Long,
     focused: Boolean,
-    catchupIds: Set<Long>,
+    /** Asked for the cells that are drawn only: a row holds days of programmes. */
+    canReplay: (EpgProgrammeEntity) -> Boolean,
     recordingStarts: Set<Long>,
     reminderStarts: Set<Long>,
 ) {
@@ -387,8 +389,9 @@ private fun GuideCells(
             drawText(title, topLeft = Offset(x + 11 * px, (size.height - title.size.height) / 2f))
         }
 
-        val cursor = state.cursor
         if (programmes == null) return@Canvas cell(view, viewEnd + HALF_HOUR_MS, if (focused) colors.focus else colors.past, null, "", colors.pastText, emptyList())
+        // Only the row with the focus reads the cursor, so a key press redraws that row and not all of them.
+        val under = if (focused) programmeAt(programmes, state.cursor) else null
         // Feeds sometimes have two programmes for the same time. Each is drawn from where the one before it
         // ends, so they never lie on top of each other.
         var until = view
@@ -397,7 +400,7 @@ private fun GuideCells(
             val from = maxOf(p.startMs, until)
             if (p.stopMs <= from) continue
             until = p.stopMs
-            val here = focused && p === programmeAt(programmes, cursor)
+            val here = p === under
             val running = now in p.startMs until p.stopMs
             val past = p.stopMs <= now
             cell(
@@ -409,12 +412,13 @@ private fun GuideCells(
                 marks = listOfNotNull(
                     Triple(OwnTVIcon.REC, if (here) colors.focusRecording else colors.recording, true).takeIf { p.startMs in recordingStarts },
                     Triple(OwnTVIcon.BELL, if (here) colors.focusMark else colors.mark, false).takeIf { p.startMs in reminderStarts },
-                    Triple(OwnTVIcon.REWIND, if (here) colors.focusMark else colors.mark, false).takeIf { p.id in catchupIds },
+                    Triple(OwnTVIcon.REWIND, if (here) colors.focusMark else colors.mark, false).takeIf { canReplay(p) },
                 ),
             )
         }
         val empty = programmes.none { it.stopMs > view && it.startMs < viewEnd }
-        if (focused && programmeAt(programmes, cursor) == null) {
+        if (focused && under == null) {
+            val cursor = state.cursor
             // The cursor is on a stretch with nothing on, so that stretch is the cell with the focus.
             val from = programmes.lastOrNull { it.stopMs <= cursor }?.stopMs ?: view
             val to = programmes.firstOrNull { it.startMs > cursor }?.startMs ?: (viewEnd + HALF_HOUR_MS)

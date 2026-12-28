@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
@@ -50,6 +51,8 @@ import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.ui.components.BrandMark
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberAppliedIcon
+import tv.own.owntv.ui.look.LocalLook
+import tv.own.owntv.ui.look.LookPattern
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.stageSelectedBar
@@ -98,6 +101,8 @@ fun StageRail(
     profileName: String,
     onSwitchProfile: () -> Unit,
     onPickAvatar: () -> Unit,
+    /** A section got the focus, or lost it. */
+    onItemFocus: (MainSection, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     /** The profile's drawn avatar (-1 = none) and its own picture (blank = none). */
     avatarId: Int = -1,
@@ -176,7 +181,7 @@ fun StageRail(
                     label = stringResource(if (section == MainSection.MORE) R.string.nav_library else section.labelRes),
                     active = section == open,
                     onClick = { onSelect(section) },
-                    modifier = Modifier.height(itemHeight).then(if (section == open) Modifier.focusRequester(selectedItemFocusRequester) else Modifier),
+                    modifier = Modifier.height(itemHeight).onFocusChanged { onItemFocus(section, it.isFocused) }.then(if (section == open) Modifier.focusRequester(selectedItemFocusRequester) else Modifier),
                 )
             }
             Spacer(Modifier.weight(1f))
@@ -204,11 +209,13 @@ private val MainSection.stageIcon: OwnTVIcon
 @Composable
 private fun RailItem(icon: OwnTVIcon, label: String, active: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val a = stageAccent
+    // On ribbed glass the accent needs the flat page behind it to be read.
+    val onGlass = if (LocalLook.current.pattern == LookPattern.RIBBED) Modifier.background(StageColors.Page, RoundedCornerShape(StageRadii.Nav)) else Modifier
     StageSurface(
         onClick = onClick,
         radius = StageRadii.Nav,
         modifier = modifier.width(132.mpx),
-        idle = if (active) Modifier.stageSelectedBar(a.accent, 18.mpx) else Modifier,
+        idle = if (!active) Modifier else onGlass.stageSelectedBar(a.accent, 18.mpx),
         contentAlignment = Alignment.Center,
     ) { focused ->
         val color = if (focused) a.onAccent else if (active) a.accent else StageColors.NavText
