@@ -26,13 +26,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -81,7 +81,8 @@ fun MiniPlayer(
     // video. The controls stay composed (and focusable) even when hidden, so pressing toward the
     // mini-player lands focus on a button and reveals them.
     var focused by remember { mutableStateOf(false) }
-    val controlsAlpha by animateFloatAsState(if (focused) 1f else 0f, label = "miniControls")
+    // Read only by the layers, so the fade does not compose the window again on each frame.
+    val controlsAlpha = animateFloatAsState(if (focused) 1f else 0f, label = "miniControls")
     // Back from inside the window hands focus back to the control the user came from — without this
     // entering the mini player stranded you, which is half of why it was unreachable in the first place.
     if (focused && onBack != null) BackHandler { onBack() }
@@ -101,7 +102,7 @@ fun MiniPlayer(
         Text(
             meta.shownTitle(player.isLiveContent, rememberShownTitles()).orEmpty(),
             style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().alpha(controlsAlpha)
+            modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().graphicsLayer { alpha = controlsAlpha.value }
                 .background(StageColors.Panel).padding(horizontal = 18.mpx, vertical = 10.mpx)
                 .then(if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
         )
@@ -122,7 +123,7 @@ fun MiniPlayer(
         }
 
         Column(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().alpha(controlsAlpha)
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().graphicsLayer { alpha = controlsAlpha.value }
                 .background(StageColors.Panel).padding(horizontal = 8.mpx, vertical = 8.mpx),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.mpx),
