@@ -11,4 +11,5 @@
     <string name="player_hint_audio">Audiospoor kiezen</string>
     <string name="player_hint_channels">Zenderlijst openen</string>
     <string name="player_next_programme">Straks, <xliff:g id="time" example="20:30">%1$s</xliff:g>: <xliff:g id="programme" example="Evening News">%2$s</xliff:g></string>
+    <string name="player_mini_size">Grootte</string>
 </resources>

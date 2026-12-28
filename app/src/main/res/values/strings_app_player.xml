@@ -23,4 +23,6 @@
     <string name="player_hint_channels">Open the channel list</string>
     <!-- What is on after this programme, under the channel name in the player. -->
     <string name="player_next_programme">Next, <xliff:g id="time" example="20:30">%1$s</xliff:g>: <xliff:g id="programme" example="Evening News">%2$s</xliff:g></string>
+    <!-- Mini player button: makes the small window one step larger -->
+    <string name="player_mini_size">Size</string>
 </resources>
