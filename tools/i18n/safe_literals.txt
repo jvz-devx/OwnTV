@@ -1083,6 +1083,9 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookChoice.kt	pattern
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookChoice.kt	second
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookChoice.kt	strength
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookJudge.kt	DEPRECATION
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookJudge.kt	NonAtomicOperationOnVolatileField
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookJudge.kt	look-watch
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPainter.kt	OWLK
 2	technical	app/src/main/java/tv/own/owntv/ui/look/LookPainter.kt	damaged pattern
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPainter.kt	not a pattern
