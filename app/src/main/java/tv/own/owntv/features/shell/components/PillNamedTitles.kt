@@ -4,7 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
 import tv.own.owntv.core.customize.CustomizationStore
@@ -29,7 +31,7 @@ internal fun rememberPillNamedTitles(downloads: DownloadActivityTracker, recordi
     val settings: SettingsRepository = koinInject()
     val titles: LockedNotificationTitles = koinInject()
     val named = remember(downloads, recordings, customize, settings, titles) {
-        val locks = customize.sealedCategoryKeys(settings.activeProfileId)
+        val locks = customize.sealedCategoryKeys(settings.activeProfileId).flowOn(Dispatchers.Default)
         combine(
             namedIds(downloads.active.map { setOfNotNull(it?.id) }, locks) { titles.hidesDownload(it, anySession = false) },
             namedIds(recordings.active.map { it.keys }, locks) { titles.hidesRecording(it, anySession = false) },

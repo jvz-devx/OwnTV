@@ -486,8 +486,10 @@ fun OwnTVShell(
     LaunchedEffect(showChannelList, zapChannels) {
         if (showChannelList && zapChannels.size > 1 && !longZapList) liveVm.ensureNowPlaying(zapChannels)
     }
+    // The groups open on that same list, until the group itself is read.
+    val longPeekList = peekChannels.size > LiveViewModel.ZAP_LIST_LIMIT
     LaunchedEffect(showChannelList, showCategoryBrowser, peekChannels) {
-        if (showChannelList && showCategoryBrowser && peekChannels.isNotEmpty()) liveVm.ensureNowPlaying(peekChannels)
+        if (showChannelList && showCategoryBrowser && peekChannels.isNotEmpty() && !longPeekList) liveVm.ensureNowPlaying(peekChannels)
     }
     // Recently-watched channels for the right-hand history overlay — re-read each time it opens (and
     // after a zap, since tuning writes a new history row) so the newest channel is always on top.
@@ -2077,6 +2079,7 @@ fun OwnTVShell(
                             onDismiss = { liveVm.hideCategoryBrowser(); showChannelList = false },
                             nowProgrammes = overlayProgrammes,
                             onMinute = liveVm::refreshNowPlaying,
+                            onNearRows = if (longPeekList) liveVm::ensureNowPlaying else null,
                             favoriteIds = overlayFavoriteIds,
                             onToggleFavorite = favoriteInList,
                             playlistMarks = overlayPlaylistMarks,

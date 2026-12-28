@@ -3,9 +3,11 @@ package tv.own.owntv.features.epg
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,6 +60,88 @@ class GuideLoadingTest {
         ahead.readAt = 2_000
         assertTrue(ahead.serves(LiveKey.Folder(20), "", now = 6_999))
         assertFalse(ahead.serves(LiveKey.Folder(20), "", now = 7_000))
+    }
+
+    private fun guideOf(category: LiveKey?, vararg ids: Long) =
+        EpgUiState(channels = ids.map { channel(it) }, category = category, loading = false)
+
+    private val groupA = LiveKey.Folder(20)
+    private val groupB = LiveKey.Folder(30)
+
+    @Test
+    fun `going past the other guide in the menu keeps the list of this one`() {
+        val lists = GuideLists()
+        lists.put(guideOf(groupB, 3, 4), readFor = null)
+        val ahead = GuideReadAhead("", groupA)
+        lists.startAhead(ahead)
+        lists.put(guideOf(groupA, 1, 2), ahead)
+        assertEquals(listOf(3L, 4L), ids(lists.shown.value.channels))
+        assertTrue(lists.holds(groupA, "") && lists.holds(groupB, ""))
+        lists.open(groupB, "")
+        assertEquals(groupB, lists.shown.value.category)
+        assertFalse(lists.holds(groupA, ""))
+    }
+
+    @Test
+    fun `the guide opens on the list read ahead for it, also when it is there later`() {
+        for (readFirst in listOf(true, false)) {
+            val lists = GuideLists()
+            lists.put(guideOf(groupB, 3, 4), readFor = null)
+            val ahead = GuideReadAhead("", groupA)
+            lists.startAhead(ahead)
+            if (readFirst) lists.put(guideOf(groupA, 1, 2), ahead)
+            lists.open(groupA, "")
+            if (!readFirst) lists.put(guideOf(groupA, 1, 2), ahead)
+            assertEquals(listOf(1L, 2L), ids(lists.shown.value.channels))
+            assertNull(lists.ahead)
+        }
+    }
+
+    @Test
+    fun `a guide that had no list does not open on the channels of the other`() {
+        val lists = GuideLists()
+        val ahead = GuideReadAhead("", groupA)
+        lists.startAhead(ahead)
+        lists.put(guideOf(groupA, 1, 2), ahead)
+        assertEquals(listOf(1L, 2L), ids(lists.shown.value.channels)) // there for the first frame
+        lists.open(groupB, "")
+        assertEquals(EpgUiState(), lists.shown.value)
+    }
+
+    // --- How long the list is kept ---
+
+    private fun keeping(test: suspend (GuideListKeeper, letGo: () -> Int) -> Unit) = runBlocking {
+        val job = Job()
+        var letGo = 0
+        try { test(GuideListKeeper(CoroutineScope(Dispatchers.Unconfined + job), afterMs = 30) { letGo++ }) { letGo } } finally { job.cancel() }
+    }
+
+    @Test
+    fun `the list goes a while after the guide was left, and not when the user is back in time`() = keeping { keeper, letGo ->
+        keeper.place(inGuide = false)
+        keeper.place(inGuide = true)
+        delay(90)
+        assertEquals(0, letGo())
+        keeper.place(inGuide = false)
+        delay(90)
+        assertEquals(1, letGo())
+    }
+
+    @Test
+    fun `a list read as the guide opens does not go while the user is there`() = keeping { keeper, letGo ->
+        keeper.place(inGuide = true)
+        keeper.startOver()
+        delay(90)
+        assertEquals(0, letGo())
+    }
+
+    @Test
+    fun `a list read for a guide that is not opened goes`() = keeping { keeper, letGo ->
+        keeper.place(inGuide = false)
+        delay(90)
+        keeper.startOver()
+        delay(90)
+        assertEquals(2, letGo())
     }
 
     // --- What changes under the guide ---

@@ -1429,7 +1429,10 @@ class LiveViewModel(
     private val _showCategoryBrowser = MutableStateFlow(false)
     val showCategoryBrowser: StateFlow<Boolean> = _showCategoryBrowser.asStateFlow()
 
-    fun hideCategoryBrowser() { _showCategoryBrowser.value = false }
+    fun hideCategoryBrowser() {
+        _showCategoryBrowser.value = false
+        peek.close()
+    }
 
     // --- Full-screen channel browser (◀◀: categories beside a category's channels) ---
     private val peek = LiveCategoryPeek(viewModelScope)
@@ -1487,7 +1490,7 @@ class LiveViewModel(
                 categoryId = (key as? LiveKey.Folder)?.id,
             )
         }
-        _showCategoryBrowser.value = false
+        hideCategoryBrowser()
         ensurePlaying(channel)
     }
 

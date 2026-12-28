@@ -25,6 +25,7 @@ import tv.own.owntv.core.recording.RecordingActivityTracker
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.theme.AnimationLevel
 import tv.own.owntv.ui.components.MARK_STEP_MS
+import tv.own.owntv.ui.components.STANDS_STILL
 import tv.own.owntv.ui.components.rememberSteppedMillis
 import tv.own.owntv.ui.components.swing
 import tv.own.owntv.ui.stage.StageFrame
@@ -72,7 +73,8 @@ fun RecordingBadge(modifier: Modifier = Modifier) {
         Box(
             Modifier
                 .size(14.mpx)
-                .graphicsLayer { alpha = elapsed?.let { lerp(1f, 0.25f, swing(it.longValue, PULSE_MS)) } ?: 1f }
+                // Standing still it is lit: the end of the pulse is its dimmest moment.
+                .graphicsLayer { alpha = elapsed?.longValue?.takeIf { it != STANDS_STILL }?.let { lerp(1f, 0.25f, swing(it, PULSE_MS)) } ?: 1f }
                 .clip(CircleShape)
                 .background(RecordingRed),
         )

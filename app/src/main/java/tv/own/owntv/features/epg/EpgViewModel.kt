@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -276,8 +277,9 @@ class EpgViewModel(
 
     // This profile's customizations — shared by the Guide picker, guide rows, and manual EPG match.
     // It must be initialized before guideCategories (Kotlin property initializers run top-to-bottom).
+    // Read away from the main thread, here and below: the text of it holds every guide match, thousands after Auto-match.
     private val custom: StateFlow<SectionCustomizations> = settings.activeProfileId
-        .flatMapLatest { pid -> if (pid < 0) flowOf(SectionCustomizations()) else customize.observe(pid, MediaType.LIVE) }
+        .flatMapLatest { pid -> if (pid < 0) flowOf(SectionCustomizations()) else customize.observe(pid, MediaType.LIVE).flowOn(Dispatchers.Default) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, SectionCustomizations())
 
     /** Global guide shift in minutes; a per-channel override in [custom] wins over it. */
@@ -368,7 +370,8 @@ class EpgViewModel(
     /** The guide is on screen. Only then is its list read again when something changes; it reads it when it opens. */
     private val onScreen = MutableStateFlow(false)
 
-    private val _state = MutableStateFlow(EpgUiState())
+    private val lists = GuideLists()
+    private val _state = lists.shown
     val state: StateFlow<EpgUiState> = _state.asStateFlow()
 
     private val _query = MutableStateFlow("")
@@ -437,14 +440,12 @@ class EpgViewModel(
 
     private fun cancelLoad() {
         loadJob?.cancel()
-        readAhead = null
+        lists.drop()
     }
 
-    /** What the load in flight, or the last one, read before the guide was opened. */
-    private var readAhead: GuideReadAhead? = null
     private var aheadJob: kotlinx.coroutines.Job? = null
 
-    private var letGoJob: kotlinx.coroutines.Job? = null
+    private val listKeeper = GuideListKeeper(viewModelScope, KEEP_LIST_MS) { if (!onScreen.value) letGo() }
 
     /** Something changed off screen that the list does not show yet. */
     private var outdated = false
@@ -591,7 +592,7 @@ class EpgViewModel(
         // triggers the initial load.
         settings.activeProfileId
             .flatMapLatest { pid ->
-                if (pid < 0) flowOf(SectionCustomizations()) else customize.observeVisible(pid, MediaType.LIVE)
+                if (pid < 0) flowOf(SectionCustomizations()) else customize.observeVisible(pid, MediaType.LIVE).flowOn(Dispatchers.Default)
             }
             .distinctUntilChanged { before, after -> before.sealedCategories == after.sealedCategories }
             .drop(1)
@@ -601,10 +602,10 @@ class EpgViewModel(
 
     /** The locked channels leave at once, and not when the list is read again: the guide opens on the list it has. */
     private fun locksChanged(cust: SectionCustomizations) {
+        // A list that is being read, or was read ahead, can still have been read with the old locks.
+        if (!onScreen.value) cancelLoad()
         _state.value = _state.value.withoutLocked(cust)
         if (onScreen.value) return load()
-        // A list that is being read can still have been read with the old locks.
-        cancelLoad()
         outdated = true
         if (_state.value.channels.isEmpty()) _state.value = EpgUiState()
     }
@@ -621,15 +622,10 @@ class EpgViewModel(
     /**
      * Up to 20,000 channels are too much to hold for a guide nobody goes back to: a while after the user went to
      * another part of the app they go. Not while the player covers the guide ([inGuide] stays true then): Back
-     * opens it at once, and the player zaps through the same list.
+     * opens it at once, and the player zaps through the same list. After a channel was watched from the guide the
+     * player goes on holding that list for CH+ and CH-, until it zaps through another one.
      */
-    fun keepList(inGuide: Boolean) {
-        letGoJob?.cancel()
-        letGoJob = if (inGuide) null else viewModelScope.launch {
-            kotlinx.coroutines.delay(KEEP_LIST_MS)
-            if (!onScreen.value) letGo()
-        }
-    }
+    fun keepList(inGuide: Boolean) = listKeeper.place(inGuide)
 
     private fun letGo() {
         cancelLoad()
@@ -1012,7 +1008,7 @@ class EpgViewModel(
      * a race between six stale ones, and the mutex closes the gap while a cancelled load unwinds.
      */
     private fun load(ahead: GuideReadAhead? = null) {
-        readAhead = ahead
+        if (ahead != null) lists.startAhead(ahead) else lists.drop()
         outdated = false
         val previous = loadJob
         loadJob = viewModelScope.launch {
@@ -1033,16 +1029,15 @@ class EpgViewModel(
             val profile = followed
             val key = category().takeUnless { it == tv.own.owntv.core.live.LiveKey.All }
             if (onScreen.value || (profile != null && profile != followed)) return@launch
-            val there = _state.value.let { it.channels.isNotEmpty() && it.category == key && it.query == _query.value.trim() }
-            if (!outdated && (there || isReadAhead(key))) return@launch
+            if (!outdated && (lists.holds(key, _query.value) || isReadAhead(key))) return@launch
             visit = null
             load(GuideReadAhead(_query.value, key))
         }
-        keepList(inGuide = false) // from now on
+        listKeeper.startOver()
     }
 
     private fun isReadAhead(category: tv.own.owntv.core.live.LiveKey?): Boolean =
-        !outdated && readAhead?.serves(category, _query.value, android.os.SystemClock.elapsedRealtime()) == true
+        !outdated && lists.ahead?.serves(category, _query.value, android.os.SystemClock.elapsedRealtime()) == true
 
     /**
      * The guide comes on screen: its list may take up the favourites that changed since. A list that was read for
@@ -1052,8 +1047,10 @@ class EpgViewModel(
         aheadJob?.cancel()
         onScreen.value = true
         val ready = isReadAhead(_categoryFilter.value)
-        readAhead = null
+        lists.open(_categoryFilter.value, _query.value)
         if (ready) return
+        // The rows can be those of a list read ahead for the other guide, which began at another half hour.
+        if (cachedWindow != _state.value.let { it.windowStart to it.windowEnd }) cachedWindow = null
         visit = null
         load()
     }
@@ -1073,11 +1070,11 @@ class EpgViewModel(
         if (_state.value.channels.isEmpty()) _state.value = _state.value.copy(loading = true, message = null)
         val pid = currentProfileId()
         if (pid == null) {
-            _state.value = EpgUiState(
+            lists.put(EpgUiState(
                 loading = false,
                 message = EpgMessage.CreateProfile,
                 hasEpgSources = epgSourceStore.getAll().isNotEmpty(),
-            )
+            ), ahead)
             return@coroutineScope
         }
         val playlistIds = activeSourceIds(settings, sourceDao, pid, MediaType.LIVE)
@@ -1087,7 +1084,7 @@ class EpgViewModel(
         val ids = playlistIds + epgIds
 
         if (playlistIds.isEmpty()) {
-            _state.value = EpgUiState(loading = false, message = EpgMessage.AddPlaylist)
+            lists.put(EpgUiState(loading = false, message = EpgMessage.AddPlaylist), ahead)
             return@coroutineScope
         }
         // Beside the channels and not after them: it walks every stored programme, and the list waits for it.
@@ -1108,7 +1105,7 @@ class EpgViewModel(
         val windowEnd = nowAligned + settings.guideDaysToKeep.first() * DAY_MS
 
         // Respect customizations: hidden channels stay out of the guide, renames show.
-        val cust = customize.observeVisible(pid, MediaType.LIVE).first()
+        val cust = customize.observeVisible(pid, MediaType.LIVE).flowOn(Dispatchers.Default).first()
         val q = _query.value.trim()
         val showEmpty = settings.guideShowEmpty.first()
         val listed = if (showEmpty) channelDao.channelsForGuide(playlistIds, nameKeyOf(q), MAX_CHANNELS)
@@ -1251,10 +1248,10 @@ class EpgViewModel(
             channels.isEmpty() -> EpgMessage.MismatchedIds
             else -> null
         }
-        _state.value = EpgUiState(
+        lists.put(EpgUiState(
             channels = channels, category = filter, query = q, windowStart = windowStart, windowEnd = windowEnd, now = now,
             loading = false, message = message, hasEpgSources = hasEpg,
-        )
+        ), ahead)
 
         tv.own.owntv.core.CorePerf.log {
             "guide_load channels=${channels.size} rawChannels=${rawChannels.size} " +

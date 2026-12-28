@@ -98,6 +98,33 @@ class LiveCategoryPeekTest {
     }
 
     @Test
+    fun `the CH± list is let go when the browser closes, a group that was read stays`() {
+        val p = peek()
+        p.start(zap, LiveKey.Folder(10))
+        p.close()
+        assertEquals(emptyList<ChannelEntity>(), p.channels.value)
+        assertNull(p.key.value)
+
+        p.start(zap, LiveKey.Folder(10))
+        p.load(news) { listOf(channel(5, 20)) }
+        p.close()
+        assertEquals(listOf(5L), p.channels.value.map { it.id })
+        assertEquals(news, p.key.value)
+        p.dropCategories(setOf(20))
+        assertEquals(emptyList<ChannelEntity>(), p.channels.value)
+    }
+
+    @Test
+    fun `a group still being read when the browser closes comes in place of the CH± list`() {
+        val p = peek()
+        val gate = CompletableDeferred<List<ChannelEntity>>()
+        p.open(zap, news, playingFolder = 20) { gate.await() }
+        p.close()
+        gate.complete(listOf(channel(5, 20)))
+        assertEquals(listOf(5L), p.channels.value.map { it.id })
+    }
+
+    @Test
     fun `a mixed list loses only the locked folder's channels`() {
         val p = peek()
         p.start(zap, null)

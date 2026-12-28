@@ -16,7 +16,7 @@ import kotlinx.coroutines.delay
  * time of whatever else is on screen, for as long as music plays or a recording runs.
  *
  * Read it while drawing (a canvas, graphicsLayer { }, offset { }), so a step recomposes nothing. With the
- * animations of the device itself switched off it stands still.
+ * animations of the device itself switched off it is [STANDS_STILL].
  */
 @Composable
 internal fun rememberSteppedMillis(stepMs: Long): LongState {
@@ -24,11 +24,13 @@ internal fun rememberSteppedMillis(stepMs: Long): LongState {
     LaunchedEffect(stepMs) {
         var last = withFrameNanos { it }
         var nanos = 0.0
+        suspend fun scale() = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
         while (true) {
+            if (scale() <= 0f) elapsed.longValue = STANDS_STILL
             // Half a frame early, so that the frame waited for next is the one this step belongs to. That wait
             // also stops the steps while the app is not on screen.
             delay(stepMs - HALF_FRAME_MS)
-            val scale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
+            val scale = scale()
             withFrameNanos { frame ->
                 if (scale > 0f) {
                     nanos += (frame - last) / scale
@@ -41,11 +43,16 @@ internal fun rememberSteppedMillis(stepMs: Long): LongState {
     return elapsed
 }
 
+/** No time but the end of the motion, whatever its period: there an endless animation of Compose rests as well. */
+internal const val STANDS_STILL = -1L
+
 /** From 0 to 1 in [periodMs], and then from 0 again. */
-internal fun loop(millis: Long, periodMs: Int): Float = (millis % periodMs).toFloat() / periodMs
+internal fun loop(millis: Long, periodMs: Int): Float =
+    if (millis == STANDS_STILL) 1f else (millis % periodMs).toFloat() / periodMs
 
 /** From 0 to 1 in [periodMs], and as long back to 0. */
 internal fun swing(millis: Long, periodMs: Int): Float {
+    if (millis == STANDS_STILL) return 1f
     val way = (millis % (periodMs * 2L)).toFloat() / periodMs
     return if (way <= 1f) way else 2f - way
 }

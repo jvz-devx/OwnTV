@@ -48,6 +48,13 @@ class SteppedMotionTest {
     fun `the bars beside the title`() =
         assertSame(1000, 0f, 2f, RepeatMode.Restart, FastOutSlowInEasing) { 2f * FastOutSlowInEasing.transform(loop(it, 1000)) }
 
+    /** The animations they replaced went to their end then: the Live dot lit, the bars at full height. */
+    @Test
+    fun `with the animations of the device off they rest at their end`() {
+        for (period in listOf(420, 700, 40_000)) assertEquals(1f, swing(STANDS_STILL, period), 0f)
+        for (period in listOf(1000, 6000)) assertEquals(1f, loop(STANDS_STILL, period), 0f)
+    }
+
     @Test
     fun `the page that wanders`() =
         assertSame(40_000, -7f, 7f, RepeatMode.Reverse, FastOutSlowInEasing) { lerp(-7f, 7f, FastOutSlowInEasing.transform(swing(it, 40_000))) }
