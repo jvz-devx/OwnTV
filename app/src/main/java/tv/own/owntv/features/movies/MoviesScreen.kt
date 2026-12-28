@@ -1124,6 +1124,7 @@ fun MoviesScreen(
             onToggleLock = { lockVm.toggleLock(tv.own.owntv.core.model.MediaType.MOVIE, it) },
             onSealedAction = { key, action -> lockVm.open(tv.own.owntv.core.model.MediaType.MOVIE, key, action) },
             linkTargets = moveTargets, onNewCategory = vm::createCustomCategory, onLinkFolder = vm::linkFolder,
+            onToggleFavourite = vm::toggleFavouriteGroup, toast = toast,
             onClose = { contextCategory = null },
         )
     }

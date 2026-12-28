@@ -17,6 +17,7 @@ import tv.own.owntv.features.settings.lock.SettingsPinViewModel
 import tv.own.owntv.features.downloads.DownloadsViewModel
 import tv.own.owntv.features.recordings.RecordingsViewModel
 import tv.own.owntv.features.epg.EpgViewModel
+import tv.own.owntv.features.groups.GroupPreferencesStore
 import tv.own.owntv.core.content.SearchReader
 import tv.own.owntv.core.home.HomeFeedReader
 import tv.own.owntv.core.live.GuideReader
@@ -68,6 +69,8 @@ val appModule = module {
     singleOf(::HomeFeedReader)
     // Sports Hub: which match the playing channel came from. Lazy; nothing runs until it is asked.
     singleOf(::SportsPlayback)
+    // Favourite groups and preferred languages, per profile: every group list reads this one instance.
+    singleOf(::GroupPreferencesStore)
     // Picture-in-picture when leaving the app: one instance shared by the activity and the shell.
     singleOf(::PictureInPicture)
     // Process-long scope for work that must outlive the screen that started it (a first-run restore).
@@ -80,7 +83,7 @@ val appModule = module {
     // Takes a Context first; Koin resolves it from androidContext().
     //
     // Spelled out rather than `viewModelOf(::LiveViewModel)`: that reflective helper is generated for
-    // up to 22 constructor parameters and this class now has 25. The failure is a "none of the
+    // up to 22 constructor parameters and this class now has 26. The failure is a "none of the
     // following candidates is applicable" at the call above, which says nothing about arity — hence
     // this note. Every argument is resolved by type, so the order here does not matter.
     viewModel {
@@ -110,14 +113,15 @@ val appModule = module {
             get(),
             get(),
             get(),
+            get(),
         )
     }
-    // 23 constructor parameters, like SeriesViewModel below.
+    // 24 constructor parameters, like SeriesViewModel below.
     viewModel {
         MovieViewModel(
             movieDao = get(), catalogPriority = get(), categoryDao = get(), favoriteDao = get(),
             historyDao = get(), userDataWriter = get(), progressDao = get(), profileDao = get(),
-            sourceDao = get(), settings = get(), customize = get(), player = get(),
+            sourceDao = get(), settings = get(), customize = get(), groupPreferences = get(), player = get(),
             downloadManager = get(), launcherIntegrationRepository = get(), contentOrderDao = get(),
             customCategoryDao = get(), metadata = get(), externalPlayerLauncher = get(),
             streamUrlResolver = get(), subtitleController = get(), skip = get(),
@@ -127,13 +131,13 @@ val appModule = module {
     viewModelOf(::SportsViewModel)
     viewModelOf(::SportsSettingsViewModel)
     viewModelOf(::PlayerButtonsSettingsViewModel)
-    // 23 constructor parameters — one past the highest arity Koin's `*Of` DSL generates; named
+    // 24 constructor parameters — two past the highest arity Koin's `*Of` DSL generates; named
     // arguments for the same reason as the binding below.
     viewModel {
         SeriesViewModel(
             seriesDao = get(), catalogPriority = get(), categoryDao = get(), favoriteDao = get(),
             historyDao = get(), userDataWriter = get(), progressDao = get(), profileDao = get(),
-            sourceDao = get(), seriesRepository = get(), settings = get(), customize = get(),
+            sourceDao = get(), seriesRepository = get(), settings = get(), customize = get(), groupPreferences = get(),
             player = get(), downloadManager = get(), launcherIntegrationRepository = get(),
             contentOrderDao = get(), customCategoryDao = get(), seriesSortOrderDao = get(),
             metadata = get(), externalPlayerLauncher = get(), streamUrlResolver = get(),

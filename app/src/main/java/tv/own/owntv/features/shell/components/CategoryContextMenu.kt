@@ -34,7 +34,7 @@ import tv.own.owntv.ui.components.OwnTVPopup
 import tv.own.owntv.ui.components.trapAllFocusExit
 
 /**
- * Long-press quick actions for a category (move / hide / add to a custom one / lock / restore). Lock with PIN or Remove lock
+ * Long-press quick actions for a category (favourite / move / hide / add to a custom one / lock / restore). Lock with PIN or Remove lock
  * is offered when [locked] is set, saying which of the two the category is. Restore is offered when
  * [resetLabel] is set and asks first, in a popup of its own listing [resetLines] (null while they are
  * still being worked out, empty when there is nothing to undo) — it has no undo of its own.
@@ -53,6 +53,9 @@ fun CategoryContextMenu(
     locked: Boolean? = null,
     onToggleLock: () -> Unit = {},
     onLinkFolder: (() -> Unit)? = null,
+    /** Null leaves the favourite item out (a list that is no group). It leads the menu and has the focus. */
+    favourite: Boolean? = null,
+    onToggleFavourite: () -> Unit = {},
 ) {
     val focus = remember { FocusRequester() }
     var confirmingReset by remember { mutableStateOf(false) }
@@ -71,16 +74,24 @@ fun CategoryContextMenu(
         ) {
             tv.own.owntv.ui.stage.StageMenu(Modifier.width(520.mpx).trapAllFocusExit().focusGroup()) {
                 tv.own.owntv.ui.stage.StageMenuHeader(title = categoryName, subtitle = null)
+                // Not behind the Settings PIN: a favourite only puts a group first, as a favourite channel does.
+                if (favourite != null) {
+                    tv.own.owntv.ui.stage.StageMenuItem(
+                        stringResource(if (favourite) tv.own.owntv.R.string.content_remove_favourite else tv.own.owntv.R.string.content_add_favourite),
+                        onClick = onToggleFavourite, icon = OwnTVIcon.FAVORITE, iconFilled = favourite,
+                        modifier = Modifier.focusRequester(focus),
+                    )
+                }
                 if (canMove) {
                     tv.own.owntv.ui.stage.StageMenuItem(
                         stringResource(tv.own.owntv.R.string.content_move), onClick = { gate.run(onMove) },
-                        icon = OwnTVIcon.MOVE, modifier = Modifier.focusRequester(focus),
+                        icon = OwnTVIcon.MOVE, modifier = if (favourite == null) Modifier.focusRequester(focus) else Modifier,
                     )
                 }
                 if (canHide) {
                     tv.own.owntv.ui.stage.StageMenuItem(
                         stringResource(tv.own.owntv.R.string.common_hide), onClick = { gate.run(onHide) },
-                        icon = OwnTVIcon.EYE_OFF, modifier = if (!canMove) Modifier.focusRequester(focus) else Modifier,
+                        icon = OwnTVIcon.EYE_OFF, modifier = if (favourite == null && !canMove) Modifier.focusRequester(focus) else Modifier,
                     )
                 }
                 if (onLinkFolder != null) {
@@ -93,14 +104,14 @@ fun CategoryContextMenu(
                     tv.own.owntv.ui.stage.StageMenuItem(
                         stringResource(if (locked) tv.own.owntv.R.string.settings_customize_remove_lock else tv.own.owntv.R.string.content_category_lock),
                         onClick = { gate.run(onToggleLock) }, icon = OwnTVIcon.LOCK,
-                        modifier = if (!canMove && !canHide) Modifier.focusRequester(focus) else Modifier,
+                        modifier = if (favourite == null && !canMove && !canHide) Modifier.focusRequester(focus) else Modifier,
                     )
                 }
                 if (resetLabel != null) {
                     tv.own.owntv.ui.stage.StageMenuItem(
                         resetLabel, onClick = { gate.run { confirmingReset = true } },
                         icon = OwnTVIcon.REFRESH,
-                        modifier = if (!canMove && !canHide && locked == null) Modifier.focusRequester(focus) else Modifier,
+                        modifier = if (favourite == null && !canMove && !canHide && locked == null) Modifier.focusRequester(focus) else Modifier,
                     )
                 }
                 tv.own.owntv.ui.stage.StageMenuItem(stringResource(tv.own.owntv.R.string.common_cancel), onClick = onDismiss, icon = OwnTVIcon.CLOSE)

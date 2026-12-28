@@ -12,10 +12,13 @@ import tv.own.owntv.R
 import tv.own.owntv.core.customize.CategoryRestorePlan
 import tv.own.owntv.core.customize.categoryRestoreSummary
 import tv.own.owntv.core.live.LiveKey
+import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.core.categorylock.SealedCategoryAction
 import tv.own.owntv.features.customize.MoveTarget
 import tv.own.owntv.features.customize.MoveToCategoryDialog
+import tv.own.owntv.features.groups.GroupSection
 import tv.own.owntv.features.live.LiveRailItem
+import tv.own.owntv.ui.components.InAppToastState
 import tv.own.owntv.ui.components.TextInputDialog
 
 /**
@@ -42,6 +45,9 @@ internal fun RailCategoryMenu(
     linkTargets: List<MoveTarget>,
     onNewCategory: (String) -> Unit,
     onLinkFolder: (folder: LiveKey.Folder, customId: String) -> Unit,
+    /** Toggles the group's favourite and reports whether it is one now, which [toast] then says. */
+    onToggleFavourite: (LiveKey, (Boolean) -> Unit) -> Unit,
+    toast: InAppToastState,
     onClose: () -> Unit,
 ) {
     val folder = (item.key as? LiveKey.Folder)?.takeIf { !item.sealed }
@@ -53,6 +59,7 @@ internal fun RailCategoryMenu(
     }
     val real = item.key is LiveKey.Folder || item.key is LiveKey.Custom
     val plan by produceState<CategoryRestorePlan?>(null, item.key) { value = restorePlan(item.key) }
+    val resources = LocalResources.current
     val guarded: (SealedCategoryAction, (LiveKey) -> Unit) -> Unit = { action, run ->
         if (item.sealed) onSealedAction(item.key, action) else run(item.key)
         onClose()
@@ -77,6 +84,13 @@ internal fun RailCategoryMenu(
         },
         onToggleLock = { onToggleLock(item.key); onClose() },
         onLinkFolder = folder?.let { { linking = true } },
+        favourite = (item.section == GroupSection.Favourites).takeIf { real },
+        onToggleFavourite = {
+            onToggleFavourite(item.key) { added ->
+                toast.show(resources.getString(if (added) R.string.content_favourite_added_named else R.string.content_favourite_removed_named, ProviderTags.parse(name).name))
+            }
+            onClose()
+        },
     )
 }
 

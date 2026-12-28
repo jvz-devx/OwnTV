@@ -16,4 +16,6 @@ data class LiveRailItem(
     /** Behind the Customize PIN (it shows a lock); [sealed] while this session has not opened it. */
     val locked: Boolean = false,
     val sealed: Boolean = false,
+    /** The part of the group list this group is shown in; null for Favorites, History and the like. */
+    val section: tv.own.owntv.features.groups.GroupSection? = null,
 )

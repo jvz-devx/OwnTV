@@ -27,7 +27,6 @@ import tv.own.owntv.core.customize.folderChoices
 import tv.own.owntv.core.customize.moveBlock
 import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.customize.CustomizeKeys
-import tv.own.owntv.core.customize.placePinned
 import tv.own.owntv.core.database.dao.CategoryDao
 import tv.own.owntv.core.database.dao.ContentOrderDao
 import tv.own.owntv.core.database.entity.ContentOrderEntity
@@ -37,6 +36,10 @@ import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.repository.ActiveProfileSources
 import tv.own.owntv.core.repository.activeProfileSources
 import tv.own.owntv.core.settings.SettingsRepository
+import tv.own.owntv.features.groups.GroupLanguage
+import tv.own.owntv.features.groups.GroupPreferencesStore
+import tv.own.owntv.features.groups.GroupSection
+import tv.own.owntv.features.groups.arrangeGroups
 
 /** One category row in the Customize screen (hidden rows stay visible here, marked, for unhiding).
  *  [categoryId] is null for a user's custom combined category — there is no provider
@@ -49,6 +52,8 @@ data class CustomizeCatRow(
     val hidden: Boolean,
     val renamed: Boolean,
     val providerName: String? = null,
+    /** A favourite group: listed first here as in the group list, and moved among the favourites only. */
+    val favourite: Boolean = false,
 )
 
 enum class CustomizeVisibilityFilter {
@@ -76,6 +81,7 @@ class CustomizeViewModel(
     private val customCategoryDao: CustomCategoryDao,
     private val contentOrderDao: ContentOrderDao,
     private val customize: CustomizationStore,
+    private val groupPreferences: GroupPreferencesStore,
 ) : ViewModel() {
 
     /** Moves serialize so a fast second press snapshots the result of the first, never the stale
@@ -146,7 +152,8 @@ class CustomizeViewModel(
                     customize.observe(c.profileId, type),
                     sourceDao.observeForProfile(c.profileId),
                     profileDao.observeById(c.profileId),
-                ) { cats, cust, sources, profile ->
+                    groupPreferences.observe(c.profileId),
+                ) { cats, cust, sources, profile, groups ->
                     val providerNames = sources.associate { it.id to it.name }.takeIf { sourceIds.size > 1 }
                     // Provider folders + the user's custom combined categories in ONE list, so
                     // hide/rename/reorder apply uniformly (their keys share the CustomizeKeys
@@ -179,9 +186,16 @@ class CustomizeViewModel(
                             providerName = providerNames?.get(cat.sourceId),
                         )
                     }
-                    // A moved category keeps its position; the rest stay in playlist order around it.
-                    val (pinned, rest) = entries.partition { it.key in cust.categoryPositions }
-                    placePinned(rest, pinned.map { it to cust.categoryPositions.getValue(it.key) })
+                    // The order of the group lists themselves: a moved category keeps its position, the
+                    // favourites and the user's languages lead.
+                    arrangeGroups(
+                        rows = entries,
+                        key = { it.key },
+                        language = { GroupLanguage.of(it.originalName) ?: GroupLanguage.of(it.displayName) },
+                        positions = cust.categoryPositions,
+                        favourites = groups.favourites[type].orEmpty(),
+                        languages = groups.languages,
+                    ).map { (row, section) -> if (section == GroupSection.Favourites) row.copy(favourite = true) else row }
                         .filter { filter.accepts(it.hidden) }
                 }
             }
@@ -380,16 +394,28 @@ class CustomizeViewModel(
     private fun moveSingle(row: CustomizeCatRow, kind: MoveKind) {
         viewModelScope.launch {
             moveMutex.withLock {
-                val current = rows.value
+                val current = movableWith(row.key)
                 val index = current.indexOfFirst { it.key == row.key }
                 if (index < 0) return@withLock
                 val reordered = moveBlock(current, index, index, kind) ?: return@withLock
-                customize.saveCategoryMove(ctx.value.profileId, _section.value, reordered.map { it.key }, setOf(row.key))
+                saveMove(reordered, setOf(row.key))
             }
         }
     }
 
 
+
+    /** The rows [key] moves among: the favourite groups for one of those, everything below them for the rest. */
+    private fun movableWith(key: String): List<CustomizeCatRow> {
+        val favourite = rows.value.any { it.key == key && it.favourite }
+        return rows.value.filter { it.favourite == favourite }
+    }
+
+    private suspend fun saveMove(reordered: List<CustomizeCatRow>, carried: Collection<String>) {
+        val keys = reordered.map { it.key }
+        if (reordered.any { it.favourite }) groupPreferences.saveFavouriteOrder(ctx.value.profileId, _section.value, keys)
+        else customize.saveCategoryMove(ctx.value.profileId, _section.value, keys, carried)
+    }
 
     fun unhideChannel(key: String) {
         viewModelScope.launch {
@@ -417,7 +443,7 @@ class CustomizeViewModel(
         val endKey = span.endKey.value ?: endRow.key
         viewModelScope.launch {
             moveMutex.withLock {
-                val current = rows.value
+                val current = movableWith(anchorKey)
                 val anchorIndex = current.indexOfFirst { it.key == anchorKey }
                 val endIndex = current.indexOfFirst { it.key == endKey }
                 if (anchorIndex < 0 || endIndex < 0) return@withLock
@@ -425,7 +451,7 @@ class CustomizeViewModel(
                 val lo = minOf(anchorIndex, endIndex)
                 val hi = maxOf(anchorIndex, endIndex)
                 val reordered = moveBlock(current, lo, hi, kind) ?: return@withLock
-                customize.saveCategoryMove(ctx.value.profileId, _section.value, reordered.map { it.key }, current.subList(lo, hi + 1).map { it.key })
+                saveMove(reordered, current.subList(lo, hi + 1).map { it.key })
             }
         }
     }

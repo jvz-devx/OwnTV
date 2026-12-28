@@ -51,8 +51,9 @@ import tv.own.owntv.core.categorylock.visibleOnceRead
 import tv.own.owntv.core.customize.seals
 import tv.own.owntv.core.customize.sealsItemIn
 import tv.own.owntv.core.customize.CategoryMove
-import tv.own.owntv.core.customize.CategoryRailEditor
-import tv.own.owntv.core.customize.railCategories
+import tv.own.owntv.features.groups.GroupPreferencesStore
+import tv.own.owntv.features.groups.GroupRailEditor
+import tv.own.owntv.features.groups.arrangedRail
 import tv.own.owntv.core.database.dao.CategoryDao
 import tv.own.owntv.core.database.dao.ContentOrderDao
 import tv.own.owntv.core.database.dao.CustomCategoryDao
@@ -104,6 +105,8 @@ class MovieViewModel(
     private val sourceDao: SourceDao,
     private val settings: SettingsRepository,
     private val customize: CustomizationStore,
+    /** Favourite groups and the languages that go first in the group list. */
+    private val groupPreferences: GroupPreferencesStore,
     private val player: OwnTVPlayer,
     private val downloadManager: DownloadManager,
     private val launcherIntegrationRepository: LauncherIntegrationRepository,
@@ -131,7 +134,7 @@ class MovieViewModel(
     val moveState: StateFlow<MovieMoveState?> = _moveState.asStateFlow()
 
     /** Hide and reorder a category from the rail — the same editor Settings → Customize writes through. */
-    private val categoryEditor = CategoryRailEditor(customize, categoryDao, profileDao)
+    private val categoryEditor = GroupRailEditor(groupPreferences, customize, categoryDao, profileDao, MediaType.MOVIE)
 
     private val _categoryMoveState = MutableStateFlow<CategoryMove?>(null)
     val categoryMoveState: StateFlow<CategoryMove?> = _categoryMoveState.asStateFlow()
@@ -439,21 +442,24 @@ class MovieViewModel(
                 customize.observeVisible(c.profileId, MediaType.MOVIE),
                 sortMode,
                 profileDao.observeById(c.profileId),
-            ) { cats, cust, sort, profile ->
+                groupPreferences.observe(c.profileId),
+            ) { cats, cust, sort, profile, groups ->
                 // The categories follow the sort chip too (A–Z by shown name, custom categories
                 // included); a category the user moved keeps its place in either sort. Custom categories
                 // ride the SAME customization keys, so renames/hides/reorders apply to them too.
-                val folders = cats.railCategories(
+                val folders = cats.arrangedRail(
                     cust,
                     kids = profile?.isKids == true,
                     alphabetical = sort == SettingsRepository.SortMode.ALPHA,
+                    type = MediaType.MOVIE,
+                    prefs = groups,
                 )
                 val multiSourceNames = c.sourceNames.takeIf { it.size > 1 }.orEmpty()
                 val categoriesById = cats.associateBy { it.id }
-                defaultRail + folders.map { e ->
+                defaultRail + folders.map { (e, section) ->
                     LiveRailItem(
                         key = e.categoryId?.let { LiveKey.Folder(it) } ?: LiveKey.Custom(e.customId!!),
-                        title = e.displayName, locked = e.locked, sealed = e.sealed,
+                        title = e.displayName, locked = e.locked, sealed = e.sealed, section = section,
                         providerName = e.categoryId
                             ?.let(categoriesById::get)
                             ?.sourceId
@@ -850,7 +856,14 @@ class MovieViewModel(
     /** Hide a category by its rail key (undo via Settings → Customize). */
     fun hideCategory(key: LiveKey) {
         viewModelScope.launch {
-            categoryEditor.hide(currentProfileId() ?: return@launch, MediaType.MOVIE, key)
+            categoryEditor.hide(currentProfileId() ?: return@launch, key)
+        }
+    }
+
+    /** Makes a group a favourite or takes it out; [onDone] hears which, to say so. */
+    fun toggleFavouriteGroup(key: LiveKey, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            categoryEditor.toggleFavourite(currentProfileId() ?: return@launch, key)?.let(onDone)
         }
     }
 
@@ -890,7 +903,6 @@ class MovieViewModel(
             _categoryMoveState.value = categoryEditor.beginMove(
                 profileId = c.profileId,
                 sourceIds = c.sourceIds,
-                type = MediaType.MOVIE,
                 alphabetical = sortMode.value == SettingsRepository.SortMode.ALPHA,
                 key = key,
             )
@@ -909,7 +921,7 @@ class MovieViewModel(
         _categoryMoveState.value = null
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
-            customize.saveCategoryMove(pid, MediaType.MOVIE, s.keys, s.carried)
+            categoryEditor.commitMove(pid, s)
         }
     }
 
