@@ -19,7 +19,6 @@ import tv.own.owntv.core.model.HeroKind
 import tv.own.owntv.core.model.HomeConfig
 import tv.own.owntv.core.model.HomeLiveRowMode
 import tv.own.owntv.core.model.HomeRow
-import tv.own.owntv.core.model.HomeTrendingStyle
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.database.dao.SourceDao
 import tv.own.owntv.core.database.dao.TrendingDao
@@ -28,9 +27,27 @@ import tv.own.owntv.core.sync.TrendingActivityTracker
 import tv.own.owntv.core.trending.TrendingAvailability
 import tv.own.owntv.core.trending.trendingAvailability
 import tv.own.owntv.core.sync.work.CatalogSyncScheduler
+import tv.own.owntv.features.home.homeRowOrder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+/** Every row of Home from top to bottom, the ones that are switched off at the place they would have. */
+internal fun homeSettingsRows(config: HomeConfig): List<HomeRow> = homeRowOrder(config.copy(hidden = emptySet()))
+
+/**
+ * [config] with [row] one place up or down. It starts from the rows as they stand on the screen: for a user
+ * who never moved one that is not the stored order. Trending is stored last. Its place in the stored order
+ * means nothing, and leaving it out would let the core library put it first again.
+ */
+internal fun moveHomeRow(config: HomeConfig, row: HomeRow, up: Boolean): HomeConfig {
+    val rows = homeSettingsRows(config).filter { it != HomeRow.TRENDING }.toMutableList()
+    val from = rows.indexOf(row)
+    val to = if (up) from - 1 else from + 1
+    if (from < 0 || to !in rows.indices) return config
+    rows.add(to, rows.removeAt(from))
+    return config.copy(order = rows + HomeRow.TRENDING)
+}
 
 class HomeSettingsViewModel(
     private val settings: SettingsRepository,
@@ -126,41 +143,7 @@ class HomeSettingsViewModel(
         }
     }
 
-    fun move(row: HomeRow, up: Boolean) {
-        updateConfig { config ->
-            val rows = config.settingsRows.toMutableList()
-            val from = rows.indexOf(row)
-            if (from < 0) {
-                config
-            } else {
-                val to = if (up) from - 1 else from + 1
-                if (to !in rows.indices) {
-                    config
-                } else {
-                    rows.add(to, rows.removeAt(from))
-                    config.copy(order = rows + config.order.filterNot { it.implemented })
-                }
-            }
-        }
-    }
-
-    fun moveToEdge(row: HomeRow, top: Boolean) {
-        updateConfig { config ->
-            val rows = config.settingsRows.toMutableList()
-            val from = rows.indexOf(row)
-            if (from < 0) {
-                config
-            } else {
-                val to = if (top) 0 else rows.lastIndex
-                if (to == from) {
-                    config
-                } else {
-                    rows.add(to, rows.removeAt(from))
-                    config.copy(order = rows + config.order.filterNot { it.implemented })
-                }
-            }
-        }
-    }
+    fun move(row: HomeRow, up: Boolean) = updateConfig { moveHomeRow(it, row, up) }
 
     fun setHeroInclude(kind: HeroKind, included: Boolean) {
         updateConfig { config ->
@@ -170,11 +153,6 @@ class HomeSettingsViewModel(
                 HeroKind.SERIES -> config.copy(heroIncludeSeries = included)
             }
         }
-    }
-
-    /** How Now Trending is drawn: the full hero, or a row of posters. */
-    fun setTrendingStyle(style: HomeTrendingStyle) {
-        updateConfig { it.copy(trendingStyle = style) }
     }
 
     fun setLiveRowMode(row: HomeRow, mode: HomeLiveRowMode) {

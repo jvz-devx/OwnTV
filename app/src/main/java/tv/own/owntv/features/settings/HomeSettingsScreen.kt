@@ -1,6 +1,5 @@
 package tv.own.owntv.features.settings
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,7 +29,6 @@ import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.core.model.HeroKind
 import tv.own.owntv.core.model.HomeRow
-import tv.own.owntv.core.model.HomeTrendingStyle
 import tv.own.owntv.core.trending.TrendingAvailability
 import tv.own.owntv.features.home.displayLabel
 import tv.own.owntv.features.home.displayTitle
@@ -40,9 +38,9 @@ import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.stageText
 
 /**
- * Settings › Layout › Home screen: Now trending and its layout, the Home rows (shown or hidden,
- * in Home's order; the focused row's Hide / Move / Mode in the panel, Hold OK = Move), then Keep watching
- * and Android TV home.
+ * Settings › Layout › Home screen: the Home rows (shown or hidden, from top to bottom as Home shows them; the
+ * focused row's Hide / Move / Mode in the panel, Hold OK = Move), then Keep watching and Android TV home.
+ * Trending stands at its own place between them, but Home decides where that is, so it cannot be moved.
  */
 @Composable
 fun HomeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
@@ -53,8 +51,8 @@ fun HomeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val heroPreviewEnabled by vm.heroPreviewEnabled.collectAsStateWithLifecycle()
     val androidTvHomeEnabled by settingsVm.androidTvHomeEnabled.collectAsStateWithLifecycle()
     val tvHomeRefresh by settingsVm.tvHomeRefresh.collectAsStateWithLifecycle()
-    val trendingEnabled = HomeRow.TRENDING !in config.hidden
-    val trendingStatus = trendingStatusText(hidden = !trendingEnabled, availability = trendingAvailability)
+    val trendingStatus = trendingStatusText(hidden = HomeRow.TRENDING in config.hidden, availability = trendingAvailability)
+    val rows = homeSettingsRows(config)
 
     val rowsFocus = remember { FocusRequester() }
     val actionsFocus = remember { FocusRequester() }
@@ -68,52 +66,20 @@ fun HomeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val ok = stringResource(R.string.common_ok)
     val back = stringResource(R.string.common_back)
     val layout = stringResource(R.string.settings_group_layout)
-    val rowCount = (if (trendingEnabled) 2 else 1) + config.settingsRows.size
     StageFullPage(
         parents = listOf(layout),
         title = stringResource(R.string.settings_home_screen),
-        count = pluralStringResource(R.plurals.settings_home_row_count, rowCount, rowCount),
+        count = pluralStringResource(R.plurals.settings_home_row_count, rows.size, rows.size),
         onBack = onBack,
         modifier = modifier,
         rowsFocus = rowsFocus,
         handleBack = moving == null,
     ) {
-        StageSettingsHeading(stringResource(R.string.home_row_now_trending), null, first = true)
-        val trendingTitle = stringResource(R.string.home_row_now_trending)
-        val trendingValue = SettingValue.Switch(trendingEnabled)
-        StageSettingRow(
-            icon = OwnTVIcon.STAR,
-            title = trendingTitle,
-            desc = trendingStatus,
-            value = trendingValue,
-            onClick = { vm.setRowHidden(HomeRow.TRENDING, trendingEnabled) },
-            help = settingHelp(null, trendingTitle, HomeRow.TRENDING.settingsDescription(), trendingValue, pinnable = false),
-        )
-        // Only while the row is on: with Trending off there is nothing for the choice to apply to.
-        if (trendingEnabled) {
-            val styleTitle = stringResource(R.string.home_trending_style)
-            val styleValue = SettingValue.Segmented(
-                listOf(stringResource(R.string.home_trending_style_full_bleed), stringResource(R.string.home_trending_style_posters)),
-                if (config.trendingStyle == HomeTrendingStyle.HERO) 0 else 1,
-            )
-            val flip = {
-                vm.setTrendingStyle(if (config.trendingStyle == HomeTrendingStyle.HERO) HomeTrendingStyle.POSTERS else HomeTrendingStyle.HERO)
-            }
-            StageSettingRow(
-                icon = OwnTVIcon.MOVIES,
-                title = styleTitle,
-                desc = stringResource(R.string.settings_line_trending_layout),
-                value = styleValue,
-                onClick = flip,
-                onStep = { step -> vm.setTrendingStyle(if (step < 0) HomeTrendingStyle.HERO else HomeTrendingStyle.POSTERS) },
-                help = settingHelp(null, styleTitle, stringResource(R.string.home_row_trending_description), styleValue, choices = styleValue.options, pinnable = false),
-            )
-        }
-
-        StageSettingsHeading(stringResource(R.string.settings_sections), config.settingsRows.size)
+        StageSettingsHeading(stringResource(R.string.settings_sections), rows.size, first = true)
         val hiddenNote = stringResource(R.string.settings_hidden_sections)
-        config.settingsRows.forEach { row ->
+        rows.forEach { row ->
             key(row) {
+                val movable = row != HomeRow.TRENDING
                 val hidden = row in config.hidden
                 val liveMode = when (row) {
                     HomeRow.RECENT_CHANNELS -> config.recentLiveMode
@@ -128,7 +94,7 @@ fun HomeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         stringResource(if (hidden) R.string.settings_home_show_row else R.string.settings_home_hide_row),
                         { vm.setRowHidden(row, !hidden) },
                     ),
-                    StageAction(OwnTVIcon.MOVE, stringResource(R.string.settings_home_move_row), startMove),
+                    if (movable) StageAction(OwnTVIcon.MOVE, stringResource(R.string.settings_home_move_row), startMove) else null,
                     liveMode?.let { mode -> StageAction(OwnTVIcon.GRID, mode.displayLabel(), { vm.setLiveRowMode(row, mode.toggled()) }) },
                 )
                 val isMoving = moving == row
@@ -137,8 +103,11 @@ fun HomeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 StageSettingRow(
                     icon = row.icon,
                     title = title,
-                    desc = if (hidden) listOfNotNull(hiddenWord, liveMode?.displayLabel()).joinToString(dotSeparator())
-                        else row.settingsDescription(),
+                    desc = when {
+                        !movable -> trendingStatus
+                        hidden -> listOfNotNull(hiddenWord, liveMode?.displayLabel()).joinToString(dotSeparator())
+                        else -> row.settingsDescription()
+                    },
                     value = SettingValue.Custom {
                         Text(
                             if (hidden) hiddenWord else stringResource(R.string.settings_home_shown),
@@ -148,7 +117,7 @@ fun HomeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         )
                     },
                     onClick = { if (isMoving) moving = null else { acting = row; runCatching { actionsFocus.requestFocus() } } },
-                    onLongClick = startMove,
+                    onLongClick = startMove.takeIf { movable },
                     marked = isMoving,
                     keepPanel = acting == row,
                     help = SettingHelp(
@@ -157,9 +126,9 @@ fun HomeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         hints = if (isMoving) {
                             listOf("▲ ▼" to stringResource(R.string.content_move), ok to stringResource(R.string.settings_done))
                         } else {
-                            listOf(
+                            listOfNotNull(
                                 HorizontalDirection.END.arrow(LocalLayoutDirection.current) to stringResource(R.string.settings_key_actions),
-                                stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_move),
+                                (stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_move)).takeIf { movable },
                                 back to layout,
                             )
                         },
@@ -219,7 +188,7 @@ fun HomeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             )
         }
     }
-    BackHandler(enabled = moving != null) { moving = null }
+    SettingsBackHandler(enabled = moving != null) { moving = null }
 }
 
 @Composable
