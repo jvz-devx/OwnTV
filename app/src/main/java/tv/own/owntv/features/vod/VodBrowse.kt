@@ -78,6 +78,7 @@ import tv.own.owntv.features.groups.rememberGroupColumnState
 import tv.own.owntv.features.groups.rememberShownKey
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.displayLabel
+import tv.own.owntv.features.live.rowOf
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.shell.components.RailCategoryMenu
 import tv.own.owntv.features.shell.components.vodRating
@@ -145,7 +146,7 @@ internal fun <T : Any> VodBrowse(
     val column = rememberGroupColumnState(kind.type)
 
     // The group whose titles are on screen. It follows the open one as soon as its titles are in.
-    val shownKey = rememberShownKey(selectedKey, titles.itemSnapshotList)
+    val shownKey = rememberShownKey(selectedKey, titles.itemSnapshotList, loading = titles.loadState.refresh is LoadState.Loading)
     val latestShownKey by rememberUpdatedState(shownKey)
     val asList = view == SettingsRepository.VodViewMode.LIST
     val grids = remember { HashMap<LiveKey, LazyGridState>() }
@@ -170,6 +171,7 @@ internal fun <T : Any> VodBrowse(
 
     val openItem = groups.firstOrNull { it.key == selectedKey }
     val sealed = openItem?.sealed == true
+    val latestSealed by rememberUpdatedState(sealed)
 
     // Every way to the titles goes through here, and the newest one wins.
     var landing by remember { mutableStateOf<Job?>(null) }
@@ -177,10 +179,12 @@ internal fun <T : Any> VodBrowse(
     /** Gives the focus to the title of [place], or to the one that took its place. False when there are none. */
     suspend fun land(place: VodPlace?): Boolean {
         repeat(LAND_TRIES) {
+            // The titles still loaded are those of the group before, and are not on screen any more.
+            if (latestSealed) return runCatching { pinFocus.requestFocus() }.getOrDefault(false)
             val size = titles.itemCount
             if (size > 0) {
                 if (place == null) { focus.moveTo(0); return true }
-                val at = titles.itemSnapshotList.indexOfFirst { it != null && vm.card(it).id == place.id }
+                val at = titles.itemSnapshotList.rowOf { vm.card(it).id == place.id }
                 if (at >= 0) { focus.moveTo(at); return true }
                 // The part of the list around it is loaded by scrolling there.
                 val near = place.index.coerceIn(0, size - 1)
@@ -196,14 +200,14 @@ internal fun <T : Any> VodBrowse(
     fun toTitles() {
         landing?.cancel()
         when {
+            latestSealed -> runCatching { pinFocus.requestFocus() }
             titles.itemCount > 0 -> landing = scope.launch { land(vm.places[latestShownKey]) }
-            sealed -> runCatching { pinFocus.requestFocus() }
             searching -> runCatching { searchField.requestFocus() }
             else -> column.focus()
         }
     }
 
-    val listPin = rememberListPinFocus(titles.itemCount, pinFocus, { grid.scrollToItem(0) }) { toTitles() }
+    val listPin = rememberListPinFocus(if (sealed) 0 else titles.itemCount, pinFocus, { grid.scrollToItem(0) }, firstItem = focus.requester(0)) { toTitles() }
 
     // OK and Right on a group. The focus waits in the column until its titles are on screen, and stays there when
     // it has none. With a search it goes on, so that the search can be cleared.
@@ -285,9 +289,9 @@ internal fun <T : Any> VodBrowse(
 
     focus.KeepInList(
         content = { titles.itemSnapshotList },
-        empty = titles.itemCount == 0,
+        empty = titles.itemCount == 0 || sealed,
         covered = covered,
-        elsewhere = { column.hasFocus || toolsFocused },
+        elsewhere = { column.hasFocus || toolsFocused || pinFocused },
         onLost = { toTitles() },
     )
 
@@ -376,7 +380,8 @@ internal fun <T : Any> VodBrowse(
         }
 
         val body = Modifier.padding(start = StageFrame.Main - StageFrame.RowInset, end = StageFrame.End - StageFrame.RowInset, top = 150.mpx, bottom = StageFrame.BodyBottom).fillMaxSize()
-        if (titles.itemCount == 0) {
+        // A locked group shows its button at once, also while the titles of the group before are still loaded.
+        if (titles.itemCount == 0 || sealed) {
             DisposableEffect(Unit) { onDispose { pinFocused = false } }
             VodEmpty(kind, titles, selectedKey, query, sealed, pinFocus, { column.focus() }, body.padding(start = StageFrame.RowInset, top = 40.mpx).onFocusChanged { pinFocused = it.hasFocus }) {
                 openItem?.let { listPin.askedFromList(); lockVm.open(kind.type, it.key) }
@@ -397,7 +402,6 @@ internal fun <T : Any> VodBrowse(
                 columns = columns,
                 asList = asList,
                 inFavourites = shownKey == LiveKey.Favorites,
-                pinFocus = pinFocus,
                 onFocused = { title, index -> vm.onTitleFocused(title); vm.places[shownKey] = VodPlace(vm.card(title).id, index) },
                 onLeave = { if (it == GridMove.Up) runCatching { listTool.requestFocus() } else column.focus(); true },
                 onOpen = { onOpen?.invoke(it) ?: run { window = VodWindow.Details(it) } },
@@ -621,7 +625,6 @@ private fun <T : Any> VodTitles(
     columns: Int,
     asList: Boolean,
     inFavourites: Boolean,
-    pinFocus: FocusRequester,
     onFocused: (T, Int) -> Unit,
     onLeave: (GridMove) -> Boolean,
     onOpen: (T) -> Unit,
@@ -655,7 +658,6 @@ private fun <T : Any> VodTitles(
                 val favourite = card.id in favourites
                 val seen = progress[card.id]
                 val item = Modifier
-                    .then(if (index == 0) Modifier.focusRequester(pinFocus) else Modifier)
                     .gridItem(
                         focus, index, titles.itemCount,
                         onFocused = { onFocused(title, index) },
