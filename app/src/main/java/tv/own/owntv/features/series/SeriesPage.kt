@@ -210,7 +210,9 @@ internal fun SeriesPage(
 
     // The details of the show are looked up for the title in focus, and a show opened from Home never was that.
     LaunchedEffect(series.id) { vm.onTitleFocused(series) }
-    val info = seriesTitleInfo(series, showMeta?.takeIf { it.titleId == series.id }?.cache, metadataMode.tmdbWins)
+    val known = showMeta?.takeIf { it.titleId == series.id }?.cache
+    // Reads the stored genres and cast of TMDB, so not again for each step through the episodes.
+    val info = remember(series, known, metadataMode.tmdbWins) { seriesTitleInfo(series, known, metadataMode.tmdbWins) }
 
     val seasons = remember(episodes, order.seasonsDescending) { seasonsOf(episodes, order.seasonsDescending) }
     val season = openSeason(seasons, selectedSeason)

@@ -619,7 +619,9 @@ private fun <T : Any> VodSelectedLine(vm: VodBrowseModel<T>, kind: VodKind<T>, m
     val meta by vm.selectedMeta.collectAsStateWithLifecycle()
     val mode by vm.metadataMode.collectAsStateWithLifecycle()
     val title = selected ?: return
-    VodTitleLine(kind.info(title, meta?.takeIf { it.titleId == vm.card(title).id }?.cache, mode.tmdbWins), modifier)
+    val known = meta?.takeIf { it.titleId == vm.card(title).id }?.cache
+    // Reads the stored genres and cast of TMDB, so not again for the same title.
+    VodTitleLine(remember(title, known, mode.tmdbWins) { kind.info(title, known, mode.tmdbWins) }, modifier)
 }
 
 /** The keys of whatever has the focus. Apart from the screen, because those of the column change with every row. */
