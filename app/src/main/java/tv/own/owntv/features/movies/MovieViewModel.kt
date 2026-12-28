@@ -32,7 +32,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.isActive
@@ -81,6 +80,14 @@ import tv.own.owntv.core.customize.planCategoryRestore
 import tv.own.owntv.core.customize.restoreCategoryToDefault
 import tv.own.owntv.core.database.entity.nameKeyOf
 import tv.own.owntv.features.live.LiveRailItem
+import tv.own.owntv.features.vod.FavouriteTitles
+import tv.own.owntv.features.vod.TitleMeta
+import tv.own.owntv.features.vod.TmdbNamePrefill
+import tv.own.owntv.features.vod.VodBrowseModel
+import tv.own.owntv.features.vod.VodCard
+import tv.own.owntv.features.vod.VodMoveState
+import tv.own.owntv.features.vod.VodPlace
+import tv.own.owntv.features.vod.VodProgress
 import tv.own.owntv.core.download.DownloadManager
 import tv.own.owntv.core.storage.StorageAccess
 import tv.own.owntv.core.storage.MediaFolders
@@ -94,6 +101,8 @@ import tv.own.owntv.core.live.parseLiveKey
 import tv.own.owntv.core.live.serialize
 import tv.own.owntv.core.settings.SourceOverrides
 
+// Shared code calls it a title. Here the names say which kind it is.
+@Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
 class MovieViewModel(
     private val movieDao: MovieDao,
     /** Lets the browse screen tell core's drain which category to fill first. */
@@ -124,22 +133,21 @@ class MovieViewModel(
     private val jellyfinProgress: tv.own.owntv.core.jellyfin.JellyfinProgress,
     /** The panel's own details for an Xtream film its list left without a plot. */
     private val providerDetails: tv.own.owntv.core.metadata.ProviderMovieDetails,
-) : ViewModel() {
+) : ViewModel(), VodBrowseModel<MovieEntity> {
 
     /** The categories' search text, held here so it survives the player (see LiveViewModel). */
     private val _categoryQuery = kotlinx.coroutines.flow.MutableStateFlow("")
-    val categoryQuery: kotlinx.coroutines.flow.StateFlow<String> = _categoryQuery
-    fun setCategoryQuery(query: String) { _categoryQuery.value = query }
+    override val categoryQuery: kotlinx.coroutines.flow.StateFlow<String> = _categoryQuery
+    override fun setCategoryQuery(query: String) { _categoryQuery.value = query }
 
-    data class MovieMoveState(val items: List<MovieEntity>, val activeIndex: Int, val contextKey: String, val carried: Set<Long> = emptySet())
-    private val _moveState = MutableStateFlow<MovieMoveState?>(null)
-    val moveState: StateFlow<MovieMoveState?> = _moveState.asStateFlow()
+    private val _moveState = MutableStateFlow<VodMoveState<MovieEntity>?>(null)
+    override val moveState: StateFlow<VodMoveState<MovieEntity>?> = _moveState.asStateFlow()
 
     /** Hide and reorder a category from the rail — the same editor Settings → Customize writes through. */
     private val categoryEditor = GroupRailEditor(groupPreferences, customize, categoryDao, profileDao, MediaType.MOVIE)
 
     private val _categoryMoveState = MutableStateFlow<CategoryMove?>(null)
-    val categoryMoveState: StateFlow<CategoryMove?> = _categoryMoveState.asStateFlow()
+    override val categoryMoveState: StateFlow<CategoryMove?> = _categoryMoveState.asStateFlow()
 
     private data class Ctx(
         val profileId: Long,
@@ -188,7 +196,7 @@ class MovieViewModel(
     private val linkedFolderIds: Flow<Map<String, List<Long>>> = custom.map { it.linkedFolderIds }.distinctUntilChanged()
 
     /** The user's custom combined categories with live member counts — the "Move to…" dialog's list. */
-    val moveTargets: StateFlow<List<MoveTarget>> = combine(ctx, custom) { c, cust -> c to cust }
+    override val moveTargets: StateFlow<List<MoveTarget>> = combine(ctx, custom) { c, cust -> c to cust }
         .flatMapLatest { (c, cust) ->
             if (c.profileId < 0 || cust.customCategories.isEmpty()) flowOf(emptyList())
             else customCategoryDao.lockAwareCountsByContexts(
@@ -207,10 +215,10 @@ class MovieViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** The stable key of a provider folder ([null] when the folder vanished) — the Move dialog's origin. */
-    fun folderKey(id: Long): String? = folderContextKeys.value[id]
+    override fun folderKey(id: Long): String? = folderContextKeys.value[id]
 
     /** Shows all of a provider folder in custom category [customId], now and as the provider changes it. */
-    fun linkFolder(folder: LiveKey.Folder, customId: String) {
+    override fun linkFolder(folder: LiveKey.Folder, customId: String) {
         val key = folderKey(folder.id) ?: return
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
@@ -219,7 +227,7 @@ class MovieViewModel(
     }
 
     /** Creates a custom category — the Move dialog's "＋ New category…" flow. */
-    fun createCustomCategory(name: String) {
+    override fun createCustomCategory(name: String) {
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
             customize.createCustomCategory(pid, MediaType.MOVIE, name)
@@ -233,7 +241,7 @@ class MovieViewModel(
      * folder is marked in movedFromOrigin — the pager chain then drops it from that folder while
      * keeping it in All / search / recent.
      */
-    fun moveToCategory(itemKey: String, itemId: Long, originKey: String, targetId: String, keepInOrigin: Boolean) {
+    override fun moveToCategory(itemKey: String, itemId: Long, originKey: String, targetId: String, keepInOrigin: Boolean) {
         if (targetId == originKey) return
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
@@ -274,17 +282,17 @@ class MovieViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** List ordering for this section (Provider order vs A–Z), persisted in DataStore. */
-    val sortMode: StateFlow<SettingsRepository.SortMode> = settings.sortMovies
+    override val sortMode: StateFlow<SettingsRepository.SortMode> = settings.sortMovies
         .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.SortMode.ALPHA)
 
-    fun setSort(mode: SettingsRepository.SortMode) {
+    override fun setSort(mode: SettingsRepository.SortMode) {
         viewModelScope.launch { settings.setSortMovies(mode) }
     }
 
-    val viewMode: StateFlow<SettingsRepository.VodViewMode> = settings.vodViewMode
+    override val viewMode: StateFlow<SettingsRepository.VodViewMode> = settings.vodViewMode
         .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.VodViewMode.GRID)
 
-    fun toggleViewMode() {
+    override fun toggleViewMode() {
         viewModelScope.launch {
             settings.setVodViewMode(
                 if (viewMode.value == SettingsRepository.VodViewMode.GRID) SettingsRepository.VodViewMode.LIST
@@ -294,7 +302,7 @@ class MovieViewModel(
     }
 
     private val _selected = MutableStateFlow<LiveKey>(LiveKey.All)
-    val selectedKey: StateFlow<LiveKey> = _selected.asStateFlow()
+    override val selectedKey: StateFlow<LiveKey> = _selected.asStateFlow()
 
     // A playlist switch can leave a category of the previous playlist selected. The rail no longer lists
     // it, so the heading fell back to the rail's first row while the titles kept coming from that old
@@ -302,7 +310,8 @@ class MovieViewModel(
     init {
         viewModelScope.launch {
             ctx.filter { it.profileId >= 0L }.map { it.sourceIds }.distinctUntilChanged().drop(1).collect { ids ->
-                // The hero shows the focused title until another takes focus: not one the rail no longer has.
+                places.clear()
+                // Not a title of a playlist that is no longer shown.
                 if (_selectedMovie.value?.sourceId?.let { it !in ids } == true) _selectedMovie.value = null
                 val key = _selected.value as? LiveKey.Folder ?: return@collect
                 val sourceId = categoryDao.getById(key.id)?.sourceId
@@ -311,15 +320,13 @@ class MovieViewModel(
         }
     }
 
-    // Bumped after a favourite/history mutation so the pager rebuilds its (manual, non-reactive)
-    // PagingSource. Without this, unfavouriting on the Favorites category (or removing from History)
-    // can leave the removed movie in the paged snapshot, which breaks focus restore (the stale row
-    // disposes under focus). Behaviour is intermittent because Room's invalidation timing varies.
+    // Bumped after a title leaves the history, so the pager reads it again: its query does not notice by itself
+    // every time, and a title that is gone but still listed takes the focus with it when it goes.
     private val _listRefresh = MutableStateFlow(0)
     private fun refreshList() { _listRefresh.value++ }
 
     private val _search = MutableStateFlow("")
-    val searchQuery: StateFlow<String> = _search.asStateFlow()
+    override val searchQuery: StateFlow<String> = _search.asStateFlow()
 
     private val _selectedMovie = MutableStateFlow<MovieEntity?>(null)
     val selectedMovie: StateFlow<MovieEntity?> = _selectedMovie.asStateFlow()
@@ -329,14 +336,14 @@ class MovieViewModel(
      * so scrolling fast doesn't fire a lookup per card; cached in Room so a second focus is instant. Null
      * when enrichment is off or no confident match — the UI then shows pure provider data.
      */
-    /** Bumped by [refetchMovieMeta] to force the focused movie's TMDB resolve to re-run after clearing its cache. */
+    /** Bumped by [refetchMeta] to force the focused movie's TMDB resolve to re-run after clearing its cache. */
     private val _metaRefreshTick = MutableStateFlow(0L)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     /** TMDB details already resolved this session, by title id: shown without the focus debounce. */
     private val resolvedMeta = java.util.concurrent.ConcurrentHashMap<Long, tv.own.owntv.core.database.entity.MetadataCacheEntity>()
 
-    val selectedMovieMeta: StateFlow<MovieMeta?> = combine(_selectedMovie, _metaRefreshTick) { m, tick -> m to tick }
+    override val selectedMeta: StateFlow<TitleMeta?> = combine(_selectedMovie, _metaRefreshTick) { m, tick -> m to tick }
         .distinctUntilChanged { a, b -> a.first?.id == b.first?.id && a.second == b.second }
         // 700 ms, not 350: sustained D-pad scrolling was firing a lookup per card it passed over, which
         // made browsing the single biggest source of metadata traffic. At 700 ms a scroll produces one
@@ -345,7 +352,7 @@ class MovieViewModel(
         // (FOCUS_DEBOUNCE_MS: scrolling past cards must cost nothing), then reads the DB cache or TMDB.
         .transformLatest { (m, _) ->
             if (m == null) { emit(null); return@transformLatest }
-            resolvedMeta[m.id]?.let { emit(MovieMeta(m.id, it)); return@transformLatest }
+            resolvedMeta[m.id]?.let { emit(TitleMeta(m.id, it)); return@transformLatest }
             delay(tv.own.owntv.core.metadata.MetadataRepository.FOCUS_DEBOUNCE_MS)
             // Some Xtream panels keep a film's plot out of their list; asked once the film has settled.
             providerDetails.complete(m).takeIf { it != m }?.let { _selectedMovie.compareAndSet(m, it) }
@@ -355,13 +362,9 @@ class MovieViewModel(
                 if (resolvedMeta.size > 500) resolvedMeta.clear()
                 resolvedMeta[m.id] = cache
             }
-            emit(MovieMeta(m.id, cache))
+            emit(TitleMeta(m.id, cache))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    /** TMDB metadata tagged with the movie id it was resolved for, so the UI never shows stale meta on a
-     *  different card during the debounce window. [cache] is null while resolving or on no match. */
-    data class MovieMeta(val movieId: Long, val cache: tv.own.owntv.core.database.entity.MetadataCacheEntity?)
 
     /**
      * Poster fallback for grid/list tiles the provider gave no artwork for. Those show a placeholder
@@ -373,12 +376,12 @@ class MovieViewModel(
      */
     private val _posterProbe = MutableStateFlow<List<MovieEntity>>(emptyList())
     private val _cachedPosters = MutableStateFlow<Map<Long, String>>(emptyMap())
-    val cachedPosters: StateFlow<Map<Long, String>> = _cachedPosters.asStateFlow()
+    override val cachedPosters: StateFlow<Map<Long, String>> = _cachedPosters.asStateFlow()
 
-    fun onPosterlessVisible(movies: List<MovieEntity>) { _posterProbe.value = movies }
+    override fun onPosterlessVisible(movies: List<MovieEntity>) { _posterProbe.value = movies }
 
     /** Source mode — the detail pane uses it to flip provider/TMDB field precedence. */
-    val metadataMode: StateFlow<tv.own.owntv.core.metadata.MetadataMode> = settings.metadataMode
+    override val metadataMode: StateFlow<tv.own.owntv.core.metadata.MetadataMode> = settings.metadataMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.metadata.MetadataMode.PROVIDER_PLUS_TMDB)
 
     // Observable so the player HUD's favorite toggle can reflect/act on the movie being played.
@@ -474,11 +477,27 @@ class MovieViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val railItems: StateFlow<List<LiveRailItem>> = railBuild
+    override val railItems: StateFlow<List<LiveRailItem>> = railBuild
         .map { it?.items ?: defaultRail }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), defaultRail)
 
-    val movies: Flow<PagingData<MovieEntity>> = combine(
+    /** The Favorites group: a title stays in it with an empty heart until the user leaves it. */
+    private val favourites = FavouriteTitles<MovieEntity>({ it.id }, { it.name })
+
+    override fun onOpened() = favourites.leave()
+
+    private fun favouriteTitles(c: Ctx, query: String): Flow<PagingData<MovieEntity>> {
+        val ids = c.sourceIds.ifEmpty { listOf(-1L) }
+        val changes = combine(
+            favoriteDao.observeFavoriteIds(c.profileId, MediaType.MOVIE),
+            movieCountFlow(LiveKey.Favorites, c.profileId, c.sourceIds, emptySet(), movieDao, customCategoryDao, { emptyList() }, emptySet()),
+        ) { favourites, listed -> favourites to listed }
+        return favourites.titles(c, query, changes) {
+            movieDao.snapshotFavoritesManual(c.profileId, ContentOrderEntity.FAV_CONTEXT, ids, Int.MAX_VALUE)
+        }
+    }
+
+    override val titles: Flow<PagingData<MovieEntity>> = combine(
         _selected, ctx, _search.map { it.trim() }.debounce(300).distinctUntilChanged(), sortMode, _listRefresh,
     ) { key, c, query, sort, _ -> Args(key, c, query, sort) }
         .combine(custResolved.filterNotNull()) { args, cs -> args to cs }
@@ -488,9 +507,11 @@ class MovieViewModel(
         .flatMapLatest { (args, cs) ->
             // Hidden items/categories are filtered on each fresh PagingData inside the pager chain —
             // a customization change re-creates the pager (same pattern as Live TV).
-            Pager(PagingConfig(pageSize = 60, prefetchDistance = 30, initialLoadSize = 90, maxSize = 300)) {
+            val pages = if (args.key == LiveKey.Favorites) favouriteTitles(args.ctx, args.query)
+            else Pager(PagingConfig(pageSize = 60, prefetchDistance = 30, initialLoadSize = 90, maxSize = 300)) {
                 pagingSource(args.key, args.ctx, args.query, args.sort, cs.cust)
-            }.flow.map { paging ->
+            }.flow
+            pages.map { paging ->
                 val cust = cs.cust
                 val movedFrom = cust.movedFromOrigin
                 if (cust.hiddenItems.isEmpty() && cust.itemNames.isEmpty() && cs.hiddenCats.isEmpty() && movedFrom.isEmpty() && cust.sealedCategories.isEmpty()) paging
@@ -511,12 +532,12 @@ class MovieViewModel(
 
     private data class Args(val key: LiveKey, val ctx: Ctx, val query: String, val sort: SettingsRepository.SortMode)
 
-    val count: StateFlow<Int> = combine(_selected, ctx, hiddenCategoryIds, sealedCategoryIds, linkedFolderIds, ::countFlow)
+    override val count: StateFlow<Int> = combine(_selected, ctx, hiddenCategoryIds, sealedCategoryIds, linkedFolderIds, ::countFlow)
         .flatMapLatest { it.throttleLatest() } // Cap live COUNT re-runs during bulk sync
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     /** The count beside every category (Stage sheet / column): one grouped query for the folders. */
-    val railCounts: StateFlow<Map<LiveKey, Int>> = combine(ctx, hiddenCategoryIds, railItems, sealedCategoryIds, linkedFolderIds) { c, hidden, items, sealed, linked ->
+    override val railCounts: StateFlow<Map<LiveKey, Int>> = combine(ctx, hiddenCategoryIds, railItems, sealedCategoryIds, linkedFolderIds) { c, hidden, items, sealed, linked ->
             val single = items.filter { it.key !is LiveKey.Folder }.map { item -> countFlow(item.key, c, hidden, sealed, linked).map { mapOf(item.key to it) } }
             val folders = movieDao.observeCountsByCategory(c.sourceIds.ifEmpty { listOf(-1L) })
                 .map { rows -> rows.associate { LiveKey.Folder(it.categoryId) as LiveKey to it.itemCount } }
@@ -526,7 +547,7 @@ class MovieViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Which playlist a title or category comes from (GOLD / JR), only while more than one is shown. */
-    val playlistMarks: StateFlow<Map<Long, tv.own.owntv.ui.stage.PlaylistMark>> = activeProfileSources(settings, sourceDao)
+    override val playlistMarks: StateFlow<Map<Long, tv.own.owntv.ui.stage.PlaylistMark>> = activeProfileSources(settings, sourceDao)
         .map { aps ->
             if (aps.movieSourceIds.size < 2) emptyMap()
             else tv.own.owntv.ui.stage.PlaylistMark.forSources(aps.sources)
@@ -534,12 +555,12 @@ class MovieViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Whether "Remove from history" has anything to remove for [movie]. */
-    suspend fun isInHistory(movie: MovieEntity): Boolean {
+    override suspend fun isInHistory(movie: MovieEntity): Boolean {
         val pid = currentProfileId() ?: return false
         return historyDao.exists(pid, MediaType.MOVIE, movie.id)
     }
 
-    val favoriteIds: StateFlow<Set<Long>> = ctx
+    override val favoriteIds: StateFlow<Set<Long>> = ctx
         .flatMapLatest { favoriteDao.observeFavoriteIds(it.profileId, MediaType.MOVIE) }
         .map { it.toSet() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
@@ -551,46 +572,18 @@ class MovieViewModel(
         .map { list -> list.associateBy { it.itemId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    val selectedProgress: StateFlow<PlaybackProgressEntity?> = combine(_selectedMovie, ctx) { m, c -> m to c }
-        .flatMapLatest { (m, c) ->
-            if (m == null) flowOf(null) else progressDao.observe(c.profileId, MediaType.MOVIE, m.id)
+    override val titleProgress: StateFlow<Map<Long, VodProgress>> = movieProgress
+        .map { rows ->
+            rows.filterValues { it.durationMs > 0 }
+                .mapValues { (_, p) -> VodProgress(p.positionMs.toFloat() / p.durationMs, finished = isMovieCompleted(p)) }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    /**
-     * Set while this view model is serving More -> Favourites or More -> History rather than the
-     * browse section. Those screens are one folder each: the selection is theirs to fix, and it must
-     * not be persisted as the remembered category.
-     */
-    private var lockedKey: LiveKey? = null
-
-    /** What the browse section was showing before the pin, so [unlock] can put it back. */
-    private var previousKey: LiveKey? = null
-
-    fun lock(key: LiveKey) {
-        if (lockedKey == null) previousKey = _selected.value
-        lockedKey = key
-        _selected.value = key
-    }
-
-    /**
-     * Release the pin and put the browse section back where it was.
-     *
-     * **This is not optional bookkeeping.** On the television this view model is a single instance
-     * shared between the browse section and the More screens, so a pin that outlived the screen that
-     * took it froze the section's category rail — focusable, but every click a no-op. The screen that
-     * locks therefore unlocks on dispose.
-     */
-    fun unlock() {
-        val previous = previousKey ?: return
-        lockedKey = null
-        previousKey = null
-        _selected.value = previous
-    }
+    override fun select(key: LiveKey) = select(key, remember = true)
 
     /** The user picks [key] ([remember]); a jump to an item's own category passes false. */
-    fun select(key: LiveKey, remember: Boolean = true) {
-        if (lockedKey != null) return
+    private fun select(key: LiveKey, remember: Boolean) {
+        if (key != LiveKey.Favorites) favourites.leave()
         if (remember) categoryMemory.picked(key)
         _selected.value = key
         // Core's lazy-catalogue drain fills categories in the provider's order; tell it the user is
@@ -602,15 +595,22 @@ class MovieViewModel(
             catalogPriority.clear()
         }
     }
-    fun setSearchQuery(query: String) { _search.value = query }
-    fun onMovieFocused(movie: MovieEntity) { _selectedMovie.value = movie }
+    override fun setSearchQuery(query: String) { _search.value = query }
+    override val places = HashMap<LiveKey, VodPlace>()
+    override val selectedTitle: StateFlow<MovieEntity?> get() = selectedMovie
+    override fun onTitleFocused(title: MovieEntity) { _selectedMovie.value = title }
+    override fun customizeKey(title: MovieEntity): String = CustomizeKeys.movie(title)
+    override fun card(title: MovieEntity) = VodCard(
+        id = title.id, name = title.name, sourceId = title.sourceId, categoryId = title.categoryId, posterUrl = title.posterUrl,
+        year = title.year, rating = title.rating, runtimeSecs = title.durationSecs,
+    )
 
     /** Search's "Go to movie": the titles scroll to [reveal] and focus it, then call [revealDone]. */
     private val _reveal = MutableStateFlow<tv.own.owntv.features.search.Reveal?>(null)
-    val reveal: StateFlow<tv.own.owntv.features.search.Reveal?> = _reveal.asStateFlow()
+    override val reveal: StateFlow<tv.own.owntv.features.search.Reveal?> = _reveal.asStateFlow()
 
     /** Open [movie] where it lives: its own category, or All movies when that category is not in the
-     *  rail or the movie is not in it. It becomes the selected title (Cinematic's top shows it). */
+     *  rail or the movie is not in it. It becomes the selected title. */
     fun revealMovie(movie: MovieEntity) {
         _search.value = ""
         _selectedMovie.value = movie
@@ -622,20 +622,20 @@ class MovieViewModel(
                 kotlinx.coroutines.withTimeoutOrNull(2_000) { railItems.first { list -> list.any { it.key == folder } } } != null
             for (key in listOfNotNull(folder.takeIf { inRail }, LiveKey.All)) {
                 val position = pagingSource(key, c, "", sort).positionOf(movie.id, { it.id }) ?: continue
-                if (lockedKey == null) select(key, remember = false) // the title was chosen, not the category
+                select(key, remember = false) // the title was chosen, not the category
                 _reveal.value = tv.own.owntv.features.search.Reveal(key, movie.id, position)
                 return@launch
             }
         }
     }
 
-    fun revealDone() { _reveal.value = null }
+    override fun revealDone() { _reveal.value = null }
 
     /**
      * Manual "Refetch TMDB details": clear this movie's cached match/details (incl. a 7-day
      * negative cache) and re-trigger [resolveMovie] for the focused movie via the meta-refresh tick.
      */
-    fun refetchMovieMeta(movie: MovieEntity) {
+    override fun refetchMeta(movie: MovieEntity) {
         viewModelScope.launch {
             runCatching { metadata.clearMovie(movie) }
             resolvedMeta.remove(movie.id)
@@ -644,29 +644,23 @@ class MovieViewModel(
         }
     }
 
-    /**
-     * Prefill for the "Set TMDB name" dialog: the saved override if any, else the cleaned
-     * provider title. [hasOverride] drives the dialog's Clear button.
-     */
-    data class TmdbNamePrefill(val title: String, val year: Int?, val hasOverride: Boolean)
-
-    suspend fun movieTmdbNamePrefill(movie: MovieEntity): TmdbNamePrefill {
+    override suspend fun tmdbNamePrefill(movie: MovieEntity): TmdbNamePrefill {
         metadata.movieOverride(movie)?.let { return TmdbNamePrefill(it.title, it.year, hasOverride = true) }
         val norm = tv.own.owntv.core.metadata.TitleNormalizer.normalize(movie.name)
         return TmdbNamePrefill(norm.query, movie.year ?: norm.year, hasOverride = false)
     }
 
     /** Save the hand-typed override and force a re-resolve under the new query. */
-    fun setMovieTmdbName(movie: MovieEntity, title: String, year: Int?) {
+    override fun setTmdbName(movie: MovieEntity, name: String, year: Int?) {
         viewModelScope.launch {
-            runCatching { metadata.setMovieOverride(movie, title, year) }
+            runCatching { metadata.setMovieOverride(movie, name, year) }
             resolvedMeta.remove(movie.id)
             _metaRefreshTick.value++
         }
     }
 
     /** Remove the override and re-resolve with the cleaned provider title. */
-    fun clearMovieTmdbName(movie: MovieEntity) {
+    override fun clearTmdbName(movie: MovieEntity) {
         viewModelScope.launch {
             runCatching { metadata.clearMovieOverride(movie) }
             resolvedMeta.remove(movie.id)
@@ -851,24 +845,24 @@ class MovieViewModel(
         viewModelScope.launch { subtitleController.deleteCached(cacheId) }
     }
 
-    fun toggleFavorite(movie: MovieEntity) {
+    override fun toggleFavorite(movie: MovieEntity) {
+        if (_selected.value == LiveKey.Favorites) favourites.onToggled(movie.id)
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
             if (favoriteIds.value.contains(movie.id)) userDataWriter.removeFavorite(pid, MediaType.MOVIE, movie.id)
             else favoriteDao.add(FavoriteEntity(profileId = pid, mediaType = MediaType.MOVIE, itemId = movie.id))
-            refreshList() // the Favorites category uses a manual PagingSource — force a rebuild
         }
     }
 
     /** Hide a category by its rail key (undo via Settings → Customize). */
-    fun hideCategory(key: LiveKey) {
+    override fun hideCategory(key: LiveKey) {
         viewModelScope.launch {
             categoryEditor.hide(currentProfileId() ?: return@launch, key)
         }
     }
 
     /** Makes a group a favourite or takes it out; [onDone] hears which, to say so. */
-    fun toggleFavouriteGroup(key: LiveKey, onDone: (Boolean) -> Unit) {
+    override fun toggleFavouriteGroup(key: LiveKey, onDone: (Boolean) -> Unit) {
         viewModelScope.launch {
             categoryEditor.toggleFavourite(currentProfileId() ?: return@launch, key)?.let(onDone)
         }
@@ -882,7 +876,7 @@ class MovieViewModel(
     }
 
     /** What restoring [key]'s category to the playlist default would undo (empty when nothing). */
-    suspend fun categoryRestorePlan(key: LiveKey): CategoryRestorePlan {
+    override suspend fun categoryRestorePlan(key: LiveKey): CategoryRestorePlan {
         val contextKey = categoryContextKey(key) ?: return CategoryRestorePlan()
         val pid = currentProfileId() ?: return CategoryRestorePlan()
         return planCategoryRestore(customize, contentOrderDao, pid, MediaType.MOVIE, contextKey, customCategoryDao) {
@@ -895,7 +889,7 @@ class MovieViewModel(
     }
 
     /** Back to the playlist's order and contents (see [restoreCategoryToDefault]). */
-    fun restoreCategory(key: LiveKey) {
+    override fun restoreCategory(key: LiveKey) {
         val contextKey = categoryContextKey(key) ?: return
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
@@ -903,7 +897,7 @@ class MovieViewModel(
         }
     }
 
-    fun enterCategoryMoveMode(key: LiveKey) {
+    override fun enterCategoryMoveMode(key: LiveKey) {
         if (key !is LiveKey.Folder && key !is LiveKey.Custom) return
         viewModelScope.launch {
             val c = ctx.first { it.profileId >= 0 }
@@ -916,14 +910,14 @@ class MovieViewModel(
         }
     }
 
-    fun moveCategory(from: Int, to: Int) {
+    override fun moveCategory(from: Int, to: Int) {
         val s = _categoryMoveState.value ?: return
         if (from !in s.rows.indices || to !in s.rows.indices || from == to) return
         val rows = s.rows.toMutableList().apply { add(to, removeAt(from)) }
         _categoryMoveState.value = s.copy(rows = rows, activeIndex = to, targetKey = rows[to].key, carried = s.carried + s.rows[from].key)
     }
 
-    fun commitCategoryMove() {
+    override fun commitCategoryMove() {
         val s = _categoryMoveState.value ?: return
         _categoryMoveState.value = null
         viewModelScope.launch {
@@ -932,7 +926,7 @@ class MovieViewModel(
         }
     }
 
-    fun cancelCategoryMove() {
+    override fun cancelCategoryMove() {
         _categoryMoveState.value = null
     }
 
@@ -1003,7 +997,7 @@ class MovieViewModel(
         return if (preferred >= 0) profileDao.resolveExistingProfileId(preferred) else null
     }
 
-    fun enterMoveMode(movie: MovieEntity, key: LiveKey) {
+    override fun enterMoveMode(movie: MovieEntity, key: LiveKey) {
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
             val contextKey = when (key) {
@@ -1021,34 +1015,34 @@ class MovieViewModel(
             }
             val idx = items.indexOfFirst { it.id == movie.id }
             if (idx < 0) return@launch
-            _moveState.value = MovieMoveState(items, idx, contextKey)
+            _moveState.value = VodMoveState<MovieEntity>(items, idx, contextKey)
         }
     }
 
-    /** Takes the item being moved out and puts it back at [target]; the rest close up around it. */
     /** Takes the item at [from] out and puts it back at [to]; the rest close up around it. */
-    fun move(from: Int, to: Int) {
+    override fun move(from: Int, to: Int) {
         val s = _moveState.value ?: return
         if (from !in s.items.indices || to !in s.items.indices || from == to) return
         val list = s.items.toMutableList().apply { add(to, removeAt(from)) }
         _moveState.value = s.copy(items = list, activeIndex = to, carried = s.carried + s.items[from].id)
     }
 
-    fun commitMove() {
+    override fun commitMove() {
         val s = _moveState.value ?: return
         _moveState.value = null
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
             contentOrderDao.saveMove(pid, MediaType.MOVIE, s.contextKey, s.items.map { it.id }, s.carried)
+            favourites.refresh()
         }
     }
 
-    fun cancelMove() {
+    override fun cancelMove() {
         _moveState.value = null
     }
 
     /** Hide the movie from all lists (undo via Settings → Customize → Hidden items). */
-    fun hideMovie(movie: MovieEntity) {
+    override fun hide(movie: MovieEntity) {
         if (_selectedMovie.value?.id == movie.id) _selectedMovie.value = null
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
@@ -1056,7 +1050,7 @@ class MovieViewModel(
         }
     }
 
-    fun removeFromHistory(movieId: Long) {
+    override fun removeFromHistory(movieId: Long) {
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
             userDataWriter.removeHistory(pid, MediaType.MOVIE, movieId)
@@ -1139,7 +1133,7 @@ class MovieViewModel(
                         },
                         // Not the favourites: for titles those are a list to watch later, not the way in.
                         opening = { preferredLanding(it, hasFavourites = false) },
-                        show = { key -> if (lockedKey != null) previousKey = key else _selected.value = key },
+                        show = { key -> _selected.value = key },
                     )
                 }
         }
