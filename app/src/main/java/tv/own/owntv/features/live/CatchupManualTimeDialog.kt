@@ -83,8 +83,8 @@ internal fun CatchupManualTimeDialog(
         eyebrow = null,
         width = 760.mpx,
         buttons = {
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19)
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.content_play), onClick = { onPick(CatchupJumps.offsetSecOf(point, nowMs, zone)) }, icon = tv.own.owntv.ui.components.OwnTVIcon.PLAY, height = 56.mpx, textSize = 19, tinted = true)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 22)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.content_play), onClick = { onPick(CatchupJumps.offsetSecOf(point, nowMs, zone)) }, icon = tv.own.owntv.ui.components.OwnTVIcon.PLAY, height = 56.mpx, textSize = 22, tinted = true)
         },
     ) {
         Row(

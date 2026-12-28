@@ -34,8 +34,6 @@ class LiveZapList(
     private val playingChannelId: () -> Long?,
     /** [ChannelEntity]'s own category (or all channels), refined the way the browse lists are. */
     private val loadForChannel: suspend (ChannelEntity) -> List<ChannelEntity>,
-    /** One provider category, for the in-player category browser. */
-    private val loadForCategory: suspend (Long) -> List<ChannelEntity>,
     /** A bounded provider-order window centred on a channel — the rebuild after a numeric tune. */
     private val loadWindowAround: suspend (ChannelEntity) -> List<ChannelEntity>,
     private val categoryName: suspend (Long) -> String?,
@@ -135,33 +133,6 @@ class LiveZapList(
         if (list.size > 1 && contains(channel.id)) loadJob?.cancel() else armFor(channel)
     }
 
-    /** Load one provider category, picked in the in-player category browser. [onLoaded] runs only if
-     *  the category had channels: an empty one would leave the user on a blank overlay with nothing
-     *  focusable, so the browser stays open and they can pick another. */
-    fun armForCategory(categoryId: Long, onLoaded: () -> Unit) {
-        loadJob?.cancel()
-        loadJob = scope.launch {
-            val loaded = loadForCategory(categoryId)
-            if (loaded.isEmpty()) return@launch
-            publish(loaded, categoryId = categoryId, title = categoryName(categoryId), key = LiveKey.Folder(categoryId))
-            onLoaded()
-        }
-    }
-
-    /** Load a custom category or a built-in rail (Favorites / History / Catch-up / All), picked in the
-     *  in-player category browser — same contract as [armForCategory]. Members come from many provider
-     *  folders, so there is no single [categoryId]; built-in rails pass no [title] (their names are UI
-     *  strings, chosen from [key]). */
-    fun armForKey(key: LiveKey, title: String?, load: suspend () -> List<ChannelEntity>, onLoaded: () -> Unit) {
-        loadJob?.cancel()
-        loadJob = scope.launch {
-            val loaded = load()
-            if (loaded.isEmpty()) return@launch
-            publish(loaded, categoryId = null, title = title, key = key)
-            onLoaded()
-        }
-    }
-
     /** Adopt a list the caller already has — the browse rail a channel was opened from, which must not
      *  be replaced by the channel's provider-category metadata. */
     fun armFromBrowse(
@@ -177,13 +148,11 @@ class LiveZapList(
     /**
      * Commit a new zap context. Any direct-tune rebuild still in flight is dropped first: it was
      * started for a context the user has now left, and its guards (newest generation, tuned channel
-     * still playing) both still hold — picking a category does not change the channel — so it would
+     * still playing) both still hold — picking a list does not change the channel — so it would
      * otherwise land afterwards and replace the list the user just chose with a bounded window.
      *
      * Here rather than at the top of each arming method, because that is the moment a *replacement*
-     * actually happens: [armForCategory] loads first and publishes nothing when the category turns out
-     * empty, and killing a healthy rebuild for a category the user cannot even enter would leave CH±
-     * with neither a list nor an anchor.
+     * actually happens: [armFor] loads first, and until its list is there CH± needs the rebuild or its anchor.
      */
     private fun publish(loaded: List<ChannelEntity>, categoryId: Long?, title: String?, key: LiveKey?) {
         cancelPendingRebuild()

@@ -384,23 +384,28 @@ fun OwnTVShell(
     // changed this screen's group structure, and the player below — video surface and HUD — was rebuilt
     // whenever the channel browser's heading switched between a built-in rail and a named category.
     val favoritesTitle = stringResource(R.string.content_category_favorites)
-    val historyTitle = stringResource(R.string.content_category_history)
+    val historyTitle = stringResource(R.string.content_category_recently_watched)
     val catchupTitle = stringResource(R.string.content_catchup)
     val allChannelsTitle = stringResource(R.string.content_category_all_channels)
-    fun builtInListTitle(key: LiveKey?): String = when (key) {
+    val anyChannelsTitle = stringResource(R.string.content_channel_overlay_title)
+    // Null for a list without a name of its own, such as the channels showing one match. It is not all channels.
+    fun builtInListTitle(key: LiveKey?): String? = when (key) {
         LiveKey.Favorites -> favoritesTitle
         LiveKey.History -> historyTitle
         LiveKey.Catchup -> catchupTitle
-        else -> allChannelsTitle
+        LiveKey.All -> allChannelsTitle
+        else -> null
     }
-    val zapOverlayTitle = zapListTitle ?: builtInListTitle(zapListKey)
     val showCategoryBrowser by liveVm.showCategoryBrowser.collectAsStateWithLifecycle()
     val browserRailItems = liveVm.railItems.collectAsStateWithLifecycle().value.let { all -> remember(all) { all.filterNot { it.sealed } } }
+    // By the name the group column shows it under, so the two agree also after a rename.
+    val zapOverlayTitle = browserRailItems.firstOrNull { it.key == zapListKey }?.title?.takeIf { it.isNotBlank() }
+        ?: zapListTitle ?: builtInListTitle(zapListKey)
     // The channel browser's right-hand list (◀◀ in the player) and its heading.
     val peekChannels by liveVm.peekChannels.collectAsStateWithLifecycle()
     val peekKey by liveVm.peekKey.collectAsStateWithLifecycle()
     val peekTitle = browserRailItems.firstOrNull { it.key == peekKey }?.title?.takeIf { it.isNotBlank() }
-        ?: if (peekChannels == zapChannels) zapOverlayTitle else builtInListTitle(peekKey)
+        ?: (if (peekChannels == zapChannels) zapOverlayTitle else builtInListTitle(peekKey)) ?: anyChannelsTitle
     val previewChannel by liveVm.previewChannel.collectAsStateWithLifecycle()
     val playerRecording by liveVm.playerRecording.collectAsStateWithLifecycle()
     val overlayProgrammes by liveVm.nowProgrammes.collectAsStateWithLifecycle()
@@ -624,8 +629,9 @@ fun OwnTVShell(
         if (playerMode != PlayerMode.MINI) playerMode = PlayerMode.FULLSCREEN
     }
     // Every way to a channel by its id. A channel that goes to an external player has no player to open here.
-    val playChannelById: (Long, List<ChannelEntity>) -> Unit = { id, zap ->
-        scope.launch { if (liveVm.ensurePlayingByIdAsync(id, zap)) openFullscreen(MainSection.LIVE_TV) }
+    // The key is the list of Live TV its neighbours come from, if they do.
+    val playChannelById: (Long, List<ChannelEntity>, LiveKey?) -> Unit = { id, zap, key ->
+        scope.launch { if (liveVm.ensurePlayingByIdAsync(id, zap, key)) openFullscreen(MainSection.LIVE_TV) }
     }
     // "Watch from start", from the guide, Live TV or the player's Archive page alike: "Play catch-up in…"
     // decides, and only a programme played in the app opens the player.
@@ -838,7 +844,7 @@ fun OwnTVShell(
             scope.launch {
                 when (target.kind) {
                     tv.own.owntv.features.home.ContinueKind.LIVE ->
-                        playChannelById(target.channelId, emptyList())
+                        playChannelById(target.channelId, emptyList(), null)
                     tv.own.owntv.features.home.ContinueKind.MOVIE ->
                         movieVm.playByIdAsync(target.movieId, target.positionMs) { openFullscreen(MainSection.MOVIES) }
                     tv.own.owntv.features.home.ContinueKind.EPISODE ->
@@ -1318,7 +1324,7 @@ fun OwnTVShell(
                             onSection = onSelectSection,
                             visibleSections = visibleSections,
                             // The same paths Home uses, so the engine ladder, resume and Continue all apply.
-                            onPlayChannel = { id -> playChannelById(id, emptyList()) },
+                            onPlayChannel = { id -> playChannelById(id, emptyList(), null) },
                             onPlayMovie = { id, pos -> scope.launch { movieVm.playByIdAsync(id, pos) { openFullscreen(MainSection.MOVIES) } } },
                             onPlayEpisode = { seriesId, epId, pos -> scope.launch { seriesVm.playFromHomeAsync(seriesId, epId, pos) { openFullscreen(MainSection.SERIES) } } },
                             onOpenSeries = { id -> seriesVm.openSeriesById(id); restoreFocus = true; onSelectSection(MainSection.SERIES) },
@@ -1569,7 +1575,7 @@ fun OwnTVShell(
                         )
 
                         selectedSection == MainSection.SPORTS -> tv.own.owntv.features.sports.SportsScreen(
-                            onPlayChannel = { ch, zap -> playChannelById(ch.id, zap) },
+                            onPlayChannel = { ch, zap -> playChannelById(ch.id, zap, null) },
                             onAddPlaylist = { onSelectSection(MainSection.SETTINGS) },
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
                             onEntryHook = { sportsEntry = it },
@@ -2023,6 +2029,7 @@ fun OwnTVShell(
                             playingId = previewChannel?.id,
                             entryChannelId = liveVm::peekEntryChannel,
                             onPickCategory = liveVm::peekCategory,
+                            onEnterCategory = liveVm::enterPeekCategory,
                             onFocusChannel = { liveVm.rememberPeekFocus(it.id) },
                             onWatch = { liveVm.watchFromPeek(it); showChannelList = false },
                             guide = tv.own.owntv.features.shell.components.ChannelListGuide(epgVm) { ch, p ->
@@ -2189,7 +2196,7 @@ fun OwnTVShell(
         activeProfileId = activeProfileId,
         inPip = inPip,
         onWatch = { channelId ->
-            playChannelById(channelId, emptyList())
+            playChannelById(channelId, emptyList(), null)
         },
         say = localSubToast::show,
         // The screen behind kept its focus in most cases; when its control went away meanwhile, enter it again.

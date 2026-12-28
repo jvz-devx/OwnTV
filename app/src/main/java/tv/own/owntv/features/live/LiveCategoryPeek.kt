@@ -14,11 +14,12 @@ import tv.own.owntv.core.live.LiveKey
  * channels on the right). Browsing here is only looking: nothing tunes and CH± keeps the list it had
  * until a channel is actually picked, so walking through categories never changes what CH+ does.
  *
- * It opens on the list CH± already holds, so opening it queries nothing. Resting on a category loads that
- * category; a newer pick cancels an older load, and a load that still lands late (it was not
- * cancellable in time) is dropped by its generation. An empty category shows as empty: the focus is in
- * the groups at that moment and stays there. A folder locked while it is shown is dropped for the CH±
- * list.
+ * It opens on the list CH± already holds, so there is something to see at once, and then loads the whole
+ * group: the CH± list is often only a part of it (the pages Live TV had read, the first channels on Home, the
+ * window around a typed number). Resting on a category loads that category; a newer pick cancels an older
+ * load, and a load that still lands late (it was not cancellable in time) is dropped by its generation. An
+ * empty category shows as empty: the focus is in the groups at that moment and stays there. A folder locked
+ * while it is shown is dropped for the CH± list.
  */
 class LiveCategoryPeek(private val scope: CoroutineScope) {
 
@@ -36,6 +37,23 @@ class LiveCategoryPeek(private val scope: CoroutineScope) {
     private var loadJob: Job? = null
     private var zapChannels: List<ChannelEntity> = emptyList()
     private var zapKey: LiveKey? = null
+    private var loadingKey: LiveKey? = null
+
+    /** Whether the shown list was read as the group [key]. False for the CH± list it opened on, or a part of that. */
+    var whole = false
+        private set
+
+    /**
+     * Opens on the CH± list [zap], and has [load] read the group it stands for. A [zap] without a [zapKey] is no
+     * list of Live TV, such as the channels of one match: the group is then the one of the channel that plays
+     * ([playingFolder]), and only its own channels stand under its name until the group is here. When [load]
+     * finds nothing, what is shown stays.
+     */
+    fun open(zap: List<ChannelEntity>, zapKey: LiveKey?, playingFolder: Long?, load: suspend (LiveKey) -> List<ChannelEntity>) {
+        val key = zapKey ?: playingFolder?.let { LiveKey.Folder(it) }
+        start(if (zapKey == null && playingFolder != null) zap.filter { it.categoryId == playingFolder } else zap, key)
+        if (key != null) read(key, keepWhenEmpty = true) { load(key) }
+    }
 
     /** Open on the list CH± zaps in ([key] its category, when it has one). */
     fun start(channels: List<ChannelEntity>, key: LiveKey?) {
@@ -44,17 +62,35 @@ class LiveCategoryPeek(private val scope: CoroutineScope) {
         zapKey = key
         _channels.value = channels
         _key.value = key
+        whole = false
     }
 
     /** The user is on category [key]: show its channels once [load] returns them. */
-    fun load(key: LiveKey, load: suspend () -> List<ChannelEntity>) {
+    fun load(key: LiveKey, load: suspend () -> List<ChannelEntity>) = read(key, keepWhenEmpty = false, load)
+
+    /**
+     * The user goes into [key]. True when there is nothing to load for that: the whole group is shown or on its
+     * way. A load of another group they only passed is dropped, so it does not take the place of this one.
+     */
+    fun staysOn(key: LiveKey): Boolean {
+        if (key == loadingKey) return true
+        if (key != _key.value || !whole) return false
+        cancelLoad()
+        return true
+    }
+
+    private fun read(key: LiveKey, keepWhenEmpty: Boolean, load: suspend () -> List<ChannelEntity>) {
         cancelLoad()
         val mine = generation
+        loadingKey = key
         loadJob = scope.launch {
             val loaded = load()
             if (mine != generation) return@launch
+            loadingKey = null
+            if (loaded.isEmpty() && keepWhenEmpty) return@launch
             _channels.value = loaded
             _key.value = key
+            whole = true
         }
     }
 
@@ -72,6 +108,7 @@ class LiveCategoryPeek(private val scope: CoroutineScope) {
             cancelLoad()
             _channels.value = zapChannels.filterNot { it.categoryId in sealed }
             _key.value = zapKey
+            whole = false
             return
         }
         val list = _channels.value
@@ -82,5 +119,6 @@ class LiveCategoryPeek(private val scope: CoroutineScope) {
         generation++
         loadJob?.cancel()
         loadJob = null
+        loadingKey = null
     }
 }

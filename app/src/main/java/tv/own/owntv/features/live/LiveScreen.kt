@@ -94,6 +94,7 @@ import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.core.live.EpgNowNext
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.live.ProviderTags
+import tv.own.owntv.player.shownChannelName
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
 import tv.own.owntv.core.model.MediaType
@@ -848,7 +849,7 @@ fun LiveScreen(
     }
     catchupChannel?.let { ch ->
         CatchupDialog(
-            channelName = ch.name,
+            channelName = shownChannelName(ch.name),
             loadProgrammes = { vm.catchupProgrammes(ch) },
             onPick = { prog -> catchupChannel = null; catchupDetail = ch to prog },
             jumpOffsetsSec = remember(ch.id) { vm.catchupJumpOptions(ch) },
@@ -867,7 +868,7 @@ fun LiveScreen(
     // replay from the start, tune the channel live, favourite it, or back out.
     catchupDetail?.let { (ch, prog) ->
         tv.own.owntv.features.epg.ProgrammeDetailDialog(
-            channelName = ch.name,
+            channelName = shownChannelName(ch.name),
             programme = prog,
             loadDescription = { vm.programmeDescription(it) },
             canCatchup = true, // only reachable from the catch-up picker, which already gated on this
@@ -892,7 +893,7 @@ fun LiveScreen(
 
     matchingEpg?.let { ch ->
         EpgMatchDialog(
-            channelName = ch.name,
+            channelName = shownChannelName(ch.name),
             currentMatch = vm.currentEpgMatch(ch),
             loadChannels = { q -> vm.availableEpgChannels(ch.name, q) },
             onPick = { epgId -> vm.setEpgMatch(ch, epgId); matchingEpg = null },
@@ -903,7 +904,7 @@ fun LiveScreen(
 
     offsettingEpg?.let { ch ->
         EpgOffsetDialog(
-            channelName = ch.name,
+            channelName = shownChannelName(ch.name),
             currentMinutes = vm.currentEpgShift(ch),
             globalMinutes = vm.globalEpgShift(),
             onSet = { vm.setEpgShift(ch, it) },
@@ -985,7 +986,7 @@ fun LiveScreen(
     val scheduledTime = tv.own.owntv.ui.format.rememberSystemTimeFormatter()
     schedulingChannel?.let { ch ->
         ScheduleRecordingDialog(
-            channelName = ch.name,
+            channelName = shownChannelName(ch.name),
             clashesFor = { start, stop -> vm.recordingClashes(ch, start, stop) },
             onSchedule = { start, stop ->
                 schedulingChannel = null
@@ -1310,7 +1311,7 @@ private fun CatchupDialog(
         body = stringResource(if (noGuide) R.string.content_catchup_jump_prompt else R.string.content_catchup_prompt),
         eyebrow = null,
         scroll = false,
-        buttons = { tv.own.owntv.ui.stage.StageButton(stringResource(R.string.content_close), onClick = onDismiss, height = 56.mpx, textSize = 19) },
+        buttons = { tv.own.owntv.ui.stage.StageButton(stringResource(R.string.content_close), onClick = onDismiss, height = 56.mpx, textSize = 22) },
     ) {
         when (val progs = list) {
             null -> Box(Modifier.fillMaxWidth().height(100.mpx), contentAlignment = Alignment.Center) { OwnTVSpinner(sizeDp = 28) }
@@ -1459,10 +1460,10 @@ internal fun EpgMatchDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.mpx, Alignment.End),
                 ) {
                     if (currentMatch != null) {
-                        tv.own.owntv.ui.stage.StageButton(stringResource(R.string.content_clear_match), onClick = onClear, height = 56.mpx, textSize = 19, modifier = Modifier.focusRequester(buttonsFocus))
+                        tv.own.owntv.ui.stage.StageButton(stringResource(R.string.content_clear_match), onClick = onClear, height = 56.mpx, textSize = 22, modifier = Modifier.focusRequester(buttonsFocus))
                     }
                     tv.own.owntv.ui.stage.StageButton(
-                        stringResource(R.string.content_close), onClick = onDismiss, height = 56.mpx, textSize = 19, tinted = true,
+                        stringResource(R.string.content_close), onClick = onDismiss, height = 56.mpx, textSize = 22, tinted = true,
                         modifier = if (currentMatch == null) Modifier.focusRequester(buttonsFocus) else Modifier,
                     )
                 }
@@ -1493,11 +1494,12 @@ internal fun EpgOffsetDialog(
         title = stringResource(R.string.content_epg_time_offset),
         body = stringResource(R.string.content_epg_offset_channel_description, channelName),
         eyebrow = null,
-        width = 760.mpx,
+        // Wide enough for the three buttons in the longer languages.
+        width = 880.mpx,
         buttons = {
-            if (currentMinutes != null) tv.own.owntv.ui.stage.StageButton(stringResource(R.string.content_epg_offset_use_global), onClick = { onSet(null); onDismiss() }, height = 56.mpx, textSize = 19)
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19)
-            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_done), onClick = { onSet(minutes); onDismiss() }, height = 56.mpx, textSize = 19, tinted = true)
+            if (currentMinutes != null) tv.own.owntv.ui.stage.StageButton(stringResource(R.string.content_epg_offset_use_global), onClick = { onSet(null); onDismiss() }, height = 56.mpx, textSize = 22)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 22)
+            tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_done), onClick = { onSet(minutes); onDismiss() }, height = 56.mpx, textSize = 22, tinted = true)
         },
     ) {
         // ◀ ▶ shift by half an hour, -12 h … +14 h; Done keeps it.

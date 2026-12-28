@@ -83,11 +83,11 @@ internal fun ScheduleRecordingDialog(
         body = stringResource(R.string.recording_schedule_hint),
         width = 1080.mpx,
         buttons = {
-            StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19)
+            StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 22)
             StageButton(
                 stringResource(R.string.recording_record),
                 onClick = { if (window != null) onSchedule(startMs, stopMs) },
-                icon = OwnTVIcon.REC, height = 56.mpx, textSize = 19, tinted = true,
+                icon = OwnTVIcon.REC, height = 56.mpx, textSize = 22, tinted = true,
             )
         },
     ) {

@@ -36,6 +36,7 @@ import tv.own.owntv.core.home.HeroItem
 import tv.own.owntv.core.home.TrendingHomeItem
 import tv.own.owntv.core.home.homeKey
 import tv.own.owntv.core.launcher.LauncherContinuationItem
+import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.model.HomeLiveRowMode
 import tv.own.owntv.core.model.HomeRow
 import tv.own.owntv.core.sports.SportsConfig
@@ -91,7 +92,8 @@ internal sealed class HomeSection(val id: String) {
 /**
  * The sections to draw, in order, without the ones that have nothing in them. The favourites are the exception:
  * without any, they say how to add one. [favourites] are the ones to show, with those taken away on this visit.
- * The channels of [group] that are among them are not shown a second time.
+ * The channels of [group] that are among them are not shown a second time, nor is a film or episode that Keep
+ * watching shows further up.
  */
 internal fun homeSections(
     state: HomeUiState,
@@ -99,10 +101,28 @@ internal fun homeSections(
     group: HomeGroupChannels?,
     matches: List<Match>,
     hidden: Set<Long>,
-): List<HomeSection> = homeRowOrder(state.config).flatMap { row ->
+): List<HomeSection> {
+    val rows = homeRowOrder(state.config)
+    val kept = state.heroItems.mapNotNullTo(HashSet()) { it.continuation?.stableKey }
+    return rows.flatMap { row -> homeSectionsOf(row, rows, kept, state, favourites, group, matches, hidden) }
+}
+
+/** What the row [row] of Home shows. [kept] is what Keep watching has. */
+private fun homeSectionsOf(
+    row: HomeRow,
+    rows: List<HomeRow>,
+    kept: Set<String>,
+    state: HomeUiState,
+    favourites: List<ChannelEntity>,
+    group: HomeGroupChannels?,
+    matches: List<Match>,
+    hidden: Set<Long>,
+): List<HomeSection> {
+    fun continued(from: List<LauncherContinuationItem>) =
+        beyondKeepWatching(rows, row, from, kept, LauncherContinuationItem::stableKey).takeIf { it.isNotEmpty() }?.let { HomeSection.Continue(row, it) }
     fun channels(from: List<ChannelEntity>, mode: HomeLiveRowMode) =
         from.filter { it.id !in hidden }.takeIf { it.isNotEmpty() }?.let { HomeSection.Channels(row, it, mode == HomeLiveRowMode.ON_NOW) }
-    when (row) {
+    return when (row) {
         HomeRow.FAVORITE_CHANNELS -> listOf(
             channels(favourites, state.config.favoriteLiveMode) ?: HomeSection.Welcome(),
             group?.let { besideFavourites(it.channels, hidden + favourites.map(ChannelEntity::id), GROUP_CHANNELS, ChannelEntity::id) }
@@ -111,8 +131,8 @@ internal fun homeSections(
         HomeRow.RECENT_CHANNELS -> listOf(channels(state.recentLive, state.config.recentLiveMode))
         HomeRow.HERO -> listOf(state.heroItems.takeIf { it.isNotEmpty() }?.let(HomeSection::KeepWatching))
         HomeRow.LIVE_SPORTS -> listOf(matches.takeIf { it.isNotEmpty() }?.let(HomeSection::Sports))
-        HomeRow.CONTINUE_MOVIES -> listOf(state.continueMovies.takeIf { it.isNotEmpty() }?.let { HomeSection.Continue(row, it) })
-        HomeRow.CONTINUE_SERIES -> listOf(state.continueSeries.takeIf { it.isNotEmpty() }?.let { HomeSection.Continue(row, it) })
+        HomeRow.CONTINUE_MOVIES -> listOf(continued(state.continueMovies))
+        HomeRow.CONTINUE_SERIES -> listOf(continued(state.continueSeries))
         HomeRow.FAVORITE_MOVIES -> listOf(state.favoriteMovies.takeIf { it.isNotEmpty() }?.let(HomeSection::Movies))
         HomeRow.FAVORITE_SERIES -> listOf(state.favoriteSeries.takeIf { it.isNotEmpty() }?.let(HomeSection::Series))
         // A handful of titles is no trend, so the row waits until there are enough.
@@ -121,6 +141,14 @@ internal fun homeSections(
             listOf(state.tmdbRows[row]?.takeIf { it.isNotEmpty() }?.let { HomeSection.Titles(row, it) })
     }.filterNotNull()
 }
+
+/** The film or episode of a Keep watching tile as the rows to continue have it. A channel is in neither. */
+private val HeroItem.continuation: LauncherContinuationItem?
+    get() = when (this) {
+        is HeroItem.MovieHero -> item
+        is HeroItem.SeriesHero -> item
+        is HeroItem.LiveHero -> null
+    }
 
 /** The section as the D-pad sees it. */
 internal val HomeSection.shape: HomeShape
@@ -158,8 +186,8 @@ internal class HomeChannelFacts(
 /** What OK, holding OK and Menu do on the items of Home. */
 @Stable
 internal class HomeActions(
-    val onWatch: (channel: ChannelEntity, among: List<ChannelEntity>) -> Unit,
-    val onChannelMenu: (channel: ChannelEntity, among: List<ChannelEntity>) -> Unit,
+    val onWatch: (channel: ChannelEntity, among: List<ChannelEntity>, key: LiveKey?) -> Unit,
+    val onChannelMenu: (channel: ChannelEntity, among: List<ChannelEntity>, key: LiveKey?) -> Unit,
     val onChoose: () -> Unit,
     val onKeepWatching: (HeroItem) -> Unit,
     val onMatch: (Match) -> Unit,
@@ -208,14 +236,15 @@ internal fun HomeSectionView(
                     if (section.row == HomeRow.FAVORITE_CHANNELS && section.withProgramme) stringResource(R.string.home_favorites_on_now)
                     else section.row.displayTitle(),
                 )
+                val key = if (section.row == HomeRow.FAVORITE_CHANNELS) LiveKey.Favorites else LiveKey.History
                 HomeItemRow(section, line, section.channels) { i, channel ->
                     val programme = if (section.withProgramme) facts.onNow(channel) else null
-                    val menu = { actions.onChannelMenu(channel, section.channels) }
+                    val menu = { actions.onChannelMenu(channel, section.channels, key) }
                     HomeTile(
                         name = channel.shownName(),
                         line = programme?.title,
                         progress = programme?.progress(facts.now),
-                        onClick = { actions.onWatch(channel, section.channels) },
+                        onClick = { actions.onWatch(channel, section.channels, key) },
                         onLongClick = menu,
                         // In the row of favourites only the exception needs a mark.
                         favorite = if (section.row == HomeRow.FAVORITE_CHANNELS) false.takeIf { channel.id in facts.removed } else true.takeIf { channel.id in facts.favorites },
@@ -229,12 +258,12 @@ internal fun HomeSectionView(
                     section.channels.chunked(GRID_COLUMNS).forEachIndexed { r, cells ->
                         Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.CELL_GAP.mpx)) {
                             cells.forEachIndexed { c, channel ->
-                                val menu = { actions.onChannelMenu(channel, section.shown.all) }
+                                val menu = { actions.onChannelMenu(channel, section.shown.all, section.shown.group) }
                                 ChannelCell(
                                     channel = channel,
                                     line = facts.onNow(channel)?.title,
                                     favorite = true.takeIf { channel.id in facts.favorites },
-                                    onClick = { actions.onWatch(channel, section.shown.all) },
+                                    onClick = { actions.onWatch(channel, section.shown.all, section.shown.group) },
                                     onLongClick = menu,
                                     modifier = item(r * GRID_COLUMNS + c).menuKey(menu),
                                 )

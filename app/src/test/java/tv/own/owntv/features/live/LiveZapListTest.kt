@@ -47,7 +47,6 @@ class LiveZapListTest {
                 while (releaseArming) delay(2)
                 category
             },
-            loadForCategory = { category },
             loadWindowAround = {
                 windowBuilds++
                 while (releaseWindow) delay(2)
@@ -140,17 +139,6 @@ class LiveZapListTest {
         assertEquals("Sports", h.zap.title.value)
         h.playing = 70
         assertEquals(71L, h.zap.next(1)?.id)
-        h.stop()
-    }
-
-    @Test
-    fun `an empty category leaves the browser open`() {
-        val h = Harness(category = emptyList())
-        var closed = false
-        h.zap.armForCategory(10) { closed = true }
-        runBlocking { delay(40) }
-        assertFalse(closed)
-        assertTrue(h.zap.channels.value.isEmpty())
         h.stop()
     }
 
@@ -260,29 +248,25 @@ class LiveZapListTest {
 
     /**
      * The gap [cancelPendingRebuild] did not cover. Ordinary navigation goes through `ensurePlaying`,
-     * which cancels the rebuild first — but picking a category in the in-player browser does not, and
-     * it does not change the playing channel either, so both of the rebuild's guards still held: the
-     * generation was untouched and the tuned channel was still on screen. The window then landed on
-     * top of the category the user had just chosen, seconds after they chose it.
+     * which cancels the rebuild first — but arming a list does not change the playing channel, so both
+     * of the rebuild's guards still held: the generation was untouched and the tuned channel was still
+     * on screen. The window then landed on top of the list the user had just chosen, seconds later.
      */
     @Test
-    fun `choosing a category beats a direct-tune rebuild still in flight`() {
+    fun `choosing a list beats a direct-tune rebuild still in flight`() {
         val far = channel(99)
         val chosen = listOf(channel(50), channel(51))
-        val h = Harness(category = chosen, window = listOf(channel(98), far, channel(100)))
+        val h = Harness(window = listOf(channel(98), far, channel(100)))
         h.zap.armFromBrowse(list, title = null, key = null, categoryId = null)
         h.playing = 1
         h.releaseWindow = true
         runBlocking { h.zap.directTune(currentChannelId = 1, tuned = far) { h.playing = it.id } }
-        // The user opens the category browser and picks a category while the window is still building.
-        var closed = false
-        h.zap.armForCategory(11) { closed = true }
-        h.await("the chosen category") { h.zap.channels.value == chosen }
+        // The user picks a list in the channel browser while the window is still building.
+        h.zap.armFromBrowse(chosen, title = "News", key = LiveKey.Folder(11), categoryId = 11)
         h.releaseWindow = false // the older rebuild finishes now
         runBlocking { delay(40) }
-        assertTrue(closed)
         assertEquals(chosen, h.zap.channels.value)
-        assertEquals("Sports", h.zap.title.value)
+        assertEquals("News", h.zap.title.value)
         h.stop()
     }
 
