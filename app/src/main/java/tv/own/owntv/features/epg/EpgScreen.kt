@@ -575,9 +575,9 @@ fun EpgScreen(
             } else if (state.channels.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OwnTVSpinner(sizeDp = 44) }
             } else {
-                GuideRows(grid) { ch, selected ->
+                GuideRows(grid) { index, ch, selected ->
                     GuideRow(
-                        vm = vm, state = grid, channel = ch,
+                        vm = vm, state = grid, index = index, channel = ch,
                         name = remember(ch.name, groupName, ownName) { guideChannelName(ch.name, groupName.takeIf { ownName }) },
                         dot = playlistMarks[ch.sourceId]?.shownColor,
                         favorite = ch.id in favoriteIds,

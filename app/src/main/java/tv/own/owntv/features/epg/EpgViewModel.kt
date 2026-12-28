@@ -450,9 +450,9 @@ class EpgViewModel(
      *
      * This is now the **only** way the grid gets programmes. It is one indexed query per channel, so
      * eight visible rows cost eight small reads instead of one read of the whole database — which is
-     * what the deleted batch did, and what ran the television out of memory.
+     * what the deleted batch did, and what ran the television out of memory. [index] is the row it is drawn in.
      */
-    suspend fun programmesFor(channel: ChannelEntity): List<EpgProgrammeEntity> {
+    suspend fun programmesFor(channel: ChannelEntity, index: Int): List<EpgProgrammeEntity> {
         val s = _state.value
         val shift = shiftFor(channel)
         val key = cacheKey(channel, shift)
@@ -462,7 +462,7 @@ class EpgViewModel(
         // An empty answer is not kept: while many rows load at once the provider fallback can still be
         // on its way, and a cached empty row stayed blank until something else re-read it.
         if (list.isNotEmpty()) putRow(key, list)
-        prefetchAfter(channel)
+        prefetchAfter(channel, index)
         return list
     }
 
@@ -475,11 +475,8 @@ class EpgViewModel(
      * [PREFETCH_AHEAD] small indexed reads are ever in flight, sequentially, and the LRU bounds what
      * they cost to keep.
      */
-    private fun prefetchAfter(channel: ChannelEntity) {
-        val channels = _state.value.channels
-        val from = channels.indexOfFirst { it.id == channel.id }
-        if (from < 0) return
-        val next = channels.subList((from + 1).coerceAtMost(channels.size), (from + 1 + PREFETCH_AHEAD).coerceAtMost(channels.size))
+    private fun prefetchAfter(channel: ChannelEntity, index: Int) {
+        val next = channelsAfter(_state.value.channels, channel.id, index, PREFETCH_AHEAD)
         if (next.isEmpty()) return
         prefetchJob?.cancel()
         prefetchJob = viewModelScope.launch {
@@ -1269,6 +1266,16 @@ class EpgViewModel(
         // Android; core chunks its own bulk lookups at the same size.
         private const val QUERY_CHUNK = 500
     }
+}
+
+/**
+ * The [count] channels below the one with [id], which was at [index] when its row was drawn. The list can be another
+ * one by now, and only then it is searched.
+ */
+internal fun channelsAfter(channels: List<ChannelEntity>, id: Long, index: Int, count: Int): List<ChannelEntity> {
+    val at = if (channels.getOrNull(index)?.id == id) index else channels.indexOfFirst { it.id == id }
+    if (at < 0) return emptyList()
+    return channels.subList(at + 1, (at + 1 + count).coerceAtMost(channels.size))
 }
 
 /** The [channels] whose own guide id is among those [stored] says have programmes. It is asked in parts, see [GUIDE_ID_CHUNK]. */

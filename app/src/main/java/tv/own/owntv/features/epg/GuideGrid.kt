@@ -230,11 +230,11 @@ private fun Modifier.guideGridKeys(state: GuideGridState, now: () -> Long, actio
 
 /** The rows on screen. [row] draws one, in the state the focus is in there. */
 @Composable
-internal fun GuideRows(state: GuideGridState, row: @Composable (channel: ChannelEntity, selected: Boolean) -> Unit) {
+internal fun GuideRows(state: GuideGridState, row: @Composable (index: Int, channel: ChannelEntity, selected: Boolean) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(GuideSize.ROW_GAP.mpx)) {
         for (i in state.firstRow until minOf(state.firstRow + state.visibleRows, state.channels.size)) {
             val channel = state.channels[i]
-            key(channel.id) { row(channel, i == state.row) }
+            key(channel.id) { row(i, channel, i == state.row) }
         }
     }
 }
@@ -247,6 +247,7 @@ internal fun GuideRows(state: GuideGridState, row: @Composable (channel: Channel
 internal fun GuideRow(
     vm: EpgViewModel,
     state: GuideGridState,
+    index: Int,
     channel: ChannelEntity,
     name: String,
     dot: Color?,
@@ -262,12 +263,12 @@ internal fun GuideRow(
     val cacheRevision by vm.cacheRevision.collectAsStateWithLifecycle()
     // The guide id is a key too: a match that is made or cleared gives the same channel other programmes.
     val programmes by produceState(initialValue = vm.cachedProgrammes(channel), channel.id, channel.epgChannelId, windowStart, cacheRevision) {
-        value = vm.cachedProgrammes(channel) ?: vm.programmesFor(channel)
+        value = vm.cachedProgrammes(channel) ?: vm.programmesFor(channel, index)
         // Still empty: ask again a little later, twice, before the row settles on "No program".
         repeat(2) {
             if (value?.isNotEmpty() == true) return@produceState
             delay(3_000)
-            value = vm.programmesFor(channel)
+            value = vm.programmesFor(channel, index)
         }
     }
     SideEffect { state.loaded(channel.id, programmes) }
