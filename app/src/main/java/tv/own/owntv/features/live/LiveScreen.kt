@@ -776,7 +776,7 @@ fun LiveScreen(
                                 // Past the heart are the channel's programmes.
                                 onEnd = ::details,
                                 onToggleFavorite = {
-                                    multiviewToast.showFavourite(multiviewRes, channel.name, added = channel.id !in favoriteIds)
+                                    multiviewToast.showFavourite(multiviewRes, shownChannelName(channel.name), added = channel.id !in favoriteIds)
                                     vm.toggleFavorite(channel)
                                 },
                                 onFocus = { part ->
@@ -928,7 +928,7 @@ fun LiveScreen(
             canMove = selectedKey is LiveKey.Folder || selectedKey is LiveKey.Custom || (selectedKey == LiveKey.Favorites && ch.id in favoriteIds),
             isHistory = selectedKey == LiveKey.History,
             onToggleFavorite = {
-                multiviewToast.showFavourite(multiviewRes, ch.name, added = ch.id !in favoriteIds)
+                multiviewToast.showFavourite(multiviewRes, shownChannelName(ch.name), added = ch.id !in favoriteIds)
                 vm.toggleFavorite(ch)
                 contextChannel = null
             },

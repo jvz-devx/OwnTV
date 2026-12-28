@@ -43,11 +43,11 @@ fun DownloadWatchPrompt(onClosePlayer: () -> Unit, guard: DownloadWatchGuard = k
             width = 820.mpx,
             buttons = {
                 StageButton(
-                    stringResource(R.string.content_download_watch_keep), height = 56.mpx, textSize = 19,
+                    stringResource(R.string.content_download_watch_keep), height = 56.mpx, textSize = 22,
                     onClick = { guard.answer(watch = false, remember = remember); onClosePlayer() },
                 )
                 StageButton(
-                    stringResource(R.string.content_download_watch_watch), height = 56.mpx, textSize = 19, tinted = true,
+                    stringResource(R.string.content_download_watch_watch), height = 56.mpx, textSize = 22, tinted = true,
                     onClick = { guard.answer(watch = true, remember = remember) },
                     modifier = Modifier.focusRequester(first),
                 )

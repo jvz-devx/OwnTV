@@ -41,6 +41,7 @@ import tv.own.owntv.R
 import tv.own.owntv.core.live.EpgNowNext
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageKeyHints
@@ -179,12 +180,14 @@ private fun HudWho(
     val art = meta.titleLogoUrl.takeUnless { isChannel }
     var artFailed by remember(art) { mutableStateOf(false) }
     val showArt = art != null && !artFailed
+    val titles = rememberShownTitles()
+    val show = meta.subtitle?.let(titles::of)
     Column(Modifier.padding(start = WHO_START, top = 36.mpx).width(WHO_WIDTH)) {
         Box(Modifier.height(150.mpx), contentAlignment = Alignment.CenterStart) {
             when {
                 isChannel -> LivePlate(meta.logoUrl, 240.mpx, 150.mpx, StageRadii.Button)
                 showArt -> StageTitleArt(
-                    url = art, contentDescription = if (episode) meta.subtitle else meta.title,
+                    url = art, contentDescription = if (episode) show else meta.shownTitle(titles = titles),
                     onFailed = { artFailed = true }, modifier = Modifier.fillMaxSize(),
                 )
                 else -> Box(
@@ -200,7 +203,7 @@ private fun HudWho(
         // name is left out where its art already says it.
         val name = when {
             isChannel -> listOfNotNull(meta.subtitle?.takeIf { it.isNotBlank() && meta.rewindStartMs == null }, meta.shownTitle(isChannel = true)).joinToString(" ")
-            episode && !showArt -> meta.subtitle.orEmpty()
+            episode && !showArt -> show.orEmpty()
             else -> ""
         }
         if (name.isNotBlank()) {
@@ -244,7 +247,7 @@ private fun HudSmallLine(text: String, maxLines: Int = 1) {
 private fun HudTitle(meta: MediaMeta, isChannel: Boolean, guide: EpgNowNext?, timeline: HudTimeline) {
     val programme = if (isChannel) programmeOnScreen(guide, timeline.programmes, System.currentTimeMillis(), timeline.offsetSec() ?: 0) else null
     val title = programme?.title
-        ?: meta.shownTitle(isChannel)?.takeIf { it.isNotBlank() }
+        ?: meta.shownTitle(isChannel, rememberShownTitles())?.takeIf { it.isNotBlank() }
         ?: meta.episodeNumber?.let { stringResource(R.string.player_episode_number, it) }.orEmpty()
     Text(
         title, style = stageText(48, 700, (-0.96).mpxSp).copy(lineHeight = 60.mpxSp), color = StageColors.Text,

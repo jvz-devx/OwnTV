@@ -17,6 +17,7 @@ import tv.own.owntv.features.customize.MoveTarget
 import tv.own.owntv.features.customize.MoveToCategoryDialog
 import tv.own.owntv.features.groups.GroupSection
 import tv.own.owntv.features.live.LiveRailItem
+import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.InAppToastState
 import tv.own.owntv.ui.components.TextInputDialog
 import tv.own.owntv.ui.components.showFavourite
@@ -87,7 +88,7 @@ internal fun RailCategoryMenu(
         favourite = (item.section == GroupSection.Favourites).takeIf { real },
         onToggleFavourite = {
             onToggleFavourite(item.key) { added ->
-                toast.showFavourite(resources, name, added)
+                toast.showFavourite(resources, shownChannelName(name), added)
             }
             onClose()
         },

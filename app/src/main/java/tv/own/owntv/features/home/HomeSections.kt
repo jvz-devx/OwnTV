@@ -42,6 +42,7 @@ import tv.own.owntv.core.model.HomeRow
 import tv.own.owntv.core.sports.SportsConfig
 import tv.own.owntv.core.sports.model.Match
 import tv.own.owntv.features.sports.MatchCard
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.StagePoster
 import tv.own.owntv.ui.theme.mpx
 import java.util.Locale
@@ -222,6 +223,7 @@ internal fun HomeSectionView(
         .homeItem(focus, section.id, section.keys[index])
         .then(if (first != null && index == line.last) Modifier.focusRequester(first) else Modifier)
 
+    val titles = rememberShownTitles()
     Column(Modifier.fillMaxWidth().padding(bottom = HomeSize.SECTION_GAP.mpx)) {
         when (section) {
             is HomeSection.Welcome -> {
@@ -277,8 +279,8 @@ internal fun HomeSectionView(
                 HomeItemRow(section, line, section.items) { i, item ->
                     HomeTile(
                         name = when (item) {
-                            is HeroItem.MovieHero -> item.item.title
-                            is HeroItem.SeriesHero -> item.series.name
+                            is HeroItem.MovieHero -> titles.of(item.item.title)
+                            is HeroItem.SeriesHero -> titles.of(item.series.name)
                             is HeroItem.LiveHero -> item.channel.shownName()
                         },
                         line = keepWatchingLine(item, facts.now),
@@ -302,7 +304,7 @@ internal fun HomeSectionView(
                 HomeHeading(section.row.displayTitle())
                 HomeItemRow(section, line, section.items) { i, item ->
                     HomePoster(
-                        item.title, item.posterUrl, onClick = { actions.onContinue(section.row, item) }, modifier = item(i),
+                        titles.of(item.title), item.posterUrl, onClick = { actions.onContinue(section.row, item) }, modifier = item(i),
                         progress = item.durationMs.takeIf { it > 0 }?.let { item.positionMs.toFloat() / it },
                     )
                 }
@@ -310,13 +312,13 @@ internal fun HomeSectionView(
             is HomeSection.Movies -> {
                 HomeHeading(HomeRow.FAVORITE_MOVIES.displayTitle())
                 HomeItemRow(section, line, section.items) { i, movie ->
-                    HomePoster(movie.name, movie.posterUrl, onClick = { actions.onMovie(movie) }, modifier = item(i))
+                    HomePoster(titles.of(movie.name), movie.posterUrl, onClick = { actions.onMovie(movie) }, modifier = item(i))
                 }
             }
             is HomeSection.Series -> {
                 HomeHeading(HomeRow.FAVORITE_SERIES.displayTitle())
                 HomeItemRow(section, line, section.items) { i, series ->
-                    HomePoster(series.name, series.posterUrl, onClick = { actions.onSeries(series) }, modifier = item(i))
+                    HomePoster(titles.of(series.name), series.posterUrl, onClick = { actions.onSeries(series) }, modifier = item(i))
                 }
             }
             is HomeSection.Titles -> {
@@ -324,7 +326,7 @@ internal fun HomeSectionView(
                 HomeItemRow(section, line, section.items) { i, title ->
                     val menu = { actions.onTitleMenu(title) }
                     HomePoster(
-                        title.name, title.poster, onClick = { actions.onTitle(title) }, onLongClick = menu,
+                        titles.of(title.name), title.poster, onClick = { actions.onTitle(title) }, onLongClick = menu,
                         rating = title.snapshot.rating?.let { String.format(Locale.getDefault(), "%.1f", it) },
                         favorite = favoriteTitles(title),
                         modifier = item(i).menuKey(menu),

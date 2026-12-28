@@ -60,7 +60,7 @@ object StageFrame {
     val HeadHeight = 60.mpx
 
     /** What the clock takes of the header line, with a gap. */
-    val ClockRoom = 180.mpx
+    val ClockRoom = 210.mpx
     val BodyTop = 140.mpx
 
     /** From the bottom of the screen: the body stops at [BodyBottom], the hints are centred on their line. */

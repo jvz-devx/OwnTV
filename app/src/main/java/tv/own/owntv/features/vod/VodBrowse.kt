@@ -101,6 +101,7 @@ import tv.own.owntv.ui.stage.StageHintLine
 import tv.own.owntv.ui.stage.StagePoster
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StageTool
+import tv.own.owntv.ui.stage.leaveRoom
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
@@ -333,8 +334,6 @@ internal fun <T : Any> VodBrowse(
 
     val allLabel = if (kind.series) R.string.content_category_all_series else R.string.content_category_all_movies
     val label = when {
-        // The column calls it that too.
-        openItem?.key == LiveKey.History -> stringResource(R.string.content_category_recently_watched)
         openItem == null -> stringResource(allLabel)
         else -> openItem.displayLabel(allLabel)
     }
@@ -578,13 +577,6 @@ private fun RowScope.VodTools(
             )
         }
     }
-}
-
-/** Measures at most so wide that [room] is left for what comes after it in the row. */
-private fun Modifier.leaveRoom(room: Dp) = layout { measurable, constraints ->
-    val width = if (constraints.hasBoundedWidth) (constraints.maxWidth - room.roundToPx()).coerceAtLeast(constraints.minWidth) else constraints.maxWidth
-    val placeable = measurable.measure(constraints.copy(maxWidth = width))
-    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
 }
 
 /** What [StageTool] is wide with an icon alone, and what a label adds next to its own width, in design pixels. */

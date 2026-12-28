@@ -70,6 +70,7 @@ import tv.own.owntv.features.movies.MovieViewModel
 import tv.own.owntv.features.series.SeriesViewModel
 import tv.own.owntv.features.shell.LocalShowChannelNumbers
 import tv.own.owntv.features.sports.SportsViewModel
+import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.formatCount
 import tv.own.owntv.ui.components.rememberFavouriteToast
@@ -290,7 +291,7 @@ fun HomeScreen(
             onNow = onNow(channel),
             favorite = favorite,
             onFavorite = {
-                sayFavourite(channel.name, !favorite)
+                sayFavourite(shownChannelName(channel.name), !favorite)
                 removed = if (favorite) removed + channel.id else removed - channel.id
                 liveVm.toggleFavorite(channel)
                 menu = null

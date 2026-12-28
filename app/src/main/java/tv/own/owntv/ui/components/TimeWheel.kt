@@ -71,9 +71,9 @@ internal fun TimeWheel(
     ) { _ ->
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             // Transparent rather than absent, so showing the arrows never reflows the row.
-            Text("▲", style = tv.own.owntv.ui.theme.stageText(18, 700), color = if (editing) a.accent else Color.Transparent)
+            Text("▲", style = tv.own.owntv.ui.theme.stageText(20, 700), color = if (editing) a.accent else Color.Transparent)
             Text(value, style = tv.own.owntv.ui.theme.stageText(28, 800), color = if (editing) a.accent else tv.own.owntv.ui.theme.StageColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-            Text("▼", style = tv.own.owntv.ui.theme.stageText(18, 700), color = if (editing) a.accent else Color.Transparent)
+            Text("▼", style = tv.own.owntv.ui.theme.stageText(20, 700), color = if (editing) a.accent else Color.Transparent)
         }
     }
 }

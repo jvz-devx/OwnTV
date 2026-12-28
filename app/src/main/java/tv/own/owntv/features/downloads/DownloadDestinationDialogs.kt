@@ -69,11 +69,11 @@ private fun OfflineQuestion(destination: DownloadDestination, titles: String) {
         title = stringResource(R.string.download_server_offline_prompt), body = titles, width = 980.mpx,
         buttons = {
             StageButton(stringResource(R.string.download_server_stop), onClick = { destination.answerFallback(local = false) },
-                height = 56.mpx, textSize = 19)
+                height = 56.mpx, textSize = 22)
             StageButton(stringResource(R.string.content_storage_choose_folder), onClick = destination::answerFallbackElsewhere,
-                height = 56.mpx, textSize = 19)
+                height = 56.mpx, textSize = 22)
             StageButton(stringResource(R.string.download_server_continue_locally), onClick = { destination.answerFallback(local = true) },
-                height = 56.mpx, textSize = 19, tinted = true, modifier = Modifier.focusRequester(first))
+                height = 56.mpx, textSize = 22, tinted = true, modifier = Modifier.focusRequester(first))
         },
     )
 }
@@ -152,11 +152,11 @@ private fun EditStep(destination: DownloadDestination, step: Step.Edit) {
         eyebrow = stringResource(if (step.from == null) R.string.settings_sources_home else R.string.download_servers),
         buttons = {
             if (original != null) StageButton(stringResource(R.string.settings_customize_remove), onClick = { confirmRemove = true },
-                icon = OwnTVIcon.TRASH, height = 56.mpx, textSize = 19)
+                icon = OwnTVIcon.TRASH, height = 56.mpx, textSize = 22)
             StageButton(stringResource(R.string.setup_test_connection), onClick = { destination.test(name, root, user, password, readOnly) },
-                height = 56.mpx, textSize = 19)
+                height = 56.mpx, textSize = 22)
             StageButton(stringResource(R.string.common_save), onClick = { destination.save(name, root, user, password, readOnly) },
-                height = 56.mpx, textSize = 19, tinted = true)
+                height = 56.mpx, textSize = 22, tinted = true)
         },
     ) {
         StageFieldRow(OwnTVIcon.PENCIL, stringResource(R.string.download_server_name), name, { name = it },
@@ -206,7 +206,7 @@ private fun BrowseStep(destination: DownloadDestination, step: Step.Browse) {
             modifier = Modifier.padding(bottom = 18.mpx),
         )
         StageButton(stringResource(R.string.setup_use_folder), onClick = { if (!busy) destination.useFolder() }, icon = OwnTVIcon.CHECK,
-            height = 56.mpx, textSize = 19, tinted = true, modifier = Modifier.fillMaxWidth().padding(bottom = 10.mpx).focusRequester(first))
+            height = 56.mpx, textSize = 22, tinted = true, modifier = Modifier.fillMaxWidth().padding(bottom = 10.mpx).focusRequester(first))
         LazyColumn(Modifier.heightIn(max = 440.mpx).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.mpx)) {
             if (step.path.isNotEmpty()) item {
                 StagePopupOption(stringResource(R.string.setup_from_current_folder), destination::back,
@@ -218,8 +218,8 @@ private fun BrowseStep(destination: DownloadDestination, step: Step.Browse) {
         }
         Message(destination)
         Row(Modifier.fillMaxWidth().padding(top = 22.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx, Alignment.End)) {
-            StageButton(stringResource(R.string.setup_new_folder), onClick = { naming = true }, icon = OwnTVIcon.ADD, height = 56.mpx, textSize = 19)
-            StageButton(stringResource(R.string.common_back), onClick = destination::back, height = 56.mpx, textSize = 19)
+            StageButton(stringResource(R.string.setup_new_folder), onClick = { naming = true }, icon = OwnTVIcon.ADD, height = 56.mpx, textSize = 22)
+            StageButton(stringResource(R.string.common_back), onClick = destination::back, height = 56.mpx, textSize = 22)
         }
     }
     if (naming) NewFolder(onCreate = { naming = false; destination.createFolder(it) }, onDismiss = { naming = false })
@@ -231,8 +231,8 @@ private fun NewFolder(onCreate: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
     val focus = rememberFirstFocus(Unit)
     StagePopup(onDismiss = onDismiss, title = stringResource(R.string.setup_new_folder), eyebrow = null, width = 756.mpx, buttons = {
-        StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 19)
-        StageButton(stringResource(R.string.common_create), onClick = { if (name.isNotBlank()) onCreate(name) }, height = 56.mpx, textSize = 19, tinted = true)
+        StageButton(stringResource(R.string.common_cancel), onClick = onDismiss, height = 56.mpx, textSize = 22)
+        StageButton(stringResource(R.string.common_create), onClick = { if (name.isNotBlank()) onCreate(name) }, height = 56.mpx, textSize = 22, tinted = true)
     }) {
         StageFieldRow(OwnTVIcon.PENCIL, stringResource(R.string.setup_folder_name), name, { name = it },
             modifier = Modifier.fillMaxWidth().focusRequester(focus), placeholder = stringResource(R.string.setup_folder_example))

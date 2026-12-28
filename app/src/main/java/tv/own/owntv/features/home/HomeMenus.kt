@@ -44,6 +44,7 @@ import tv.own.owntv.ui.components.TrailerPlayerScreen
 import tv.own.owntv.ui.components.arranged
 import tv.own.owntv.ui.components.favouriteFirst
 import tv.own.owntv.ui.components.rememberFavouriteToast
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.StageGroupLabel
 import tv.own.owntv.ui.stage.StageMenuHeader
 import tv.own.owntv.ui.stage.StageMenuItem
@@ -194,7 +195,7 @@ internal fun TrendingHomeItem.toDetailsUi(meta: MetadataCacheEntity?, tmdbWins: 
     }
     val tmdbPlot = meta?.overview?.takeIf { it.isNotBlank() } ?: snapshot.overview
     return MediaDetailsUi(
-        title = name,
+        title = rememberShownTitles().of(name),
         subtitle = stringResource(if (this is TrendingHomeItem.Movie) R.string.home_trending_movie else R.string.home_trending_series),
         backdropUrl = MetadataImages.backdrop(meta?.backdropPath ?: snapshot.backdropPath, size = "w1280") ?: providerBackdrop,
         posterUrl = if (tmdbWins) {

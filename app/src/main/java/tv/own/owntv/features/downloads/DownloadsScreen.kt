@@ -95,6 +95,7 @@ import tv.own.owntv.features.shell.components.vodRuntime
 import tv.own.owntv.ui.components.BrowseMode
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.StorageBrowser
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StagePopupIcon
@@ -131,6 +132,7 @@ fun DownloadsScreen(
     /** [StageFrame.Main] beside the Library's column, [StageFrame.Start] with the screen to itself. */
     contentStart: Dp = StageFrame.Start,
 ) {
+    val titles = rememberShownTitles()
     val vm: DownloadsViewModel = koinViewModel()
     val recVm: RecordingsViewModel = koinViewModel()
     val loadedDownloads by vm.listed.collectAsStateWithLifecycle()
@@ -371,7 +373,7 @@ fun DownloadsScreen(
                             val serverFile = tv.own.owntv.core.download.isServerDownload(d.filePath)
                             val finished = d.status == DownloadStatus.COMPLETED
                             // A finished server file is kept; an unfinished one is removed from the server.
-                            confirmDelete = PendingDelete(d.id, details[d.id]?.title ?: d.title, recording = false,
+                            confirmDelete = PendingDelete(d.id, titles.of(details[d.id]?.title ?: d.title), recording = false,
                                 remote = serverFile && !finished, server = serverFile && finished) { vm.delete(d) }
                         }
                         val row: @Composable (DownloadEntity) -> Unit = { d ->
@@ -498,7 +500,7 @@ private fun DownloadItem(
         DownloadStatus.RUNNING, DownloadStatus.QUEUED -> listOf(StageAction(stringResource(R.string.content_downloads_pause), OwnTVIcon.PAUSE) { vm.pause(d) }, delete)
     }
     StageDownloadRow(
-        title = info?.title ?: d.title,
+        title = rememberShownTitles().of(info?.title ?: d.title),
         line = downloadLine(d, info),
         // A server download's stored path is a sealed reference, not a place anyone can read.
         path = d.filePath.takeUnless { server },
@@ -538,6 +540,7 @@ private fun downloadLine(d: DownloadEntity, info: DownloadDetails?): String = bu
 /** What a row says at its end: how far the download is, what it waits for, that it is ready, or why it failed. */
 @Composable
 private fun DownloadStatusText(d: DownloadEntity, live: DownloadActivityTracker.ActiveDownload?, queue: List<DownloadEntity>) {
+    val titles = rememberShownTitles()
     val sep = stringResource(R.string.content_epg_bits_separator)
     // Why it failed, waits or was paused: core's wording, the same on the phone.
     val reason = tv.own.owntv.core.download.DownloadReasons.displayTextOf(d, androidx.compose.ui.platform.LocalResources.current)
@@ -550,7 +553,7 @@ private fun DownloadStatusText(d: DownloadEntity, live: DownloadActivityTracker.
         )
         DownloadStatus.QUEUED -> StatusLine(
             reason
-                ?: DownloadQueue.startsAfter(queue, d.id)?.let { stringResource(R.string.content_downloads_starts_after, it.title) }
+                ?: DownloadQueue.startsAfter(queue, d.id)?.let { stringResource(R.string.content_downloads_starts_after, titles.of(it.title)) }
                 ?: stringResource(R.string.content_downloads_queued),
         )
         DownloadStatus.RUNNING, DownloadStatus.PAUSED -> {

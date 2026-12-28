@@ -65,6 +65,7 @@ import tv.own.owntv.features.live.rememberMinuteClock
 import tv.own.owntv.features.movies.movieTitleInfo
 import tv.own.owntv.features.series.seriesTitleInfo
 import tv.own.owntv.features.settings.dotSeparator
+import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.formatCount
@@ -374,7 +375,7 @@ fun SearchScreen(
                                         mark = marks[ch.sourceId],
                                         favorite = favorite,
                                         onClick = { goTo(item) },
-                                        onToggleFavorite = { liveVm.toggleFavorite(ch); sayFavorite(ch.name, !favorite) },
+                                        onToggleFavorite = { liveVm.toggleFavorite(ch); sayFavorite(shownChannelName(ch.name), !favorite) },
                                         row = requesterFor(item.key),
                                         onFocus = { heart -> focusedKey = item.key; onHeart = heart },
                                     )

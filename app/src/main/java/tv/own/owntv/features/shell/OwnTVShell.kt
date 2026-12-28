@@ -88,6 +88,8 @@ import tv.own.owntv.features.shell.components.IncompleteRestoreDialog
 import tv.own.owntv.features.shell.components.SettingsScreen
 import androidx.compose.ui.res.stringResource
 import tv.own.owntv.player.alignment
+import tv.own.owntv.player.shownChannelName
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.LocalRemoteShortcuts
@@ -885,16 +887,17 @@ fun OwnTVShell(
     val context = androidx.compose.ui.platform.LocalContext.current
     val shortcutRes = androidx.compose.ui.platform.LocalResources.current
     val shortcutSection = if (playerMode == PlayerMode.FULLSCREEN) zapSource else selectedSection
+    val shownTitles = rememberShownTitles()
     val favoriteByShortcut: () -> Unit = {
         val full = playerMode == PlayerMode.FULLSCREEN
         // The guide's own row, also when it is Live TV's view: the preview can be on another channel there.
         val inGuide = !full && (shortcutSection == MainSection.EPG || liveInGuide())
         val target: Triple<String, Boolean, () -> Unit>? = when (shortcutSection) {
-            MainSection.LIVE_TV, MainSection.EPG -> (if (inGuide) epgVm.focusedChannel else previewChannel)?.let { ch -> Triple(ch.name, ch.id in liveFavoriteIds) { liveVm.toggleFavorite(ch) } }
+            MainSection.LIVE_TV, MainSection.EPG -> (if (inGuide) epgVm.focusedChannel else previewChannel)?.let { ch -> Triple(shownChannelName(ch.name), ch.id in liveFavoriteIds) { liveVm.toggleFavorite(ch) } }
             MainSection.MOVIES -> (if (full) playingMovie else movieVm.selectedMovie.value)
-                ?.let { m -> Triple(m.name, m.id in movieFavoriteIds) { movieVm.toggleFavorite(m) } }
+                ?.let { m -> Triple(shownTitles.of(m.name), m.id in movieFavoriteIds) { movieVm.toggleFavorite(m) } }
             MainSection.SERIES -> (if (full) playingSeries else seriesVm.selectedSeries.value)
-                ?.let { s -> Triple(s.name, s.id in seriesFavoriteIds) { seriesVm.toggleFavorite(s) } }
+                ?.let { s -> Triple(shownTitles.of(s.name), s.id in seriesFavoriteIds) { seriesVm.toggleFavorite(s) } }
             else -> null
         }
         target?.let { (name, wasFavorite, toggle) ->
@@ -904,7 +907,7 @@ fun OwnTVShell(
     }
     // OK held on a row of a channel list over the player.
     val favoriteInList: (tv.own.owntv.core.database.entity.ChannelEntity) -> Unit = { ch ->
-        localSubToast.showFavourite(shortcutRes, ch.name, ch.id !in liveFavoriteIds)
+        localSubToast.showFavourite(shortcutRes, shownChannelName(ch.name), ch.id !in liveFavoriteIds)
         liveVm.toggleFavorite(ch)
     }
     val recordOrDownloadByShortcut: () -> Unit = {
@@ -912,7 +915,7 @@ fun OwnTVShell(
         when (shortcutSection) {
             MainSection.LIVE_TV -> previewChannel?.let { ch ->
                 scope.launch {
-                    val name = tv.own.owntv.core.live.ProviderTags.parse(ch.name).name
+                    val name = shownChannelName(ch.name)
                     when (val r = liveVm.toggleRecordingNow(ch)) {
                         tv.own.owntv.features.live.LiveViewModel.RecordToggle.Started ->
                             localSubToast.show(shortcutRes.getString(R.string.recording_pill_line, name))
@@ -928,7 +931,7 @@ fun OwnTVShell(
                 scope.launch {
                     if (!resumeSettings.activeDownloadsAllowed.first()) return@launch
                     movieVm.download(m)
-                    localSubToast.show(shortcutRes.getString(R.string.sync_status_download, m.name))
+                    localSubToast.show(shortcutRes.getString(R.string.sync_status_download, shownTitles.of(m.name)))
                 }
             }
             // In the player, the episode on screen; in the list, the show — which asks first, saying how
@@ -938,7 +941,7 @@ fun OwnTVShell(
                 if (full) {
                     seriesVm.playingEpisode()?.let { ep ->
                         seriesVm.downloadEpisode(ep)
-                        localSubToast.show(shortcutRes.getString(R.string.sync_status_download, ep.name.ifBlank { playingSeries?.name.orEmpty() }))
+                        localSubToast.show(shortcutRes.getString(R.string.sync_status_download, shownTitles.of(ep.name.ifBlank { playingSeries?.name.orEmpty() })))
                     }
                 } else {
                     seriesVm.selectedSeries.value?.let { seriesVm.askBulkDownload(it, null) }

@@ -1,7 +1,11 @@
 package tv.own.owntv.features.home
 
+import android.icu.text.DisplayContext
+import android.icu.text.RelativeDateTimeFormatter
+import android.icu.util.ULocale
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import tv.own.owntv.R
 import tv.own.owntv.core.model.HomeLiveRowMode
@@ -64,21 +68,21 @@ fun HomeLiveRowMode.displayLabel(): String = stringResource(
     },
 )
 
+/** "28 min. ago": when something was last watched. Where it stands says what the time is about. */
 @Composable
 internal fun relativeLastWatchedLabel(lastEngagementAt: Long, nowMs: Long): String {
-    val elapsedMs = nowMs - lastEngagementAt
-    if (elapsedMs < 60_000L) return stringResource(R.string.home_last_watched_now)
-
-    val elapsedMinutes = elapsedMs / 60_000L
-    if (elapsedMinutes < 60L) {
-        return pluralStringResource(R.plurals.home_last_watched_minutes, elapsedMinutes.toInt(), elapsedMinutes.toInt())
+    val locale = LocalConfiguration.current.locales[0]
+    val formatter = remember(locale) {
+        RelativeDateTimeFormatter.getInstance(
+            ULocale.forLocale(locale), null, RelativeDateTimeFormatter.Style.SHORT, DisplayContext.CAPITALIZATION_FOR_STANDALONE,
+        )
     }
-
-    val elapsedHours = elapsedMinutes / 60L
-    if (elapsedHours < 24L) {
-        return pluralStringResource(R.plurals.home_last_watched_hours, elapsedHours.toInt(), elapsedHours.toInt())
+    // Under a minute counts as one: "now" would say that it is still on.
+    val minutes = ((nowMs - lastEngagementAt) / 60_000L).coerceAtLeast(1)
+    val (count, unit) = when {
+        minutes < 60 -> minutes to RelativeDateTimeFormatter.RelativeUnit.MINUTES
+        minutes < 24 * 60 -> minutes / 60 to RelativeDateTimeFormatter.RelativeUnit.HOURS
+        else -> minutes / (24 * 60) to RelativeDateTimeFormatter.RelativeUnit.DAYS
     }
-
-    val elapsedDays = elapsedHours / 24L
-    return pluralStringResource(R.plurals.home_last_watched_days, elapsedDays.toInt(), elapsedDays.toInt())
+    return formatter.format(count.toDouble(), RelativeDateTimeFormatter.Direction.LAST, unit)
 }

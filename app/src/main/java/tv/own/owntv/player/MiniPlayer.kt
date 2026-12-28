@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import tv.own.owntv.R
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
@@ -98,7 +99,7 @@ fun MiniPlayer(
         val roomForName = maxWidth >= 200.dp
 
         Text(
-            meta.shownTitle(player.isLiveContent).orEmpty(),
+            meta.shownTitle(player.isLiveContent, rememberShownTitles()).orEmpty(),
             style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().alpha(controlsAlpha)
                 .background(StageColors.Panel).padding(horizontal = 18.mpx, vertical = 10.mpx)

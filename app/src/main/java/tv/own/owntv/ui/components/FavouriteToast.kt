@@ -5,7 +5,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalResources
 import tv.own.owntv.R
-import tv.own.owntv.core.live.ProviderTags
 
 /** The key of the favourite item in every long-press menu; it leads the menu and has the focus. */
 const val FAVOURITE_ACTION = "favourite"
@@ -17,11 +16,11 @@ fun rememberFavouriteToast(toast: InAppToastState): (name: String, added: Boolea
     return remember(toast, resources) { { name, added -> toast.showFavourite(resources, name, added) } }
 }
 
-/** "Added to Favorites: Name", or removed: what every way to mark a favourite says. */
+/** "Added to Favorites: Name", or removed: what every way to mark a favourite says. [name] is as the lists show it. */
 fun InAppToastState.showFavourite(resources: Resources, name: String, added: Boolean) = show(
     resources.getString(
         if (added) R.string.content_favourite_added_named else R.string.content_favourite_removed_named,
-        ProviderTags.parse(name).name,
+        name,
     ),
 )
 

@@ -226,7 +226,8 @@ fun LibraryScreen(
                 item(LibraryPage.CUSTOMIZE, OwnTVIcon.SORT, stringResource(R.string.settings_customize_short_mobile), null, false)
                 StageGroupLabel(stringResource(R.string.more_group_keep_safe), sheet = true)
                 item(
-                    LibraryPage.BACKUP, OwnTVIcon.BACKUP, stringResource(R.string.settings_backup_restore),
+                    // The short name: with the date of the last one behind it there is no room for both words.
+                    LibraryPage.BACKUP, OwnTVIcon.BACKUP, stringResource(R.string.settings_sources_backup),
                     lastBackup?.let { relativeShort(it.at) } ?: stringResource(R.string.common_never), lastBackup == null,
                 )
                 item(LibraryPage.LOCAL_SYNC, OwnTVIcon.PHONE, stringResource(R.string.local_sync_title), stringResource(if (sync.listening) R.string.common_on else R.string.common_off), false)

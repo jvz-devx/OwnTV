@@ -93,9 +93,6 @@ internal data class GuideHeaderFit(
     }
 }
 
-/** The clock with "AM" or "PM" reaches a little further than the frame leaves for it. */
-private val HeaderEnd = maxOf(StageFrame.ClockRoom, 210.mpx)
-
 /** The header line: the name of the screen and everything that decides what the grid shows. */
 @Composable
 internal fun GuideHeader(
@@ -116,9 +113,9 @@ internal fun GuideHeader(
     modifier: Modifier = Modifier,
 ) {
     val searching = tools.searchOpen || query.isNotEmpty()
-    val fit = GuideHeaderFit.of(width - HeaderEnd / 1.mpx, searching)
+    val fit = GuideHeaderFit.of(width - StageFrame.ClockRoom / 1.mpx, searching)
     Row(
-        modifier.padding(top = StageFrame.HeadTop, end = HeaderEnd).fillMaxWidth().height(StageFrame.HeadHeight),
+        modifier.padding(top = StageFrame.HeadTop, end = StageFrame.ClockRoom).fillMaxWidth().height(StageFrame.HeadHeight),
         horizontalArrangement = Arrangement.spacedBy(8.mpx),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -340,7 +340,7 @@ fun EpgScreen(
     val sayFavourite = rememberFavouriteToast(toast)
     val favoriteIds by vm.favoriteChannelIds.collectAsStateWithLifecycle()
     val toggleFavourite: (ChannelEntity) -> Unit = { ch ->
-        sayFavourite(ch.name, ch.id !in favoriteIds)
+        sayFavourite(shownChannelName(ch.name), ch.id !in favoriteIds)
         vm.toggleFavoriteChannel(ch)
     }
 

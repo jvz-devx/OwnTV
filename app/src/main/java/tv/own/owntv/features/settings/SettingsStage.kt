@@ -1017,7 +1017,8 @@ fun StageFieldRow(
             OwnTVIcon(icon, StageColors.Muted, Modifier.size(30.mpx))
             Column(Modifier.weight(1f)) {
                 Text(label, style = stageText(28, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Box(Modifier.padding(top = 3.mpx)) {
+                // An empty field with no example has no second line, so its label stands in the middle of the row.
+                if (value.isNotEmpty() || editing || placeholder.isNotEmpty()) Box(Modifier.padding(top = 3.mpx)) {
                     if (value.isEmpty() && !editing) {
                         Text(placeholder, style = stageText(24, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }

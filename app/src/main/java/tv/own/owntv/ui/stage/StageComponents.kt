@@ -49,6 +49,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.em
@@ -312,7 +313,9 @@ fun StageTool(
             val color = if (focused) a.onAccent else if (!enabled) StageColors.Dim else if (danger) StageColors.Danger else StageColors.Muted
             if (icon != null) StageIcon(icon, color, 24.mpx)
             if (text != null) Text(text, style = stageText(24, 500), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (value != null) Text(value, style = stageText(24, 600), color = if (focused) a.onAccent else if (!enabled) StageColors.Dim else if (valueAccent) a.accent else StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (value != null) Text(value, style = stageText(24, 600), color = if (focused) a.onAccent else if (!enabled) StageColors.Dim else if (valueAccent) a.accent else StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                // A long value leaves the arrow its place. Not a weight, because tools also stand in rows that scroll.
+                modifier = if (trailingIcon != null) Modifier.leaveRoom(33.mpx) else Modifier)
             if (trailingIcon != null) StageIcon(trailingIcon, color, 24.mpx)
         }
     }
@@ -987,3 +990,10 @@ val stageStillBack: Color
     @Composable
     @androidx.compose.runtime.ReadOnlyComposable
     get() = if (LocalStagePalette.current.isLight) StageColors.Ink.copy(alpha = 0.06f) else Color(0xFF0F1518)
+
+/** Measures at most so wide that [room] is left for what comes after it in the row. */
+internal fun Modifier.leaveRoom(room: Dp) = layout { measurable, constraints ->
+    val width = if (constraints.hasBoundedWidth) (constraints.maxWidth - room.roundToPx()).coerceAtLeast(constraints.minWidth) else constraints.maxWidth
+    val placeable = measurable.measure(constraints.copy(maxWidth = width))
+    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+}
