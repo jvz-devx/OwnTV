@@ -16,15 +16,16 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import tv.own.owntv.core.database.dao.CategoryDao
+import tv.own.owntv.core.database.dao.ChannelDao
 import tv.own.owntv.core.database.dao.SourceDao
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.repository.activeProfileSources
 import tv.own.owntv.core.settings.SettingsRepository
 
-/** The languages in the profile's playlists, how many groups each has, and the ones the user watches. */
+/** The languages in the profile's playlists, how much each has, and the ones the user watches. */
 data class GroupLanguagesState(
     val profileId: Long = -1L,
-    val found: List<Pair<String, Int>> = emptyList(),
+    val found: List<LanguageFound> = emptyList(),
     val chosen: List<String> = emptyList(),
     val answered: Boolean = true,
 )
@@ -34,20 +35,26 @@ class GroupLanguagesViewModel(
     settings: SettingsRepository,
     sourceDao: SourceDao,
     categoryDao: CategoryDao,
+    channelDao: ChannelDao,
     private val preferences: GroupPreferencesStore,
 ) : ViewModel() {
 
     val state: StateFlow<GroupLanguagesState> = activeProfileSources(settings, sourceDao)
         .flatMapLatest { active ->
             if (active.profileId < 0) return@flatMapLatest flowOf(GroupLanguagesState())
-            val names: Flow<List<String>> = combine(
-                listOf(MediaType.LIVE, MediaType.MOVIE, MediaType.SERIES).map { type ->
-                    categoryDao.observe(active.sourceIdsFor(type), type).map { groups -> groups.map { it.name } }
-                },
-            ) { it.toList().flatten() }
-            combine(names.map(GroupLanguage::count), preferences.observe(active.profileId)) { found, prefs ->
+            val channels = channelDao.observeCountsByCategory(active.sourceIdsFor(MediaType.LIVE))
+                .map { counts -> counts.associate { it.categoryId to it.itemCount } }
+            val live = combine(categoryDao.observe(active.sourceIdsFor(MediaType.LIVE), MediaType.LIVE), channels) { groups, counts ->
+                groups.map { NamedGroup(it.name, counts[it.id] ?: 0) }
+            }
+            val vod = listOf(MediaType.MOVIE, MediaType.SERIES).map { type ->
+                categoryDao.observe(active.sourceIdsFor(type), type).map { groups -> groups.map { NamedGroup(it.name) } }
+            }
+            // The channel groups first: they are the ones the page shows as an example.
+            val groups: Flow<List<NamedGroup>> = combine(listOf(live) + vod) { it.toList().flatten() }
+            combine(groups.map(::languagesFound), preferences.observe(active.profileId)) { found, prefs ->
                 // A chosen language the playlists no longer have stays listed, so it can be taken out.
-                val gone = prefs.languages.filter { code -> found.none { it.first == code } }.map { it to 0 }
+                val gone = prefs.languages.filter { code -> found.none { it.code == code } }.map { LanguageFound(it, groups = 0) }
                 GroupLanguagesState(active.profileId, found + gone, prefs.languages, prefs.answered)
             }
         }
