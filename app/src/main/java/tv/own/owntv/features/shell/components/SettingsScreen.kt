@@ -39,6 +39,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.R
 import tv.own.owntv.core.i18n.HorizontalDirection
@@ -143,6 +145,8 @@ internal fun SettingsScreen(
         onStartConsumed()
     }
     LaunchedEffect(Unit) { onPlaceConsumed() }
+    // Asks for every decoder of the device, which the first group with a video setting would wait for.
+    LaunchedEffect(vm) { withContext(Dispatchers.Default) { vm.tunnelingSupported } }
     LaunchedEffect(ui.focus) { if (ui.focus == null) panel.isComingBack = false }
     LaunchedEffect(openEpgAdd) {
         if (openEpgAdd) { addEpg = true; ui.openFromOutside(SettingsTab.EPG); onEpgAddConsumed() }
