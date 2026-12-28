@@ -106,7 +106,7 @@ internal fun CatchupJumpDialog(
         body = stringResource(R.string.content_catchup_jump_prompt),
         eyebrow = null,
         scroll = false,
-        buttons = { tv.own.owntv.ui.stage.StageButton(stringResource(R.string.content_close), onClick = onDismiss, height = 56.mpx, textSize = 19) },
+        buttons = { tv.own.owntv.ui.stage.StageButton(stringResource(R.string.content_close), onClick = onDismiss, height = 56.mpx, textSize = 22) },
     ) {
         CatchupJumpRows(
             offsetsSec = offsetsSec,
