@@ -86,7 +86,12 @@ fun StageColumn(
 ) {
     // In some looks the column is part of the picture behind the screen.
     val inPicture = LocalLookScreen.current?.let { LocalLook.current.pattern.coversColumn(it) } == true
-    Box(modifier.width(StageFrame.Column).fillMaxHeight().then(if (inPicture) Modifier else Modifier.background(StageColors.Panel))) {
+    // Beside the menu the panel is there already, and stays when another page with a column comes.
+    val panel = LocalPageColumn.current
+    Box(
+        modifier.width(StageFrame.Column).fillMaxHeight().movesWithPanel(panel, inPicture)
+            .then(if (inPicture || panel != null) Modifier else Modifier.background(StageColors.Panel)),
+    ) {
         Row(
             Modifier.padding(start = 28.mpx, end = 16.mpx, top = StageFrame.HeadTop).fillMaxWidth().height(StageFrame.HeadHeight),
             horizontalArrangement = Arrangement.spacedBy(12.mpx),

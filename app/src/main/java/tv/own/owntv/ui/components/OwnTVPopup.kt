@@ -62,6 +62,8 @@ fun OwnTVPopup(
         CompositionLocalProvider(
             tv.own.owntv.ui.stage.LocalMenuHints provides null,
             tv.own.owntv.ui.look.LocalLookOnSurface provides false,
+            tv.own.owntv.ui.stage.LocalPageArrival provides null,
+            tv.own.owntv.ui.stage.LocalPageColumn provides null,
             content = content,
         )
     }
