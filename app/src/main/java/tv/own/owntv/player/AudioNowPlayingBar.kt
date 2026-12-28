@@ -239,7 +239,7 @@ fun AudioNowPlayingBar(
             ) {
                 Equalizer(playing = isPlaying, color = accent.accent, modifier = Modifier.size(24.mpx, 20.mpx))
                 Text(stringResource(R.string.shell_now_playing), style = stageText(22, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(meta.title ?: "", style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(meta.shownTitle(isLive).orEmpty(), style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else {
             // Focused: the whole card is one target, filled like every other focused thing, and its content
@@ -275,7 +275,7 @@ fun AudioNowPlayingBar(
                     Column(Modifier.width(300.mpx)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.mpx)) {
                             Text(
-                                details?.title ?: meta.title.orEmpty(), style = stageText(26, 700),
+                                details?.title ?: meta.shownTitle(isLive).orEmpty(), style = stageText(26, 700),
                                 color = StageColors.Text,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false).then(
