@@ -48,7 +48,8 @@ internal class ListPinFocus {
 
 /**
  * A [ListPinFocus] for a list of [itemCount] items whose Enter PIN button holds [pinFocus], as its first
- * item does once the list has one.
+ * item does once the list has one. Where the first item can hold another requester instead, because it is also
+ * the remembered one, [firstItem] is a requester it always holds.
  * [scrollToFirst] brings the first item on screen, the way the screen's own focus moves scroll first.
  * [focusList] is the screen's own way into the list (the remembered item, else the first).
  */
@@ -57,6 +58,7 @@ internal fun rememberListPinFocus(
     itemCount: Int,
     pinFocus: FocusRequester,
     scrollToFirst: suspend () -> Unit,
+    firstItem: FocusRequester = pinFocus,
     focusList: () -> Unit,
 ): ListPinFocus {
     val state = remember { ListPinFocus() }
@@ -71,7 +73,7 @@ internal fun rememberListPinFocus(
             // count their search field), and it scrolls to the remembered item, so the first item could
             // take focus while scrolled off screen. The list scrolls to it first instead.
             toFirst()
-            focusFirstItem(pinFocus)
+            if (!focusFirstItem(firstItem)) enterList()
         } else {
             enterList()
         }
@@ -87,10 +89,11 @@ internal fun rememberListPinFocus(
     return state
 }
 
-/** Moves focus to [firstItem] as soon as the list has composed it. */
-private suspend fun focusFirstItem(firstItem: FocusRequester) {
+/** Moves focus to [firstItem] as soon as the list has composed it. False when it never took the focus. */
+private suspend fun focusFirstItem(firstItem: FocusRequester): Boolean {
     repeat(FIRST_ITEM_FRAMES) {
         withFrameNanos { }
-        if (runCatching { firstItem.requestFocus() }.getOrDefault(false)) return
+        if (runCatching { firstItem.requestFocus() }.getOrDefault(false)) return true
     }
+    return false
 }

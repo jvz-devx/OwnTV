@@ -20,22 +20,26 @@ internal class ShownKey<K>(private var shown: K) {
     private var waitingFor: K = shown
     private var before: Any? = null
 
-    /** [content] is the loaded list itself: another instance means new items are in. [waited] ends the wait without one. */
-    fun of(selected: K, content: Any, waited: Boolean): K {
+    /**
+     * [content] is the loaded list itself: another instance means new items are in. [waited] ends the wait without
+     * one, which is what a group with the same items or none at all gives. Not while [loading]: a slow list is
+     * still the old one on screen, however long it takes.
+     */
+    fun of(selected: K, content: Any, waited: Boolean, loading: Boolean = false): K {
         if (selected != waitingFor) {
             waitingFor = selected
             before = content
         }
-        if (shown != selected && (content !== before || waited)) shown = selected
+        if (shown != selected && (content !== before || (waited && !loading))) shown = selected
         return shown
     }
 }
 
-/** [selected] once the items of that group are on screen, and the group before it until then. */
+/** [selected] once the items of that group are on screen, and the group before it until then. [loading]: the list is being read. */
 @Composable
-internal fun <K> rememberShownKey(selected: K, content: Any): K {
+internal fun <K> rememberShownKey(selected: K, content: Any, loading: Boolean = false): K {
     val shown = remember { ShownKey(selected) }
     var waited by remember(selected) { mutableStateOf(false) }
     LaunchedEffect(selected) { delay(MAX_WAIT_MS); waited = true }
-    return shown.of(selected, content, waited)
+    return shown.of(selected, content, waited, loading)
 }

@@ -388,7 +388,6 @@ fun OwnTVShell(
     val peekKey by liveVm.peekKey.collectAsStateWithLifecycle()
     val peekTitle = browserRailItems.firstOrNull { it.key == peekKey }?.title?.takeIf { it.isNotBlank() }
         ?: if (peekChannels == zapChannels) zapOverlayTitle else builtInListTitle(peekKey)
-    val browserRailCounts by liveVm.railCounts.collectAsStateWithLifecycle()
     val previewChannel by liveVm.previewChannel.collectAsStateWithLifecycle()
     val playerRecording by liveVm.playerRecording.collectAsStateWithLifecycle()
     val overlayProgrammes by liveVm.nowProgrammes.collectAsStateWithLifecycle()
@@ -484,7 +483,7 @@ fun OwnTVShell(
                     // There is no caller-owned browse rail here. Let LiveViewModel build the channel's
                     // provider context instead of permanently arming a one-item list that disables CH+/CH-.
                     liveVm.watchFullscreen(ch, emptyList())
-                    playerMode = PlayerMode.FULLSCREEN
+                    if (liveVm.playsInApp(ch)) playerMode = PlayerMode.FULLSCREEN
                 }
             }
             // The TV Guide or Live TV on the last channel's category, the channel focused and in the preview,
@@ -586,6 +585,12 @@ fun OwnTVShell(
     // Opening content from a browse screen goes fullscreen — UNLESS the player is already docked as a
     // mini-player, in which case it stays docked and just swaps to the newly-selected stream (the VM
     // already started it), so picking a channel updates the PiP window in place (#6).
+    // A group opened from Home or a channel from Search shows the list, also when Live TV is set to the guide. That
+    // is for this visit: the setting stays what the user chose, and holds again once Live TV was left.
+    var listThisVisit by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedSection) { if (selectedSection != MainSection.LIVE_TV) listThisVisit = false }
+    /** Live TV shows the guide, or would when it is opened. */
+    fun liveInGuide(): Boolean = !listThisVisit && liveVm.liveView.value == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE
     fun openFullscreen(source: MainSection = selectedSection) {
         // A link or shortcut can open something while the grid is up, which draws over the player.
         closeMultiview()
@@ -604,6 +609,10 @@ fun OwnTVShell(
         // `vid=no` and the new item would play with no picture.
         player.exitAudioOnly(); runCatching { liveVm.previewEngine.exitAudioOnly() }
         if (playerMode != PlayerMode.MINI) playerMode = PlayerMode.FULLSCREEN
+    }
+    // Every way to a channel by its id. A channel that goes to an external player has no player to open here.
+    val playChannelById: (Long, List<ChannelEntity>) -> Unit = { id, zap ->
+        scope.launch { if (liveVm.ensurePlayingByIdAsync(id, zap)) openFullscreen(MainSection.LIVE_TV) }
     }
     // "Watch from start", from the guide, Live TV or the player's Archive page alike: "Play catch-up in…"
     // decides, and only a programme played in the app opens the player.
@@ -659,7 +668,7 @@ fun OwnTVShell(
         if (selectedSection != MainSection.LIVE_TV) liveVm.clearLiveOnExo()
         // Closing back into a guide: it focuses the channel that was playing (zapped-to included).
         epgVm.focusPlayingOnLoad = selectedSection == MainSection.EPG ||
-            (selectedSection == MainSection.LIVE_TV && liveVm.liveView.value == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE)
+            (selectedSection == MainSection.LIVE_TV && liveInGuide())
         restoreFocus = true
         if (selectedSection != MainSection.FILES) focusRail()
         Unit
@@ -808,7 +817,7 @@ fun OwnTVShell(
             scope.launch {
                 when (target.kind) {
                     tv.own.owntv.features.home.ContinueKind.LIVE ->
-                        if (liveVm.ensurePlayingByIdAsync(target.channelId)) openFullscreen(MainSection.LIVE_TV)
+                        playChannelById(target.channelId, emptyList())
                     tv.own.owntv.features.home.ContinueKind.MOVIE ->
                         movieVm.playByIdAsync(target.movieId, target.positionMs) { openFullscreen(MainSection.MOVIES) }
                     tv.own.owntv.features.home.ContinueKind.EPISODE ->
@@ -844,8 +853,7 @@ fun OwnTVShell(
     val favoriteByShortcut: () -> Unit = {
         val full = playerMode == PlayerMode.FULLSCREEN
         // The guide's own row, also when it is Live TV's view: the preview can be on another channel there.
-        val inGuide = !full && (shortcutSection == MainSection.EPG ||
-            liveVm.liveView.value == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE)
+        val inGuide = !full && (shortcutSection == MainSection.EPG || liveInGuide())
         val target: Triple<String, Boolean, () -> Unit>? = when (shortcutSection) {
             MainSection.LIVE_TV, MainSection.EPG -> (if (inGuide) epgVm.focusedChannel else previewChannel)?.let { ch -> Triple(ch.name, ch.id in liveFavoriteIds) { liveVm.toggleFavorite(ch) } }
             MainSection.MOVIES -> (if (full) playingMovie else movieVm.selectedMovie.value)
@@ -990,7 +998,7 @@ fun OwnTVShell(
                     // A launcher tile has no browse rail, so arm the channel's provider context before
                     // opening the player. A bare ensurePlaying() leaves CH+/CH- with no list to step through.
                     liveVm.watchFullscreen(launch.channel, emptyList())
-                    openFullscreen(MainSection.LIVE_TV)
+                    if (liveVm.playsInApp(launch.channel)) openFullscreen(MainSection.LIVE_TV)
                     onDeepLinkConsumed()
                 }
                 is LauncherLaunch.Series -> {
@@ -1235,6 +1243,7 @@ fun OwnTVShell(
                 // Live TV's view (List / Guide), and how a guide — the TV Guide or Live TV's Guide view —
                 // starts a channel: through LiveViewModel, the one live path.
                 val liveView by liveVm.liveView.collectAsStateWithLifecycle()
+                val liveAsGuide = liveView == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE && !listThisVisit
                 val guidePlayChannel: (ChannelEntity, List<ChannelEntity>, tv.own.owntv.core.live.LiveKey) -> Unit = { ch, channels, key ->
                     restoreFocus = false
                     liveVm.watchFromGuide(ch, channels, key)
@@ -1242,7 +1251,7 @@ fun OwnTVShell(
                     homeVm.stopPreview()
                     // Live TV set to play externally → the channel went to another app;
                     // don't mount the fullscreen player over it.
-                    if (playerMode != PlayerMode.MINI && !liveVm.externalPlayerOn.value) playerMode = PlayerMode.FULLSCREEN
+                    if (playerMode != PlayerMode.MINI && liveVm.playsInApp(ch)) playerMode = PlayerMode.FULLSCREEN
                 }
                 Box(
                     modifier = Modifier.weight(1f).fillMaxWidth()
@@ -1276,7 +1285,7 @@ fun OwnTVShell(
                             onSection = onSelectSection,
                             visibleSections = visibleSections,
                             // The same paths Home uses, so the engine ladder, resume and Continue all apply.
-                            onPlayChannel = { id -> scope.launch { if (liveVm.ensurePlayingByIdAsync(id)) openFullscreen(MainSection.LIVE_TV) } },
+                            onPlayChannel = { id -> playChannelById(id, emptyList()) },
                             onPlayMovie = { id, pos -> scope.launch { movieVm.playByIdAsync(id, pos) { openFullscreen(MainSection.MOVIES) } } },
                             onPlayEpisode = { seriesId, epId, pos -> scope.launch { seriesVm.playFromHomeAsync(seriesId, epId, pos) { openFullscreen(MainSection.SERIES) } } },
                             onOpenSeries = { id -> seriesVm.openSeriesById(id); restoreFocus = true; onSelectSection(MainSection.SERIES) },
@@ -1379,7 +1388,7 @@ fun OwnTVShell(
                             // (mounting it spins up mpv even though playback went to the external app).
                             onPlayMovie = { id, pos -> scope.launch { movieVm.playByIdAsync(id, pos) { openFullscreen(MainSection.MOVIES) } } },
                             onPlayEpisode = { seriesId, epId, pos -> scope.launch { seriesVm.playFromHomeAsync(seriesId, epId, pos) { openFullscreen(MainSection.SERIES) } } },
-                            onPlayChannel = { id, zap -> scope.launch { if (liveVm.ensurePlayingByIdAsync(id, zap)) openFullscreen(MainSection.LIVE_TV) } },
+                            onPlayChannel = playChannelById,
                             onActivateTrending = { selected, onUnavailable ->
                                 scope.launch {
                                     when (val current = homeVm.revalidateTrendingItem(selected)) {
@@ -1428,9 +1437,9 @@ fun OwnTVShell(
                                 onSelectSection(MainSection.SPORTS)
                             },
                             onOpenGroup = { key ->
-                                if (liveVm.liveView.value == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE) {
-                                    liveVm.setLiveView(tv.own.owntv.core.settings.SettingsRepository.LiveView.LIST)
-                                }
+                                listThisVisit = true
+                                // A search left in the channels would show only what it finds in this group.
+                                liveVm.setSearchQuery("")
                                 liveVm.select(key)
                                 restoreFocus = true
                                 onSelectSection(MainSection.LIVE_TV)
@@ -1453,9 +1462,7 @@ fun OwnTVShell(
                             },
                             onGoToChannel = { ch ->
                                 restoreFocus = false
-                                if (liveView == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE) {
-                                    liveVm.setLiveView(tv.own.owntv.core.settings.SettingsRepository.LiveView.LIST)
-                                }
+                                listThisVisit = true
                                 liveVm.revealChannel(ch)
                                 searchReturn = MainSection.LIVE_TV
                                 onSelectSection(MainSection.LIVE_TV)
@@ -1479,7 +1486,7 @@ fun OwnTVShell(
                             modifier = Modifier.fillMaxSize(),
                         )
 
-                        selectedSection == MainSection.LIVE_TV && liveView == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE -> EpgScreen(
+                        selectedSection == MainSection.LIVE_TV && liveAsGuide -> EpgScreen(
                             onPlayChannel = guidePlayChannel,
                             onPlayCatchup = playCatchup,
                             onAddEpg = { openEpgAdd = true; onSelectSection(MainSection.SETTINGS) },
@@ -1498,7 +1505,7 @@ fun OwnTVShell(
                         selectedSection == MainSection.LIVE_TV -> LiveScreen(
                             onFullscreen = { openFullscreen() },
                             onPlayCatchup = playCatchup,
-                            onOpenGuide = { liveVm.setLiveView(tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE) },
+                            onOpenGuide = { listThisVisit = false; liveVm.setLiveView(tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE) },
                             // Opened from a search result: Back goes there, not to the groups.
                             backToGroups = searchReturn != MainSection.LIVE_TV,
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
@@ -1527,7 +1534,7 @@ fun OwnTVShell(
                         )
 
                         selectedSection == MainSection.SPORTS -> tv.own.owntv.features.sports.SportsScreen(
-                            onPlayChannel = { ch, zap -> scope.launch { if (liveVm.ensurePlayingByIdAsync(ch.id, zap)) openFullscreen(MainSection.LIVE_TV) } },
+                            onPlayChannel = { ch, zap -> playChannelById(ch.id, zap) },
                             onAddPlaylist = { onSelectSection(MainSection.SETTINGS) },
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
                             onEntryHook = { sportsEntry = it },
@@ -1983,6 +1990,9 @@ fun OwnTVShell(
                 // Left — the playing channel's own provider category.
                 if (showChannelList && isLiveChannel) {
                     if (showCategoryBrowser) {
+                        // Collected only while they are on screen: they are counted again on every change of the
+                        // channels, which is a lot of work next to a film or a playlist being synced.
+                        val browserRailCounts by liveVm.railCounts.collectAsStateWithLifecycle()
                         // Second Left — every Live TV category beside the chosen one's channels. Back
                         // closes both panes and the list with them.
                         tv.own.owntv.features.shell.components.ChannelBrowserOverlay(
@@ -2115,7 +2125,7 @@ fun OwnTVShell(
     val shellLiveView by liveVm.liveView.collectAsStateWithLifecycle()
     val guideOnScreen = playerMode != PlayerMode.FULLSCREEN && multiview == null &&
         (selectedSection == MainSection.EPG ||
-            (selectedSection == MainSection.LIVE_TV && shellLiveView == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE))
+            (selectedSection == MainSection.LIVE_TV && !listThisVisit && shellLiveView == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE))
     val currentGuideOnScreen by rememberUpdatedState(guideOnScreen)
     var finishedMatch by remember { mutableStateOf<tv.own.owntv.features.epg.EpgMatchSummary?>(null) }
     LaunchedEffect(epgVm) {
@@ -2160,10 +2170,7 @@ fun OwnTVShell(
         activeProfileId = activeProfileId,
         inPip = inPip,
         onWatch = { channelId ->
-            scope.launch {
-                // Live TV set to play externally: the channel went to another app, no player to open.
-                if (liveVm.ensurePlayingByIdAsync(channelId) && !liveVm.externalPlayerOn.value) openFullscreen(MainSection.LIVE_TV)
-            }
+            playChannelById(channelId, emptyList())
         },
         say = localSubToast::show,
         // The screen behind kept its focus in most cases; when its control went away meanwhile, enter it again.

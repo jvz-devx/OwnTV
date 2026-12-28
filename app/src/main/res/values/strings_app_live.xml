@@ -9,6 +9,8 @@
     <string name="live_key_to_channel">Back to the channel</string>
     <!-- Key hint for holding OK on a channel: what its menu offers. -->
     <string name="live_key_menu">Favorite and more</string>
+    <!-- Behind the name of a very large group in the channel list over the player, which holds a part of it: "2,000 of 55,000 channels". -->
+    <string name="live_part_of_channels"><xliff:g id="shown" example="2,000">%1$s</xliff:g> of <xliff:g id="total" example="55,000">%2$s</xliff:g> channels</string>
     <string name="live_favorites_empty_title">No favorites yet</string>
     <string name="live_favorites_empty_text">Press Left and pick a group. On a channel, press Right for the heart and then OK. It will show up here.</string>
 </resources>

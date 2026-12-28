@@ -25,6 +25,21 @@ class ShownKeyTest {
     }
 
     @Test
+    fun `a slow list is waited for, however long it takes`() {
+        val shown = ShownKey("one")
+        shown.of("two", old, waited = false)
+        assertEquals("one", shown.of("two", old, waited = true, loading = true))
+        assertEquals("two", shown.of("two", new, waited = true, loading = true))
+    }
+
+    @Test
+    fun `an empty group after an empty one is shown once it is read`() {
+        val shown = ShownKey("one")
+        shown.of("two", old, waited = true, loading = true)
+        assertEquals("two", shown.of("two", old, waited = true, loading = false))
+    }
+
+    @Test
     fun `going back before the new list is in changes nothing`() {
         val shown = ShownKey("one")
         shown.of("two", old, waited = false)

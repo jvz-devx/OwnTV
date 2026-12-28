@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
+import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.stageGlass
 import tv.own.owntv.ui.theme.mpx
 import androidx.compose.runtime.LaunchedEffect
@@ -64,9 +65,9 @@ fun InAppToast(state: InAppToastState) {
         delay(state.durationMs)
         state.clear()
     }
-    // On the line of the key hints, so it never covers a row of the list above.
+    // Just above the line of the key hints. What the keys do has to stay readable, also right after one was pressed.
     Box(
-        modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.BottomCenter).padding(bottom = 34.mpx),
+        modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.BottomCenter).padding(bottom = StageFrame.BodyBottom),
         contentAlignment = Alignment.Center,
     ) {
         Text(

@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -66,6 +67,7 @@ import tv.own.owntv.core.customize.CustomizeKeys
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.ContentOrderEntity
 import tv.own.owntv.core.i18n.HorizontalDirection
+import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.features.categorylock.rememberListPinFocus
 import tv.own.owntv.features.customize.MoveToCategoryDialog
@@ -145,7 +147,6 @@ fun LiveScreen(
     val count by vm.count.collectAsStateWithLifecycle()
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
     val showChannelNumbers by vm.showChannelNumbers.collectAsStateWithLifecycle()
-    val externalPlayerOn by vm.externalPlayerOn.collectAsStateWithLifecycle()
     val previewChannel by vm.previewChannel.collectAsStateWithLifecycle()
     val previewArmed by vm.previewArmed.collectAsStateWithLifecycle()
     val previewBlockedSingleSession by vm.previewBlockedSingleSession.collectAsStateWithLifecycle()
@@ -226,7 +227,7 @@ fun LiveScreen(
     // state map (so A→B→A lands back where you were in A). OFF → reset the shared state to the top whenever
     // the category changes (fixes the cross-category scroll-leak bug). Both follow the list on screen
     // ([listKey]), which stays the old one until the new group's channels are in.
-    val listKey = rememberShownKey(selectedKey, channels.itemSnapshotList)
+    val listKey = rememberShownKey(selectedKey, channels.itemSnapshotList, loading = channels.loadState.refresh is LoadState.Loading)
     val latestListKey = androidx.compose.runtime.rememberUpdatedState(listKey)
     val perCategoryStates = remember { mutableStateMapOf<LiveKey, androidx.compose.foundation.lazy.LazyListState>() }
     val perCategoryChannelIds = remember { mutableStateMapOf<LiveKey, Long>() }
@@ -300,6 +301,40 @@ fun LiveScreen(
     fun heartFocus(i: Int): RowFocus = heartRequesters.getOrPut(i) { RowFocus() }
     // Where the focus is, or last was, in the list; null once it went to the groups or the tools by itself.
     var place by remember { mutableStateOf<ListPlace?>(null) }
+    val selectedIndex = railItems.indexOfFirst { it.key == selectedKey }.coerceAtLeast(0)
+    val selectedItem = railItems.getOrNull(selectedIndex)
+    // A locked group shows its Enter PIN button and nothing else. Its channels are left out after the query, so
+    // the list alone says so only once every page has been read.
+    val sealed = selectedItem?.sealed == true
+    val latestSealed by androidx.compose.runtime.rememberUpdatedState(sealed)
+    fun rowOf(channelId: Long): Int = channels.itemSnapshotList.rowOf { it.id == channelId }
+    /**
+     * Focuses the row of [channelId] when that is loaded, else the one at [i], or the last one of a list that got
+     * shorter. A row whose page is still being read is waited for. An empty list gives the focus to the groups.
+     * False when the row did not come in time, or when it is no longer [wanted] once it is there.
+     */
+    suspend fun focusNear(i: Int, channelId: Long? = null, wanted: () -> Boolean = { true }): Boolean {
+        fun target(): Int? = if (latestSealed) null else channelId?.let(::rowOf)?.takeIf { it >= 0 } ?: rowAfterLoss(i, channels.itemCount)
+        // Drawing the row, also without its channel, is what asks for its page.
+        target()?.let { revealRow(it) }
+        withTimeoutOrNull(PAGE_WAIT_MS) {
+            snapshotFlow {
+                val at = target()
+                if (at == null) channels.loadState.refresh !is LoadState.Loading else channels.itemSnapshotList.getOrNull(at) != null
+            }.first { it }
+        }
+        if (!wanted()) return false
+        val at = target()
+        if (at == null) {
+            return (lockedKey == null && column.focus()) || runCatching { toolFocus.requestFocus() }.getOrDefault(false)
+        }
+        if (channels.itemSnapshotList.getOrNull(at) == null) return false
+        revealRow(at)
+        withFrameNanos { }
+        // Coming from outside, the first request lands on the row the list prefers. The second one is from inside.
+        runCatching { rowFocus(at).requestFocus() }
+        return runCatching { rowFocus(at).requestFocus() }.getOrDefault(false)
+    }
     // Move to row [i]: scroll just enough to show it with one row of room (the edge-scroll rule), wait for
     // it to be laid out, then focus it. Works for a held key: nothing depends on focus search.
     // The row a burst of presses is heading for: every press counts from there, not from the row that
@@ -322,26 +357,29 @@ fun LiveScreen(
             if (delta != 0f) runCatching { effectiveListState.scrollBy(delta) }
             if (effectiveListState.layoutInfo.visibleItemsInfo.none { it.index == i }) runCatching { effectiveListState.scrollToItem(i) }
             withFrameNanos { }
+            // Past the rows that are loaded: the step ends when the next page is in.
+            if (channels.itemSnapshotList.getOrNull(i) == null) focusNear(i)
             // From a heart to the next heart, so several channels can be marked in one go.
-            runCatching { (if (place?.part == RowPart.HEART) heartFocus(i) else rowFocus(i)).requestFocus() }
+            else runCatching { (if (place?.part == RowPart.HEART) heartFocus(i) else rowFocus(i)).requestFocus() }
             stepTarget = null
         }
     }
-    /** Focuses the row at [i], or the last one of a list that got shorter. An empty list gives the focus to the groups. */
-    suspend fun focusNear(i: Int) {
-        val at = rowAfterLoss(i, channels.itemCount)
-        if (at == null) { if (lockedKey != null || !column.focus()) runCatching { toolFocus.requestFocus() }; return }
-        revealRow(at)
-        withFrameNanos { }
-        // Coming from outside, the first request lands on the row the list prefers. The second one is from inside.
-        repeat(2) { runCatching { rowFocus(at).requestFocus() } }
+    /** Jumps to row [i] for the paging keys, and back when that row cannot be read. */
+    fun jumpTo(i: Int) {
+        stepTarget = i
+        stepJob?.cancel()
+        stepJob = scope.launch {
+            val from = place?.index
+            if (!focusNear(i) && from != null) focusNear(from)
+            stepTarget = null
+        }
     }
     // Land focus back on the long-pressed channel's row (or a sensible fallback if it's gone).
     suspend fun restoreToContextRow() {
         val targetId = contextChannelId
         if (targetId == null) { runCatching { selFocus.requestFocus() }; return }
 
-        val idx = channels.itemSnapshotList.items.indexOfFirst { it.id == targetId }
+        val idx = rowOf(targetId)
         if (idx >= 0) {
             revealRow(idx)
             withFrameNanos { } // wait one frame so the row is laid out and contextFocus is attached
@@ -452,7 +490,7 @@ fun LiveScreen(
     // Returning from fullscreen: scroll to and focus the channel you were watching (waits for the list to load).
     // Also used by "Startup → Live · Favorites": there's no remembered channel yet, so land on the first row
     // (not the nav panel).
-    val nothingHere = channels.itemCount == 0 && channels.loadState.refresh is LoadState.NotLoading
+    val nothingHere = sealed || (channels.itemCount == 0 && channels.loadState.refresh is LoadState.NotLoading)
     LaunchedEffect(restoreFocus, channels.itemCount, nothingHere) {
         if (!restoreFocus) return@LaunchedEffect
         if (nothingHere) {
@@ -463,16 +501,7 @@ fun LiveScreen(
             return@LaunchedEffect
         }
         if (channels.itemCount == 0) return@LaunchedEffect
-        val ch = previewChannel
-        val idx = if (ch != null) channels.itemSnapshotList.items.indexOfFirst { it.id == ch.id } else -1
-        if (idx >= 0) {
-            revealRow(idx)
-            delay(60)
-            runCatching { selFocus.requestFocus() }
-        } else {
-            delay(60)
-            runCatching { firstItemFocus.requestFocus() }
-        }
+        if (!focusNear(0, channelId = previewChannel?.id)) column.focus()
         onRestored()
     }
     // Search's "Go to channel": scroll to where the channel sits so that part of the list loads, find
@@ -486,7 +515,7 @@ fun LiveScreen(
         var found = false
         for (attempt in 0 until 50) {
             if (channels.itemCount > 0) {
-                val idx = channels.itemSnapshotList.indexOfFirst { it?.id == r.id }
+                val idx = rowOf(r.id)
                 if (idx >= 0) {
                     revealRow(idx)
                     withFrameNanos { }
@@ -498,12 +527,10 @@ fun LiveScreen(
             }
             delay(100)
         }
-        if (!found) runCatching { firstItemFocus.requestFocus() }
+        if (!found) focusNear(0)
         vm.revealDone()
     }
 
-    val selectedIndex = railItems.indexOfFirst { it.key == selectedKey }.coerceAtLeast(0)
-    val selectedItem = railItems.getOrNull(selectedIndex)
     val selectedLabel = selectedItem?.displayLabel() ?: stringResource(R.string.content_category_all_channels)
 
     val playlistMarks by vm.playlistMarks.collectAsStateWithLifecycle()
@@ -522,24 +549,16 @@ fun LiveScreen(
     // locked category's Enter PIN button holds its requester), else the search.
     fun focusChannelList() {
         val targetId = if (rememberLive) perCategoryChannelIds[listKey] ?: previewChannel?.id else previewChannel?.id
+        val fromColumn = column.hasFocus
         scope.launch {
-            if (channels.itemCount > 0) {
-                val targetIdx = if (targetId != null) {
-                    channels.itemSnapshotList.items.indexOfFirst { it.id == targetId }.takeIf { it >= 0 } ?: 0
-                } else 0
-                revealRow(targetIdx)
-                withFrameNanos { }
-                repeat(3) {
-                    if (targetId != null && focusCurrentRow()) return@launch
-                    if (runCatching { firstItemFocus.requestFocus() }.getOrDefault(false)) return@launch
-                    withFrameNanos { }
-                }
-            } else if (!runCatching { firstItemFocus.requestFocus() }.getOrDefault(false)) {
+            // Not when the user has gone on through the groups while the row was read.
+            if (channels.itemCount > 0 && !sealed) focusNear(0, channelId = targetId) { !fromColumn || column.hasFocus }
+            else if (!runCatching { firstItemFocus.requestFocus() }.getOrDefault(false)) {
                 runCatching { toolFocus.requestFocus() }
             }
         }
     }
-    val listPin = rememberListPinFocus(channels.itemCount, firstItemFocus, { revealRow(0) }) { focusChannelList() }
+    val listPin = rememberListPinFocus(if (sealed) 0 else channels.itemCount, firstItemFocus, { revealRow(0) }, firstItem = rowFocus(0)) { focusChannelList() }
     BackHandler(enabled = lockedKey == null && backToGroups && channelPaneFocused) { column.focus() }
 
     // The focused row left the list without the user going anywhere: a playlist was synced, or a channel
@@ -550,10 +569,19 @@ fun LiveScreen(
     // The focus left the channels some time ago, for the menu for instance: then a lost row is no reason to take it back.
     var away by remember { mutableStateOf(true) }
     LaunchedEffect(channelPaneFocused) { if (channelPaneFocused) away = false else { delay(500); away = true } }
-    LaunchedEffect(placeGone, overlayOpen, channels.itemCount) {
-        if (!placeGone || overlayOpen) return@LaunchedEffect
-        delay(120) // the new list may still be on its way
-        if (!channelPaneFocused && !column.hasFocus && !away) focusNear(place?.index ?: return@LaunchedEffect)
+    // Kept until the focus is back: a row can also be gone only while its page is read again, and then it returns
+    // without the focus.
+    var rowLost by remember { mutableStateOf(false) }
+    LaunchedEffect(placeGone) { if (placeGone) rowLost = true }
+    LaunchedEffect(rowLost, overlayOpen) {
+        if (!rowLost || overlayOpen) return@LaunchedEffect
+        // The focus of a row that was taken away is gone a frame later.
+        withFrameNanos { }
+        withFrameNanos { }
+        val lost = place
+        val nowhere = { !channelPaneFocused && !column.hasFocus }
+        if (lost != null && nowhere() && !away && !focusNear(lost.index, channelId = lost.id, wanted = nowhere) && nowhere()) column.focus()
+        rowLost = false
     }
 
     // OK and ▶ on a group. The focus waits in the column until the group's channels are on screen, and stays
@@ -628,35 +656,11 @@ fun LiveScreen(
                     isFocused = { channelPaneFocused },
                     longPressEnabled = { selectedKey != LiveKey.All },
                     lastIndex = { channels.itemCount - 1 },
+                    // Presses that follow each other quickly count from where the last one is going.
                     currentTargetIndex = {
-                        val pc = previewChannel
-                        if (pc != null) {
-                            val idx = channels.itemSnapshotList.items.indexOfFirst { it.id == pc.id }
-                            if (idx >= 0) idx else effectiveListState.firstVisibleItemIndex
-                        } else {
-                            effectiveListState.firstVisibleItemIndex
-                        }
+                        stepTarget ?: previewChannel?.id?.let(::rowOf)?.takeIf { it >= 0 } ?: effectiveListState.firstVisibleItemIndex
                     },
-                    onJumpToIndex = { idx ->
-                        val target = channels.itemSnapshotList.items.getOrNull(idx)?.id
-                        scope.launch {
-                            runCatching { effectiveListState.scrollToItem(idx) }
-                            withFrameNanos { }
-                            if (target != null) {
-                                val item = channels.itemSnapshotList.items.firstOrNull { it.id == target }
-                                if (item != null) {
-                                    // The remembered channel is the focus target, so it moves with the jump;
-                                    // focus by row number, which holds whatever the row's other requesters are.
-                                    vm.onChannelFocused(item)
-                                    if (rememberLive) perCategoryChannelIds[listKey] = item.id
-                                    withFrameNanos { }
-                                    runCatching { rowFocus(idx).requestFocus() }
-                                }
-                            } else {
-                                runCatching { firstItemFocus.requestFocus() }
-                            }
-                        }
-                    },
+                    onJumpToIndex = ::jumpTo,
                 )
                 // Entering this pane lands on a channel row, never the search field.
                 .focusProperties {
@@ -677,7 +681,7 @@ fun LiveScreen(
                 }
                 .focusGroup(),
         ) {
-            val shownCount = count.takeUnless { selectedItem?.sealed == true }
+            val shownCount = count.takeUnless { sealed }
             LiveHeader(
                 title = headerLabel,
                 count = shownCount?.let { pluralStringResource(R.plurals.content_live_channel_count, it, it) },
@@ -688,19 +692,19 @@ fun LiveScreen(
                 onSort = vm::toggleSort,
                 onGuide = onOpenGuide,
                 toolFocus = toolFocus,
-                onDown = { if (channels.itemCount > 0 || selectedItem?.sealed == true) focusChannelList() },
+                onDown = { if (channels.itemCount > 0 || sealed) focusChannelList() },
                 onStart = { column.focus(); Unit }.takeIf { lockedKey == null },
                 onFocus = { toolsFocused = it; if (it) place = null },
                 modifier = Modifier.padding(start = StageFrame.RowInset),
             )
             val listModifier = Modifier.padding(top = StageFrame.BodyTop, bottom = StageFrame.BodyBottom).width(listWidth).fillMaxHeight()
-            if (channels.itemCount == 0) {
+            if (channels.itemCount == 0 || sealed) {
                 // Not before the list is read: a group that is being opened is not empty.
                 if (nothingHere) Box(listModifier.padding(start = StageFrame.RowInset, top = 24.mpx)) {
-                    if (selectedKey == LiveKey.Favorites && searchQuery.isBlank() && selectedItem?.sealed != true) NoFavorites()
+                    if (selectedKey == LiveKey.Favorites && searchQuery.isBlank() && !sealed) NoFavorites()
                     else tv.own.owntv.features.categorylock.CategoryEmptyState(
-                        if (selectedItem?.sealed == true) stringResource(R.string.content_category_locked_placeholder) else if (searchQuery.isNotBlank()) stringResource(R.string.content_no_channels_found, searchQuery.trim()) else stringResource(R.string.content_no_channels_here),
-                        sealed = selectedItem?.sealed == true, pinFocus = firstItemFocus,
+                        if (sealed) stringResource(R.string.content_category_locked_placeholder) else if (searchQuery.isNotBlank()) stringResource(R.string.content_no_channels_found, searchQuery.trim()) else stringResource(R.string.content_no_channels_here),
+                        sealed = sealed, pinFocus = firstItemFocus,
                         onEnterPin = { selectedItem?.let { listPin.askedFromList(); lockVm.open(MediaType.LIVE, it.key) } },
                         onNavigateLeft = { column.focus(); Unit }.takeIf { lockedKey == null },
                     )
@@ -784,13 +788,15 @@ fun LiveScreen(
                                         OkAction.PREVIEW -> vm.playPreview(channel)
                                         OkAction.WATCH -> {
                                             vm.watchFullscreen(channel, channels.itemSnapshotList.items.filterNotNull())
-                                            if (!externalPlayerOn) onFullscreen()
+                                            if (vm.playsInApp(channel)) onFullscreen()
                                         }
                                     }
                                 },
                                 onLongClick = { contextChannel = channel; contextChannelId = channel.id },
                             )
-                        }
+                        // A row that is still being read keeps its room. Without it a jump far down the list ends on
+                        // other rows as soon as the ones above get their height.
+                        } else Spacer(Modifier.fillMaxWidth().height(ChannelRowHeight))
                     }
                 }
                 }
@@ -799,7 +805,9 @@ fun LiveScreen(
 
         LiveHintLine(
             column, toolsFocused, place?.part ?: RowPart.CHANNEL, favorite = place?.id in favoriteIds,
-            groups = lockedKey == null, Modifier.padding(start = start),
+            sealed = sealed,
+            previews = place?.let { okAction(previewOnOk, effectivePreview, paneChannel?.id, it.id) } == OkAction.PREVIEW,
+            groups = lockedKey == null, backToGroups = backToGroups, Modifier.padding(start = start),
         )
 
         // With "OK previews first" the video stays on the channel OK chose while the text below follows the
@@ -833,7 +841,7 @@ fun LiveScreen(
             showNumber = showChannelNumbers,
             focusStartMs = null,
             startDay = programmeDay,
-            onWatch = { vm.watchFullscreen(ch, emptyList()); if (!externalPlayerOn) onFullscreen() },
+            onWatch = { vm.watchFullscreen(ch, emptyList()); if (vm.playsInApp(ch)) onFullscreen() },
             onPlayFromStart = { p -> onPlayCatchup(ch, p) },
             onDismiss = { programmeDetails = null; scope.launch { restoreToContextRow() } },
         )
@@ -865,7 +873,7 @@ fun LiveScreen(
             canCatchup = true, // only reachable from the catch-up picker, which already gated on this
             isFavorite = favoriteIds.contains(ch.id),
             onToggleFavorite = { vm.toggleFavorite(ch) },
-            onWatch = { catchupDetail = null; vm.watchFullscreen(ch, emptyList()); if (!externalPlayerOn) onFullscreen() },
+            onWatch = { catchupDetail = null; vm.watchFullscreen(ch, emptyList()); if (vm.playsInApp(ch)) onFullscreen() },
             onPlayCatchup = { catchupDetail = null; onPlayCatchup(ch, prog) },
             onDismiss = { catchupDetail = null },
             compact = true,
@@ -1073,15 +1081,35 @@ fun LiveScreen(
 /** A place in the channel list: the row, its channel, and whether the focus is on the channel or on its heart. */
 private data class ListPlace(val index: Int, val id: Long, val part: RowPart)
 
+/** How long a row may take to be read before a move to it is given up. */
+private const val PAGE_WAIT_MS = 5_000L
+
 /** The keys of whatever has the focus. Apart from the screen, because the ones of the column change with every row. */
 @Composable
-private fun BoxScope.LiveHintLine(column: GroupColumnState, onTools: Boolean, part: RowPart, favorite: Boolean, groups: Boolean, modifier: Modifier) {
+private fun BoxScope.LiveHintLine(
+    column: GroupColumnState,
+    onTools: Boolean,
+    part: RowPart,
+    favorite: Boolean,
+    /** The open group is locked, so the only thing in the list is its Enter PIN button. */
+    sealed: Boolean,
+    /** OK on the channel in focus starts its preview first. */
+    previews: Boolean,
+    groups: Boolean,
+    /** Back goes to the groups as well, not to where the list was opened from. */
+    backToGroups: Boolean,
+    modifier: Modifier,
+) {
     val toGroups = stringResource(R.string.content_live_groups).takeIf { groups }
     val hints = when {
         column.hasFocus -> groupColumnHints(column)
         onTools -> listOfNotNull(
             stringResource(R.string.common_ok) to stringResource(R.string.content_key_select),
-            toGroups?.let { stringResource(R.string.common_back) to it },
+            toGroups?.takeIf { backToGroups }?.let { stringResource(R.string.common_back) to it },
+        )
+        sealed -> listOfNotNull(
+            stringResource(R.string.common_ok) to stringResource(R.string.settings_customize_enter_pin),
+            toGroups?.let { HorizontalDirection.START.arrow(androidx.compose.ui.platform.LocalLayoutDirection.current) to it },
         )
         else -> channelRowHints(
             part, favorite,
@@ -1089,6 +1117,7 @@ private fun BoxScope.LiveHintLine(column: GroupColumnState, onTools: Boolean, pa
             end = stringResource(R.string.content_key_programmes),
             back = stringResource(R.string.live_key_to_channel),
             hold = stringResource(R.string.live_key_menu),
+            okOnChannel = if (previews) stringResource(R.string.guide_key_preview) else null,
         )
     }
     StageHintLine(hints, modifier)
