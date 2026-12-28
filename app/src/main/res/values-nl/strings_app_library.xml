@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="library_locked">Beveiligd met de pincode van Instellingen</string>
+    <string name="library_locked_body">Druk op OK om de pincode in te voeren.</string>
+    <string name="library_nothing_on">Geen programma-informatie</string>
+    <string name="library_key_heart">Favoriet</string>
+</resources>
