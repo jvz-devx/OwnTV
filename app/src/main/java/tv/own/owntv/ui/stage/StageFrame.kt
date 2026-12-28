@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -161,7 +162,7 @@ val LocalHintLineHidden = compositionLocalOf { false }
 val LocalBrandHidden = compositionLocalOf { false }
 
 /** The keys of the menu while it has the focus, for the hint line of the page beside it. Null while it does not. */
-val LocalMenuHints = compositionLocalOf<List<Pair<String, String>>?> { null }
+val LocalMenuHints = compositionLocalOf<State<List<Pair<String, String>>?>?> { null }
 
 /** The one line of key hints at the bottom of the main part. The first hint is the most useful one, the last goes first. */
 @Composable
@@ -174,7 +175,7 @@ fun BoxScope.StageHintLine(hints: List<Pair<String, String>>, modifier: Modifier
             .padding(bottom = StageFrame.HintBottom, end = StageFrame.End + if (taken > 0.dp) taken + 34.mpx else 0.dp)
             .height(StageFrame.HintHeight),
         contentAlignment = Alignment.CenterStart,
-    ) { StageKeyHints(LocalMenuHints.current ?: hints, Modifier.clearOfRibs(), maxLines = 1) }
+    ) { StageKeyHints(LocalMenuHints.current?.value ?: hints, Modifier.clearOfRibs(), maxLines = 1) }
 }
 
 /**

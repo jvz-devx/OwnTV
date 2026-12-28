@@ -56,7 +56,7 @@ fun StageStatusCluster(
     playlistLabel: String,
     playlistInteractive: Boolean,
     onPlaylistClick: () -> Unit,
-    pillsFocusable: Boolean,
+    pillsFocusable: () -> Boolean,
     weatherInfo: WeatherInfo?,
     weatherFahrenheit: Boolean,
     clockColors: ClockColors,
@@ -81,7 +81,7 @@ fun StageStatusCluster(
                 modifier = Modifier
                     .onGloballyPositioned { onPlaylistPillBounds(it.boundsInWindow()) }
                     .focusProperties {
-                        canFocus = pillsFocusable
+                        canFocus = pillsFocusable()
                         if (playlistDownFocusRequester != null) down = playlistDownFocusRequester
                     },
             )
