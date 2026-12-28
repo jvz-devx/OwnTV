@@ -3,6 +3,8 @@
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <!-- Menu item for what is yours: favourites, history, downloads, own files and backup. Short: it stands under an icon. -->
     <string name="nav_library">Library</string>
+    <!-- The fork's own name, so the two apps can be told apart on the TV. Overrides core's. -->
+    <string name="app_name" translatable="false">OwnTV JVZ</string>
     <!-- Heading above the channel, film or series groups the user made a favourite. -->
     <string name="groups_favourites">Favorite groups</string>
     <!-- Heading above the categories the user made. -->
