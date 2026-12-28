@@ -198,9 +198,6 @@ fun PlayerHud(
     // (no item context). [favorite] = current state, which fills the heart.
     favorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
-    // Not drawn any more: the sheet has the programme as its title and reads the guide itself. Kept until the
-    // shell stops passing it.
-    @Suppress("UNUSED_PARAMETER") liveEpgCard: (@Composable () -> Unit)? = null,
     // Now/next lines for the channel-change banner (the playing channel's guide). Null = name only.
     zapGuide: (@Composable () -> Unit)? = null,
     // The channel a CH+/- step moved to. The banner names it at once; the engine's metadata still

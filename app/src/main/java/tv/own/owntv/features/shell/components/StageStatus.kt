@@ -103,7 +103,7 @@ fun StageStatusCluster(
                     },
             )
         }
-        StageClock(weatherInfo.takeIf { home }, weatherFahrenheit, clockColors, date = home)
+        StageClock(weatherInfo.takeIf { home }, weatherFahrenheit, clockColors, date = false)
     }
 }
 

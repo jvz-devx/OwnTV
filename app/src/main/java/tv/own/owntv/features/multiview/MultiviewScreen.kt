@@ -83,8 +83,6 @@ import tv.own.owntv.ui.theme.stageText
 @Composable
 fun MultiviewScreen(
     state: MultiviewGrid,
-    /** Unused: the grid has a picker of its own now. It goes when the shell stops passing it. */
-    @Suppress("UNUSED_PARAMETER") onPickChannel: (tile: Int) -> Unit = {},
     onFullscreen: (ChannelEntity) -> Unit,
     /** Back. Takes no channel: leaving the grid now stops playback rather than promoting a tile. */
     onExit: () -> Unit,

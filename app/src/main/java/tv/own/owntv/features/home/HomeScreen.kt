@@ -36,7 +36,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import org.koin.androidx.compose.koinViewModel
@@ -112,7 +111,6 @@ fun HomeScreen(
     previewEnabled: Boolean = true,
     /** Where Down from the pills at the top of the screen goes. */
     firstRowFocusRequester: FocusRequester? = null,
-    @Suppress("UNUSED_PARAMETER") contentStart: Dp = StageFrame.Start,
     /** Hands the shell the way in from the menu: the group column. Null on leaving. */
     onEntryHook: (((() -> Boolean)?) -> Unit)? = null,
     /** Sports Hub: OK on a Live sports card opens its match page. */
