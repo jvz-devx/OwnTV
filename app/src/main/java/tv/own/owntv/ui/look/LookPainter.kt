@@ -138,6 +138,8 @@ internal class LookPainter {
      *
      * @param noise the grain (assets/look/grain.tile) and [gain] how far it moves a pixel at each place in the list;
      *   both only for glow.
+     * @param left where the picture begins on the screen, and [top]: the grain belongs to the screen, so it stands still
+     *   when one picture changes into another.
      */
     fun paint(
         pattern: LookShape,
@@ -145,6 +147,8 @@ internal class LookPainter {
         noise: ByteArray?,
         gain: IntArray?,
         half: Boolean,
+        left: Int = 0,
+        top: Int = 0,
         check: () -> Unit,
         rows: (first: Int, count: Int, pixels: IntArray) -> Unit,
     ) {
@@ -162,7 +166,7 @@ internal class LookPainter {
                 for (part in parts) {
                     val from = part.from shr shift
                     val to = minOf(part.to shr shift, width)
-                    if (noise != null && gain != null) glow(part.table, noise, gain, y + row, from, to, shift, row * width)
+                    if (noise != null && gain != null) glow(part.table, noise, gain, y + row, from, to, shift, row * width, left, top)
                     else shaded(part.table, y + row, from, to, shift, row * width)
                 }
             }
@@ -199,17 +203,18 @@ internal class LookPainter {
         }
     }
 
-    private fun glow(table: LookTable, noise: ByteArray, gain: IntArray, y: Int, from: Int, to: Int, shift: Int, start: Int) {
+    private fun glow(table: LookTable, noise: ByteArray, gain: IntArray, y: Int, from: Int, to: Int, shift: Int, start: Int, left: Int, top: Int) {
         val full = table.full
         val (places, lefts) = across
         val out = block
         val line = (y and 63) shl 6
-        val tile = (y and 255) shl 8
+        val down = (y shl shift) + top
+        val tile = (down and 255) shl 8
         // The square of noise is laid with a jump per row of squares, so the eye finds no rows in it.
-        val jump = (y shr 8) * 97
+        val jump = (down shr 8) * 97 + left
         for (x in from until to) {
             val at = x shl shift
-            val i = tile or (x + jump and 255)
+            val i = tile or (at + jump and 255)
             val place = places[at]
             val moved = place + ((gain[place shr 8] * (lefts[at] shr 8) shr 8) * ((noise[i].toInt() and 255) - 128) shr 7)
             val shade = (if (moved < 0) 0 else if (moved > 65535) 65535 else moved) shr 8

@@ -84,7 +84,7 @@ internal fun LookPattern.steps(isSmall: Boolean): Pair<Int, Int> = when (this) {
 /** The moving picture, ready for the renderer. Places are pixels of the picture, as in [LookPicture]. */
 internal class LookScene(
     val request: LookRequest,
-    /** The part that has something in it. The rest is page and is left to the screen itself. */
+    /** The part that has something in it. The rest is page. */
     val left: Int,
     val top: Int,
     val width: Int,
@@ -110,9 +110,8 @@ internal class LookScene(
     val columnPage: Int,
     val columnFrom: Int,
     val columnTo: Int,
+    val paint: LookPaint,
 ) {
-    val bufferWidth get() = width / stepX
-    val bufferHeight get() = height / stepY
     val hasColumn get() = columnTo > columnFrom
     val isGlow get() = noise != null
 
@@ -129,20 +128,16 @@ internal class LookScene(
         /**
          * @throws IOException when a file is damaged. Null when there is nothing in the picture to move.
          */
-        fun make(request: LookRequest, isSmall: Boolean, read: (String) -> ByteArray, check: () -> Unit): LookScene? {
+        fun make(
+            request: LookRequest, isSmall: Boolean, read: (String) -> ByteArray,
+            paint: LookPaint = LookPaint.of(request.choice, request.tokens, read), check: () -> Unit,
+        ): LookScene? {
             val picture = request.picture
             val look = request.choice.pattern
             val isLight = request.tokens.isLight
-            val shape = LookShape.read(read(if (isLight) picture.light else picture.dark))
-            check()
             val grain = if (isLight) picture.lightGrain else picture.darkGrain
-            val across = shape.planes.minOf { it.across }
-            val down = shape.planes.minOf { it.down }
-            val columns = shape.planes.maxOf { it.columns }
-            val rows = shape.planes.maxOf { it.rows }
-            // Some pictures are stored at half size: a pixel of the picture is half a pixel of the file.
-            val scale = picture.width / shape.width
-            val values = packed(shape, columns, rows, across, down, grain)
+            val pattern = pattern(picture, isLight, read)
+            val (values, columns, rows) = pattern.texture.run { Triple(values, width, height) }
             check()
 
             val isEmpty: (Int) -> Boolean = if (grain != null) { value -> value and 1023 == 0 } else {
@@ -154,29 +149,43 @@ internal class LookScene(
                 request.columnFrom, request.columnTo,
             ) { mark ->
                 for (y in 0 until rows) for (x in 0 until columns) {
-                    if (!isEmpty(values[y * columns + x])) mark((x shl across) * scale, (y shl down) * scale)
+                    if (!isEmpty(values[y * columns + x])) mark(x * pattern.pixelsAcross, y * pattern.pixelsDown)
                 }
             } ?: return null
             check()
 
-            val plain = LookTable.of(request.choice, request.tokens, picture, column = false)
-            val column = if (request.columnTo > request.columnFrom) LookTable.of(request.choice, request.tokens, picture, column = true) else null
             val (stepX, stepY) = look.steps(isSmall)
             return LookScene(
                 request, mesh.left, mesh.top, mesh.right - mesh.left, mesh.bottom - mesh.top, stepX, stepY,
                 pattern = values, patternWidth = columns, patternHeight = rows,
-                // Values lie in the middle of a pixel, in the file and on the graphics chip.
-                toPattern = floatArrayOf(
-                    1f / (scale shl across) / columns, 1f / (scale shl down) / rows,
-                    (0.5f - 0.5f / (1 shl across)) / columns, (0.5f - 0.5f / (1 shl down)) / rows,
-                ),
-                colors = colors(listOfNotNull(plain, column)),
-                noise = grain?.let { besideEachOther(read(LOOK_NOISE)) },
+                toPattern = pattern.toPattern,
+                colors = paint.colors,
+                noise = paint.noise,
                 points = corners(mesh.points, picture), triangles = mesh.triangles, plainCorners = mesh.plainCorners,
                 page = request.tokens.page,
-                columnPage = column?.let { it.emptyColor(grain != null, isLight) } ?: request.tokens.page,
-                columnFrom = request.columnFrom, columnTo = request.columnTo,
+                columnPage = if (request.columnTo > request.columnFrom) paint.columnPage else request.tokens.page,
+                columnFrom = request.columnFrom, columnTo = request.columnTo, paint = paint,
             )
+        }
+
+        /** A pattern ready to be read by the graphics chip, and how a place in the picture becomes one in it. */
+        class Pattern(val texture: LookTexture, val toPattern: FloatArray, val pixelsAcross: Int, val pixelsDown: Int)
+
+        fun pattern(picture: LookPicture, isLight: Boolean, read: (String) -> ByteArray): Pattern {
+            val shape = LookShape.read(read(if (isLight) picture.light else picture.dark))
+            val across = shape.planes.minOf { it.across }
+            val down = shape.planes.minOf { it.down }
+            val columns = shape.planes.maxOf { it.columns }
+            val rows = shape.planes.maxOf { it.rows }
+            // Some pictures are stored at half size: a pixel of the picture is half a pixel of the file.
+            val scale = picture.width / shape.width
+            val values = packed(shape, columns, rows, across, down, if (isLight) picture.lightGrain else picture.darkGrain)
+            // Values lie in the middle of a pixel, in the file and on the graphics chip.
+            val toPattern = floatArrayOf(
+                1f / (scale shl across) / columns, 1f / (scale shl down) / rows,
+                (0.5f - 0.5f / (1 shl across)) / columns, (0.5f - 0.5f / (1 shl down)) / rows,
+            )
+            return Pattern(LookTexture(values, columns, rows), toPattern, scale shl across, scale shl down)
         }
 
         private fun corners(points: FloatArray, picture: LookPicture): FloatArray {
@@ -190,7 +199,7 @@ internal class LookScene(
         }
 
         /** The planes at the size of the finest one, in one number per place. */
-        private fun packed(shape: LookShape, columns: Int, rows: Int, across: Int, down: Int, grain: LookGrain?): IntArray {
+        fun packed(shape: LookShape, columns: Int, rows: Int, across: Int, down: Int, grain: LookGrain?): IntArray {
             val out = IntArray(columns * rows)
             val width = (columns - 1 shl across) + 1
             val lines = Array(shape.planes.size) { IntArray(width) }
@@ -213,7 +222,7 @@ internal class LookScene(
             return out
         }
 
-        private fun colors(tables: List<LookTable>): IntArray {
+        fun colors(tables: List<LookTable>): IntArray {
             val out = IntArray(COLOR_WIDTH * 256 * tables.size)
             tables.forEachIndexed { i, table ->
                 for (row in 0..255) {
@@ -225,13 +234,13 @@ internal class LookScene(
             return out
         }
 
-        private fun LookTable.emptyColor(isGlow: Boolean, isLight: Boolean): Int {
-            val color = if (isGlow) full[128] else bare[LookTable.pageAt(isLight)]
+        fun emptyColor(table: LookTable, isGlow: Boolean, isLight: Boolean): Int {
+            val color = if (isGlow) table.full[128] else table.bare[LookTable.pageAt(isLight)]
             fun part(shift: Int) = ((color shr shift and 1023) + 2) / 4
             return (0xFF shl 24) or (part(20) shl 16) or (part(10) shl 8) or part(0)
         }
 
-        private fun besideEachOther(tile: ByteArray): ByteArray {
+        fun besideEachOther(tile: ByteArray): ByteArray {
             if (tile.size != LOOK_NOISE_BYTES) throw IOException("damaged noise")
             val half = tile.size / 2
             return ByteArray(tile.size) { if (it and 1 == 0) tile[it shr 1] else tile[half + (it shr 1)] }

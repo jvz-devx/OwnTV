@@ -56,7 +56,7 @@ class LookPainterTest {
         val shape = LookShape.read(asset(picture.dark))
         var blocks = 0
         assertThrows(InterruptedException::class.java) {
-            LookPainter().paint(shape, lookParts(request, shape.width), null, null, false, { if (blocks == 2) throw InterruptedException() }) { _, _, _ -> blocks++ }
+            LookPainter().paint(shape, lookParts(request, shape.width), null, null, false, check = { if (blocks == 2) throw InterruptedException() }) { _, _, _ -> blocks++ }
         }
         assertEquals(2, blocks)
     }
