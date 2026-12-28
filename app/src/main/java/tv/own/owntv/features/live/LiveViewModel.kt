@@ -766,22 +766,35 @@ class LiveViewModel(
         combine(railSnapshot, ctx) { r, c -> (r.builtIns to r.items).takeIf { r.ctx == c } }
 
     val channels: Flow<PagingData<ChannelEntity>> = combine(
+    private val channelPlaces = ChannelPlaces()
+    /** The channel whose row had the focus last, and the list as it was built last. */
+    private var focusedChannelId: Long? = null
+    private var builtFor: Args? = null
+
         _selected,
         ctx,
-        _search.map { it.trim() }.debounce(300).distinctUntilChanged(),
+        // The wait is for typing. A search that is cleared is gone at once, or a group opened from elsewhere would
+        // first show what the old search finds in it.
+        _search.map { it.trim() }.debounce { if (it.isEmpty()) 0L else 300L }.distinctUntilChanged(),
         sortMode,
         custResolved.filterNotNull(),
     ) { key, c, query, sort, cs -> Args(key, c, query, sort, cs) }
         // Rebuild the pager when a folder gains/loses manual order: the fast-path plain
         // PagingSource doesn't observe content_order, so the switch must recreate it.
         .combine(orderedContexts) { args, _ -> args }
-        .flatMapLatest { (key, c, query, sort, cs) ->
+        .flatMapLatest { args ->
+            val (key, c, query, sort, cs) = args
+            // The same list again, after a rename or a hidden channel: it starts around the row in focus. From the
+            // top that row would be gone until its page is read, and the focus with it.
+            if (builtFor?.sameListAs(args) != true) channelPlaces.clear()
+            builtFor = args
+            val start = focusedChannelId?.let(channelPlaces::of)?.let { (it - ROWS_BEFORE_FOCUS).coerceAtLeast(0) }
             // Customizations are applied to each fresh PagingData inside the pager chain — a PagingData
             // that the UI already collected must never be re-transformed (Paging forbids re-collection,
             // which is why hiding a channel used to crash). A customization change re-creates the pager.
-            Pager(PagingConfig(pageSize = 80, prefetchDistance = 40, initialLoadSize = 120, maxSize = 400)) {
+            Pager(PagingConfig(pageSize = 80, prefetchDistance = 40, initialLoadSize = 120, maxSize = 400), initialKey = start) {
                 val stored = pagingSource(key, c, query, sort, cs.cust)
-                if (key == LiveKey.Favorites) keptFavorites.over(stored, query) else stored
+                if (key == LiveKey.Favorites) keptFavorites.over(stored, query) else channelPlaces.over(stored)
             }.flow.map { paging ->
                 val cust = cs.cust
                 val hiddenCats = cs.hiddenCats
@@ -800,7 +813,10 @@ class LiveViewModel(
         }
         .cachedIn(viewModelScope)
 
-    private data class Args(val key: LiveKey, val ctx: Ctx, val query: String, val sort: SettingsRepository.SortMode, val cs: CustState)
+    private data class Args(val key: LiveKey, val ctx: Ctx, val query: String, val sort: SettingsRepository.SortMode, val cs: CustState) {
+        fun sameListAs(other: Args) = key == other.key && query == other.query && sort == other.sort &&
+            ctx.profileId == other.ctx.profileId && ctx.sourceIds == other.ctx.sourceIds
+    }
 
     /** Hide the focused channel from all lists (undo via Settings → Customize → Hidden channels). */
     fun hideChannel(channel: ChannelEntity) {
@@ -1173,6 +1189,7 @@ class LiveViewModel(
     fun onChannelFocused(channel: ChannelEntity) {
         _previewArmed.value = true // a real user focus — the in-pane preview may now play
         browseTo(channel)
+        focusedChannelId = channel.id
     }
 
     /** Search's "Go to channel": the list scrolls to [reveal] and focuses it, then calls [revealDone]. */
@@ -2589,6 +2606,8 @@ class LiveViewModel(
         // The CH+/- timing constants (ZAP_TUNE_DELAY_MS, ZAP_ISOLATED_PRESS_MS) live in ZapTuneDelay.kt.
         const val HISTORY_LIST_LIMIT = 30
         /** How long a remembered category may wait for the complete rail before the channel's own
+        /** Half of what a list reads first, so the row in focus is in the middle of it. */
+        private const val ROWS_BEFORE_FOCUS = 60
          *  folder is used instead — a startup must not hold the list on a slow, large playlist. */
         private const val RAIL_WAIT_MS = 2_000L
         val defaultRail = listOf(

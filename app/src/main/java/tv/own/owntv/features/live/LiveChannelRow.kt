@@ -234,13 +234,15 @@ internal fun channelRowHints(
     end: String?,
     back: String,
     hold: String? = null,
+    /** What OK does on the channel, where that is not watching it. */
+    okOnChannel: String? = null,
 ): List<Pair<String, String>> {
     val layoutDirection = LocalLayoutDirection.current
     val toStart = HorizontalDirection.START.arrow(layoutDirection)
     val toEnd = HorizontalDirection.END.arrow(layoutDirection)
     val ok = stringResource(R.string.common_ok)
     return if (part == RowPart.CHANNEL) listOfNotNull(
-        ok to stringResource(R.string.content_key_watch),
+        ok to (okOnChannel ?: stringResource(R.string.content_key_watch)),
         toEnd to stringResource(R.string.live_key_to_heart),
         hold?.let { stringResource(R.string.content_key_hold_ok) to it },
         start?.let { toStart to it },
