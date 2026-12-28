@@ -65,6 +65,19 @@ class LiveCategoryPeek(private val scope: CoroutineScope) {
         whole = false
     }
 
+    /**
+     * The browser closed. The CH± list can hold 20,000 channels when it comes from the guide, and is not to stay in
+     * memory for this once CH± has another one. A group that was read stays: it is short, and the picker of
+     * Multiview may open on it.
+     */
+    fun close() {
+        zapChannels = emptyList()
+        zapKey = null
+        if (whole || loadingKey != null) return
+        _channels.value = emptyList()
+        _key.value = null
+    }
+
     /** The user is on category [key]: show its channels once [load] returns them. */
     fun load(key: LiveKey, load: suspend () -> List<ChannelEntity>) = read(key, keepWhenEmpty = false, load)
 
