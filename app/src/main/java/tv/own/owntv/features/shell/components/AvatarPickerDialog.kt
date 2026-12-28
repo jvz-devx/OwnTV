@@ -68,7 +68,7 @@ fun AvatarPickerDialog(
                     }
                     Text(
                         text = stringResource(R.string.profiles_avatar_own_picture),
-                        style = stageText(19, 600),
+                        style = stageText(22, 600),
                         color = StageColors.Muted,
                         modifier = Modifier.weight(1f),
                     )

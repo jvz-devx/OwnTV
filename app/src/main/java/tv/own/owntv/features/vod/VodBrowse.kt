@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,10 +39,15 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
@@ -78,6 +84,7 @@ import tv.own.owntv.features.groups.rememberGroupColumnState
 import tv.own.owntv.features.groups.rememberShownKey
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.displayLabel
+import tv.own.owntv.features.live.rowOf
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.shell.components.RailCategoryMenu
 import tv.own.owntv.features.shell.components.vodRating
@@ -145,7 +152,7 @@ internal fun <T : Any> VodBrowse(
     val column = rememberGroupColumnState(kind.type)
 
     // The group whose titles are on screen. It follows the open one as soon as its titles are in.
-    val shownKey = rememberShownKey(selectedKey, titles.itemSnapshotList)
+    val shownKey = rememberShownKey(selectedKey, titles.itemSnapshotList, loading = titles.loadState.refresh is LoadState.Loading)
     val latestShownKey by rememberUpdatedState(shownKey)
     val asList = view == SettingsRepository.VodViewMode.LIST
     val grids = remember { HashMap<LiveKey, LazyGridState>() }
@@ -170,6 +177,7 @@ internal fun <T : Any> VodBrowse(
 
     val openItem = groups.firstOrNull { it.key == selectedKey }
     val sealed = openItem?.sealed == true
+    val latestSealed by rememberUpdatedState(sealed)
 
     // Every way to the titles goes through here, and the newest one wins.
     var landing by remember { mutableStateOf<Job?>(null) }
@@ -177,10 +185,12 @@ internal fun <T : Any> VodBrowse(
     /** Gives the focus to the title of [place], or to the one that took its place. False when there are none. */
     suspend fun land(place: VodPlace?): Boolean {
         repeat(LAND_TRIES) {
+            // The titles still loaded are those of the group before, and are not on screen any more.
+            if (latestSealed) return runCatching { pinFocus.requestFocus() }.getOrDefault(false)
             val size = titles.itemCount
             if (size > 0) {
                 if (place == null) { focus.moveTo(0); return true }
-                val at = titles.itemSnapshotList.indexOfFirst { it != null && vm.card(it).id == place.id }
+                val at = titles.itemSnapshotList.rowOf { vm.card(it).id == place.id }
                 if (at >= 0) { focus.moveTo(at); return true }
                 // The part of the list around it is loaded by scrolling there.
                 val near = place.index.coerceIn(0, size - 1)
@@ -196,14 +206,14 @@ internal fun <T : Any> VodBrowse(
     fun toTitles() {
         landing?.cancel()
         when {
+            latestSealed -> runCatching { pinFocus.requestFocus() }
             titles.itemCount > 0 -> landing = scope.launch { land(vm.places[latestShownKey]) }
-            sealed -> runCatching { pinFocus.requestFocus() }
             searching -> runCatching { searchField.requestFocus() }
             else -> column.focus()
         }
     }
 
-    val listPin = rememberListPinFocus(titles.itemCount, pinFocus, { grid.scrollToItem(0) }) { toTitles() }
+    val listPin = rememberListPinFocus(if (sealed) 0 else titles.itemCount, pinFocus, { grid.scrollToItem(0) }, firstItem = focus.requester(0)) { toTitles() }
 
     // OK and Right on a group. The focus waits in the column until its titles are on screen, and stays there when
     // it has none. With a search it goes on, so that the search can be cleared.
@@ -285,9 +295,9 @@ internal fun <T : Any> VodBrowse(
 
     focus.KeepInList(
         content = { titles.itemSnapshotList },
-        empty = titles.itemCount == 0,
+        empty = titles.itemCount == 0 || sealed,
         covered = covered,
-        elsewhere = { column.hasFocus || toolsFocused },
+        elsewhere = { column.hasFocus || toolsFocused || pinFocused },
         onLost = { toTitles() },
     )
 
@@ -376,7 +386,8 @@ internal fun <T : Any> VodBrowse(
         }
 
         val body = Modifier.padding(start = StageFrame.Main - StageFrame.RowInset, end = StageFrame.End - StageFrame.RowInset, top = 150.mpx, bottom = StageFrame.BodyBottom).fillMaxSize()
-        if (titles.itemCount == 0) {
+        // A locked group shows its button at once, also while the titles of the group before are still loaded.
+        if (titles.itemCount == 0 || sealed) {
             DisposableEffect(Unit) { onDispose { pinFocused = false } }
             VodEmpty(kind, titles, selectedKey, query, sealed, pinFocus, { column.focus() }, body.padding(start = StageFrame.RowInset, top = 40.mpx).onFocusChanged { pinFocused = it.hasFocus }) {
                 openItem?.let { listPin.askedFromList(); lockVm.open(kind.type, it.key) }
@@ -397,7 +408,6 @@ internal fun <T : Any> VodBrowse(
                 columns = columns,
                 asList = asList,
                 inFavourites = shownKey == LiveKey.Favorites,
-                pinFocus = pinFocus,
                 onFocused = { title, index -> vm.onTitleFocused(title); vm.places[shownKey] = VodPlace(vm.card(title).id, index) },
                 onLeave = { if (it == GridMove.Up) runCatching { listTool.requestFocus() } else column.focus(); true },
                 onOpen = { onOpen?.invoke(it) ?: run { window = VodWindow.Details(it) } },
@@ -526,7 +536,7 @@ private fun RowScope.VodTools(
 ) {
     val direction = LocalLayoutDirection.current
     Row(modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
-        list(Modifier.focusRequester(listTool).onDpadLeft({ true }, onLeft))
+        list(Modifier.leaveRoom((SEARCH_ICON_WIDTH + 8).mpx).focusRequester(listTool).onDpadLeft({ true }, onLeft))
         if (searching) {
             StageSearchField(
                 query = query,
@@ -541,9 +551,7 @@ private fun RowScope.VodTools(
                 onEnd = {},
             )
         } else {
-            StageTool(
-                text = stringResource(R.string.common_search),
-                icon = OwnTVIcon.SEARCH,
+            VodSearchTool(
                 onClick = onSearch,
                 modifier = Modifier.focusRequester(searchTool).onPreviewKeyEvent {
                     it.type == KeyEventType.KeyDown && it.key.horizontalDirection(direction) == HorizontalDirection.END
@@ -551,6 +559,46 @@ private fun RowScope.VodTools(
             )
         }
     }
+}
+
+/** Measures at most so wide that [room] is left for what comes after it in the row. */
+private fun Modifier.leaveRoom(room: Dp) = layout { measurable, constraints ->
+    val width = if (constraints.hasBoundedWidth) (constraints.maxWidth - room.roundToPx()).coerceAtLeast(constraints.minWidth) else constraints.maxWidth
+    val placeable = measurable.measure(constraints.copy(maxWidth = width))
+    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+}
+
+/** What [StageTool] is wide with an icon alone, and what a label adds next to its own width, in design pixels. */
+private const val SEARCH_ICON_WIDTH = 56
+private const val SEARCH_LABEL_GAP = 9
+
+/** The search, with its word where that fits whole, else the icon alone. Half a word says less than the icon. */
+@Composable
+private fun VodSearchTool(onClick: () -> Unit, modifier: Modifier) {
+    val label = stringResource(R.string.common_search)
+    val style = stageText(24, 500)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val needed = remember(label, style, density, measurer) {
+        // One pixel more for the rounding of the parts.
+        measurer.measure(label, style, softWrap = false, maxLines = 1).size.width + with(density) { (SEARCH_ICON_WIDTH + SEARCH_LABEL_GAP).mpx.roundToPx() } + 1
+    }
+    // Kept from the layout and not asked with BoxWithConstraints: that draws its content a moment later, and closing
+    // the search gives the focus to this tool in the very frame it comes back.
+    var room by remember { mutableIntStateOf(0) }
+    StageTool(
+        text = label.takeIf { room >= needed },
+        icon = OwnTVIcon.SEARCH,
+        onClick = onClick,
+        modifier = Modifier
+            .layout { measurable, constraints ->
+                room = constraints.maxWidth
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+            }
+            .then(modifier)
+            .semantics { contentDescription = label },
+    )
 }
 
 /** The one line about the title in focus. Apart from the screen, because it changes with every step. */
@@ -621,7 +669,6 @@ private fun <T : Any> VodTitles(
     columns: Int,
     asList: Boolean,
     inFavourites: Boolean,
-    pinFocus: FocusRequester,
     onFocused: (T, Int) -> Unit,
     onLeave: (GridMove) -> Boolean,
     onOpen: (T) -> Unit,
@@ -655,7 +702,6 @@ private fun <T : Any> VodTitles(
                 val favourite = card.id in favourites
                 val seen = progress[card.id]
                 val item = Modifier
-                    .then(if (index == 0) Modifier.focusRequester(pinFocus) else Modifier)
                     .gridItem(
                         focus, index, titles.itemCount,
                         onFocused = { onFocused(title, index) },

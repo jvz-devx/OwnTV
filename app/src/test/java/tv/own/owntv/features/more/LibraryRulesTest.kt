@@ -1,12 +1,51 @@
 package tv.own.owntv.features.more
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.own.owntv.core.database.entity.EpisodeEntity
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.nav.MainSection
 
 class LibraryRulesTest {
+
+    @Test
+    fun `channels have an item of their own and posters share one under a heading`() {
+        val items = (0 until 9).map { favouriteItemOf(it, channels = 2, perRow = 5) }
+        assertEquals(listOf(0, 1, 3, 3, 3, 3, 3, 4, 4), items)
+    }
+
+    @Test
+    fun `posters without channels have no heading above them`() {
+        assertEquals(listOf(0, 0, 0, 0, 0, 1), (0 until 6).map { favouriteItemOf(it, channels = 0, perRow = 5) })
+    }
+
+    @Test
+    fun `an entry that is not in the list has no item`() {
+        assertEquals(-1, favouriteItemOf(-1, channels = 0, perRow = 5))
+        assertEquals(-1, favouriteItemOf(-1, channels = 3, perRow = 5))
+    }
+
+    @Test
+    fun `only a show without a watched episode opens instead of playing`() {
+        fun entry(type: MediaType, episode: EpisodeEntity? = null) = HistoryEntry(type, 1, "A", null, null, null, episode, 0, 0, 0)
+        assertTrue(entry(MediaType.LIVE).plays)
+        assertTrue(entry(MediaType.MOVIE).plays)
+        assertFalse(entry(MediaType.SERIES).plays)
+        assertTrue(entry(MediaType.SERIES, EpisodeEntity(id = 1, seriesId = 1, seasonNumber = 1, episodeNumber = 1, name = "B", streamUrl = "")).plays)
+    }
+
+    @Test
+    fun `another tab starts at its top`() {
+        val place = ListPlace<String>().apply { row = "a"; firstItem = 7; firstItemOffset = 20 }
+        place.open(MediaType.MOVIE)
+        assertEquals(MediaType.MOVIE, place.tab)
+        assertNull(place.row)
+        assertEquals(0, place.firstItem)
+        assertEquals(0, place.firstItemOffset)
+    }
 
     private fun keep(before: List<Long>, now: List<Long>, kept: Set<Long>) = keepListed(before, now, kept) { it }
 

@@ -5,6 +5,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -169,7 +170,8 @@ internal fun SearchLine(
             if (!line.isNullOrBlank()) Text(line, style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (now != null) {
-            Column(Modifier.width(150.mpx), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.mpx)) {
+            // As wide as the time is long. It is measured before the names, which get what is left and end in dots.
+            Column(Modifier.widthIn(min = 150.mpx).width(IntrinsicSize.Max), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.mpx)) {
                 Text(timeLeftText(now.minutesLeft), style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 StageProgress(now.progress, Modifier.fillMaxWidth(), flat = true)
             }
