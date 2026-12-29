@@ -1343,6 +1343,7 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookThread.kt	no moving picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookThread.kt	the moving picture did not stop in time
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookThread.kt	the surface was gone: ${e.message}
+1	technical	app/src/main/java/tv/own/owntv/ui/stage/DrawnLine.kt	,
 1	technical	app/src/main/java/tv/own/owntv/ui/stage/StageComponents.kt	+
 1	technical	app/src/main/java/tv/own/owntv/ui/stage/StageComponents.kt	UNUSED_PARAMETER
 1	technical	app/src/main/java/tv/own/owntv/ui/stage/StageComponents.kt	−

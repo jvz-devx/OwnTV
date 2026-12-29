@@ -55,12 +55,10 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -93,6 +91,7 @@ import tv.own.owntv.ui.stage.line
 import tv.own.owntv.ui.stage.middle
 import tv.own.owntv.ui.stage.rememberKeptMeasurer
 import tv.own.owntv.ui.stage.shownColor
+import tv.own.owntv.ui.stage.spokenAs
 import tv.own.owntv.ui.stage.stageSelectedBar
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
@@ -468,7 +467,7 @@ private fun GroupColumnWords(row: GroupColumnRow, title: String, number: String?
     Spacer(
         Modifier
             .fillMaxSize()
-            .semantics { this[SemanticsProperties.Text] = listOfNotNull(title, tags, number).map(::AnnotatedString) }
+            .spokenAs(listOf(title, tags, number))
             .drawWithCache {
                 val height = size.height.toInt()
                 val gap = 12.mpx.roundToPx()

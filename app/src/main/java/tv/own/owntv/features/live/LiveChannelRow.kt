@@ -34,9 +34,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.Text
@@ -60,6 +57,7 @@ import tv.own.owntv.ui.stage.line
 import tv.own.owntv.ui.stage.middle
 import tv.own.owntv.ui.stage.rememberKeptMeasurer
 import tv.own.owntv.ui.stage.shownColor
+import tv.own.owntv.ui.stage.spokenAs
 import tv.own.owntv.ui.stage.stageProgressColors
 import tv.own.owntv.ui.stage.stageSelectedBar
 import tv.own.owntv.ui.theme.LocalStagePalette
@@ -218,7 +216,7 @@ private fun ChannelWords(
     Spacer(
         Modifier
             .fillMaxSize()
-            .semantics { this[SemanticsProperties.Text] = (listOf(number, name.name) + name.tags + listOf(mark?.text, now, end)).filterNotNull().map(::AnnotatedString) }
+            .spokenAs(listOf(number, name.name) + name.tags + listOf(mark?.text, now, end))
             .drawWithCache {
                 val gap = 12.mpx.roundToPx()
                 val numberPlace = numberRoom(number).mpx.roundToPx()
