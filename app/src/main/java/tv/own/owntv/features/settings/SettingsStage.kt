@@ -955,6 +955,8 @@ fun StageFieldRow(
     val panel = LocalSettingsPanel.current
     var editing by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(false) }
+    // An empty field without an example is made when the typing starts, and it first says it has no focus.
+    var typing by remember(editing) { mutableStateOf(false) }
     val rowFocus = remember { FocusRequester() }
     val fieldFocus = remember { FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -1033,7 +1035,7 @@ fun StageFieldRow(
                             .bringIntoViewRequester(bring)
                             .focusRequester(fieldFocus)
                             .focusProperties { canFocus = editing }
-                            .onFocusChanged { if (editing && !it.isFocused) stop() }
+                            .onFocusChanged { if (it.isFocused) typing = true else if (typing) stop() }
                             .onPreviewKeyEvent {
                                 when (it.key) {
                                     Key.Back -> {
