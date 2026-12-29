@@ -3,10 +3,10 @@ package tv.own.owntv.features.live
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -131,55 +131,11 @@ internal fun LiveStagePane(
     /** How much of the description there is room for. */
     descriptionLines: Int = 3,
 ) {
-    val previewState by previewEngine.state.collectAsStateWithLifecycle()
-    val streamChips by previewEngine.streamChips.collectAsStateWithLifecycle()
-    val playing = showVideo && previewState != tv.own.owntv.player.LivePreviewEngine.State.ERROR &&
-        previewState != tv.own.owntv.player.LivePreviewEngine.State.IDLE
-    val loading = showVideo && previewState == tv.own.owntv.player.LivePreviewEngine.State.LOADING
     Column(modifier) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(StageRadii.Row))
-                .background(StageColors.Raised),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (channel != null) {
-                // The logo has two thirds of the picture, in a small pane and in a large one.
-                ChannelLogoTile(
-                    logoUrl = channel.displayLogoUrl,
-                    modifier = Modifier.size(maxWidth * 0.66f, maxHeight * 0.73f),
-                    fill = Color.Transparent,
-                ) { OwnTVIcon(OwnTVIcon.LIVE_TV, tint = StageColors.Dim, modifier = Modifier.size(56.mpx)) }
-            }
-            if (playing) tv.own.owntv.player.ExoPreviewSurface(engine = previewEngine, modifier = Modifier.fillMaxSize())
-            if (loading) OwnTVSpinner(sizeDp = 28)
-            if (playing && streamChips.isNotEmpty()) {
-                Row(Modifier.align(Alignment.TopEnd).padding(10.mpx), horizontalArrangement = Arrangement.spacedBy(6.mpx)) {
-                    // Three facts, quality, frame rate and sound. The aspect ratio ("16:9") and the declared
-                    // bitrate ("4.2 Mbps") are left out.
-                    streamChips.filterNot { it.contains(':') || it.endsWith("Mbps") }.forEach { StageSpecChip(it) }
-                }
-            }
-            if (plate && channel != null) {
-                Text(
-                    listOfNotNull(channel.number?.takeIf { showNumber }?.toString(), channelName).joinToString("  "),
-                    style = stageText(22, 600), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(10.mpx)
-                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(StageRadii.Plate)).padding(horizontal = 12.mpx, vertical = 4.mpx),
-                )
-            }
-            if (singleSessionBlocked && !playing) {
-                Text(
-                    stringResource(R.string.content_preview_single_stream),
-                    style = stageText(22, 600), color = Color.White, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.Center).padding(14.mpx)
-                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(StageRadii.Plate)).padding(horizontal = 12.mpx, vertical = 6.mpx),
-                )
-            }
-        }
+        LivePicture(channel, channelName, previewEngine, showVideo, singleSessionBlocked, showNumber, plate)
         val now = nowNext?.now
+        // One for the whole pane: what comes next is drawn anew at each step through the list, and a formatter is slow to make.
+        val formatTime = rememberSystemTimeFormatter()
         (now?.title ?: title)?.let {
             Text(
                 it, style = stageText(32, 700, (-0.3).mpxSp).copy(lineHeight = 40.mpxSp), color = StageColors.Text,
@@ -188,7 +144,6 @@ internal fun LiveStagePane(
         }
         if (now != null) {
             val clockMs = rememberMinuteClock()
-            val formatTime = rememberSystemTimeFormatter()
             Text(
                 stringResource(R.string.content_live_time_range_plain, formatTime(now.startMs), formatTime(now.stopMs)),
                 style = stageText(24, 500).copy(fontFeatureSettings = Tabular), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -215,15 +170,74 @@ internal fun LiveStagePane(
                     .drawBehind { drawRect(line, size = Size(size.width, 2.mpx.toPx())) }
                     .padding(top = 20.mpx),
                 verticalArrangement = Arrangement.spacedBy(12.mpx),
-            ) { coming.forEach { LiveScheduleItem(it) } }
+            ) { coming.forEach { LiveScheduleItem(it, formatTime) } }
+        }
+    }
+}
+
+/** The picture of the pane. Apart from the text, which changes with every step through the list while this mostly stays. */
+@Composable
+private fun LivePicture(
+    channel: ChannelEntity?,
+    channelName: String?,
+    previewEngine: tv.own.owntv.player.LivePreviewEngine,
+    showVideo: Boolean,
+    singleSessionBlocked: Boolean,
+    showNumber: Boolean,
+    plate: Boolean,
+) {
+    val previewState by previewEngine.state.collectAsStateWithLifecycle()
+    val streamChips by previewEngine.streamChips.collectAsStateWithLifecycle()
+    val playing = showVideo && previewState != tv.own.owntv.player.LivePreviewEngine.State.ERROR &&
+        previewState != tv.own.owntv.player.LivePreviewEngine.State.IDLE
+    val loading = showVideo && previewState == tv.own.owntv.player.LivePreviewEngine.State.LOADING
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(StageRadii.Row))
+            .background(StageColors.Raised),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (channel != null) {
+            // The logo has two thirds of the picture, in a small pane and in a large one.
+            ChannelLogoTile(
+                logoUrl = channel.displayLogoUrl,
+                modifier = Modifier.fillMaxWidth(0.66f).fillMaxHeight(0.73f),
+                fill = Color.Transparent,
+            ) { OwnTVIcon(OwnTVIcon.LIVE_TV, tint = StageColors.Dim, modifier = Modifier.size(56.mpx)) }
+        }
+        if (playing) tv.own.owntv.player.ExoPreviewSurface(engine = previewEngine, modifier = Modifier.fillMaxSize())
+        if (loading) OwnTVSpinner(sizeDp = 28)
+        if (playing && streamChips.isNotEmpty()) {
+            Row(Modifier.align(Alignment.TopEnd).padding(10.mpx), horizontalArrangement = Arrangement.spacedBy(6.mpx)) {
+                // Three facts, quality, frame rate and sound. The aspect ratio ("16:9") and the declared
+                // bitrate ("4.2 Mbps") are left out.
+                streamChips.filterNot { it.contains(':') || it.endsWith("Mbps") }.forEach { StageSpecChip(it) }
+            }
+        }
+        if (plate && channel != null) {
+            Text(
+                listOfNotNull(channel.number?.takeIf { showNumber }?.toString(), channelName).joinToString("  "),
+                style = stageText(22, 600), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(10.mpx)
+                    .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(StageRadii.Plate)).padding(horizontal = 12.mpx, vertical = 4.mpx),
+            )
+        }
+        if (singleSessionBlocked && !playing) {
+            Text(
+                stringResource(R.string.content_preview_single_stream),
+                style = stageText(22, 600), color = Color.White, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.Center).padding(14.mpx)
+                    .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(StageRadii.Plate)).padding(horizontal = 12.mpx, vertical = 6.mpx),
+            )
         }
     }
 }
 
 /** "20:30  The late news": one of the programmes after this one. */
 @Composable
-private fun LiveScheduleItem(p: XtEpgEntry) {
-    val formatTime = rememberSystemTimeFormatter()
+private fun LiveScheduleItem(p: XtEpgEntry, formatTime: (Long) -> String) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.mpx)) {
         Text(
             formatTime(p.startMs), style = stageText(24, 500).copy(fontFeatureSettings = Tabular), color = StageColors.Muted,

@@ -2,6 +2,7 @@ package tv.own.owntv.features.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +15,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -46,6 +48,7 @@ import tv.own.owntv.core.sports.model.Match
 import tv.own.owntv.features.sports.MatchCard
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.StagePoster
+import tv.own.owntv.ui.stage.inTurns
 import tv.own.owntv.ui.theme.mpx
 import java.util.Locale
 
@@ -231,7 +234,7 @@ internal fun HomeSectionView(
     focus: HomeFocus,
     actions: HomeActions,
     facts: HomeChannelFacts,
-    state: HomeUiState,
+    backdrops: State<Map<String, String>>,
     preview: HomePreview,
     sportsConfig: SportsConfig,
     favoriteTitles: (TrendingHomeItem) -> Boolean,
@@ -309,7 +312,7 @@ internal fun HomeSectionView(
                         progress = item.durationMs.takeIf { it > 0 }?.let { item.positionMs.toFloat() / it },
                         onClick = { actions.onKeepWatching(item) },
                         modifier = item(i),
-                    ) { KeepWatchingPicture(item, state.heroBackdrops[item.homeKey], preview) }
+                    ) { KeepWatchingPicture(item, backdrops.value[item.homeKey], preview) }
                 }
             }
             is HomeSection.Sports -> {
@@ -378,7 +381,8 @@ private fun <T> HomeItemRow(section: HomeSection, line: HomeLine, items: List<T>
                 // The focus fill of a poster reaches past its picture and title.
                 top = if (poster) 12.mpx else 0.mpx, bottom = if (poster) 10.mpx else 0.mpx,
             ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
+                .inTurns(line.list, first = shape.width.mpx, step = (shape.width + shape.gap).mpx, orientation = Orientation.Horizontal),
         ) {
             itemsIndexed(items, key = { i, _ -> section.keys[i] }) { i, value -> item(i, value) }
         }

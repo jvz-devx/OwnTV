@@ -66,8 +66,10 @@ import tv.own.owntv.ui.format.rememberBestDateFormatter
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.lookBackdrop
+import tv.own.owntv.ui.stage.PageTurnsHost
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageTag
+import tv.own.owntv.ui.stage.inTurns
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
@@ -263,6 +265,8 @@ internal fun ProgrammeDayPage(
             }
         }
     }
+    // One for all the rows: a formatter is slow to make.
+    val formatTime = rememberSystemTimeFormatter()
     val listState = rememberLazyListState()
     LaunchedEffect(index, lines) {
         val line = lines.indexOfFirst { it is PageLine.Programme && it.index == index }
@@ -285,7 +289,7 @@ internal fun ProgrammeDayPage(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(60); runCatching { focus.requestFocus() } }
     tv.own.owntv.ui.components.OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true, stageScaled = false, page = true) {
-        Box(
+        PageTurnsHost { Box(
             Modifier.fillMaxSize().lookBackdrop(LookScreen.PROGRAMMES)
                 .focusRequester(focus)
                 .onPreviewKeyEvent { e ->
@@ -353,7 +357,11 @@ internal fun ProgrammeDayPage(
                             stringResource(R.string.content_epg_no_programme), style = stageText(26, 500), color = StageColors.Muted,
                             modifier = Modifier.align(Alignment.Center),
                         )
-                        else -> LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 200.mpx)) {
+                        else -> LazyColumn(
+                            state = listState, contentPadding = PaddingValues(bottom = 200.mpx),
+                            // The cursor is drawn by the page, so no row has to be there for the focus.
+                            modifier = Modifier.fillMaxSize().inTurns(listState, first = 220.mpx, step = 80.mpx),
+                        ) {
                             items(lines.size, key = { i -> lines[i].let { if (it is PageLine.Programme) "p${it.index}-${list[it.index].startMs}" else "h$i" } }) { i ->
                                 when (val line = lines[i]) {
                                     is PageLine.Heading -> Text(
@@ -366,14 +374,14 @@ internal fun ProgrammeDayPage(
                                         val open = line.index == index && !onDays
                                         if (open) {
                                             OpenProgramme(
-                                                vm, channel, p, now,
+                                                vm, channel, p, now, formatTime,
                                                 inActions = inActions, action = action,
                                                 onActions = { count, run -> actionCount = count; runAction = run },
                                                 onWatch = { onDismiss(); onWatch() },
                                                 onPlayFromStart = { onDismiss(); onPlayFromStart(p) },
                                             )
                                         } else {
-                                            ProgrammeLine(p, now, highlighted = line.index == index)
+                                            ProgrammeLine(p, now, highlighted = line.index == index, formatTime)
                                         }
                                     }
                                 }
@@ -384,7 +392,7 @@ internal fun ProgrammeDayPage(
                 }
                 PageHints(inActions, onDays)
             }
-        }
+        } }
     }
 }
 
@@ -446,8 +454,7 @@ private fun DayPanel(days: List<Int>, day: Int, today: Long, focused: Boolean, m
 
 /** A programme on one line: times, title, the start of its description, a LIVE mark on the one on now. */
 @Composable
-private fun ProgrammeLine(p: EpgProgrammeEntity, now: Long, highlighted: Boolean) {
-    val formatTime = rememberSystemTimeFormatter()
+private fun ProgrammeLine(p: EpgProgrammeEntity, now: Long, highlighted: Boolean, formatTime: (Long) -> String) {
     val time = programmeTime(p, now)
     val titleColor = if (time == ProgrammeTime.PAST) StageColors.Dim else StageColors.Text
     Row(
@@ -480,13 +487,13 @@ private fun OpenProgramme(
     channel: ChannelEntity,
     p: EpgProgrammeEntity,
     now: Long,
+    formatTime: (Long) -> String,
     inActions: Boolean,
     action: Int,
     onActions: (count: Int, run: (Int) -> Boolean) -> Unit,
     onWatch: () -> Unit,
     onPlayFromStart: () -> Unit,
 ) {
-    val formatTime = rememberSystemTimeFormatter()
     val time = programmeTime(p, now)
     val actions = guideProgrammeActions(
         vm, channel, p, now,

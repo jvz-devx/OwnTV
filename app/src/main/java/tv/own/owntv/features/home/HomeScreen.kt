@@ -76,9 +76,11 @@ import tv.own.owntv.ui.components.formatCount
 import tv.own.owntv.ui.components.rememberFavouriteToast
 import tv.own.owntv.ui.components.rememberInAppToast
 import tv.own.owntv.ui.format.rememberBestDateFormatter
+import tv.own.owntv.ui.stage.LocalPageTurns
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeader
 import tv.own.owntv.ui.stage.StageHintLine
+import tv.own.owntv.ui.stage.inTurns
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.mpxSp
@@ -125,6 +127,7 @@ fun HomeScreen(
     liveVm: LiveViewModel = koinViewModel(),
 ) {
     val state by vm.uiState.collectAsStateWithLifecycle()
+    val backdrops = vm.heroBackdrops.collectAsStateWithLifecycle()
     // Asked for only while the row is switched on; off costs nothing.
     val matches = if (HomeRow.LIVE_SPORTS in state.config.hidden) emptyList() else sportsVm.homeRow.collectAsStateWithLifecycle().value
     val sportsConfig by sportsVm.sportsConfig.collectAsStateWithLifecycle()
@@ -141,7 +144,8 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val column = rememberGroupColumnState(MediaType.LIVE)
     val unit = with(LocalDensity.current) { 1.mpx.toPx() }
-    val focus = remember(vm, unit) { HomeFocus(scope, unit, vm.spot) { vm.spot = it } }
+    val turns = LocalPageTurns.current
+    val focus = remember(vm, unit) { HomeFocus(scope, unit, vm.spot, complete = { turns?.finish() }) { vm.spot = it } }
     val toast = rememberInAppToast()
     val sayFavourite = rememberFavouriteToast(toast)
     val now = rememberMinuteClock()
@@ -271,7 +275,7 @@ fun HomeScreen(
             sections.isNotEmpty() -> HomePage(focus, onStart = { column.focus() }) {
                 itemsIndexed(sections, key = { _, section -> section.id }, contentType = { _, section -> section::class }) { i, section ->
                     HomeSectionView(
-                        section, focus, actions, facts, state, preview, sportsConfig, favoriteTitle,
+                        section, focus, actions, facts, backdrops, preview, sportsConfig, favoriteTitle,
                         group = startName,
                         groupTitle = groupTitle,
                         first = firstRowFocusRequester.takeIf { i == 0 },
@@ -364,7 +368,8 @@ private fun HomePage(focus: HomeFocus, onStart: () -> Unit, content: LazyListSco
                 .padding(start = StageFrame.Main - StageFrame.RowInset, top = StageFrame.BodyTop - 4.mpx, bottom = StageFrame.BodyBottom + 4.mpx)
                 .fillMaxSize()
                 .onFocusChanged { focus.inContent = it.hasFocus }
-                .onPreviewKeyEvent { focus.onKey(it, direction, onStart) },
+                .onPreviewKeyEvent { focus.onKey(it, direction, onStart) }
+                .inTurns(focus.list, first = HomeSize.HEADING.mpx, step = HomeSize.TILE_HEIGHT.mpx),
             content = content,
         )
     }
