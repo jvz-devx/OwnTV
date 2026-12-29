@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -30,8 +28,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -63,7 +64,6 @@ import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageAccent
-
 import tv.own.owntv.ui.theme.stageText
 
 /*
@@ -130,13 +130,15 @@ fun StageSurface(
     accent: StageAccent = stageAccent,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val focused = interaction.collectIsFocusedAsState().value || highlighted
+    // From the focus itself and not from an interaction source, which takes a coroutine for each surface on screen.
+    var hasFocus by remember { mutableStateOf(false) }
+    val focused = hasFocus || highlighted
     val palette = LocalStagePalette.current
     Box(
         modifier = modifier
             .then(if (focused) Modifier.stageFocusDecor(focusStyle, radius, accent) else idle)
-            .stageClickable(interaction, enabled, onClick, onLongClick),
+            .onFocusChanged { hasFocus = it.isFocused }
+            .stageClickable(enabled, onClick, onLongClick),
         contentAlignment = contentAlignment,
     ) {
         CompositionLocalProvider(
@@ -146,14 +148,13 @@ fun StageSurface(
 }
 
 private fun Modifier.stageClickable(
-    interaction: MutableInteractionSource,
     enabled: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
 ) = if (onLongClick != null) {
-    combinedClickable(interaction, null, enabled, onLongClick = onLongClick, onClick = onClick)
+    combinedClickable(null, null, enabled, onLongClick = onLongClick, onClick = onClick)
 } else {
-    clickable(interaction, null, enabled, onClick = onClick)
+    clickable(null, null, enabled, onClick = onClick)
 }
 
 /** The dot that marks the chosen item in a sheet. */
@@ -722,8 +723,7 @@ private fun PictureCard(
     modifier: Modifier,
     content: @Composable ColumnScope.(focused: Boolean) -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    var focused by remember { mutableStateOf(false) }
     val palette = LocalStagePalette.current
     val fill = palette.focusFill
     Column(
@@ -737,7 +737,8 @@ private fun PictureCard(
                     cornerRadius = CornerRadius(StageRadii.Poster.toPx() + out * 0.6f),
                 )
             }
-            .stageClickable(interaction, true, onClick, onLongClick),
+            .onFocusChanged { focused = it.isFocused }
+            .stageClickable(true, onClick, onLongClick),
     ) {
         CompositionLocalProvider(LocalStagePalette provides if (focused) palette.onFocus else palette) { content(focused) }
     }
