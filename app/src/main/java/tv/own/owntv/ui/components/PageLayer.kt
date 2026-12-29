@@ -67,11 +67,23 @@ class PageLayer(private val activity: ComponentActivity) {
         pages -= page
         update()
         page.leave()
+        giveKeyboardBack()
     }
 
     /** [page] is in its place, or gone. */
     internal fun moved(page: OpenPage) {
-        if (page in pages) update() else view?.removeView(page.frame)
+        if (page in pages) return update()
+        view?.removeView(page.frame)
+        giveKeyboardBack()
+    }
+
+    /**
+     * Android's keyboard follows the view that last got the focus. That was the page, and the app under it kept its own
+     * focus all the time, so nothing tells the keyboard that it is for the app again: it would come up and type nowhere.
+     * This is what a view hears when its window is in front again. With another window in front that comes by itself.
+     */
+    private fun giveKeyboardBack() {
+        if (pages.isEmpty()) app?.findFocus()?.takeIf { it.hasWindowFocus() }?.onWindowFocusChanged(true)
     }
 
     /**
