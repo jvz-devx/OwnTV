@@ -90,6 +90,9 @@ internal class SettingsUi(
         private set
     val searching: Boolean get() = query.isNotBlank()
 
+    /** The search field is open for typing. */
+    var typing by mutableStateOf(false)
+
     /** The row Back from the open page goes to. */
     var returnKey: String? = returnKey
         private set

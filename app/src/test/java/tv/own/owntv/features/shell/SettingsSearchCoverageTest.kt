@@ -31,9 +31,9 @@ class SettingsSearchCoverageTest {
     fun `the rows of the groups are searched themselves`() {
         assertTrue(
             "search no longer walks every group's rows, so a new row can be missing from it",
-            Regex("""SettingsGroup\.entries\.flatMap[^}]*?settingsRows\(group""", RegexOption.DOT_MATCHES_ALL).containsMatchIn(index),
+            Regex("""SettingsGroup\.entries\.map \{ group -> SearchPart \{[^}]*?rowEntries\(group""").containsMatchIn(index) && "settingsRows(group" in index,
         )
-        assertTrue("the Video player rows are no longer taken from VIDEO_QUICK_ROWS", index.contains("VIDEO_QUICK_ROWS.map"))
+        assertTrue("the Video player rows are no longer taken from VIDEO_QUICK_ROWS", Regex("""VIDEO_QUICK_ROWS\.chunked\(\d+\)\.map""").containsMatchIn(index))
     }
 
     /** A row function that settingsRows does not call shows nowhere, neither on its page nor in search. */
