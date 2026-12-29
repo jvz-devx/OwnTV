@@ -61,4 +61,9 @@
     <string name="settings_look_continue">Keep choosing</string>
     <!-- A choice or an example and its place in the row, as in "Orange, 3 of 13". -->
     <string name="settings_look_place"><xliff:g id="choice" example="Orange">%1$s</xliff:g>, <xliff:g id="place" example="3">%2$s</xliff:g> of <xliff:g id="count" example="13">%3$s</xliff:g></string>
+
+    <!-- A switch: when a channel or film does not work, the app goes to another version of it. "Source" is as in the player's Sources list. -->
+    <string name="settings_switch_source">Switch to a working source by itself</string>
+    <string name="settings_switch_source_line">When a channel or film does not work</string>
+    <string name="settings_switch_source_help">When a channel does not open or keeps stopping, the app goes to the same channel in another quality, group or playlist. A film that does not open goes to another version of the same film. The language always stays the same. Your lists, favorites and history do not change.</string>
 </resources>

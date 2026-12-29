@@ -339,9 +339,11 @@
 2	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	external play history record failed movieId=${movie.id} profile=$pid
 1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	play history record failed movieId=${movie.id} profile=$pid
 1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	play movieId=${movie.id} -> external player
+1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	play movieId=${movie.id} stream=${stream.id} profile=$pid startPositionMs=$startPositionMs
 1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	playExternal movieId=${movie.id}
 1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	saveProgressNow movieId=${m.id} profile=$pid positionMs=$pos durationMs=$dur
 1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	saveProgressNow progress save failed movieId=${m.id} profile=$pid
+1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	stalker VOD reconnect resolve failed movieId=${stream.id}
 1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	stalker resolve failed movieId=${movie.id}
 2	technical	app/src/main/java/tv/own/owntv/features/movies/MoviesScreen.kt	delete_subtitles
 1	preference-key	app/src/main/java/tv/own/owntv/features/movies/MoviesScreen.kt	download
@@ -650,6 +652,7 @@
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	vp_sub_style
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	vp_surround
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	vp_sw_above_1080p
+3	preference-key	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	vp_switch_source
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	vp_timeshift
 2	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	vp_timeshift_window
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	vp_tune_timeout
@@ -740,6 +743,7 @@
 4	preference-key	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	vp_sub_style
 3	preference-key	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	vp_surround
 3	preference-key	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	vp_sw_above_1080p
+3	preference-key	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	vp_switch_source
 3	technical	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	vp_timeshift
 3	technical	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	vp_timeshift_resume
 3	technical	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	vp_timeshift_window
@@ -944,6 +948,15 @@
 1	regex	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	truefrench|dublado|legendado|castellano|latino|synchro|omu|
 1	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	ts
 1	regex	app/src/main/java/tv/own/owntv/features/sources/SourceChoice.kt	\\b(?:expired|subscription|unauthori[sz]ed|max(?:imum)? connections?|too many|limit (?:has been )?reached|active streams?)\\b
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SourceMessage.kt	$what $now
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SourceMessage.kt	4K
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SourceMessage.kt	8K
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SourceMessage.kt	FHD
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SourceMessage.kt	HD
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SourceMessage.kt	SD
+1	preference-key	app/src/main/java/tv/own/owntv/features/sources/SourceSwitchPreferences.kt	owntv_sources
+1	preference-key	app/src/main/java/tv/own/owntv/features/sources/SourceSwitchPreferences.kt	switch_by_itself
+1	technical	app/src/main/java/tv/own/owntv/features/sources/VodVersions.kt	${row.sourceId}:${row.remoteId ?: row.name}
 1	technical	app/src/main/java/tv/own/owntv/features/sports/SportsCalendarScreen.kt	${scoreText(m.sport, m.home?.score)} – ${scoreText(m.sport, m.away?.score)}
 1	technical	app/src/main/java/tv/own/owntv/features/sports/SportsCalendarScreen.kt	${sportEmoji(s)} ${bySport[s].orEmpty().size}
 1	technical	app/src/main/java/tv/own/owntv/features/sports/SportsCalendarScreen.kt	${sportEmoji(sport)} $name

@@ -1957,6 +1957,10 @@ fun OwnTVShell(
                 val sportsPlayback = koinInject<tv.own.owntv.features.sports.SportsPlayback>()
                 val sportsSession by sportsPlayback.session.collectAsStateWithLifecycle()
                 val sportsConfig by settingsRepo.activeSportsConfig.collectAsStateWithLifecycle(tv.own.owntv.core.sports.SportsConfig())
+                // Another version of the channel or film, when this one does not work.
+                val sourceVisit by liveVm.sourceVisit.collectAsStateWithLifecycle()
+                val lookingForSource by liveVm.lookingForSource.collectAsStateWithLifecycle()
+                val lookingForFilm by movieVm.lookingForSource.collectAsStateWithLifecycle()
                 val matchSession = sportsSession?.takeIf { s -> isTunedLive && s.options.any { it.channel.id == previewChannel?.id } }
                 var showOtherChannels by remember { mutableStateOf(false) }
                 // Names the catch-up button; the press asks again.
@@ -2097,8 +2101,13 @@ fun OwnTVShell(
                     // The channel's other versions, read when the button is pressed; a pick is an
                     // ordinary tune, the same as picking it in the channel list.
                     sources = previewChannel?.takeIf { isTunedLive }?.let { ch ->
-                        tv.own.owntv.player.HudSources(load = { channelVersions.of(ch) }, playingId = ch.id, onPick = liveVm::tunePicked)
+                        tv.own.owntv.player.HudSources(
+                            load = { channelVersions.of(ch) }, onPick = liveVm::pickSource,
+                            playingId = sourceVisit?.takeIf { it.chosen.id == ch.id }?.playing?.id ?: ch.id,
+                            onErrorPage = sourceVisit?.offersSources == true,
+                        )
                     },
+                    holdError = if (isTunedLive) lookingForSource else lookingForFilm,
                     modifier = Modifier.fillMaxSize(),
                 )
                 goalToast?.let { a ->
@@ -2361,6 +2370,13 @@ fun OwnTVShell(
         movieVm.openFailed.collect {
             if (playerMode == PlayerMode.FULLSCREEN) exitPlayer()
             localSubToast.show(filmOpenFailed)
+        }
+    }
+    // The app went to another version of a channel or film by itself: say which one plays now.
+    val sourceTexts = androidx.compose.ui.platform.LocalResources.current
+    LaunchedEffect(liveVm, movieVm, sourceTexts) {
+        kotlinx.coroutines.flow.merge(liveVm.sourceSwitched, movieVm.sourceSwitched).collect {
+            localSubToast.show(it.text(sourceTexts), tv.own.owntv.features.sources.SourceMessage.SHOWN_MS)
         }
     }
     askCatchupPlayer?.let { (ch, prog) ->

@@ -142,6 +142,8 @@ class LiveViewModel(
     private val downloadWatchGuard: tv.own.owntv.core.download.DownloadWatchGuard,
     /** Home and the screensaver reach the tuner through these, in the same call that frees the engines. */
     private val engines: tv.own.owntv.player.PlaybackEngines,
+    /** The other versions of a channel, for when it does not work. */
+    liveSources: tv.own.owntv.features.sources.LiveSources,
 ) : ViewModel() {
 
     // --- "Record what I'm watching" --------------------------------------------------------------
@@ -181,7 +183,8 @@ class LiveViewModel(
                 return@launch
             }
             val pid = currentProfileId() ?: return@launch
-            _playerRecording.value = startRecordingNow(channel, pid, nowNext.value?.now)
+            // The version that plays is the one that works, under the name of the channel the user chose.
+            _playerRecording.value = startRecordingNow(playingVersionOf(channel), pid, nowNext.value?.now)
         }
     }
 
@@ -1304,6 +1307,37 @@ class LiveViewModel(
         ),
     )
 
+    /** Another version of the channel when this one does not work. */
+    private val sourceSwitch = LiveSourceSwitch(
+        scope = viewModelScope,
+        live = live,
+        exo = previewEngine,
+        mpv = player,
+        sources = liveSources,
+        host = object : LiveSourceSwitch.Host {
+            override val rewound: Boolean get() = _catchupActive.value || timeshift.isRewound
+            override suspend fun mayWatch(channel: ChannelEntity): Boolean = isVisibleToActiveProfile(channel)
+            override suspend fun sourceOf(channel: ChannelEntity): SourceEntity? = getSource(channel.sourceId)
+        },
+    )
+
+    /** Another version plays now; the shell says so. */
+    val sourceSwitched = sourceSwitch.switched
+
+    /** The player waits with its error while another version is looked for. */
+    val lookingForSource: StateFlow<Boolean> = sourceSwitch.looking
+
+    /** The stay on the channel that is full screen: which version plays, and whether the error page offers the others. */
+    val sourceVisit: StateFlow<LiveSourceSwitch.Visit?> = sourceSwitch.visit
+
+    /** What plays for [channel]: the version that stands in for it, or [channel] itself. */
+    private fun playingVersionOf(channel: ChannelEntity): ChannelEntity =
+        sourceSwitch.visit.value?.takeIf { it.chosen.id == channel.id }?.standIn?.channel?.copy(name = channel.name) ?: channel
+
+    /** The channel a rewind goes back in: the copy saved on this device is of the version that plays. */
+    private fun rewindChannel(): ChannelEntity? =
+        _previewChannel.value?.let { if (live.localTimeshift.value != null) playingVersionOf(it) else it }
+
     /** A rewind's piece of the archive is over: core opens the next one, or goes live close to now. */
     private val rewindEnded: () -> Boolean = { timeshift.onArchiveEnded() }
 
@@ -1323,7 +1357,10 @@ class LiveViewModel(
      * a film, a catch-up programme — is the engine's own retry.
      */
     fun retryPlayback() {
+        val visit = sourceSwitch.visit.value
         when {
+            // Every version had its turn, so Retry starts again with the channel the user chose.
+            visit?.standIn != null -> ensurePlaying(visit.chosen)
             liveOnExo.value -> if (!live.retry()) previewEngine.retry()
             player.currentMeta.value.rewindStartMs != null && timeshift.retry() -> Unit
             !live.retry() -> player.retry()
@@ -1580,6 +1617,10 @@ class LiveViewModel(
     init {
         // The previewed channel's category was just locked: its picture and its info pane go.
         viewModelScope.launch { _previewChannel.whileSealed(sealedCategoryIds) { it.categoryId }.collect { if (_previewChannel.value?.id == it.id) stopPreview() } }
+        // The version that stands in is in a category that was just locked: back to the channel itself.
+        viewModelScope.launch {
+            sourceSwitch.visit.whileSealed(sealedCategoryIds) { it.standIn?.channel?.categoryId }.collect { ensurePlaying(it.chosen) }
+        }
         viewModelScope.launch {
             livePreviewAudio.collect { on ->
                 if (!liveOnExo.value && previewEngine.currentUrl != null) previewEngine.setMuted(!on)
@@ -1606,6 +1647,7 @@ class LiveViewModel(
     fun onFullscreenExited() {
         cancelPendingZap()
         endCatchup()
+        sourceSwitch.end()
         live.detach() // the stream stays; its watchers and the give-up alarm stand down
         // Leaving full-screen ends the rewind: the archive stream is torn down with the player, and the
         // 1 Hz "behind live" ticker would otherwise keep running against nothing for the rest of the session.
@@ -1620,6 +1662,7 @@ class LiveViewModel(
     fun clearLiveOnExo() {
         cancelPendingZap()
         endCatchup()
+        sourceSwitch.end()
         // A live tune still in flight would otherwise start over whatever takes mpv now.
         live.cancelTune()
         live.releaseForArchive()
@@ -1977,6 +2020,14 @@ class LiveViewModel(
         ensurePlaying(channel)
     }
 
+    /** [tunePicked] from the Sources list: when this version fails too, the ones that failed before it get no second turn. */
+    fun pickSource(channel: ChannelEntity) {
+        pickedSource = channel.id
+        tunePicked(channel)
+    }
+
+    private var pickedSource: Long? = null
+
     /** [ensurePlaying] without forgetting the zap press: the tune a CH+/- step opens, timed from that press. */
     private fun startTune(channel: ChannelEntity) {
         zapList.cancelPendingRebuild()
@@ -2006,6 +2057,8 @@ class LiveViewModel(
         tuned(channel)
         clearTimeshift() // normal live = not timeshifted
         _catchupActive.value = false // tuning live ends any archive playback the HUD was showing
+        sourceSwitch.begin(channel, fromSources = pickedSource == channel.id)
+        pickedSource = null
         // Core routes it (DRM, the pin, a learned panel refusal, the playlist, the setting), arms the
         // ladder and starts the engine — the same code the phone runs.
         live.start(channel, getSource(channel.sourceId))
@@ -2020,6 +2073,7 @@ class LiveViewModel(
         // Same while rewound into the live archive: swapping engines re-opens the channel at the edge.
         // Not for a copy saved on this device: the other engine continues it at the same moment.
         if (timeshift.isRewound && live.localTimeshift.value == null) return
+        sourceSwitch.engineChosenByHand()
         live.toggleEngine()
     }
 
@@ -2030,12 +2084,12 @@ class LiveViewModel(
      */
     /** [previousChannel]'s target when it belongs to this profile's active playlists — the HUD button
      *  shows only while this is non-null. */
-    val previousChannelTarget: StateFlow<ChannelEntity?> = combine(live.previousChannel, ctx) { p, c ->
-        p?.takeIf { it.sourceId in c.sourceIds }
+    val previousChannelTarget: StateFlow<ChannelEntity?> = combine(live.previousChannel, ctx, sourceSwitch.visit) { p, c, _ ->
+        sourceSwitch.previousOf(p)?.takeIf { it.sourceId in c.sourceIds }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun previousChannel() {
-        val previous = live.previousChannel.value ?: return
+        val previous = sourceSwitch.previousOf(live.previousChannel.value) ?: return
         viewModelScope.launch {
             val channel = withContext(Dispatchers.IO) { channelDao.getById(previous.id) } ?: return@launch
             if (channel.sourceId !in ctx.value.sourceIds) return@launch
@@ -2189,6 +2243,7 @@ class LiveViewModel(
             clearTimeshift()                 // a fixed programme replaces any live rewind in progress
             _catchupActive.value = true      // HUD: VOD engine toggle, not the live compatibility toggle
             playingCatchupProgramme = programme // …and the anchor auto-play continues from
+            sourceSwitch.end()
             releaseForArchive() // catch-up is a VOD-style archive on mpv, not the live ExoPlayer channel
             // isLive=false → seekable archive; isArchive → mid-GOP tolerant (hardware first, software rescue).
             // Keyed on the channel's archive, not the time-specific URL; a Stalker archive gets a
@@ -2310,12 +2365,12 @@ class LiveViewModel(
     fun catchupJumpOptions(ch: ChannelEntity): List<Int> = timeshift.jumpOptions(ch)
 
     /** Offsets for the channel on screen — the player HUD's "Go back to…" list. */
-    fun currentJumpOptions(): List<Int> = _previewChannel.value?.let { catchupJumpOptions(it) } ?: emptyList()
+    fun currentJumpOptions(): List<Int> = rewindChannel()?.let { catchupJumpOptions(it) } ?: emptyList()
 
     /** Archive depth of [ch] / of the channel on screen, in seconds — the bound the exact-time picker
      *  clamps its day and HH:MM wheels to. */
     fun catchupWindowOf(ch: ChannelEntity): Int = if (!timeshift.canRewind(ch)) 0 else timeshift.windowSec(ch)
-    fun currentCatchupWindowSec(): Int = _previewChannel.value?.let { catchupWindowOf(it) } ?: 0
+    fun currentCatchupWindowSec(): Int = rewindChannel()?.let { catchupWindowOf(it) } ?: 0
 
     /** The start of the programme on air on the channel on screen, when the archive still reaches it —
      *  the first row of the player's "Go back to…" list. Looked up as the list opens rather than taken
@@ -2328,7 +2383,7 @@ class LiveViewModel(
 
     /** Jump the channel already on screen to [offsetSec] behind live. */
     fun jumpBackTo(offsetSec: Int) {
-        val ch = _previewChannel.value ?: return
+        val ch = rewindChannel() ?: return
         if (!timeshift.canRewind(ch)) return
         _catchupActive.value = false // a live rewind, not a fixed programme: the HUD keeps its live chrome
         timeshift.beginAt(ch, offsetSec)
@@ -2350,7 +2405,7 @@ class LiveViewModel(
     /** Move [deltaSec] further back (+) or toward live (−) into the archive (also drives the timeline
      *  scrubber). */
     fun scrubLive(deltaSec: Int) {
-        val ch = _previewChannel.value ?: return
+        val ch = rewindChannel() ?: return
         timeshift.scrub(ch, deltaSec)
     }
 
@@ -2360,8 +2415,10 @@ class LiveViewModel(
 
     /** Jump back to the real-time live edge (back on the fast ExoPlayer engine). */
     fun goToLive() {
+        val onOwnCopy = live.localTimeshift.value != null && sourceSwitch.visit.value?.standIn != null
         clearTimeshift()
-        _previewChannel.value?.let { ensurePlaying(it) }
+        // A version that stands in goes to its own live edge. Opening the channel again would bring back the one that failed.
+        if (onOwnCopy) live.goToLive() else _previewChannel.value?.let { ensurePlaying(it) }
     }
 
     /** The player's "behind live" state and its button; one object, so the HUD keeps its measured state. */
@@ -2418,6 +2475,7 @@ class LiveViewModel(
 
     fun stopPreview() {
         cancelPendingZap()
+        sourceSwitch.end()
         live.stop() // both engines, every watcher and the give-up alarm, and the reconnect link
         _previewChannel.value = null
         _paneChannel.value = null

@@ -92,6 +92,7 @@ class SettingsViewModel(
     private val importer: SourceImporter,
     private val sourceEditor: SourceEditor,
     private val theIntroDb: tv.own.owntv.core.skip.TheIntroDbAccount,
+    private val sourceSwitch: tv.own.owntv.features.sources.SourceSwitchPreferences,
 ) : ViewModel() {
     companion object {
         private const val TAG = "OwnTVHome"
@@ -531,6 +532,10 @@ class SettingsViewModel(
 
     val directTune: StateFlow<Boolean> = settings.directTune.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
     fun setDirectTune(enabled: Boolean) { viewModelScope.launch { settings.setDirectTune(enabled) } }
+
+    /** Go to another source by itself when a channel or film does not work. */
+    val switchesSource: StateFlow<Boolean> = sourceSwitch.enabled
+    fun setSwitchesSource(on: Boolean) = sourceSwitch.setEnabled(on)
 
     val liveLeftRightRewinds: StateFlow<Boolean> = settings.liveLeftRightRewinds.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     fun setLiveLeftRightRewinds(enabled: Boolean) { viewModelScope.launch { settings.setLiveLeftRightRewinds(enabled) } }

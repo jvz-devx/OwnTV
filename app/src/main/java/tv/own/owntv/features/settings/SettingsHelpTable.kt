@@ -93,6 +93,7 @@ internal val SETTING_LINE: Map<String, Int> = mapOf(
     "vp_preroll_sources" to R.string.settings_line_override_playlist,
     "vp_tune_timeout" to R.string.settings_line_tune_timeout,
     "vp_tune_timeout_sources" to R.string.settings_line_override_playlist,
+    "vp_switch_source" to R.string.settings_switch_source_line,
     "vp_seek_step" to R.string.settings_line_seek_step,
     "vp_rewind_step" to R.string.settings_line_rewind_step,
     "vp_resume" to R.string.settings_line_resume,
@@ -174,6 +175,7 @@ internal val SETTING_HELP: Map<String, Int> = mapOf(
     "vp_preview_audio" to R.string.settings_help_preview_audio,
     "vp_preview_on_ok" to R.string.settings_help_preview_on_ok,
     "vp_timeshift_window" to R.string.settings_help_timeshift_window,
+    "vp_switch_source" to R.string.settings_switch_source_help,
     "vp_seek_step" to R.string.settings_help_seek_step,
     "vp_resume" to R.string.settings_help_resume,
     "vp_mini" to R.string.settings_help_mini,
@@ -191,5 +193,6 @@ internal val SWITCH_RECOMMENDED: Map<String, Boolean> = mapOf(
     "vp_sw_above_1080p" to false,
     "vp_measured_stats" to false,
     "vp_logging" to false,
+    "vp_switch_source" to true,
     "rec_reserve" to true,
 )

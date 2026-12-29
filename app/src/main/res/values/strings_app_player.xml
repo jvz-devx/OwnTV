@@ -25,4 +25,14 @@
     <string name="player_next_programme">Next, <xliff:g id="time" example="20:30">%1$s</xliff:g>: <xliff:g id="programme" example="Evening News">%2$s</xliff:g></string>
     <!-- Mini player button: makes the small window one step larger -->
     <string name="player_mini_size">Size</string>
+    <!-- A message of two sentences after the app went to another version of a channel or film by itself. The first says why, the second what plays now. -->
+    <string name="source_switch_did_not_work"><xliff:g id="channel" example="Channel 1">%1$s</xliff:g> did not work.</string>
+    <string name="source_switch_kept_stopping"><xliff:g id="channel" example="Channel 1">%1$s</xliff:g> kept stopping.</string>
+    <!-- "quality" is the provider's mark for the picture: SD, HD, FHD, 4K. "place" is the name of a playlist or a group. -->
+    <string name="source_switch_now_quality_from">You are now watching the <xliff:g id="quality" example="FHD">%1$s</xliff:g> version from <xliff:g id="place" example="My playlist">%2$s</xliff:g>.</string>
+    <string name="source_switch_now_quality">You are now watching the <xliff:g id="quality" example="FHD">%1$s</xliff:g> version.</string>
+    <string name="source_switch_now_from">You are now watching another version from <xliff:g id="place" example="My playlist">%1$s</xliff:g>.</string>
+    <string name="source_switch_now">You are now watching another version.</string>
+    <!-- Button on the player's error page: opens the list with the other versions of this channel. -->
+    <string name="player_choose_source">Choose another source</string>
 </resources>

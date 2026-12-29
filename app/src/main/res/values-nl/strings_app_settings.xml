@@ -49,4 +49,7 @@
     <string name="settings_look_other">Ander voorbeeld</string>
     <string name="settings_look_continue">Verder kiezen</string>
     <string name="settings_look_place"><xliff:g id="choice" example="Oranje">%1$s</xliff:g>, <xliff:g id="place" example="3">%2$s</xliff:g> van <xliff:g id="count" example="13">%3$s</xliff:g></string>
+    <string name="settings_switch_source">Zelf overschakelen naar een bron die werkt</string>
+    <string name="settings_switch_source_line">Als een zender of film niet werkt</string>
+    <string name="settings_switch_source_help">Als een zender niet opent of steeds stilvalt, gaat de app naar dezelfde zender in een andere kwaliteit, groep of afspeellijst. Een film die niet opent gaat naar een andere versie van dezelfde film. De taal blijft altijd gelijk. Je lijsten, favorieten en geschiedenis veranderen niet.</string>
 </resources>
