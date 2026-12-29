@@ -92,6 +92,7 @@ import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.components.TextInputDialog
 import tv.own.owntv.ui.components.gridFocusTarget
 import tv.own.owntv.ui.format.rememberBestDateFormatter
+import tv.own.owntv.ui.format.providerName
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.core.live.EpgNowNext
 import tv.own.owntv.core.live.LiveKey
@@ -762,7 +763,7 @@ fun LiveScreen(
                             val isTarget by remember(channel.id) {
                                 derivedStateOf { targetChannelIdState.value == channel.id }
                             }
-                            val parsed = remember(channel.name) { ProviderTags.parse(channel.name) }
+                            val parsed = remember(channel.name) { providerName(channel.name) }
                             fun details() { contextChannelId = channel.id; programmeDay = 0; programmeDetails = channel }
                             LiveChannelRow(
                                 nowMs = rowClockMs,
@@ -851,14 +852,14 @@ fun LiveScreen(
             ) {
                 LiveStagePane(
                     channel = videoChannel,
-                    channelName = videoChannel?.let { remember(it.name) { ProviderTags.parse(it.name).name } },
+                    channelName = videoChannel?.let { remember(it.name) { providerName(it.name).name } },
                     // The row knows what is on before the whole answer for this channel is in.
                     nowNext = previewGuide ?: shown?.let { nowProgrammes[it.id] }?.let { EpgNowNext(now = it, next = null) },
                     previewEngine = vm.previewEngine,
                     showVideo = effectivePreview && (!previewOnOk || paneChannel != null),
                     singleSessionBlocked = previewBlockedSingleSession,
                     showNumber = showChannelNumbers,
-                    title = shown?.let { remember(it.name) { ProviderTags.parse(it.name).name } },
+                    title = shown?.let { remember(it.name) { providerName(it.name).name } },
                     plate = videoChannel?.id != shown?.id,
                     descriptionLines = 9,
                     modifier = Modifier.fillMaxSize(),

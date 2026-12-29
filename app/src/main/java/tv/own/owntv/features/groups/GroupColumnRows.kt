@@ -5,6 +5,7 @@ import tv.own.owntv.core.live.ProviderName
 import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.core.live.serialize
 import tv.own.owntv.features.live.LiveRailItem
+import tv.own.owntv.ui.format.providerName
 
 /** How many groups of a language are shown before "Show 5 more", so the next language stays in sight. */
 internal const val GROUPS_SHOWN_FIRST = 8
@@ -20,7 +21,7 @@ internal class ColumnGroup(val item: LiveRailItem, private val sharedCountry: La
     val isGroup: Boolean get() = item.key is LiveKey.Folder || item.key is LiveKey.Custom
     val isFavourite: Boolean get() = item.section == GroupSection.Favourites
 
-    private val parsed: ProviderName? by lazy(LazyThreadSafetyMode.NONE) { item.title?.takeIf { isGroup }?.let(ProviderTags::parse) }
+    private val parsed: ProviderName? by lazy(LazyThreadSafetyMode.NONE) { item.title?.takeIf { isGroup }?.let(::providerName) }
 
     /** The name without what its heading already says; null for the app's own lists, which are named in the app's language. */
     val label: String? by lazy(LazyThreadSafetyMode.NONE) {
