@@ -27,9 +27,13 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.currentCoroutineContext
@@ -45,7 +49,7 @@ import tv.own.owntv.ui.theme.mpx
  * moment; the page before it is gone, because two pages at a time are too much for a slow television. The panel of
  * the column beside the menu slides in and out as one thing, and stands still between two pages that both have it.
  *
- * Everything moves by the properties of a layer, so a step composes, measures and draws nothing again. It starts with
+ * Everything moves as a layer, so a step composes, measures and draws nothing of a page again. It starts with
  * the first frame that shows the new page and never waits, so focus, keys and loading go on as without it.
  *
  * A page in a popup is moved by Android itself: see res/anim/page_in.xml, which has the same easing and way.
@@ -176,12 +180,13 @@ fun ArrivingPage(page: Any?, place: Int, modifier: Modifier = Modifier, content:
     }
     LaunchedEffect(arrival, page, ms) { arrival.play(ms) }
     Box(
-        modifier.graphicsLayer {
-            alpha = arrival.alpha
-            translationY = arrival.shift * PageMotion.Shift.toPx()
-            // Each part fades by itself, so no picture of the whole page has to be made first.
-            compositingStrategy = CompositingStrategy.ModulateAlpha
-        },
+        modifier
+            .drawnAt { Offset(0f, arrival.shift * PageMotion.Shift.toPx()) }
+            .graphicsLayer {
+                alpha = arrival.alpha
+                // Each part fades by itself, so no picture of the whole page has to be made first.
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            },
     ) { CompositionLocalProvider(LocalPageArrival provides arrival) { content() } }
 }
 
@@ -304,14 +309,27 @@ internal fun Modifier.movesWithPanel(on: PageColumn?, inPicture: Boolean): Modif
         onDispose { on.leave() }
     }
     val toStart = towardsStart()
-    return graphicsLayer {
-        translationY = -(arrival?.wholeShift ?: 0f) * PageMotion.Shift.toPx()
-        if (on != null) {
-            alpha = columnFade(on.open, arrival?.wholeAlpha ?: 1f)
-            translationX = (1f - on.open) * PageMotion.ColumnSlide.toPx() * toStart
+    return this
+        .drawnAt {
+            Offset(
+                if (on != null) (1f - on.open) * PageMotion.ColumnSlide.toPx() * toStart else 0f,
+                -(arrival?.wholeShift ?: 0f) * PageMotion.Shift.toPx(),
+            )
         }
-        compositingStrategy = CompositingStrategy.ModulateAlpha
-    }
+        .graphicsLayer {
+            if (on != null) alpha = columnFade(on.open, arrival?.wholeAlpha ?: 1f)
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }
+}
+
+/**
+ * Draws a page [by] so far from its place, for a page that moves. What comes after this has to be a layer: only that
+ * one picture is then drawn again in each step. The translation of a layer would do the same on screen, but Compose
+ * then works out the place of everything on the page again in every frame.
+ */
+private fun Modifier.drawnAt(by: Density.() -> Offset): Modifier = graphicsLayer { }.drawWithContent {
+    val at = by()
+    translate(at.x, at.y) { this@drawWithContent.drawContent() }
 }
 
 @Composable
