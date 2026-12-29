@@ -13,4 +13,16 @@
     <string name="home_key_more">Favoriet en meer</string>
     <string name="home_key_choose">Zenders kiezen</string>
     <string name="home_key_back">Terug naar Start</string>
+    <string name="home_row_new_episodes">Nieuwe afleveringen</string>
+    <string name="home_row_new_episodes_description">Series die je volgt met een nieuwe aflevering</string>
+    <string name="home_row_new_episodes_place">Je volgt je favorieten en de series die je de laatste 90 dagen keek. Deze rij staat altijd onder Verder kijken.</string>
+    <string name="episodes_new">Nieuw</string>
+    <plurals name="episodes_new_count">
+        <item quantity="one"><xliff:g id="count" example="1">%1$d</xliff:g> nieuw</item>
+        <item quantity="other"><xliff:g id="count" example="3">%1$d</xliff:g> nieuw</item>
+    </plurals>
+    <plurals name="episodes_new_spoken">
+        <item quantity="one"><xliff:g id="count" example="1">%1$d</xliff:g> nieuwe aflevering</item>
+        <item quantity="other"><xliff:g id="count" example="3">%1$d</xliff:g> nieuwe afleveringen</item>
+    </plurals>
 </resources>

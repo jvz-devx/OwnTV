@@ -44,6 +44,7 @@ data class TmdbNamePrefill(val title: String, val year: Int?, val hasOverride: B
 data class VodPlace(val id: Long, val index: Int)
 
 private val NoReveal = MutableStateFlow<Reveal?>(null)
+private val NothingNew = MutableStateFlow<Map<Long, Int>>(emptyMap())
 
 /** What Movies and Series have in common, so [VodBrowse] can show either. */
 interface VodBrowseModel<T : Any> {
@@ -58,6 +59,8 @@ interface VodBrowseModel<T : Any> {
     /** Posters of the film database, for titles without one of the playlist that works. */
     val cachedPosters: StateFlow<Map<Long, String>>
     val playlistMarks: StateFlow<Map<Long, PlaylistMark>>
+    /** How many new episodes a title has. Only a series can have any. */
+    val newEpisodes: StateFlow<Map<Long, Int>> get() = NothingNew
     fun card(title: T): VodCard
     fun setSearchQuery(query: String)
     fun setSort(mode: SettingsRepository.SortMode)

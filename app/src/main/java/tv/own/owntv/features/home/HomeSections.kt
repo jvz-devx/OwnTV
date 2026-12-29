@@ -40,13 +40,17 @@ import tv.own.owntv.core.home.HeroItem
 import tv.own.owntv.core.home.TrendingHomeItem
 import tv.own.owntv.core.home.homeKey
 import tv.own.owntv.core.launcher.LauncherContinuationItem
+import tv.own.owntv.core.launcher.LauncherContinuationKind
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.model.HomeLiveRowMode
 import tv.own.owntv.core.model.HomeRow
 import tv.own.owntv.core.sports.SportsConfig
 import tv.own.owntv.core.sports.model.Match
+import tv.own.owntv.features.episodes.SeriesNews
+import tv.own.owntv.features.episodes.newEpisodesLabel
 import tv.own.owntv.features.sports.MatchCard
 import tv.own.owntv.ui.components.rememberShownTitles
+import tv.own.owntv.ui.stage.PosterLabel
 import tv.own.owntv.ui.stage.StagePoster
 import tv.own.owntv.ui.stage.inTurns
 import tv.own.owntv.ui.theme.mpx
@@ -73,6 +77,11 @@ internal sealed class HomeSection(val id: String) {
         override val keys = items.map { it.homeKey }
     }
 
+    /** Series the user follows that have a new episode. Not a row of core, so it has a name of its own. */
+    class NewEpisodes(val items: List<SeriesNews>) : HomeSection("NEW_EPISODES") {
+        override val keys = items.map { it.series.id.toString() }
+    }
+
     class Sports(val matches: List<Match>) : HomeSection(HomeRow.LIVE_SPORTS.name) {
         override val keys = matches.map { it.key }
     }
@@ -85,7 +94,8 @@ internal sealed class HomeSection(val id: String) {
         override val keys = items.map { it.id.toString() }
     }
 
-    class Series(val items: List<SeriesEntity>) : HomeSection(HomeRow.FAVORITE_SERIES.name) {
+    /** [fresh]: how many new episodes a series has. */
+    class Series(val items: List<SeriesEntity>, val fresh: Map<Long, Int>) : HomeSection(HomeRow.FAVORITE_SERIES.name) {
         override val keys = items.map { it.id.toString() }
     }
 
@@ -100,6 +110,9 @@ internal sealed class HomeSection(val id: String) {
  * without any, they say how to add one. [favourites] are the ones to show, with those taken away on this visit.
  * The channels of [group] that are among them are not shown a second time, nor is a film or episode that Keep
  * watching shows further up.
+ *
+ * New episodes stand right under Keep watching, also when that is switched off. An episode that is in both is only
+ * shown as new, because that says more: nothing of it was watched yet.
  */
 internal fun homeSections(
     state: HomeUiState,
@@ -109,9 +122,22 @@ internal fun homeSections(
     hidden: Set<Long>,
 ): List<HomeSection> {
     val rows = homeRowOrder(state.config)
-    val kept = state.heroItems.mapNotNullTo(HashSet()) { it.continuation?.stableKey }
-    return rows.flatMap { row -> homeSectionsOf(row, rows, kept, state, favourites, group, matches, hidden) }
+    val news = state.news?.takeIf { it.rowOn }?.items.orEmpty().take(NEW_EPISODES)
+    val fresh = news.mapTo(HashSet()) { it.episodeId }
+    val shown = if (news.isEmpty()) state else state.copy(
+        heroItems = besideNews(state.heroItems, fresh) { it.continuation?.nextEpisodeId },
+        continueSeries = besideNews(state.continueSeries, fresh) { it.nextEpisodeId },
+    )
+    val kept = shown.heroItems.mapNotNullTo(HashSet()) { it.continuation?.stableKey }
+    return homeRowOrder(state.config.copy(hidden = emptySet())).flatMap { row ->
+        val own = if (row in rows) homeSectionsOf(row, rows, kept, shown, favourites, group, matches, hidden) else emptyList()
+        if (row == HomeRow.HERO && news.isNotEmpty()) own + HomeSection.NewEpisodes(news) else own
+    }
 }
+
+/** The episode to start when the last one was watched to the end. Null for one the user began, and for a film. */
+private val LauncherContinuationItem.nextEpisodeId: Long?
+    get() = targetItemId.takeIf { kind == LauncherContinuationKind.EPISODE && positionMs <= 0 }
 
 /** What the row [row] of Home shows. [kept] is what Keep watching has. */
 private fun homeSectionsOf(
@@ -140,7 +166,7 @@ private fun homeSectionsOf(
         HomeRow.CONTINUE_MOVIES -> listOf(continued(state.continueMovies))
         HomeRow.CONTINUE_SERIES -> listOf(continued(state.continueSeries))
         HomeRow.FAVORITE_MOVIES -> listOf(state.favoriteMovies.takeIf { it.isNotEmpty() }?.let(HomeSection::Movies))
-        HomeRow.FAVORITE_SERIES -> listOf(state.favoriteSeries.takeIf { it.isNotEmpty() }?.let(HomeSection::Series))
+        HomeRow.FAVORITE_SERIES -> listOf(state.favoriteSeries.takeIf { it.isNotEmpty() }?.let { HomeSection.Series(it, state.news?.counts.orEmpty()) })
         // A handful of titles is no trend, so the row waits until there are enough.
         HomeRow.TRENDING -> listOf(state.trendingItems.takeIf { it.size >= TrendingDao.MIN_ELIGIBLE_ITEMS }?.let { HomeSection.Titles(row, it) })
         HomeRow.TMDB_POPULAR, HomeRow.TMDB_TOP_RATED, HomeRow.TMDB_NEW ->
@@ -169,7 +195,7 @@ internal val HomeSection.shape: HomeShape
                 row(HomeSize.CELL, HomeSize.CELL_GAP, lines * (HomeSize.CELL_HEIGHT + HomeSize.CELL_LINE_GAP)).copy(columns = GRID_COLUMNS)
             }
             is HomeSection.Sports -> row(HomeSize.MATCH, HomeSize.MATCH_GAP, HomeSize.MATCH_HEIGHT, lead = HomeSize.INSET)
-            is HomeSection.Continue, is HomeSection.Movies, is HomeSection.Series, is HomeSection.Titles ->
+            is HomeSection.NewEpisodes, is HomeSection.Continue, is HomeSection.Movies, is HomeSection.Series, is HomeSection.Titles ->
                 row(HomeSize.POSTER, HomeSize.POSTER_GAP, HomeSize.POSTER_HEIGHT, lead = HomeSize.INSET)
         }
     }
@@ -178,6 +204,9 @@ private const val GRID_COLUMNS = 3
 
 /** Two lines of the grid. */
 private const val GROUP_CHANNELS = 2 * GRID_COLUMNS
+
+/** As many series as the row of new episodes has. The others have their label in Series. */
+private const val NEW_EPISODES = 20
 
 /** What a channel tile says besides its name. */
 @Stable
@@ -200,6 +229,7 @@ internal class HomeActions(
     val onContinue: (HomeRow, LauncherContinuationItem) -> Unit,
     val onMovie: (MovieEntity) -> Unit,
     val onSeries: (SeriesEntity) -> Unit,
+    val onNewEpisode: (SeriesNews) -> Unit,
     val onTitle: (TrendingHomeItem) -> Unit,
     val onTitleMenu: (TrendingHomeItem) -> Unit,
 )
@@ -218,6 +248,7 @@ internal fun rememberHomeActions(current: HomeActions): HomeActions {
             onContinue = { row, item -> newest.onContinue(row, item) },
             onMovie = { newest.onMovie(it) },
             onSeries = { newest.onSeries(it) },
+            onNewEpisode = { newest.onNewEpisode(it) },
             onTitle = { newest.onTitle(it) },
             onTitleMenu = { newest.onTitleMenu(it) },
         )
@@ -315,6 +346,16 @@ internal fun HomeSectionView(
                     ) { KeepWatchingPicture(item, backdrops.value[item.homeKey], preview) }
                 }
             }
+            is HomeSection.NewEpisodes -> {
+                HomeHeading(stringResource(R.string.home_row_new_episodes))
+                HomeItemRow(section, line, section.items) { i, news ->
+                    HomePoster(
+                        titles.of(news.series.name), news.series.posterUrl, onClick = { actions.onNewEpisode(news) }, modifier = item(i),
+                        line = stringResource(R.string.content_season_episode, news.season, news.number),
+                        label = newEpisodesLabel(news.count),
+                    )
+                }
+            }
             is HomeSection.Sports -> {
                 HomeHeading(HomeRow.LIVE_SPORTS.displayTitle())
                 HomeItemRow(section, line, section.matches) { i, match ->
@@ -343,7 +384,10 @@ internal fun HomeSectionView(
             is HomeSection.Series -> {
                 HomeHeading(HomeRow.FAVORITE_SERIES.displayTitle())
                 HomeItemRow(section, line, section.items) { i, series ->
-                    HomePoster(titles.of(series.name), series.posterUrl, onClick = { actions.onSeries(series) }, modifier = item(i))
+                    HomePoster(
+                        titles.of(series.name), series.posterUrl, onClick = { actions.onSeries(series) }, modifier = item(i),
+                        label = newEpisodesLabel(section.fresh[series.id]),
+                    )
                 }
             }
             is HomeSection.Titles -> {
@@ -399,11 +443,13 @@ private fun HomePoster(
     rating: String? = null,
     favorite: Boolean = false,
     progress: Float? = null,
+    line: String? = null,
+    label: PosterLabel? = null,
 ) {
     StagePoster(
         title = title, onClick = onClick, onLongClick = onLongClick,
         width = HomeSize.POSTER.mpx, height = HomeSize.POSTER_PICTURE.mpx,
-        compact = true, rating = rating, favorite = favorite, progress = progress, modifier = modifier,
+        compact = true, rating = rating, favorite = favorite, progress = progress, line = line, label = label, modifier = modifier,
     ) { AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
 }
 

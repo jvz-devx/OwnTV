@@ -40,7 +40,8 @@ import tv.own.owntv.ui.theme.stageText
 /**
  * Settings › Layout › Home screen: the Home rows (shown or hidden, from top to bottom as Home shows them; the
  * focused row's Hide / Move / Mode in the panel, Hold OK = Move), then Keep watching and Android TV home.
- * Trending stands at its own place between them, but Home decides where that is, so it cannot be moved.
+ * Trending stands at its own place between them, but Home decides where that is, so it cannot be moved. Nor can
+ * New episodes, which goes wherever Keep watching goes.
  */
 @Composable
 fun HomeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
@@ -52,7 +53,10 @@ fun HomeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val androidTvHomeEnabled by settingsVm.androidTvHomeEnabled.collectAsStateWithLifecycle()
     val tvHomeRefresh by settingsVm.tvHomeRefresh.collectAsStateWithLifecycle()
     val trendingStatus = trendingStatusText(hidden = HomeRow.TRENDING in config.hidden, availability = trendingAvailability)
+    val newEpisodesRow by vm.newEpisodesRow.collectAsStateWithLifecycle()
     val rows = homeSettingsRows(config)
+    // Core's rows and New episodes.
+    val rowCount = rows.size + 1
 
     val rowsFocus = remember { FocusRequester() }
     val actionsFocus = remember { FocusRequester() }
@@ -69,13 +73,13 @@ fun HomeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     StageFullPage(
         parents = listOf(layout),
         title = stringResource(R.string.settings_home_screen),
-        count = pluralStringResource(R.plurals.settings_home_row_count, rows.size, rows.size),
+        count = pluralStringResource(R.plurals.settings_home_row_count, rowCount, rowCount),
         onBack = onBack,
         modifier = modifier,
         rowsFocus = rowsFocus,
         handleBack = moving == null,
     ) {
-        StageSettingsHeading(stringResource(R.string.settings_sections), rows.size, first = true)
+        StageSettingsHeading(stringResource(R.string.settings_sections), rowCount, first = true)
         val hiddenNote = stringResource(R.string.settings_hidden_sections)
         rows.forEach { row ->
             key(row) {
@@ -149,6 +153,7 @@ fun HomeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                             true
                         },
                 )
+                if (row == HomeRow.HERO) NewEpisodesRow(newEpisodesRow, layout) { vm.setNewEpisodesRow(!newEpisodesRow) }
             }
         }
 
@@ -189,6 +194,50 @@ fun HomeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
     SettingsBackHandler(enabled = moving != null) { moving = null }
+}
+
+/** The row of new episodes: shown or hidden, as the rows around it, but it has no place of its own to move to. */
+@Composable
+private fun NewEpisodesRow(shown: Boolean, layout: String, onToggle: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    val actionsFocus = remember { FocusRequester() }
+    var acting by remember { mutableStateOf(false) }
+    val title = stringResource(R.string.home_row_new_episodes)
+    val description = stringResource(R.string.home_row_new_episodes_description)
+    val hiddenWord = stringResource(R.string.settings_hidden)
+    val action = StageAction(
+        if (shown) OwnTVIcon.EYE_OFF else OwnTVIcon.PLAY_CIRCLE,
+        stringResource(if (shown) R.string.settings_home_hide_row else R.string.settings_home_show_row),
+        onToggle,
+    )
+    StageSettingRow(
+        icon = OwnTVIcon.SERIES,
+        title = title,
+        desc = if (shown) description else hiddenWord,
+        value = SettingValue.Custom {
+            Text(
+                if (shown) stringResource(R.string.settings_home_shown) else hiddenWord,
+                style = stageText(22, 700),
+                color = if (shown) StageColors.Text else StageColors.Dim,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        },
+        onClick = { acting = true; runCatching { actionsFocus.requestFocus() } },
+        keepPanel = acting,
+        help = SettingHelp(
+            title = title,
+            text = description + "\n" + stringResource(R.string.home_row_new_episodes_place),
+            hints = listOf(
+                HorizontalDirection.END.arrow(LocalLayoutDirection.current) to stringResource(R.string.settings_key_actions),
+                stringResource(R.string.common_back) to layout,
+            ),
+            extra = { StageActionColumn(listOf(action), focus, actionsFocus) },
+        ),
+        modifier = Modifier
+            .focusRequester(focus)
+            .focusProperties { end = actionsFocus }
+            .onFocusChanged { if (it.isFocused) acting = false },
+    )
 }
 
 @Composable

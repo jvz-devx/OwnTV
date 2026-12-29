@@ -47,6 +47,9 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
 
         /** Sports' Auto rebuild waits this long after launch, so it never competes with the first screen. */
         private const val SPORTS_START_DELAY_MS = 15_000L
+
+        /** New episodes: from here on it listens to what changes. It asks a provider only minutes later. */
+        private const val EPISODES_START_DELAY_MS = 20_000L
     }
 
     /** Application-lifetime scope for small fire-and-forget IO that must not touch the launch path. */
@@ -164,6 +167,10 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         appScope.launch {
             kotlinx.coroutines.delay(SPORTS_START_DELAY_MS)
             runCatching { GlobalContext.get().get<tv.own.owntv.core.sports.SportsRepository>().appStarted() }
+        }
+        appScope.launch {
+            kotlinx.coroutines.delay(EPISODES_START_DELAY_MS)
+            runCatching { GlobalContext.get().get<tv.own.owntv.features.episodes.EpisodeRounds>().start(appScope) }
         }
         // Local auto-sync: the paired-only listener and the moments a pass is tried (OwnTV to the
         // front or the back, the network back). Core owns what that means; no hourly check on a TV.

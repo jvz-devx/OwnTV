@@ -75,6 +75,7 @@ import tv.own.owntv.features.categorylock.CategoryEmptyState
 import tv.own.owntv.features.categorylock.CategoryLockPrompts
 import tv.own.owntv.features.categorylock.CategoryLockViewModel
 import tv.own.owntv.features.categorylock.rememberListPinFocus
+import tv.own.owntv.features.episodes.newEpisodesLabel
 import tv.own.owntv.features.groups.GroupColumn
 import tv.own.owntv.features.groups.GroupColumnRow
 import tv.own.owntv.features.groups.GroupColumnState
@@ -702,6 +703,7 @@ private fun <T : Any> VodTitles(
     val progress by vm.titleProgress.collectAsStateWithLifecycle()
     val cachedPosters by vm.cachedPosters.collectAsStateWithLifecycle()
     val marks by vm.playlistMarks.collectAsStateWithLifecycle()
+    val newEpisodes by vm.newEpisodes.collectAsStateWithLifecycle()
     val shownTitles = rememberShownTitles()
     ScrolledByFocus {
         LazyVerticalGrid(
@@ -725,6 +727,7 @@ private fun <T : Any> VodTitles(
                 val poster = cachedPosters[card.id] ?: card.posterUrl?.takeIf { it.isNotBlank() }
                 val favourite = card.id in favourites
                 val seen = progress[card.id]
+                val label = newEpisodesLabel(newEpisodes[card.id])
                 val item = Modifier
                     .gridItem(
                         focus, index, titles.itemCount,
@@ -737,14 +740,14 @@ private fun <T : Any> VodTitles(
                     VodListRow(
                         card = card, name = name, posterUrl = poster, onPosterFailed = { vm.onPosterFailed(title) }, placeholder = kind.icon, progress = seen, mark = marks[card.sourceId],
                         heart = favourite.takeIf { favourite || inFavourites },
-                        onClick = { onOpen(title) }, onLongClick = { onMenu(title) }, modifier = item,
+                        onClick = { onOpen(title) }, onLongClick = { onMenu(title) }, modifier = item, label = label,
                     )
                 } else {
                     StagePoster(
                         title = name,
                         rating = card.rating?.takeIf { it > 0 }?.let(::vodRating),
                         width = posters.width.mpx, height = posters.height.mpx,
-                        progress = seen?.fraction, watched = seen?.finished == true, favorite = favourite,
+                        progress = seen?.fraction, watched = seen?.finished == true, favorite = favourite, label = label,
                         onClick = { onOpen(title) }, onLongClick = { onMenu(title) }, modifier = item,
                     ) {
                         VodPosterArt(poster, kind.icon) { vm.onPosterFailed(title) }
