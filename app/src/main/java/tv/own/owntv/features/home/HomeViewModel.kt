@@ -61,6 +61,7 @@ import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.categorylock.sealedCategoryIds
 import tv.own.owntv.core.categorylock.sealedCategoryKeys
 import tv.own.owntv.core.sync.LibraryLoading
+import tv.own.owntv.features.groups.GroupPreferencesStore
 import tv.own.owntv.features.vod.lookUp
 import tv.own.owntv.player.HeroPreviewEngine
 
@@ -138,6 +139,8 @@ class HomeViewModel(
     private val userDataWriter: tv.own.owntv.core.backup.UserDataWriter,
     private val customize: CustomizationStore,
     private val libraryLoading: LibraryLoading,
+    private val suggestions: HomeSuggestions,
+    private val groupPreferences: GroupPreferencesStore,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -187,6 +190,13 @@ class HomeViewModel(
         // the rows may show. drop(1): the shell asks for the first load.
         viewModelScope.launch {
             customize.sealedCategoryKeys(settings.activeProfileId).flowOn(Dispatchers.Default).drop(1).collect { reloadRequests.emit(null) }
+        }
+        // Other languages chosen for the groups: the suggestions follow them. drop(1) per profile, as above.
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        viewModelScope.launch {
+            settings.activeProfileId.flatMapLatest { pid ->
+                if (pid < 0) flowOf() else groupPreferences.observe(pid).map { it.languages }.distinctUntilChanged().drop(1)
+            }.flowOn(Dispatchers.Default).collect { reloadRequests.emit(null) }
         }
         // A film or show gaining or losing a resume point — one watched on another device and brought
         // over by a local sync above all — changes Continue Watching while Home may be on screen. Keyed
@@ -417,11 +427,13 @@ class HomeViewModel(
      */
     private suspend fun loadHomeData(profileId: Long) {
         val data = feed.load(profileId)
+        val suggested = suggestions.fitting(profileId, data.tmdbRows + (HomeRow.TRENDING to data.trendingItems))
         val favoriteLive = inFavoritesOrder(profileId, data.favoriteLive)
         val heroItems = heroItemsOf(data)
         _uiState.value = HomeUiState(
-            trendingItems = data.trendingItems,
-            tmdbRows = data.tmdbRows,
+            trendingItems = suggested[HomeRow.TRENDING].orEmpty(),
+            // As in core: a handful of titles is no row.
+            tmdbRows = (suggested - HomeRow.TRENDING).filterValues { it.size >= TrendingDao.MIN_ELIGIBLE_ITEMS },
             heroItems = heroItems,
             continueMovies = data.continueMovies,
             continueSeries = data.continueSeries,

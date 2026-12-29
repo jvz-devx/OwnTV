@@ -494,12 +494,16 @@ fun OwnTVShell(
     // connection in OpenStreamRegistry — that register is the Multiview/recording budget. This screen
     // holds the row, so this is the only place the answer exists.
     val watchSession = koinInject<tv.own.owntv.core.live.WatchSession>()
+    // Another version can play instead, from another playlist: that one's connection is in use then.
+    val standInSourceId by remember(liveVm) { liveVm.sourceVisit.map { it?.standIn?.channel?.sourceId }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(null)
+    val filmSourceId by movieVm.playingSourceId.collectAsStateWithLifecycle()
     val watchingSourceId = if (playerMode == PlayerMode.NONE) {
         null
     } else {
         when (zapSource) {
-            MainSection.LIVE_TV -> previewSourceId
-            MainSection.MOVIES -> playingMovie?.sourceId
+            MainSection.LIVE_TV -> standInSourceId ?: previewSourceId
+            MainSection.MOVIES -> filmSourceId
             MainSection.SERIES -> playingSeries?.sourceId
             else -> null
         }
@@ -751,6 +755,7 @@ fun OwnTVShell(
         // no-ops unless the player is on that section's item.
         movieVm.saveProgressNow()
         seriesVm.saveEpisodeProgressNow()
+        movieVm.stopOpening()
         resumeVideo() // restore mpv `vid=auto` before stop so the next played item isn't left video-less
         // Only a channel that filled the screen: a film or a song closed over the guide has no row there.
         val liveWasFull = playerMode == PlayerMode.FULLSCREEN && zapSource == MainSection.LIVE_TV
@@ -1957,6 +1962,10 @@ fun OwnTVShell(
                 val sportsPlayback = koinInject<tv.own.owntv.features.sports.SportsPlayback>()
                 val sportsSession by sportsPlayback.session.collectAsStateWithLifecycle()
                 val sportsConfig by settingsRepo.activeSportsConfig.collectAsStateWithLifecycle(tv.own.owntv.core.sports.SportsConfig())
+                // Another version of the channel or film, when this one does not work.
+                val sourceVisit by liveVm.sourceVisit.collectAsStateWithLifecycle()
+                val lookingForSource by liveVm.lookingForSource.collectAsStateWithLifecycle()
+                val lookingForFilm by movieVm.lookingForSource.collectAsStateWithLifecycle()
                 val matchSession = sportsSession?.takeIf { s -> isTunedLive && s.options.any { it.channel.id == previewChannel?.id } }
                 var showOtherChannels by remember { mutableStateOf(false) }
                 // Names the catch-up button; the press asks again.
@@ -2097,8 +2106,13 @@ fun OwnTVShell(
                     // The channel's other versions, read when the button is pressed; a pick is an
                     // ordinary tune, the same as picking it in the channel list.
                     sources = previewChannel?.takeIf { isTunedLive }?.let { ch ->
-                        tv.own.owntv.player.HudSources(load = { channelVersions.of(ch) }, playingId = ch.id, onPick = liveVm::tunePicked)
+                        tv.own.owntv.player.HudSources(
+                            load = { channelVersions.of(ch) }, onPick = liveVm::pickSource,
+                            playingId = sourceVisit?.takeIf { it.chosen.id == ch.id }?.playing?.id ?: ch.id,
+                            onErrorPage = sourceVisit?.offersSources == true,
+                        )
                     },
+                    holdError = if (isTunedLive) lookingForSource else lookingForFilm,
                     modifier = Modifier.fillMaxSize(),
                 )
                 goalToast?.let { a ->
@@ -2362,6 +2376,14 @@ fun OwnTVShell(
             if (playerMode == PlayerMode.FULLSCREEN) exitPlayer()
             localSubToast.show(filmOpenFailed)
         }
+    }
+    // The app went to another version of a channel or film by itself: say which one plays now.
+    val sourceTexts = androidx.compose.ui.platform.LocalResources.current
+    LaunchedEffect(liveVm, movieVm, sourceTexts, shownTitles) {
+        fun say(message: tv.own.owntv.features.sources.SourceMessage) =
+            localSubToast.show(message.text(sourceTexts), tv.own.owntv.features.sources.SourceMessage.SHOWN_MS)
+        launch { liveVm.sourceSwitched.collect(::say) }
+        launch { movieVm.sourceSwitched.collect { say(it.copy(title = shownTitles.of(it.title))) } }
     }
     askCatchupPlayer?.let { (ch, prog) ->
         tv.own.owntv.features.epg.CatchupPlayerChooser(

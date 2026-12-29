@@ -166,8 +166,10 @@
 1	technical	app/src/main/java/tv/own/owntv/features/groups/GroupColumnRows.kt	search
 1	empty	app/src/main/java/tv/own/owntv/features/groups/GroupLanguage.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/features/groups/GroupLanguage.kt	$first$letter
+1	technical	app/src/main/java/tv/own/owntv/features/groups/GroupLanguage.kt	${mark.language}-$it
 1	technical	app/src/main/java/tv/own/owntv/features/groups/GroupLanguage.kt	EXYU
 1	technical	app/src/main/java/tv/own/owntv/features/groups/GroupLanguage.kt	Ex-Yu
+1	technical	app/src/main/java/tv/own/owntv/features/groups/GroupLanguage.kt	GB;UK GB british britain US;US USA usa american america CA;CA CAN canada AU;AU AUS australia IE;IE IRL ireland NZ;NZ AT;AT AUT austria osterreich BE;vlaams vlaamse vlaanderen flemish BR;BR BRA brasil brazil MX;MX MEX mexico 419;LATAM LAT latino latinos CO;CO CL;CL PE;PE TW;TW taiwan HK;HK MD;MD XK;KS XK kosovo SA;SA KSA AE;AE UAE EG;EG EGY egypt MA;MA MAR maroc morocco DZ;DZ DZA algerie algeria TN;TN TUN tunisie tunisia LB;LB LBN lebanon SY;SY SYR syria IQ;IQ IRQ iraq JO;JO KW;KW QA;QA BH;BH OM;OM YE;YE LY;LY SD;SD PS;PS
 1	technical	app/src/main/java/tv/own/owntv/features/groups/GroupLanguage.kt	NL NLD UK USA US GER FR FRA ESP PT POR ITA TR TUR PL POL RO GR BG HU CZ DK SWE AR ENG
 1	locale	app/src/main/java/tv/own/owntv/features/groups/GroupLanguage.kt	TV
 1	regex	app/src/main/java/tv/own/owntv/features/groups/GroupLanguage.kt	[\\[({|┃]\\s*([A-Z]{2,5})\\s*[\\])}|┃]
@@ -339,11 +341,11 @@
 2	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	external play history record failed movieId=${movie.id} profile=$pid
 1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	play history record failed movieId=${movie.id} profile=$pid
 1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	play movieId=${movie.id} -> external player
-1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	play movieId=${movie.id} profile=$pid startPositionMs=$startPositionMs
+1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	play movieId=${movie.id} stream=${stream.id} profile=$pid startPositionMs=$startPositionMs
 1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	playExternal movieId=${movie.id}
 1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	saveProgressNow movieId=${m.id} profile=$pid positionMs=$pos durationMs=$dur
 1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	saveProgressNow progress save failed movieId=${m.id} profile=$pid
-1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	stalker VOD reconnect resolve failed movieId=${movie.id}
+1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	stalker VOD reconnect resolve failed movieId=${stream.id}
 1	log	app/src/main/java/tv/own/owntv/features/movies/MovieViewModel.kt	stalker resolve failed movieId=${movie.id}
 2	technical	app/src/main/java/tv/own/owntv/features/movies/MoviesScreen.kt	delete_subtitles
 1	preference-key	app/src/main/java/tv/own/owntv/features/movies/MoviesScreen.kt	download
@@ -652,6 +654,7 @@
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	vp_sub_style
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	vp_surround
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	vp_sw_above_1080p
+3	preference-key	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	vp_switch_source
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	vp_timeshift
 2	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	vp_timeshift_window
 1	technical	app/src/main/java/tv/own/owntv/features/settings/SettingsHelpTable.kt	vp_tune_timeout
@@ -742,6 +745,7 @@
 4	preference-key	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	vp_sub_style
 3	preference-key	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	vp_surround
 3	preference-key	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	vp_sw_above_1080p
+3	preference-key	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	vp_switch_source
 3	technical	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	vp_timeshift
 3	technical	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	vp_timeshift_resume
 3	technical	app/src/main/java/tv/own/owntv/features/settings/VideoPlayerSettingsScreen.kt	vp_timeshift_window
@@ -909,6 +913,68 @@
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/WeatherConditionIcon.kt	snow
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/WeatherConditionIcon.kt	sunny
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/WeatherConditionIcon.kt	thunder
+2	empty	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	\0
+1	technical	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	$1
+1	regex	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	(?:$MARKS|$RAISED_ONLY)(?:[ /]+(?:$MARKS|$RAISED_ONLY))*
+1	regex	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	(?:(?:full|ultra)[ -]?|[uf]?)hd(?:\\+(?!\\s*\\d))?|sd|[48]k|hq|lq|hevc|avc|[hx][. ]?26[45]|\\d{2,3} ?fps|
+1	regex	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	(?:480|540|576|720|1080|1440|2160|4320)[pi](?:\\d{2})?|hdr(?:10\\+?)?|sdr|10[ -]?bit|backup|bkp
+1	regex	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	(?<![\\p{L}\\p{N}])((?:$MARKS)[ /|]+)(?:raw|vip|gold)(?![\\p{L}\\p{N}])
+1	regex	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	(?<![\\p{L}\\p{N}])(?:$MARKS)(?![\\p{L}\\p{N}])
+1	technical	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	\\s+
+1	regex	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	raw|vip|gold|ppv|dolby|vision|uhdr
+6	empty	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	\0
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	$named-
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	GB
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	TV
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	UK
+1	regex	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	[\\p{InCombiningDiacriticalMarks}\\u064B-\\u065F\\u0670\\u0640]
+1	regex	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	[\\x{1F1E6}-\\x{1F1FF}]{2}
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	en
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	plus
+2	empty	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	\0
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	[${it.uppercase(Locale.ROOT)}]
+1	regex	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	[\\[({]([^\\[\\](){}]*)[\\])}]
+1	regex	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	[^\\p{L}\\p{N}]+
+1	regex	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	\\b(?:gesproken|nagesynchroniseerd|ondertiteld|dub|dubbed|subs?|subbed|multi|multisub|dual|vost|vostfr|vf|vff|vfq|
+1	regex	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	\\p{InCombiningDiacriticalMarks}
+3	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	cam
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	de-
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	dub
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	dubbed
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	en-
+1	regex	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	extended|uncut|unrated|director s|director's|3d|cam|hdcam|hdts)\\b
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	hdcam
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	hdts
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	multisub
+3	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	sub
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	subbed
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	subs
+1	regex	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	truefrench|dublado|legendado|castellano|latino|synchro|omu|
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	ts
+1	regex	app/src/main/java/tv/own/owntv/features/sources/SourceChoice.kt	\\b(?:expired|subscription|unauthori[sz]ed|max(?:imum)? connections?|too many|limit (?:has been )?reached|active streams?)\\b
+1	url	app/src/main/java/tv/own/owntv/features/sources/SourceGate.kt	/
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SourceMessage.kt	$what $now
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SourceMessage.kt	4K
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SourceMessage.kt	8K
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SourceMessage.kt	FHD
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SourceMessage.kt	HD
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SourceMessage.kt	SD
+1	preference-key	app/src/main/java/tv/own/owntv/features/sources/SourceSwitchPreferences.kt	owntv_sources
+1	preference-key	app/src/main/java/tv/own/owntv/features/sources/SourceSwitchPreferences.kt	switch_by_itself
+1	technical	app/src/main/java/tv/own/owntv/features/sources/VodVersions.kt	${row.sourceId}:${row.remoteId ?: row.name}
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	BE
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	CH
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	EXYU
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	bs
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	de
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	en
+2	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	fr
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	hr
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	it
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	mk
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	nl
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	sl
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	sr
 1	technical	app/src/main/java/tv/own/owntv/features/sports/SportsCalendarScreen.kt	${scoreText(m.sport, m.home?.score)} – ${scoreText(m.sport, m.away?.score)}
 1	technical	app/src/main/java/tv/own/owntv/features/sports/SportsCalendarScreen.kt	${sportEmoji(s)} ${bySport[s].orEmpty().size}
 1	technical	app/src/main/java/tv/own/owntv/features/sports/SportsCalendarScreen.kt	${sportEmoji(sport)} $name

@@ -25,6 +25,7 @@ import tv.own.owntv.core.content.SearchReader
 import tv.own.owntv.core.home.HomeFeedReader
 import tv.own.owntv.core.live.GuideReader
 import tv.own.owntv.core.live.LiveEpgReader
+import tv.own.owntv.features.home.HomeSuggestions
 import tv.own.owntv.features.home.HomeViewModel
 import tv.own.owntv.features.live.LiveViewModel
 import tv.own.owntv.features.movies.MovieViewModel
@@ -46,6 +47,11 @@ import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.setup.DisplaySizeViewModel
 import tv.own.owntv.features.setup.SetupViewModel
 import tv.own.owntv.features.shell.ShellViewModel
+import tv.own.owntv.features.sources.FilmSources
+import tv.own.owntv.features.sources.LiveSources
+import tv.own.owntv.features.sources.SourceGate
+import tv.own.owntv.features.sources.SourceSwitchPreferences
+import tv.own.owntv.features.sources.VodVersions
 import tv.own.owntv.features.subtitles.FolderSubtitleViewModel
 import tv.own.owntv.features.subtitles.SubtitleSearchViewModel
 import tv.own.owntv.features.update.AppUpdater
@@ -75,6 +81,13 @@ val appModule = module {
     singleOf(::SportsPlayback)
     // Favourite groups and preferred languages, per profile: every group list reads this one instance.
     singleOf(::GroupPreferencesStore)
+    // Another version of a channel or film that does not work, and titles in the languages the user watches.
+    singleOf(::SourceSwitchPreferences)
+    singleOf(::SourceGate)
+    singleOf(::LiveSources)
+    singleOf(::VodVersions)
+    singleOf(::FilmSources)
+    singleOf(::HomeSuggestions)
     // The pattern and colors behind the screens. LookPictures is lazy: without a pattern nothing asks for it.
     singleOf(::LookPreferences)
     singleOf(::AppUpdater)
@@ -92,7 +105,7 @@ val appModule = module {
     // Takes a Context first; Koin resolves it from androidContext().
     //
     // Spelled out rather than `viewModelOf(::LiveViewModel)`: that reflective helper is generated for
-    // up to 22 constructor parameters and this class now has 26. The failure is a "none of the
+    // up to 22 constructor parameters and this class now has 27. The failure is a "none of the
     // following candidates is applicable" at the call above, which says nothing about arity — hence
     // this note. Every argument is resolved by type, so the order here does not matter.
     viewModel {
@@ -123,9 +136,10 @@ val appModule = module {
             get(),
             get(),
             get(),
+            get(),
         )
     }
-    // 24 constructor parameters, like SeriesViewModel below.
+    // 25 constructor parameters, past the same limit as SeriesViewModel below.
     viewModel {
         MovieViewModel(
             movieDao = get(), catalogPriority = get(), categoryDao = get(), favoriteDao = get(),
@@ -134,7 +148,7 @@ val appModule = module {
             downloadManager = get(), launcherIntegrationRepository = get(), contentOrderDao = get(),
             customCategoryDao = get(), metadata = get(), externalPlayerLauncher = get(),
             streamUrlResolver = get(), subtitleController = get(), skip = get(),
-            jellyfinProgress = get(), providerDetails = get(),
+            jellyfinProgress = get(), providerDetails = get(), filmSources = get(),
         )
     }
     viewModelOf(::SportsViewModel)
@@ -197,6 +211,7 @@ val appModule = module {
             importer = get(),
             sourceEditor = get(),
             theIntroDb = get(),
+            sourceSwitch = get(),
         )
     }
     viewModelOf(::LocalSyncViewModel)

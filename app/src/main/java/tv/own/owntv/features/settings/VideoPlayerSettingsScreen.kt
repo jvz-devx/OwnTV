@@ -104,7 +104,7 @@ internal fun videoSectionCounts(vm: SettingsViewModel): List<Int> {
         5,
         3,
         4 + (if (livePreview) 2 else 0) + (if (timeshift) 2 else 0),
-        3 + (if (perPlaylist) 3 else 0),
+        4 + (if (perPlaylist) 3 else 0),
         2,
         2 + (if (multiview) 1 else 0) + (if (tv.own.owntv.features.pip.PictureInPicture.supported()) 1 else 0),
         10, 4, 2, 2,
@@ -184,6 +184,7 @@ internal val VIDEO_QUICK_ROWS: List<VideoQuickRef> by lazy {
         VideoQuickRef("vp_preroll_sources", SECTION_LIVE_TUNING, OwnTVIcon.LIVE_TV, R.string.settings_live_preroll_per_playlist, R.string.settings_live_preroll_per_playlist_description),
         VideoQuickRef("vp_tune_timeout", SECTION_LIVE_TUNING, OwnTVIcon.LIVE_TV, R.string.settings_live_tune_timeout, R.string.settings_live_tune_timeout_description),
         VideoQuickRef("vp_tune_timeout_sources", SECTION_LIVE_TUNING, OwnTVIcon.LIVE_TV, R.string.settings_live_tune_timeout_per_playlist, R.string.settings_live_tune_timeout_per_playlist_description),
+        VideoQuickRef("vp_switch_source", SECTION_LIVE_TUNING, OwnTVIcon.PLAYLIST, R.string.settings_switch_source, R.string.settings_switch_source_help),
         VideoQuickRef("vp_seek_step", SECTION_CONTROLS, OwnTVIcon.FORWARD, R.string.settings_seek_step, R.string.settings_seek_step_description),
         VideoQuickRef("vp_rewind_step", SECTION_CONTROLS, OwnTVIcon.REWIND, R.string.settings_live_rewind_step, R.string.settings_live_rewind_step_description),
         VideoQuickRef("vp_multiview", SECTION_MULTIVIEW, OwnTVIcon.LIST_GRID, R.string.settings_multiview, R.string.settings_multiview_description),
@@ -409,6 +410,10 @@ internal fun videoQuickBinding(key: String, vm: SettingsViewModel): VideoQuickBi
         "vp_channel_numbers" -> {
             val on by vm.directTune.collectAsStateWithLifecycle()
             toggle(onOff(on)) { vm.setDirectTune(!on) }
+        }
+        "vp_switch_source" -> {
+            val on by vm.switchesSource.collectAsStateWithLifecycle()
+            toggle(onOff(on)) { vm.setSwitchesSource(!on) }
         }
         "vp_live_left_right" -> {
             val on by vm.liveLeftRightRewinds.collectAsStateWithLifecycle()
@@ -1160,6 +1165,15 @@ internal fun VideoPlayerGroupRows(
                 onClick = { savedScroll = scrollState.value; dialog = Dialog.LIVE_TUNE_TIMEOUT_SOURCES },
             )
         }
+        val switchesSource by vm.switchesSource.collectAsStateWithLifecycle()
+        KeyedSettingRow(
+            quickKey = "vp_switch_source",
+            icon = OwnTVIcon.PLAYLIST,
+            title = stringResource(R.string.settings_switch_source),
+            desc = stringResource(R.string.settings_switch_source_help),
+            value = SettingValue.Switch(switchesSource),
+            onClick = { vm.setSwitchesSource(!switchesSource) },
+        )
                     }
                     SECTION_CONTROLS -> {
         KeyedSettingRow(

@@ -12,4 +12,11 @@
     <string name="player_hint_channels">Zenderlijst openen</string>
     <string name="player_next_programme">Straks, <xliff:g id="time" example="20:30">%1$s</xliff:g>: <xliff:g id="programme" example="Evening News">%2$s</xliff:g></string>
     <string name="player_mini_size">Grootte</string>
+    <string name="source_switch_did_not_work"><xliff:g id="channel" example="Zender 1">%1$s</xliff:g> werkte niet.</string>
+    <string name="source_switch_kept_stopping"><xliff:g id="channel" example="Zender 1">%1$s</xliff:g> viel steeds stil.</string>
+    <string name="source_switch_now_quality_from">Je kijkt nu naar de versie in <xliff:g id="quality" example="FHD">%1$s</xliff:g> uit <xliff:g id="place" example="Mijn afspeellijst">%2$s</xliff:g>.</string>
+    <string name="source_switch_now_quality">Je kijkt nu naar de versie in <xliff:g id="quality" example="FHD">%1$s</xliff:g>.</string>
+    <string name="source_switch_now_from">Je kijkt nu naar een andere versie uit <xliff:g id="place" example="Mijn afspeellijst">%1$s</xliff:g>.</string>
+    <string name="source_switch_now">Je kijkt nu naar een andere versie.</string>
+    <string name="player_choose_source">Andere bron kiezen</string>
 </resources>

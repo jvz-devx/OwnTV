@@ -93,12 +93,14 @@ internal enum class HudDialog { NONE, AUDIO, SUBS, SPEED, ZOOM, QUALITY, VOLUME,
 /**
  * "Sources": the other versions of the live channel playing ([tv.own.owntv.core.live.ChannelVersions]).
  * [load] is read as the list opens, never on a zap; [playingId] marks the one on screen; [onPick]
- * tunes the pick through Live TV's normal tune.
+ * tunes the pick through Live TV's normal tune. [onErrorPage] puts the button on the error page too, when the
+ * channel does not work and the app could not choose for itself.
  */
 class HudSources(
     val load: suspend () -> List<tv.own.owntv.core.live.ChannelVersion>,
     val playingId: Long,
     val onPick: (tv.own.owntv.core.database.entity.ChannelEntity) -> Unit,
+    val onErrorPage: Boolean = false,
 )
 
 /** The guide's answer for "Go back to…"'s first row; held in a box so "answered: no row" differs from "not answered yet". */
@@ -224,6 +226,8 @@ fun PlayerHud(
     onToastOk: (() -> Unit)? = null,
     // Live only: the Sources button and its list. Null hides the button.
     sources: HudSources? = null,
+    // Another version is being looked for: the ring stays, as this error may not be the last word.
+    holdError: Boolean = false,
 ) {
     // Nothing that ticks is read in this root scope: with the controls hidden it used to recompose
     // the whole HUD once a second for a position nobody could see. The offset, the archive clock and the
@@ -235,8 +239,10 @@ fun PlayerHud(
     val isPlaying by player.isPlaying.collectAsStateWithLifecycle()
     val position = player.position.collectAsStateWithLifecycle()
     val duration by player.duration.collectAsStateWithLifecycle()
-    val buffering by player.buffering.collectAsStateWithLifecycle()
-    val error by player.error.collectAsStateWithLifecycle()
+    val engineError by player.error.collectAsStateWithLifecycle()
+    val error = engineError?.takeUnless { holdError }
+    val engineBuffering by player.buffering.collectAsStateWithLifecycle()
+    val buffering = engineBuffering || engineError != null
     val errorInfo by player.errorInfo.collectAsStateWithLifecycle()
     val providerBackOff by player.providerBackOff.collectAsStateWithLifecycle()
     val stalledSinceMs by player.stalledSinceMs.collectAsStateWithLifecycle()
@@ -270,6 +276,9 @@ fun PlayerHud(
     val openMore: () -> Unit = { lastInMore = null; dialog = HudDialog.MORE }
     val hudFocus = remember { HudFocus() }
     val retryFocus = remember { FocusRequester() }
+    // The error page's own way to the sources. Back from the list lands on it again.
+    val sourcesFocus = remember { FocusRequester() }
+    var backToSources by remember { mutableStateOf(false) }
     val catchFocus = remember { FocusRequester() }
     val nextFocus = remember { FocusRequester() }
     // Whether the next reveal of the controls lands on the timeline rather than Pause.
@@ -486,7 +495,8 @@ fun PlayerHud(
         if (showNextCard) { runCatching { nextFocus.requestFocus() }; return@LaunchedEffect }
         if (controlsVisible) {
             if (error != null) {
-                runCatching { retryFocus.requestFocus() }
+                runCatching { (if (backToSources) sourcesFocus else retryFocus).requestFocus() }
+                backToSources = false
             } else {
                 // The sheet opens on Pause. After a panel it returns to the button that opened the panel.
                 if (focusSeekOnShow) hudFocus.spot = HudSpot.Timeline
@@ -750,7 +760,8 @@ fun PlayerHud(
         if (controlsVisible && failure != null) {
             PlaybackErrorSheet(
                 player = player, isChannel = isChannel, error = failure, info = errorInfo, currentError = { player.error.value },
-                retryFocus = retryFocus, onRetry = onRetry, onClose = onBack,
+                retryFocus = retryFocus, sourcesFocus = sourcesFocus, onRetry = onRetry, onClose = onBack,
+                onSources = sources?.takeIf { it.onErrorPage }?.let { { openedFromMore = false; backToSources = true; dialog = HudDialog.SOURCES } },
             )
         } else if (controlsVisible) {
             val calls = HudCalls(
@@ -999,8 +1010,10 @@ private fun BoxScope.PlaybackErrorSheet(
     info: ErrorInfo?,
     currentError: () -> PlaybackFailure?,
     retryFocus: FocusRequester,
+    sourcesFocus: FocusRequester,
     onRetry: () -> Unit,
     onClose: () -> Unit,
+    onSources: (() -> Unit)?,
 ) {
     // While a recording is what took the picture away, Retry alone cannot work: the provider's only stream is
     // busy, so trying again just fails again. The default protects the recording, because a live programme is
@@ -1029,6 +1042,9 @@ private fun BoxScope.PlaybackErrorSheet(
             )
         } else {
             StageButton(stringResource(R.string.common_retry), onClick = onRetry, modifier = Modifier.focusRequester(retryFocus), icon = OwnTVIcon.REFRESH, height = 72.mpx)
+        }
+        onSources?.let {
+            StageButton(stringResource(R.string.player_choose_source), onClick = it, modifier = Modifier.focusRequester(sourcesFocus), icon = OwnTVIcon.PLAYLIST, height = 72.mpx)
         }
         StageButton(stringResource(R.string.settings_close), onClick = onClose, icon = OwnTVIcon.CLOSE, height = 72.mpx)
     }

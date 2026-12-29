@@ -14,6 +14,7 @@ import androidx.paging.filter
 import androidx.paging.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -83,6 +84,12 @@ import tv.own.owntv.core.customize.restoreCategoryToDefault
 import tv.own.owntv.core.database.entity.nameKeyOf
 import tv.own.owntv.features.live.ListRules
 import tv.own.owntv.features.live.LiveRailItem
+import tv.own.owntv.features.sources.FilmSources
+import tv.own.owntv.features.sources.SourceChoice
+import tv.own.owntv.features.sources.SourceMessage
+import tv.own.owntv.features.sources.SourceReach
+import tv.own.owntv.features.sources.SwitchReason
+import tv.own.owntv.player.PlaybackFailure
 import tv.own.owntv.features.live.listRules
 import tv.own.owntv.features.live.visibleOffMain
 import tv.own.owntv.features.vod.FavouriteTitles
@@ -141,6 +148,8 @@ class MovieViewModel(
     private val jellyfinProgress: tv.own.owntv.core.jellyfin.JellyfinProgress,
     /** The panel's own details for an Xtream film its list left without a plot. */
     private val providerDetails: tv.own.owntv.core.metadata.ProviderMovieDetails,
+    /** The other versions of a film, for when it does not open. */
+    private val filmSources: FilmSources,
 ) : ViewModel(), VodBrowseModel<MovieEntity> {
 
     /** The categories' search text, held here so it survives the player (see LiveViewModel). */
@@ -413,6 +422,11 @@ class MovieViewModel(
     private val _playingMovie = MutableStateFlow<MovieEntity?>(null)
     val playingMovie: StateFlow<MovieEntity?> = _playingMovie.asStateFlow()
 
+    private val _playingSourceId = MutableStateFlow<Long?>(null)
+
+    /** The playlist [playingMovie] comes from now: another version of it can be from another one. */
+    val playingSourceId: StateFlow<Long?> = _playingSourceId.asStateFlow()
+
     /**
      * What we handed the player, pinned at [play] time — the only thing a resume position may be
      * written against.
@@ -422,7 +436,8 @@ class MovieViewModel(
      * minted per play and never equals the stored cmd, so those movies never saved a position at all;
      * and switching profile mid-film wrote the position into the *new* profile's Continue Watching.
      */
-    private data class PlayingRef(val movie: MovieEntity, val profileId: Long, val contentKey: String?)
+    // [stream] is what plays: another version of [movie] when that one did not open. All that is kept is for [movie].
+    private data class PlayingRef(val movie: MovieEntity, val profileId: Long, val contentKey: String?, val stream: MovieEntity)
 
     private var playingRef: PlayingRef? = null
     private val resumeSaver = tv.own.owntv.core.player.ResumePositionSaver(progressDao)
@@ -719,8 +734,8 @@ class MovieViewModel(
     val openFailed: kotlinx.coroutines.flow.SharedFlow<Unit> = _openFailed
 
     /** Stalker movies resolve to a real URL at play time; anything else returns streamUrl as-is.
-     *  Null = resolve failed (portal/auth error), already reported — the caller should not start playback. */
-    private suspend fun resolvedUrlOrNull(movie: MovieEntity): String? {
+     *  Null = resolve failed (portal/auth error), and then [report] says so — the caller should not start playback. */
+    private suspend fun resolvedUrlOrNull(movie: MovieEntity, report: Boolean = true): String? {
         if (tv.own.owntv.core.jellyfin.isJellyfinCatalogItem(movie.streamUrl)) return null
         val source = sourceDao.getById(movie.sourceId)
         if (!streamUrlResolver.needsResolve(source)) return movie.streamUrl
@@ -730,7 +745,7 @@ class MovieViewModel(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "stalker resolve failed movieId=${movie.id}", e)
-            _openFailed.tryEmit(Unit)
+            if (report) _openFailed.tryEmit(Unit)
             null
         }
     }
@@ -788,53 +803,149 @@ class MovieViewModel(
                 }
                 return@launch
             }
-            val source = sourceDao.getById(movie.sourceId)
-            val sourceUa = source?.userAgent
-            // Stalker: mint the playable URL right before playback (create_link, type=vod). The stored
-            // streamUrl stays the cmd — it's the item's identity (engine pins, downloads, history).
-            val playUrl = if (jellyfin) movie.streamUrl else resolvedUrlOrNull(movie) ?: return@launch
-            Log.d(TAG, "play movieId=${movie.id} profile=$pid startPositionMs=$startPositionMs")
-            val pinKey = tv.own.owntv.core.player.enginePinKey(movie.sourceId, "MOVIE", movie.remoteId)
-            player.play(
-                playUrl,
-                title = movie.name,
-                year = movie.year?.toString(),
-                isLive = false,
-                startPositionMs = startPositionMs,
-                userAgent = sourceUa,
-                httpHeaders = SourceOverrides.headersWithReferer(movie.httpHeaders, source),
-                vodEngineOverride = SourceOverrides.vodEngineOf(source),
-                drmConfig = movie.drmConfig,
-                manifestType = movie.manifestType,
-                // Engine pins key on this, not on playUrl (a Stalker playUrl is minted per play).
-                contentKey = pinKey,
-                jellyfinSourceId = source?.id?.takeIf { jellyfin },
-                // A Stalker create_link URL dies before a long film ends; give the player a way to
-                // mint a fresh one instead of retrying the expired link. Null for M3U/Xtream, which also
-                // clears any provider the previous item left on the player.
-                reconnectProvider = if (streamUrlResolver.needsResolve(source)) {
-                    tv.own.owntv.core.stalker.ReconnectUrlProvider {
-                        runCatching { streamUrlResolver.resolve(source!!, movie.streamUrl, vod = true, movieId = movie.remoteId) }
-                            .onFailure { Log.w(TAG, "stalker VOD reconnect resolve failed movieId=${movie.id}", it) }
-                            .getOrNull()
+            openWithSources(movie, startPositionMs, pid)
+        }
+    }
+
+    /**
+     * Plays [movie]. When it does not open, another version of the same film in the same language takes its place, at
+     * the same position ([FilmSources]). Each version gets one turn. Ends once the film plays or is out of versions.
+     */
+    private fun openWithSources(movie: MovieEntity, startPositionMs: Long, pid: Long?) {
+        openingJob?.cancel()
+        openingJob = viewModelScope.launch {
+            val jellyfin = tv.own.owntv.core.jellyfin.isJellyfinCatalogItem(movie.streamUrl)
+            val gate = filmSources.gate
+            val tried = mutableSetOf(movie.id)
+            var stream = movie
+            var instead: FilmSources.Next? = null
+            // What the player was given last. Once it holds something else, or nothing, the user has gone on.
+            var given: Pair<String?, MovieEntity>? = null
+            fun left() = given?.let { (key, film) -> !playerHolds(key, film) } == true
+            _lookingForSource.value = gate.enabled.value && !jellyfin
+            while (true) {
+                // Stalker: mint the playable URL right before playback (create_link, type=vod). The stored
+                // streamUrl stays the cmd — it's the item's identity (engine pins, downloads, history).
+                val url = if (jellyfin) movie.streamUrl else resolvedUrlOrNull(stream, report = false)
+                if (left()) break
+                var reach = SourceReach.ANYWHERE
+                if (url != null) {
+                    val key = startStream(movie, stream, url, startPositionMs, pid)
+                    if (given == null) recordWatched(movie, pid)
+                    given = key to stream
+                    val failure = openingFailure(key, stream)
+                    if (failure == null) {
+                        if (playerHolds(key, stream)) instead?.let { _sourceSwitched.tryEmit(SourceMessage(movie.name, SwitchReason.DID_NOT_OPEN, it.quality, it.from)) }
+                        break
                     }
-                } else null,
-            )
-            _playingMovie.value = movie
-            playingRef = pid?.let { PlayingRef(movie, it, pinKey) }
-            // The film's TMDB details, looked up after playback has started: its title art for the
-            // player bar, and its tmdbId as a stronger match for the OpenSubtitles search.
+                    reach = SourceChoice.reach(failure, player.errorInfo.value?.raw)
+                }
+                val next = if (jellyfin || !gate.enabled.value || reach == SourceReach.NOWHERE || !gate.online()) null
+                else kotlinx.coroutines.withTimeoutOrNull(LOOK_MS) { filmSources.next(movie, stream.sourceId, tried, reach) }
+                if (left()) break
+                if (next == null) {
+                    if (given == null) _openFailed.tryEmit(Unit)
+                    break
+                }
+                tried += next.movie.id
+                stream = next.movie
+                instead = next
+            }
+            _lookingForSource.value = false
+        }
+    }
+
+    /** The player is closed: a version still being looked for must not start behind it. */
+    fun stopOpening() {
+        openingJob?.cancel()
+        _lookingForSource.value = false
+    }
+
+    private var openingJob: Job? = null
+    private val _lookingForSource = MutableStateFlow(false)
+
+    /** The film does not play yet, and an error now can still be followed by another version of it. */
+    val lookingForSource: StateFlow<Boolean> = _lookingForSource.asStateFlow()
+
+    private val _sourceSwitched = kotlinx.coroutines.flow.MutableSharedFlow<SourceMessage>(extraBufferCapacity = 1)
+
+    /** Another version of the film plays now; the shell says so. */
+    val sourceSwitched: kotlinx.coroutines.flow.SharedFlow<SourceMessage> = _sourceSwitched
+
+    private fun enginePin(stream: MovieEntity): String? = tv.own.owntv.core.player.enginePinKey(stream.sourceId, "MOVIE", stream.remoteId)
+
+    private fun playerHolds(key: String?, stream: MovieEntity): Boolean =
+        if (key != null) player.currentMediaContentKey == key else player.currentMediaUrl == stream.streamUrl
+
+    /** Why the film does not open, once both engines had their turn; null when it plays, or the player moved on to something else. */
+    private suspend fun openingFailure(key: String?, stream: MovieEntity): PlaybackFailure? {
+        // Only mpv says that it started. ExoPlayer counts as started when it plays and has nothing left to load.
+        val signs = combine(player.error, player.playbackStarted, player.isPlaying, player.exoActiveState, player.buffering) { error, started, playing, onExo, loading ->
+            if (error != null) false else if (if (onExo) playing && !loading else started) true else null
+        }
+        while (true) {
+            if (signs.first { it != null } == true) {
+                // While one engine takes over from the other it can look like playing for a moment.
+                val stopped = kotlinx.coroutines.withTimeoutOrNull(SETTLE_MS) { signs.first { it != true }; true } ?: false
+                if (stopped) continue else return null
+            }
+            delay(SETTLE_MS)
+            if (!playerHolds(key, stream)) return null
+            player.error.value?.let { return it }
+        }
+    }
+
+    /** Hands [stream] to the player as the film [movie]; returns the key the player knows it by. */
+    private suspend fun startStream(movie: MovieEntity, stream: MovieEntity, playUrl: String, startPositionMs: Long, pid: Long?): String? {
+        val source = sourceDao.getById(stream.sourceId)
+        Log.d(TAG, "play movieId=${movie.id} stream=${stream.id} profile=$pid startPositionMs=$startPositionMs")
+        val pinKey = enginePin(stream)
+        player.play(
+            playUrl,
+            title = movie.name,
+            year = movie.year?.toString(),
+            isLive = false,
+            startPositionMs = startPositionMs,
+            userAgent = source?.userAgent,
+            httpHeaders = SourceOverrides.headersWithReferer(stream.httpHeaders, source),
+            vodEngineOverride = SourceOverrides.vodEngineOf(source),
+            drmConfig = stream.drmConfig,
+            manifestType = stream.manifestType,
+            // Engine pins key on this, not on playUrl (a Stalker playUrl is minted per play).
+            contentKey = pinKey,
+            jellyfinSourceId = source?.id?.takeIf { tv.own.owntv.core.jellyfin.isJellyfinCatalogItem(stream.streamUrl) },
+            // A Stalker create_link URL dies before a long film ends; give the player a way to
+            // mint a fresh one instead of retrying the expired link. Null for M3U/Xtream, which also
+            // clears any provider the previous item left on the player.
+            reconnectProvider = if (streamUrlResolver.needsResolve(source)) {
+                tv.own.owntv.core.stalker.ReconnectUrlProvider {
+                    runCatching { streamUrlResolver.resolve(source!!, stream.streamUrl, vod = true, movieId = stream.remoteId) }
+                        .onFailure { Log.w(TAG, "stalker VOD reconnect resolve failed movieId=${stream.id}", it) }
+                        .getOrNull()
+                }
+            } else null,
+        )
+        _playingMovie.value = movie
+        _playingSourceId.value = stream.sourceId
+        playingRef = pid?.let { PlayingRef(movie, it, pinKey, stream) }
+        // The film's TMDB details, looked up after playback has started: its title art for the
+        // player bar, and its tmdbId as a stronger match for the OpenSubtitles search.
+        viewModelScope.launch {
             val details = runCatching { metadata.lookUp(movie) }.getOrNull()
             player.setTitleLogo(pinKey, tv.own.owntv.core.metadata.MetadataImages.logo(details?.logoPath))
-            if (pid != null) {
-                subtitleController.setMovie(pid, movie, details?.tmdbId?.toLong())
-            }
-            if (pid != null && settings.savesHistory(pid, MediaType.MOVIE)) {
-                runCatching {
-                    historyDao.record(WatchHistoryEntity(profileId = pid, mediaType = MediaType.MOVIE, itemId = movie.id))
-                }.onFailure { t ->
-                    Log.w(TAG, "play history record failed movieId=${movie.id} profile=$pid", t)
-                }
+            if (pid != null) subtitleController.setMovie(pid, movie, details?.tmdbId?.toLong())
+        }
+        return pinKey
+    }
+
+    private fun recordWatched(movie: MovieEntity, pid: Long?) {
+        if (pid == null) return
+        viewModelScope.launch {
+            if (!settings.savesHistory(pid, MediaType.MOVIE)) return@launch
+            runCatching {
+                historyDao.record(WatchHistoryEntity(profileId = pid, mediaType = MediaType.MOVIE, itemId = movie.id))
+            }.onFailure { t ->
+                Log.w(TAG, "play history record failed movieId=${movie.id} profile=$pid", t)
             }
         }
     }
@@ -993,10 +1104,13 @@ class MovieViewModel(
      */
     private fun playerIsOn(ref: PlayingRef): Boolean =
         if (ref.contentKey != null) player.currentMediaContentKey == ref.contentKey
-        else player.currentMediaUrl != null && player.currentMediaUrl == ref.movie.streamUrl
+        else player.currentMediaUrl != null && player.currentMediaUrl == ref.stream.streamUrl
 
     /** The category of the film the player is on now, if it is one of ours. */
-    fun playingCategoryId(): Long? = playingRef?.takeIf { !player.isLiveContent && playerIsOn(it) }?.movie?.categoryId
+    fun playingCategoryId(): Long? = playingRef?.takeIf { !player.isLiveContent && playerIsOn(it) }?.let { ref ->
+        // The version that plays can be in a group that was locked, while the film itself is not.
+        ref.stream.categoryId?.takeIf { it in custom.value.sealedCategoryIds } ?: ref.movie.categoryId
+    }
 
     /** Persist the resume position if the player is still on the movie we started. [passing] is the save every
      *  ten seconds while it plays on; the launcher does not need each of those. */
@@ -1179,6 +1293,12 @@ class MovieViewModel(
         /** How long the restore waits for the remembered folder to reach a new rail. */
         const val RESTORE_WAIT_MS = 5_000L
         const val TAG = "OwnTVHome"
+
+        /** An engine can show an error for a moment on its way to the other one. */
+        const val SETTLE_MS = 2_000L
+
+        /** Looking for another version takes a moment. An error is not held back longer than this. */
+        const val LOOK_MS = 5_000L
         val defaultRail = listOf(
             LiveRailItem(LiveKey.Favorites, icon = OwnTVIcon.FAVORITE),
             LiveRailItem(LiveKey.History, icon = OwnTVIcon.HISTORY),
