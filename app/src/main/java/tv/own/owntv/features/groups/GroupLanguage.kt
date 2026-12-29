@@ -72,6 +72,50 @@ EXYU;EXYU YU;exyu
 142;ASIA;asia asian azie
 """
 
+    // Codes and words that name one country out of several with the same language. A code that is not here
+    // stands for the language itself, or for its own country.
+    private const val COUNTRIES = """
+GB;UK GB british britain
+US;US USA usa american america
+CA;CA CAN canada
+AU;AU AUS australia
+IE;IE IRL ireland
+NZ;NZ
+AT;AT AUT austria osterreich
+BE;vlaams vlaamse vlaanderen flemish
+BR;BR BRA brasil brazil
+MX;MX MEX mexico
+419;LATAM LAT latino latinos
+CO;CO
+CL;CL
+PE;PE
+TW;TW taiwan
+HK;HK
+MD;MD
+XK;KS XK kosovo
+SA;SA KSA
+AE;AE UAE
+EG;EG EGY egypt
+MA;MA MAR maroc morocco
+DZ;DZ DZA algerie algeria
+TN;TN TUN tunisie tunisia
+LB;LB LBN lebanon
+SY;SY SYR syria
+IQ;IQ IRQ iraq
+JO;JO
+KW;KW
+QA;QA
+BH;BH
+OM;OM
+YE;YE
+LY;LY
+SD;SD
+PS;PS
+"""
+    private val countryOf: Map<String, String> = COUNTRIES.trim().lines().flatMap { line ->
+        line.substringAfter(';').split(' ').map { it to line.substringBefore(';') }
+    }.toMap()
+
     // Prefixes that are safe to read without a separator after them ("NL SPORT", "Films NL"). The rest are
     // words somewhere: "IT", "NO", "DE", "IN".
     private const val BARE = "NL NLD UK USA US GER FR FRA ESP PT POR ITA TR TUR PL POL RO GR BG HU CZ DK SWE AR ENG"
@@ -108,18 +152,41 @@ EXYU;EXYU YU;exyu
         return detect(exYu.replace(name, EXYU)).also { seen[name] = it.orEmpty() }
     }
 
-    private fun detect(name: String): String? {
-        flag(name)?.let { return fromCountry(it) }
+    private fun detect(name: String): String? = (mark(name) ?: word(name))?.language ?: byScript(name)
+
+    /**
+     * What in a name says the language: the [language], the code or word that [said] it, and where a code stands.
+     * [at] is null for a flag and for a word, which is part of the name.
+     */
+    class Mark(val language: String, val said: String, val at: IntRange?)
+
+    /** The code or flag in [name] that says its language; null when there is none. Words do not count. */
+    fun mark(name: String): Mark? {
+        flag(name)?.let { country -> return fromCountry(country)?.let { Mark(it, country, null) } }
         leading.find(name)?.let { m ->
             val code = m.groupValues[1]
-            if (m.groupValues[2].isNotBlank()) fromCountry(code)?.let { return it }
-            else if (code in bare) return byCode[code]
+            if (m.groupValues[2].isNotBlank()) fromCountry(code)?.let { return Mark(it, code, m.range) }
+            else if (code in bare) return Mark(byCode.getValue(code), code, m.range)
         }
-        bracketed.findAll(name).firstNotNullOfOrNull { byCode[it.groupValues[1]] }?.let { return it }
-        trailing.find(name)?.groupValues?.get(1)?.takeIf { it in bare }?.let { return byCode[it] }
+        bracketed.findAll(name).firstOrNull { it.groupValues[1] in byCode }
+            ?.let { return Mark(byCode.getValue(it.groupValues[1]), it.groupValues[1], it.range) }
+        return trailing.find(name)?.takeIf { it.groupValues[1] in bare }
+            ?.let { Mark(byCode.getValue(it.groupValues[1]), it.groupValues[1], it.range) }
+    }
+
+    private fun word(name: String): Mark? =
         notLetters.split(marks.replace(Normalizer.normalize(name, Normalizer.Form.NFD), "").lowercase(Locale.ROOT))
-            .firstNotNullOfOrNull { byWord[it] }?.let { return it }
-        return byScript(name)
+            .firstOrNull { it in byWord }?.let { Mark(byWord.getValue(it), it, null) }
+
+    /**
+     * As [of], but with the country where one language has several: "UK|" is "en-GB" and "US|" "en-US", which are
+     * different channels under one name. [words] also reads words, which in the title of a film may mean nothing
+     * ("The Italian Job").
+     */
+    fun withCountry(name: String, words: Boolean = true): String? {
+        val clean = exYu.replace(name, EXYU)
+        val mark = mark(clean) ?: (if (words) word(clean) else null) ?: return byScript(clean)
+        return countryOf[mark.said]?.let { "${mark.language}-$it" } ?: mark.language
     }
 
     private fun fromCountry(code: String): String? = byCode[code] ?: code.takeIf { it in isoCountries }
