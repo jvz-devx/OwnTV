@@ -238,7 +238,8 @@ internal fun <T : Any> VodBrowse(
         entering = scope.launch {
             snapshotFlow { latestShownKey }.first { it == item.key }
             withFrameNanos { }
-            if (column.hasFocus && (titles.itemCount > 0 || vm.searchQuery.value.isNotBlank())) latestToTitles()
+            val stayed = column.awaitList { titles.itemCount > 0 || titles.loadState.refresh !is LoadState.Loading }
+            if (stayed && (titles.itemCount > 0 || vm.searchQuery.value.isNotBlank())) latestToTitles()
         }
     }
 

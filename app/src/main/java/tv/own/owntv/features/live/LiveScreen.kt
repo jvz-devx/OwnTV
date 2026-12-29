@@ -620,7 +620,8 @@ fun LiveScreen(
         enterJob = scope.launch {
             snapshotFlow { latestListKey.value }.first { it == item.key }
             withFrameNanos { }
-            if (column.hasFocus && (channels.itemCount > 0 || searchQuery.isNotBlank())) latestFocusList()
+            val stayed = column.awaitList { channels.itemCount > 0 || channels.loadState.refresh !is LoadState.Loading }
+            if (stayed && (channels.itemCount > 0 || searchQuery.isNotBlank())) latestFocusList()
         }
     }
 

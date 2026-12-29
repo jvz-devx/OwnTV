@@ -8,9 +8,11 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import kotlinx.coroutines.flow.first
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.ui.components.chNavPaging
@@ -99,6 +101,17 @@ internal class GroupColumnState(val type: MediaType) {
     internal fun onFocusChanged(focused: Boolean) {
         if (focused && !hasFocus && !held) moveTo(openRow ?: 0)
         hasFocus = focused
+    }
+
+    /**
+     * Waits for the list of the group that has the focus: right after a page opened it is not there yet. True when the
+     * focus is then still on the same row, false when the user went somewhere else.
+     */
+    internal suspend fun awaitList(isLoaded: () -> Boolean): Boolean {
+        val from = row?.id
+        fun isHere() = hasFocus && row?.id == from
+        snapshotFlow { isLoaded() || !isHere() }.first { it }
+        return isHere()
     }
 
     /** True when the row changed; false at an end of the list. */
