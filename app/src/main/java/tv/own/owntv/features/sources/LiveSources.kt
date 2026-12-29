@@ -9,6 +9,7 @@ import tv.own.owntv.core.database.entity.matchName
 import tv.own.owntv.core.live.ChannelVersion
 import tv.own.owntv.core.live.ChannelVersions
 import tv.own.owntv.core.sports.ChannelFacets
+import tv.own.owntv.ui.format.providerName
 
 /**
  * The other versions of a channel for the automatic switch. They come from the list behind the Sources button, so
@@ -61,7 +62,7 @@ class LiveSources(
     /** Where [now] comes from, in a word the user knows: its playlist, or its group when the playlist is the same. */
     fun placeOf(now: ChannelVersion, before: ChannelEntity): String? = when {
         now.channel.sourceId != before.sourceId -> now.playlistName
-        now.channel.categoryId != before.categoryId -> now.categoryName
+        now.channel.categoryId != before.categoryId -> now.categoryName?.let { providerName(it).name }
         else -> null
     }
 }

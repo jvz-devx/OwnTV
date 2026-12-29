@@ -8,6 +8,7 @@ import tv.own.owntv.core.database.dao.MovieDao
 import tv.own.owntv.core.database.dao.SourceDao
 import tv.own.owntv.core.database.entity.MovieEntity
 import tv.own.owntv.core.model.MediaType
+import tv.own.owntv.ui.format.providerName
 
 /** The other versions of a film that does not open. [SameFilm] keeps the ones that are certain. */
 class FilmSources(
@@ -41,7 +42,7 @@ class FilmSources(
         }
         SourceChoice.ordered(certain, parsed.qualityRank, SwitchReason.DID_NOT_OPEN) { it.row.qualityRank }.firstNotNullOfOrNull { other ->
             if (!gate.mayOpen(sourceDao.getById(other.row.sourceId), failedSourceId)) return@firstNotNullOfOrNull null
-            val from = if (other.row.sourceId != movie.sourceId) other.playlist else other.group?.takeIf { other.row.categoryId != movie.categoryId }
+            val from = if (other.row.sourceId != movie.sourceId) other.playlist else other.group?.takeIf { other.row.categoryId != movie.categoryId }?.let { providerName(it).name }
             movieDao.getById(other.row.id)?.let { Next(it, SourceMessage.quality(other.row.qualityRank, parsed.qualityRank), from) }
         }
     }

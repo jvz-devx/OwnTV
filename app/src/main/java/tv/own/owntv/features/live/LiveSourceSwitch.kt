@@ -29,6 +29,7 @@ import tv.own.owntv.player.LivePreviewEngine
 import tv.own.owntv.player.LiveTuneController
 import tv.own.owntv.player.OwnTVPlayer
 import tv.own.owntv.player.PlaybackFailure
+import tv.own.owntv.ui.format.providerName
 
 /**
  * Goes to another version of a live channel when the one on screen really does not work: the engines have given up on
@@ -139,9 +140,13 @@ class LiveSourceSwitch(
         }.distinctUntilChanged()
 
     private fun playing(): Flow<Pair<Long, Boolean>> =
-        combine(_visit, live.liveOnExo, live.waitingForEngine, exo.isPlaying, mpv.isPlaying) { visit, onExo, waiting, exoPlays, mpvPlays ->
-            (visit?.playing?.id ?: NONE) to (visit != null && !waiting && if (onExo) exoPlays else mpvPlays && mpv.isLiveContent)
+        combine(_visit, live.liveOnExo, live.waitingForEngine, exoPlays(), mpvPlays()) { visit, onExo, waiting, onExoNow, onMpvNow ->
+            (visit?.playing?.id ?: NONE) to (visit != null && !waiting && if (onExo) onExoNow else onMpvNow && mpv.isLiveContent)
         }.distinctUntilChanged()
+
+    // Both engines also call themselves playing while a stream is only wanted. These are the signs of a picture or sound.
+    private fun exoPlays(): Flow<Boolean> = combine(exo.state, exo.isPlaying) { state, plays -> plays && state == LivePreviewEngine.State.PLAYING }
+    private fun mpvPlays(): Flow<Boolean> = combine(mpv.playbackStarted, mpv.isPlaying) { started, plays -> started && plays }
 
     /** The error went away: the engine found the channel again by itself, or it is being opened again. */
     private fun recovered() {
@@ -157,7 +162,7 @@ class LiveSourceSwitch(
         if (announced) return
         announced = true
         val before = sources.rankOf(visit.chosen)
-        _switched.tryEmit(SourceMessage(visit.chosen.name, visit.reason, SourceMessage.quality(now.qualityRank, before), sources.placeOf(now, visit.chosen)))
+        _switched.tryEmit(SourceMessage(providerName(visit.chosen.name).name, visit.reason, SourceMessage.quality(now.qualityRank, before), sources.placeOf(now, visit.chosen)))
     }
 
     private suspend fun onFailure(failed: Failed) {

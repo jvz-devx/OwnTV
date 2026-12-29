@@ -2374,10 +2374,11 @@ fun OwnTVShell(
     }
     // The app went to another version of a channel or film by itself: say which one plays now.
     val sourceTexts = androidx.compose.ui.platform.LocalResources.current
-    LaunchedEffect(liveVm, movieVm, sourceTexts) {
-        kotlinx.coroutines.flow.merge(liveVm.sourceSwitched, movieVm.sourceSwitched).collect {
-            localSubToast.show(it.text(sourceTexts), tv.own.owntv.features.sources.SourceMessage.SHOWN_MS)
-        }
+    LaunchedEffect(liveVm, movieVm, sourceTexts, shownTitles) {
+        fun say(message: tv.own.owntv.features.sources.SourceMessage) =
+            localSubToast.show(message.text(sourceTexts), tv.own.owntv.features.sources.SourceMessage.SHOWN_MS)
+        launch { liveVm.sourceSwitched.collect(::say) }
+        launch { movieVm.sourceSwitched.collect { say(it.copy(title = shownTitles.of(it.title))) } }
     }
     askCatchupPlayer?.let { (ch, prog) ->
         tv.own.owntv.features.epg.CatchupPlayerChooser(

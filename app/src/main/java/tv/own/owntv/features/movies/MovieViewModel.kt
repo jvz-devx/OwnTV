@@ -848,12 +848,16 @@ class MovieViewModel(
 
     /** Why the film does not open, once both engines had their turn; null when it plays, or the player moved on to something else. */
     private suspend fun openingFailure(key: String?, stream: MovieEntity): PlaybackFailure? {
+        // Only mpv says that it started. ExoPlayer counts as started when it plays and has nothing left to load.
+        val signs = combine(player.error, player.playbackStarted, player.isPlaying, player.exoActiveState, player.buffering) { error, started, playing, onExo, loading ->
+            if (error != null) false else if (if (onExo) playing && !loading else started) true else null
+        }
         while (true) {
-            // Only mpv says that it started. ExoPlayer counts as started when it plays.
-            val plays = combine(player.error, player.playbackStarted, player.isPlaying, player.exoActiveState) { error, started, playing, onExo ->
-                if (error != null) false else if (started || (onExo && playing)) true else null
-            }.first { it != null }
-            if (plays == true) return null
+            if (signs.first { it != null } == true) {
+                // While one engine takes over from the other it can look like playing for a moment.
+                val stopped = kotlinx.coroutines.withTimeoutOrNull(SETTLE_MS) { signs.first { it != true }; true } ?: false
+                if (stopped) continue else return null
+            }
             delay(SETTLE_MS)
             if (!playerHolds(key, stream)) return null
             player.error.value?.let { return it }
