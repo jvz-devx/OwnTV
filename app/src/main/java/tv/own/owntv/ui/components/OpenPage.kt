@@ -101,7 +101,10 @@ internal class OpenPage(
     /** How much of it there is: 1 in its place. */
     private var shown by mutableFloatStateOf(if (comesInMs > 0) PageMotion.START else 1f)
     private var isLeaving by mutableStateOf(false)
-    val isInPlace: Boolean get() = shown == 1f && !isLeaving
+
+    // Not before it has been drawn there. Without animations it has nowhere to come from, and is still not there at once.
+    private var hasArrived = false
+    val isInPlace: Boolean get() = hasArrived && !isLeaving
 
     // A BackHandler on the page is asked before the page itself. Those of the app are not on this list.
     private val back = DirectNavigationEventInput()
@@ -169,7 +172,10 @@ internal class OpenPage(
             val to = if (isLeaving) 0f else 1f
             glide(if (isLeaving) goesOutMs else comesInMs) { shown = lerp(from, to, it) }
             // Not in the middle of this frame: the page may be taken away now.
-            frame.post { layer.moved(this@OpenPage) }
+            frame.post {
+                hasArrived = true
+                layer.moved(this@OpenPage)
+            }
         }
         CompositionLocalProvider(LocalDensity provides density, LocalNavigationEventDispatcherOwner provides backOwner) {
             Box(
