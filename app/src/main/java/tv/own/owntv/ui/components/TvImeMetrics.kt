@@ -40,7 +40,8 @@ internal object TvImeDefaults {
 
 @Stable
 internal class TvImeWatcher(private val hostView: View) {
-    var metrics by mutableStateOf(TvImeMetrics())
+    // The screen without a keyboard, which is what the first look finds: another value would compose a popup twice.
+    var metrics by mutableStateOf(TvImeMetrics(displayHeightPx = hostView.resources.displayMetrics.heightPixels))
         private set
     var imeRequested by mutableStateOf(false)
         private set
