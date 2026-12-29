@@ -957,6 +957,19 @@
 1	preference-key	app/src/main/java/tv/own/owntv/features/sources/SourceSwitchPreferences.kt	owntv_sources
 1	preference-key	app/src/main/java/tv/own/owntv/features/sources/SourceSwitchPreferences.kt	switch_by_itself
 1	technical	app/src/main/java/tv/own/owntv/features/sources/VodVersions.kt	${row.sourceId}:${row.remoteId ?: row.name}
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	BE
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	CH
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	EXYU
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	bs
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	de
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	en
+2	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	fr
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	hr
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	it
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	mk
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	nl
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	sl
+1	technical	app/src/main/java/tv/own/owntv/features/sources/WatchedLanguages.kt	sr
 1	technical	app/src/main/java/tv/own/owntv/features/sports/SportsCalendarScreen.kt	${scoreText(m.sport, m.home?.score)} – ${scoreText(m.sport, m.away?.score)}
 1	technical	app/src/main/java/tv/own/owntv/features/sports/SportsCalendarScreen.kt	${sportEmoji(s)} ${bySport[s].orEmpty().size}
 1	technical	app/src/main/java/tv/own/owntv/features/sports/SportsCalendarScreen.kt	${sportEmoji(sport)} $name

@@ -20,6 +20,7 @@ import tv.own.owntv.core.sports.AlertSnapshot
 import tv.own.owntv.core.sports.Demand
 import tv.own.owntv.core.sports.MatchAlert
 import tv.own.owntv.core.sports.MatchAlertDiff
+import tv.own.owntv.core.sports.SportsConfig
 import tv.own.owntv.core.sports.SportsMemory
 import tv.own.owntv.core.sports.SportsRepository
 import tv.own.owntv.core.sports.WatchFilter
@@ -27,6 +28,8 @@ import tv.own.owntv.core.sports.WatchList
 import tv.own.owntv.core.sports.WatchOption
 import tv.own.owntv.core.sports.WatchReader
 import tv.own.owntv.core.sports.model.Match
+import tv.own.owntv.features.groups.GroupPreferencesStore
+import tv.own.owntv.features.sources.WatchedLanguages
 import java.util.Locale
 
 /** A channel started from a match: the match, and every channel showing it, best first (after the filter). */
@@ -43,6 +46,7 @@ class SportsPlayback(
     private val sourceDao: SourceDao,
     private val repository: SportsRepository,
     private val watchReader: WatchReader,
+    private val groupPreferences: GroupPreferencesStore,
 ) {
     private val _session = MutableStateFlow<SportsSession?>(null)
     val session: StateFlow<SportsSession?> = _session.asStateFlow()
@@ -100,6 +104,10 @@ class SportsPlayback(
         val config = settings.activeSportsConfig.first()
         val options = watchReader.found(match) { SportsMemory.rememberedFor(config, it) } ?: return emptyList()
         val liveSources = activeProfileSources(settings, sourceDao).first().liveSourceIds
-        return WatchList.of(options, WatchFilter.from(config, Locale.getDefault().language, liveSources)).shown
+        return WatchList.of(options, WatchFilter.from(inWatchedLanguages(config), Locale.getDefault().language, liveSources)).shown
     }
+
+    /** [config] in the languages the user chose for the groups, for as long as they chose none for sports. */
+    internal suspend fun inWatchedLanguages(config: SportsConfig): SportsConfig =
+        WatchedLanguages.forSports(config, groupPreferences.current(settings.activeProfileId.first()).languages)
 }

@@ -25,6 +25,7 @@ import tv.own.owntv.core.content.SearchReader
 import tv.own.owntv.core.home.HomeFeedReader
 import tv.own.owntv.core.live.GuideReader
 import tv.own.owntv.core.live.LiveEpgReader
+import tv.own.owntv.features.home.HomeSuggestions
 import tv.own.owntv.features.home.HomeViewModel
 import tv.own.owntv.features.live.LiveViewModel
 import tv.own.owntv.features.movies.MovieViewModel
@@ -80,12 +81,13 @@ val appModule = module {
     singleOf(::SportsPlayback)
     // Favourite groups and preferred languages, per profile: every group list reads this one instance.
     singleOf(::GroupPreferencesStore)
-    // Another version of a channel or film that does not work.
+    // Another version of a channel or film that does not work, and titles in the languages the user watches.
     singleOf(::SourceSwitchPreferences)
     singleOf(::SourceGate)
     singleOf(::LiveSources)
     singleOf(::VodVersions)
     singleOf(::FilmSources)
+    singleOf(::HomeSuggestions)
     // The pattern and colors behind the screens. LookPictures is lazy: without a pattern nothing asks for it.
     singleOf(::LookPreferences)
     singleOf(::AppUpdater)

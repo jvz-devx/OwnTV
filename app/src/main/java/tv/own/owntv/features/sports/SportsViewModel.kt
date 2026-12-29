@@ -392,8 +392,9 @@ class SportsViewModel(
         }.flowOn(Dispatchers.Default)
         combine(boards, config, search, pageFilter, playlists) { b, c, s, f, lists ->
             val appLanguage = Locale.getDefault().language
-            val filter = f ?: WatchFilter.from(c, appLanguage, lists.map { it.first })
-            val preferred = c.preferredLanguages(appLanguage).toList()
+            val inLanguages = playback.inWatchedLanguages(c)
+            val filter = f ?: WatchFilter.from(inLanguages, appLanguage, lists.map { it.first })
+            val preferred = inLanguages.preferredLanguages(appLanguage).toList()
             val opts = (s as? ChannelSearch.Found)?.options.orEmpty()
             MatchPageState(
                 match = b.match(m.key) ?: m,
@@ -572,7 +573,7 @@ class SportsViewModel(
 
     /** The channel used last for this competition, unless the profile's own strict filter leaves it out. */
     private suspend fun remembered(match: Match, c: SportsConfig): ChannelEntity? =
-        watchReader.remembered(match, WatchFilter.from(c, Locale.getDefault().language, liveSources.value)) {
+        watchReader.remembered(match, WatchFilter.from(playback.inWatchedLanguages(c), Locale.getDefault().language, liveSources.value)) {
             SportsMemory.rememberedFor(c, it)
         }
 
@@ -580,7 +581,7 @@ class SportsViewModel(
     suspend fun channelsFound(match: Match): List<WatchOption> {
         val c = config.first()
         val options = watchReader.found(match) { SportsMemory.rememberedFor(c, it) } ?: return emptyList()
-        return WatchList.of(options, WatchFilter.from(c, Locale.getDefault().language, liveSources.value)).shown
+        return WatchList.of(options, WatchFilter.from(playback.inWatchedLanguages(c), Locale.getDefault().language, liveSources.value)).shown
     }
 
     companion object {
