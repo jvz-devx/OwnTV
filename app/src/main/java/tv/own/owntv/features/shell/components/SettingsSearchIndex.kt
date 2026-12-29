@@ -1,8 +1,15 @@
 package tv.own.owntv.features.shell.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -19,6 +26,7 @@ import tv.own.owntv.features.settings.SUBTITLE_APPEARANCE_SEARCH_ROWS
 import tv.own.owntv.features.settings.SettingValue
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.settings.VIDEO_QUICK_ROWS
+import tv.own.owntv.features.settings.VideoQuickRef
 import tv.own.owntv.features.settings.settingWords
 import tv.own.owntv.features.settings.videoGroupOf
 import tv.own.owntv.features.settings.videoQuickBinding
@@ -37,11 +45,44 @@ import java.util.Locale
 
 /** The settings with the typed text in their name. */
 @Composable
-internal fun settingsSearchResults(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState, extras: Map<String, RowExtra>): List<SettingsSearchEntry> =
-    matchSettings(
-        columnEntries(ui) + rowEntries(vm, ui, look, app, extras) + videoEntries(vm, ui) + subScreenSearchEntries(ui) + screenRowEntries(ui),
-        ui.query,
-    )
+internal fun settingsSearchResults(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState): List<SettingsSearchEntry> {
+    val entries = searchEntries(vm, ui, look, app)
+    val query = ui.query
+    return remember(entries, query) { matchSettings(entries, query) }
+}
+
+/** One part of what the search can find. Each follows only the settings it names. */
+private fun interface SearchPart {
+    @Composable
+    fun entries(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState): List<SettingsSearchEntry>
+}
+
+private val SearchParts: List<SearchPart> = listOf(SearchPart { _, ui, _, _ -> columnEntries(ui) }) +
+    SettingsGroup.entries.map { group -> SearchPart { vm, ui, look, app -> rowEntries(group, vm, ui, look, app) } } +
+    VIDEO_QUICK_ROWS.chunked(10).map { rows -> SearchPart { vm, ui, _, _ -> videoEntries(rows, vm, ui) } } +
+    SearchPart { _, ui, _, _ -> subScreenSearchEntries(ui) } +
+    SearchPart { _, ui, _, _ -> screenRowEntries(ui) }
+
+/**
+ * Everything the search can find. A switch makes its own part again, and a typed letter none. The first letter needs
+ * all of them. Before it, while the keyboard comes up, every frame makes one.
+ */
+@Composable
+private fun searchEntries(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState): List<SettingsSearchEntry> {
+    val made = remember { SearchParts.map { mutableStateOf(emptyList<SettingsSearchEntry>()) } }
+    var ready by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (ready < SearchParts.size) withFrameNanos { ready++ } }
+    SearchParts.take(if (ui.searching) SearchParts.size else ready).forEachIndexed { i, part ->
+        key(i) { MakePart(part, made[i], vm, ui, look, app) }
+    }
+    val all = made.map { it.value }
+    return remember(all) { all.flatten() }
+}
+
+@Composable
+private fun MakePart(part: SearchPart, into: MutableState<List<SettingsSearchEntry>>, vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState) {
+    into.value = part.entries(vm, ui, look, app)
+}
 
 /** What stands in the column itself, or is a page without rows of its own to find. */
 @Composable
@@ -72,23 +113,24 @@ internal fun languageNames(codes: List<String>, locale: Locale): List<String> =
         listOfNotNull(locale, Locale.ENGLISH, own).map { GroupLanguage.label(code, it) }
     }.distinct()
 
-/** Every row of every group, doing what the row does: open its page or list, or switch right here. */
+/** Every row of [group], doing what the row does: open its page or list, or switch right here. */
 @Composable
-private fun rowEntries(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState, extras: Map<String, RowExtra>): List<SettingsSearchEntry> =
-    SettingsGroup.entries.flatMap { group ->
-        val path = stringResource(group.titleRes)
-        settingsRows(group, vm, ui, look, app).map { row ->
-            val extra = extras[row.key]
-            val words = settingWords(row.key, row.title, row.desc)
-            SettingsSearchEntry(
-                path, words.title, row.icon,
-                chip = resultValue(extra?.value ?: row.value) ?: row.chip,
-                otherTitle = row.title,
-                words = row.searchWords,
-                onClick = extra?.onClick ?: row.onClick,
-            )
-        }
+private fun rowEntries(group: SettingsGroup, vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState): List<SettingsSearchEntry> {
+    val path = stringResource(group.titleRes)
+    val rows = settingsRows(group, vm, ui, look, app)
+    val extras = rowExtras(vm, look, rows.mapTo(HashSet()) { it.key })
+    return rows.map { row ->
+        val extra = extras[row.key]
+        val words = settingWords(row.key, row.title, row.desc)
+        SettingsSearchEntry(
+            path, words.title, row.icon,
+            chip = resultValue(extra?.value ?: row.value) ?: row.chip,
+            otherTitle = row.title,
+            words = row.searchWords,
+            onClick = extra?.onClick ?: row.onClick,
+        )
     }
+}
 
 /** A value as the results write it, where a row draws a switch or segments. */
 @Composable
@@ -101,9 +143,9 @@ private fun resultValue(value: SettingValue?): String? = when (value) {
     else -> null
 }
 
-/** Every Video player row, bound as Quick binds it: a plain toggle flips here, anything else opens at its row. */
+/** These Video player [rows], bound as Quick binds them: a plain toggle flips here, anything else opens at its row. */
 @Composable
-private fun videoEntries(vm: SettingsViewModel, ui: SettingsUi): List<SettingsSearchEntry> = VIDEO_QUICK_ROWS.map { ref ->
+private fun videoEntries(rows: List<VideoQuickRef>, vm: SettingsViewModel, ui: SettingsUi): List<SettingsSearchEntry> = rows.map { ref ->
     val binding = key(ref.key) { videoQuickBinding(ref.key, vm) }
     val title = stringResource(ref.titleRes)
     SettingsSearchEntry(

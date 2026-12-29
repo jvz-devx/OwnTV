@@ -17,8 +17,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -84,6 +86,7 @@ import tv.own.owntv.features.settings.VideoGroup
 import tv.own.owntv.features.settings.VideoPlayerGroupRows
 import tv.own.owntv.features.settings.WeatherSettingsScreen
 import tv.own.owntv.features.settings.lock.SettingsLockDialogHost
+import tv.own.owntv.features.settings.lock.SettingsPinViewModel
 import tv.own.owntv.features.settings.lock.rememberSettingsLockState
 import tv.own.owntv.features.settings.profileCount
 import tv.own.owntv.features.settings.settingHelp
@@ -129,7 +132,9 @@ internal fun SettingsScreen(
     val vm: SettingsViewModel = koinViewModel()
     val ui = rememberSettingsUi(start, place)
     val lock = rememberSettingsLockState()
-    val app = SettingsAppState(rememberAutoStartSettingsState(), lock, koinViewModel())
+    val autoStart = rememberAutoStartSettingsState()
+    val lockVm: SettingsPinViewModel = koinViewModel()
+    val app = remember(autoStart, lock, lockVm) { SettingsAppState(autoStart, lock, lockVm) }
     val panel = remember { SettingsPanelState().apply { isComingBack = place != null } }
     var focused by remember { mutableStateOf(false) }
     // The keyboard opens with the field when the search was asked for from another screen.
@@ -263,7 +268,7 @@ private fun SettingsColumn(ui: SettingsUi, panel: SettingsPanelState, typeAtOnce
                     modifier = Modifier.fillMaxWidth(),
                     height = 60.mpx,
                     autoEdit = typeAtOnce,
-                    onEditingChange = { if (it) onTyping() },
+                    onEditingChange = { ui.typing = it; if (it) onTyping() },
                     onEnd = {
                         if (ui.tab != SettingsTab.ROOT || !toRows()) focusManager.moveFocus(if (direction == LayoutDirection.Rtl) FocusDirection.Left else FocusDirection.Right)
                     },
@@ -345,7 +350,8 @@ private fun SettingsGroupPage(vm: SettingsViewModel, ui: SettingsUi, look: Setti
     val group = ui.group
     val pins by vm.quickPinnedKeys.collectAsStateWithLifecycle()
     val pinned = pins.orEmpty()
-    val results = if (ui.searching) settingsSearchResults(vm, ui, look, app, rowExtras(vm, look, rows = null)) else emptyList()
+    // While the field is open the search gets ready for the first letter.
+    val results = if (ui.searching || ui.typing) settingsSearchResults(vm, ui, look, app) else emptyList()
     val rows = when {
         ui.searching -> emptyList()
         group == SettingsGroup.QUICK -> quickRows(pinned, vm, ui, look, app)
@@ -385,10 +391,17 @@ private fun groupCount(group: SettingsGroup, rows: Int, vm: SettingsViewModel): 
     return pluralStringResource(R.plurals.settings_setting_count, all, all)
 }
 
+/**
+ * One letter finds a hundred settings. What fits on the screen comes at once and the rest in the frames after it. Without
+ * the keyboard all of them do, because the focus may have to go back to one of the last.
+ */
 @Composable
 private fun SearchResults(ui: SettingsUi, results: List<SettingsSearchEntry>) {
     if (results.isEmpty()) StageSettingsNote(stringResource(R.string.settings_no_settings_match, ui.query.trim()), null)
-    results.forEachIndexed { i, result ->
+    val shown = remember(ui.query) { mutableIntStateOf(if (ui.typing) FIRST_RESULTS else Int.MAX_VALUE) }
+    val size by rememberUpdatedState(results.size)
+    LaunchedEffect(shown) { while (shown.intValue < size) withFrameNanos { shown.intValue += RESULTS_PER_FRAME } }
+    results.take(shown.intValue).forEachIndexed { i, result ->
         StageSearchResultRow(
             result.icon, result.group, result.title, result.chip,
             onClick = { ui.pressResult(i); result.onClick() },
@@ -396,6 +409,10 @@ private fun SearchResults(ui: SettingsUi, results: List<SettingsSearchEntry>) {
         )
     }
 }
+
+/** As many as fit on the screen. */
+private const val FIRST_RESULTS = 10
+private const val RESULTS_PER_FRAME = 2
 
 @Composable
 private fun ColumnScope.GroupRows(

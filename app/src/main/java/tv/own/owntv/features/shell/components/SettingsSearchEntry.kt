@@ -12,7 +12,12 @@ internal class SettingsSearchEntry(
     /** What else a user may call it. */
     val words: List<String> = emptyList(),
     val onClick: () -> Unit,
-)
+) {
+    private val names by lazy(LazyThreadSafetyMode.NONE) { listOfNotNull(title.lowercase(), otherTitle?.lowercase()) }
+    private val starts by lazy(LazyThreadSafetyMode.NONE) { words.map(String::lowercase) }
+
+    fun matches(needle: String) = names.any { needle in it } || starts.any { it.startsWith(needle) }
+}
 
 /**
  * The settings with [query] in their name: "play" lists every setting with "play" in it. The few that go by
@@ -22,9 +27,6 @@ internal fun matchSettings(entries: List<SettingsSearchEntry>, query: String): L
     val needle = query.trim().lowercase()
     if (needle.isEmpty()) return emptyList()
     return entries
-        .filter { entry ->
-            needle in entry.title.lowercase() || entry.otherTitle?.lowercase()?.contains(needle) == true ||
-                entry.words.any { it.lowercase().startsWith(needle) }
-        }
+        .filter { it.matches(needle) }
         .distinctBy { it.group + it.title }
 }

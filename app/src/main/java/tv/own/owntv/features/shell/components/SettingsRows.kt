@@ -734,18 +734,18 @@ internal class RowExtra(
 
 /** Adds what the row with this [key] shows and does, if it is one of [rows]. */
 @Composable
-private inline fun MutableMap<String, RowExtra>.extra(key: String, rows: Set<String>?, build: @Composable () -> RowExtra) {
-    if (rows == null || key in rows) put(key, build())
+private inline fun MutableMap<String, RowExtra>.extra(key: String, rows: Set<String>, build: @Composable () -> RowExtra) {
+    if (key in rows) put(key, build())
 }
 
 private fun <T> List<T>.after(now: T): T = this[(indexOf(now) + 1).mod(size)]
 
 /**
  * The values that say more than a chip, by row key: switches, segmented choices, the accent swatches. Only for [rows],
- * the keys of what is on the page (see [RowFilter]); null is for every row.
+ * the keys of what is on the page (see [RowFilter]).
  */
 @Composable
-internal fun rowExtras(vm: SettingsViewModel, look: SettingsLook, rows: Set<String>?): Map<String, RowExtra> = buildMap {
+internal fun rowExtras(vm: SettingsViewModel, look: SettingsLook, rows: Set<String>): Map<String, RowExtra> = buildMap {
     val sep = stringResource(R.string.content_epg_bits_separator)
     extra("tab_SOURCES", rows) {
         val playlists by vm.loadedSources.collectAsStateWithLifecycle()
@@ -820,7 +820,7 @@ internal fun rowExtras(vm: SettingsViewModel, look: SettingsLook, rows: Set<Stri
 
 /** What EPG sources, the metadata services, proxy and DNS are set to. */
 @Composable
-private fun serviceExtras(vm: SettingsViewModel, rows: Set<String>?): Map<String, RowExtra> = buildMap {
+private fun serviceExtras(vm: SettingsViewModel, rows: Set<String>): Map<String, RowExtra> = buildMap {
     val on = stringResource(R.string.common_on)
     val off = stringResource(R.string.common_off)
     extra("tab_EPG", rows) {
