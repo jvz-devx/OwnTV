@@ -11,7 +11,7 @@ import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowRgb565
-import coil3.request.crossfade
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.launch
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -31,6 +31,8 @@ import tv.own.owntv.di.appModule
 import tv.own.owntv.di.playerModule
 import tv.own.owntv.ui.components.FailedPictures
 import tv.own.owntv.ui.components.FailedPicturesInterceptor
+import tv.own.owntv.ui.components.PictureTurnsInterceptor
+import tv.own.owntv.ui.components.pictureThreads
 import tv.own.owntv.ui.stage.forgetLightTitleArt
 import tv.own.owntv.ui.theme.subtitleFontResource
 
@@ -181,7 +183,8 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
     /**
      * App-wide Coil loader that fetches images through the app's OkHttpClient — so posters/logos get
      * the same player-style User-Agent and connection pooling our IPTV requests use (some panels reject
-     * default UAs). Crossfade (120 ms, off on low-RAM) smooths the grid as images stream in. The memory
+     * default UAs). No crossfade: a page of posters that each fade in kept the whole screen drawing twice as long,
+     * just while the page came in. They appear one after another instead ([PictureTurnsInterceptor]). The memory
      * cache stays well below Coil's default ~25% — on a 4K TV every megabyte belongs to the video
      * pipeline, not to channel-logo bitmaps: 15% of the heap up to 64 MB, and 10% on low-RAM devices.
      */
@@ -192,6 +195,7 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         val failed = FailedPictures.shared.also { it.clearOnReconnect(this) }
         return ImageLoader.Builder(context)
             .components {
+                add(PictureTurnsInterceptor())
                 add(FailedPicturesInterceptor(failed, online = connectivity::isOnlineNow))
                 add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient }))
             }
@@ -211,7 +215,9 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
             // Opaque poster art doesn't need an alpha channel; RGB_565 halves bitmap memory
             // under the deliberately small memory cap.
             .allowRgb565(true)
-            .crossfade(if (lowRam) 0 else 120)
+            // A page of posters comes in while the page itself is still being built. Unpacking them gives way to that.
+            .decoderCoroutineContext(pictureThreads("picture-decode", 1))
+            .fetcherCoroutineContext(pictureThreads("picture-fetch", FETCH_THREADS))
             .build()
     }
 
@@ -275,4 +281,11 @@ internal fun pictureClient(shared: OkHttpClient): OkHttpClient = shared.newBuild
     .retryOnConnectionFailure(true)
     .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
     .dispatcher(Dispatcher())
+    // Five of a server that does not answer keep the other posters of that server waiting.
+    .connectTimeout(PICTURE_CONNECT_SECONDS, TimeUnit.SECONDS)
     .build()
+
+private const val PICTURE_CONNECT_SECONDS = 6L
+
+/** How many pictures are read at the same time. The waiting for an answer takes none of these. */
+private const val FETCH_THREADS = 4
