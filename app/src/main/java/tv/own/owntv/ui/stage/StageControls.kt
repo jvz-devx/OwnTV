@@ -1,6 +1,7 @@
 package tv.own.owntv.ui.stage
 
 import tv.own.owntv.ui.components.EndTypingWithKeyboard
+import tv.own.owntv.ui.components.rememberTypedText
 import tv.own.owntv.ui.components.holdFocus
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -159,6 +160,7 @@ fun StageSearchField(
         }
     }
     EndTypingWithKeyboard(editing) { stop() }
+    val typed = rememberTypedText(query, editing, onQueryChange)
     val minVoiceRow = with(LocalDensity.current) { MIN_VOICE_ROW.mpx.roundToPx() }
     Row(
         modifier.onSizeChanged { roomForMic = it.width >= minVoiceRow },
@@ -200,8 +202,8 @@ fun StageSearchField(
                         }
                         // Empty and not in use it shows nothing, and it is more work than all the rest of the field.
                         if (editing || query.isNotEmpty()) BasicTextField(
-                            value = query,
-                            onValueChange = onQueryChange,
+                            value = typed.value,
+                            onValueChange = typed.onChange,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .bringIntoViewRequester(bringIntoView)

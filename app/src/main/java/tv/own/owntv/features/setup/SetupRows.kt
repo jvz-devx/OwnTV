@@ -56,6 +56,7 @@ import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.core.i18n.stepDirection
 import tv.own.owntv.ui.components.EndTypingWithKeyboard
+import tv.own.owntv.ui.components.rememberTypedText
 import tv.own.owntv.ui.components.LocalTvImeWatcher
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.stage.StageFocus
@@ -170,6 +171,7 @@ internal fun SetupFieldRow(
         }
     }
     val ring = stageAccent.focus
+    val typed = rememberTypedText(value, editing, onValueChange)
     StageSurface(
         onClick = { editing = true },
         radius = StageRadii.Row,
@@ -198,8 +200,8 @@ internal fun SetupFieldRow(
                         Text(placeholder, style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     BasicTextField(
-                        value = value,
-                        onValueChange = onValueChange,
+                        value = typed.value,
+                        onValueChange = typed.onChange,
                         modifier = Modifier
                             .fillMaxWidth()
                             .bringIntoViewRequester(bring)

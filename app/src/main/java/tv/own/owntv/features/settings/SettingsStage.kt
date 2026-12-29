@@ -963,6 +963,7 @@ fun StageFieldRow(
     val imeWatcher = tv.own.owntv.ui.components.LocalTvImeWatcher.current
     val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val typed = tv.own.owntv.ui.components.rememberTypedText(value, editing, onValueChange)
     fun stop() {
         if (!editing) return
         editing = false
@@ -1028,8 +1029,8 @@ fun StageFieldRow(
                         Text(placeholder, style = stageText(24, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     androidx.compose.foundation.text.BasicTextField(
-                        value = value,
-                        onValueChange = onValueChange,
+                        value = typed.value,
+                        onValueChange = typed.onChange,
                         modifier = Modifier
                             .fillMaxWidth()
                             .bringIntoViewRequester(bring)

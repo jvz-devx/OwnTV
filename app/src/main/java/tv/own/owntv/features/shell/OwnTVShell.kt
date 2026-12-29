@@ -1905,7 +1905,10 @@ fun OwnTVShell(
             } else {
                 player.audioOnlyMedia.collectAsStateWithLifecycle()
             }
-            if (audioOnlyMedia && !inPip && playerShown) {
+            // A film whose picture could not be started looks the same to the engine. Then the error says it.
+            val failed by (if (liveOnExo) liveVm.previewEngine.error else player.error).collectAsStateWithLifecycle()
+            val loading by (if (liveOnExo) liveVm.previewEngine.buffering else player.buffering).collectAsStateWithLifecycle()
+            if (audioOnlyMedia && failed == null && !loading && !inPip && playerShown) {
                 tv.own.owntv.player.AudioOnlyBadge(modifier = Modifier.fillMaxSize(), compact = !isFull)
             }
             // Direct render mode: mpv can't draw subtitles on the decoder-owned surface — the app does.
