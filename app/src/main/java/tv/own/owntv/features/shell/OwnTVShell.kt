@@ -1,5 +1,6 @@
 package tv.own.owntv.features.shell
 
+import tv.own.owntv.player.atPane
 import tv.own.owntv.player.playLocalFiles
 import tv.own.owntv.player.playJellyfinMusic
 import tv.own.owntv.player.playJellyfinFiles
@@ -22,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,6 +37,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -226,6 +229,7 @@ fun OwnTVShell(
     // The page under the player that fills the screen is still there. Only when it opened the player itself, with OK on
     // what it shows: then no window of it is open, and going back to it is the same as opening it again.
     var pagesStay by remember { mutableStateOf(false) }
+    val liveVideoPlace = remember { tv.own.owntv.player.LiveVideoPlace() }
     var pagesCurrent by remember { mutableStateOf(true) }
     val restoreNow by remember { derivedStateOf { restoreFocus && pagesCurrent } }
     var searchReturn by remember { mutableStateOf<MainSection?>(null) }
@@ -1425,7 +1429,7 @@ fun OwnTVShell(
                         playerMode == PlayerMode.NONE && next != page && next != MainSection.LIVE_TV && next != MainSection.EPG
                     }
                 }
-                CompositionLocalProvider(LocalLookScreen provides lookScreen, tv.own.owntv.player.LocalPreviewEnds provides previewEnds) { tv.own.owntv.ui.stage.PagesBesideMenu(
+                CompositionLocalProvider(LocalLookScreen provides lookScreen, tv.own.owntv.player.LocalPreviewEnds provides previewEnds, tv.own.owntv.player.LocalLiveVideoPlace provides liveVideoPlace) { tv.own.owntv.ui.stage.PagesBesideMenu(
                     page = menuPlace to (selectedSection == MainSection.LIVE_TV && liveAsGuide),
                     place = menuPlace,
                     columnInPicture = lookScreen?.let { look.pattern.coversColumn(it) } == true,
@@ -1836,13 +1840,25 @@ fun OwnTVShell(
           tv.own.owntv.player.AudioPlayerHud(player = player, onMinimize = toAudioMode, onClose = exitPlayer)
       }
       val playerShown = playerMode == PlayerMode.FULLSCREEN || playerMode == PlayerMode.MINI
-      if (multiview == null && (playerShown || closingFilms > 0)) {
+      // On the way back from the whole screen the pane asks for the video only after this. Until then the view waits.
+      val wasOnExo = remember { booleanArrayOf(false) }
+      var videoWaits by remember(playerShown) { mutableStateOf(!playerShown && wasOnExo[0]) }
+      SideEffect { wasOnExo[0] = playerShown && liveOnExo }
+      if (videoWaits) LaunchedEffect(Unit) { kotlinx.coroutines.delay(VIDEO_WAITS_MS); videoWaits = false }
+      // The same question as for the previews that pages hold themselves: does the video stop because its page is left?
+      val videoEnds = remember(section) { { playerMode == PlayerMode.NONE && section.value != MainSection.LIVE_TV && section.value != MainSection.EPG } }
+      // A film that closes has this place first.
+      val inPane = !playerShown && closingFilms == 0 && (liveVideoPlace.isWanted || (videoWaits && liveVideoPlace.rect != null))
+      if (multiview == null && (playerShown || closingFilms > 0 || inPane)) {
         val isFull = playerMode == PlayerMode.FULLSCREEN
         val playsOnExo = liveOnExo && playerShown
         // The video first and the controls a frame later: each is enough work for one frame.
         val controlsDue = rememberNextFrame(isFull && !inPip)
         Box(
-            modifier = (if (!playerShown) {
+            modifier = (if (inPane) {
+                // Under the page, which has a hole there.
+                Modifier.zIndex(-1f).fillMaxSize().atPane(liveVideoPlace)
+            } else if (!playerShown) {
                 Modifier.align(Alignment.BottomEnd).size(CLOSING_FILM_DP.dp)
             } else if (isFull || inPip) {
                 Modifier.fillMaxSize().background(Color.Black)
@@ -1857,11 +1873,11 @@ fun OwnTVShell(
             // "Promote Preview": a Live channel playing on ExoPlayer renders the ExoPlayer surface — in BOTH
             // full-screen AND the docked mini-player (same call site = the surface persists across dock/
             // expand, so playback never blips). Everything else (mpv) renders mpv's surface.
-            if (playsOnExo) {
-                tv.own.owntv.player.ExoPreviewSurface(
-                    engine = liveVm.previewEngine, modifier = Modifier.fillMaxSize(),
-                    keepAwake = true, autoFrameRate = isFull && !inPip && autoFrameRateLive,
-                )
+            if (playsOnExo || inPane) {
+                CompositionLocalProvider(tv.own.owntv.player.LocalPreviewEnds provides videoEnds) { tv.own.owntv.player.ExoPreviewSurface(
+                    engine = liveVm.previewEngine, modifier = Modifier.fillMaxSize(), place = liveVideoPlace,
+                    keepAwake = playsOnExo, autoFrameRate = isFull && !inPip && autoFrameRateLive,
+                ) }
             } else {
                 MpvVideoSurface(
                     player = player, modifier = Modifier.fillMaxSize(),
@@ -2247,7 +2263,7 @@ fun OwnTVShell(
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-            } else if (!isFull && !inPip) {
+            } else if (playerShown && !isFull && !inPip) {
                 MiniPlayer(
                     player = if (liveOnExo) liveVm.previewEngine else mpvEngine,
                     onExpand = expandPlayer,
@@ -2477,6 +2493,9 @@ private const val GOAL_TOAST_MS = 8_000L
 /** The view of a film that is being closed: small enough not to be seen, and not empty, or it would lose its surface. */
 private const val CLOSING_FILM_DP = 4
 private const val CLOSING_FILM_MS = 5_000L
+
+/** How long the live video waits, unseen, for the pane of the page that comes back from under the player. */
+private const val VIDEO_WAITS_MS = 1_000L
 
 /** Long enough to read "Auto-matched 12 channels. 40 channels need review." from the sofa. */
 private const val EPG_MATCH_TOAST_MS = 6_000L

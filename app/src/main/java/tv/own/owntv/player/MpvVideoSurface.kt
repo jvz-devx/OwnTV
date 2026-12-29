@@ -7,16 +7,25 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import tv.own.owntv.core.settings.SettingsRepository
@@ -60,6 +69,90 @@ private fun SurfaceView.overLook() = setZOrderMediaOverlay(true)
  */
 internal val LocalPreviewEnds = androidx.compose.runtime.compositionLocalOf<() -> Boolean> { { false } }
 
+/**
+ * The one video view of Live TV, for the pane beside the channels and for the whole screen.
+ *
+ * A player that gets another view has to let go of the first, and the screen waits for that: opening a channel and
+ * going back from it each had that wait in their first frame. With one view that only becomes larger or smaller, as
+ * the mini player has always done it, nothing changes for the player and the picture goes on.
+ *
+ * The shell holds the view, because it outlives the page. While a pane shows the video the view lies under the page,
+ * at [rect], and the pane leaves a hole for it ([PaneVideo]).
+ */
+@androidx.compose.runtime.Stable
+class LiveVideoPlace internal constructor() {
+    /** Where the pane is on the screen, in pixels. The last place stays, for the way back from the whole screen. */
+    var rect by androidx.compose.runtime.mutableStateOf<androidx.compose.ui.unit.IntRect?>(null)
+        internal set
+    private var panes by androidx.compose.runtime.mutableIntStateOf(0)
+    private var surfaces by androidx.compose.runtime.mutableIntStateOf(0)
+
+    /** Whether a pane shows the video now. */
+    val isWanted: Boolean get() = panes > 0 && rect != null
+
+    /** Whether there is a surface under the hole. Without one the pane stays black. */
+    internal val hasSurface: Boolean get() = surfaces > 0
+
+    internal fun pane(shows: Boolean) { panes += if (shows) 1 else -1 }
+    internal fun surface(exists: Boolean) { surfaces += if (exists) 1 else -1 }
+}
+
+/** Set around the pages whose panes show the video of the shell. */
+internal val LocalLiveVideoPlace = androidx.compose.runtime.staticCompositionLocalOf<LiveVideoPlace?> { null }
+
+/** Lays the video of the shell out at the pane of [place]. */
+internal fun Modifier.atPane(place: LiveVideoPlace): Modifier = layout { measurable, constraints ->
+    val rect = place.rect ?: androidx.compose.ui.unit.IntRect.Zero
+    val video = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(rect.width, rect.height))
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        val own = coordinates?.positionInRoot()?.round() ?: androidx.compose.ui.unit.IntOffset.Zero
+        video.place(rect.topLeft - own)
+    }
+}
+
+/** The live video in a pane of a page: a hole in the page, with the one view of the shell under it ([LiveVideoPlace]). */
+@Composable
+internal fun PaneVideo(engine: LivePreviewEngine, playing: Boolean, modifier: Modifier = Modifier) {
+    val place = LocalLiveVideoPlace.current
+    // Its place is gone with the page, and not when the video stops: under the player the pane only waits.
+    if (place != null) DisposableEffect(place) { onDispose { place.rect = null } }
+    if (!playing) return
+    if (place == null) return ExoPreviewSurface(engine, modifier)
+    if (!tv.own.owntv.ui.stage.rememberPageArrived()) return
+    DisposableEffect(place) {
+        place.pane(true)
+        onDispose { place.pane(false) }
+    }
+    BoxWithConstraints(
+        modifier
+            .onGloballyPositioned { place.rect = androidx.compose.ui.unit.IntRect(it.positionInRoot().round(), it.size) }
+            .background(Color.Black).clipToBounds(),
+        contentAlignment = Alignment.Center,
+    ) {
+        val aspect by engine.videoAspect.collectAsStateWithLifecycle()
+        val videoSize by engine.videoSize.collectAsStateWithLifecycle()
+        val zoom by engine.zoomMode.collectAsStateWithLifecycle()
+        val videoModifier = Modifier.videoZoom(zoom, aspect, videoSize, maxWidth, maxHeight)
+        // Only as large as the picture: the bars beside it stay black.
+        Box(videoModifier.drawBehind { if (place.hasSurface) drawRect(Color.Black, blendMode = BlendMode.Clear) })
+        LiveSubtitles(engine, videoModifier)
+    }
+}
+
+/**
+ * Subtitle overlay — mounted ONLY while subs are on, so 4K live keeps its direct hardware-overlay path.
+ * Sized like the video, not like the screen: at any zoom other than Fit the two differ, and
+ * mounting this full-screen put the same subtitle in a different place depending on which engine
+ * happened to be running. The picture is the reference, so a line stays inside the frame the user
+ * is actually looking at.
+ */
+@Composable
+private fun LiveSubtitles(engine: LivePreviewEngine, modifier: Modifier) {
+    val subOn by engine.subtitleOn.collectAsStateWithLifecycle()
+    val cues by engine.cues.collectAsStateWithLifecycle()
+    if (subOn) StyledSubtitleView(cues = cues, modifier = modifier)
+}
+
 /** Long enough for a decoder to stop, and for the new page to have come in. */
 private const val PREVIEW_VIEW_STAYS_MS = 500L
 
@@ -71,7 +164,7 @@ private const val PREVIEW_VIEW_STAYS_MS = 500L
  * has taken it out, the way a view does that still plays a closing animation: it is not drawn any more, which hides
  * its surface, and the surface goes when the player has long stopped.
  */
-private class LivePreviewView(context: Context, private val engine: LivePreviewEngine) :
+private class LivePreviewView(context: Context, private val engine: LivePreviewEngine, private val place: LiveVideoPlace?) :
     SurfaceView(context), SurfaceHolder.Callback {
 
     init {
@@ -104,9 +197,15 @@ private class LivePreviewView(context: Context, private val engine: LivePreviewE
         host = null
     }
 
-    override fun surfaceCreated(holder: SurfaceHolder) = engine.setSurface(holder.surface)
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        engine.setSurface(holder.surface)
+        place?.surface(true)
+    }
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
-    override fun surfaceDestroyed(holder: SurfaceHolder) = engine.detachSurface(holder.surface)
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        place?.surface(false)
+        engine.detachSurface(holder.surface)
+    }
 }
 
 private class MpvSurfaceView(context: Context, private val player: OwnTVPlayer) :
@@ -247,6 +346,8 @@ fun ExoPreviewSurface(
      * quarter-screen tile and a bad one for full screen — hence a parameter rather than a change.
      */
     useTextureView: Boolean = false,
+    /** Of the shell: the view is told to it, and a pane draws its own subtitles because this lies under the page. */
+    place: LiveVideoPlace? = null,
 ) {
     // A page that is still coming in would move and fade the picture as well, and a video surface cannot do either.
     if (!tv.own.owntv.ui.stage.rememberPageArrived()) return
@@ -299,22 +400,13 @@ fun ExoPreviewSurface(
             } else {
                 AndroidView(
                     modifier = viewModifier,
-                    factory = { ctx -> LivePreviewView(ctx, engine) },
+                    factory = { ctx -> LivePreviewView(ctx, engine, place) },
                     onRelease = { it.leave(playerStops = previewEnds()) },
                     update = { it.keepScreenOn = keepAwake },
                 )
             }
         }
-        // Subtitle overlay — mounted ONLY while subs are on, so 4K live keeps its direct hardware-overlay path.
-        // Sized like the video, not like the screen: at any zoom other than Fit the two differ, and
-        // mounting this full-screen put the same subtitle in a different place depending on which engine
-        // happened to be running. The picture is the reference, so a line stays inside the frame the user
-        // is actually looking at.
-        val subOn by engine.subtitleOn.collectAsStateWithLifecycle()
-        val cues by engine.cues.collectAsStateWithLifecycle()
-        if (subOn) {
-            StyledSubtitleView(cues = cues, modifier = viewModifier)
-        }
+        LiveSubtitles(engine, viewModifier)
     }
 }
 

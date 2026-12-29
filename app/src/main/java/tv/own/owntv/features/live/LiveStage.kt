@@ -226,7 +226,7 @@ private fun LivePicture(
                 fill = Color.Transparent,
             ) { OwnTVIcon(OwnTVIcon.LIVE_TV, tint = StageColors.Dim, modifier = Modifier.size(56.mpx)) }
         }
-        if (playing) tv.own.owntv.player.ExoPreviewSurface(engine = previewEngine, modifier = Modifier.fillMaxSize())
+        tv.own.owntv.player.PaneVideo(engine = previewEngine, playing = playing, modifier = Modifier.fillMaxSize())
         if (loading) OwnTVSpinner(sizeDp = 28)
         if (playing && streamChips.isNotEmpty()) {
             Row(Modifier.align(Alignment.TopEnd).padding(10.mpx), horizontalArrangement = Arrangement.spacedBy(6.mpx)) {
