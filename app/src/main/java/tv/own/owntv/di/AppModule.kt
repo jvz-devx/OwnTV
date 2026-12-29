@@ -85,7 +85,7 @@ val appModule = module {
     singleOf(::NewEpisodesStore)
     singleOf(::SeriesRules)
     singleOf(::EpisodeNewsKeeper)
-    singleOf(::QuietMoments)
+    single { QuietMoments(get(), get(), get(), get(), get(), player = inject(), live = inject(), multiview = inject()) }
     singleOf(::EpisodeRounds)
     singleOf(::NewEpisodes)
     // The pattern and colors behind the screens. LookPictures is lazy: without a pattern nothing asks for it.
