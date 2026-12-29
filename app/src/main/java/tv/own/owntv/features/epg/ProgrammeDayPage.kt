@@ -46,6 +46,10 @@ import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
@@ -58,6 +62,7 @@ import tv.own.owntv.core.live.CatchupJumps
 import tv.own.owntv.core.live.CatchupWindow
 import tv.own.owntv.core.parser.EpgDetails
 import tv.own.owntv.features.live.LivePlate
+import tv.own.owntv.features.live.LiveViewModel
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.chNavPaging
@@ -244,6 +249,13 @@ internal fun ProgrammeDayPage(
     LaunchedEffect(channel.id) {
         if (channel.catchup) vm.requestArchiveGuide(channel)
         vm.archiveGuideAdded.collect { id -> if (id == channel.id) archiveRevision++ }
+    }
+
+    // Leaving the app closes the categories the PIN opened. A page on a channel of one closes with it.
+    val sealedFolders = koinViewModel<LiveViewModel>().sealedFolders
+    LaunchedEffect(channel.id) {
+        sealedFolders.filterNotNull().map { channel.categoryId in it }.dropWhile { it }.first { it }
+        onDismiss()
     }
 
     // The days panel holds the remote when the page opens on a day rather than on a programme.
