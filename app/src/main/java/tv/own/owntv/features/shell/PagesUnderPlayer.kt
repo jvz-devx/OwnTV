@@ -28,15 +28,27 @@ import androidx.lifecycle.compose.rememberLifecycleOwner
  * The menu and the page beside it. [isCovered] while a player fills the screen: they stay composed, so that going back
  * only has to show them again, but nothing of them is on the screen. They are not placed, which leaves them out of the
  * drawing, the focus search and what TalkBack reads, they cannot take the focus, and their flows and Back handlers stop.
- * [onMemoryShort] when the system asks for memory meanwhile.
+ * [onMemoryShort] when the system asks for memory meanwhile. [onCurrent] is false until the frame after the pages are
+ * back: in the first one they still have what they showed before, such as the channel from before a zap.
  */
 @Composable
-internal fun PagesUnderPlayer(isCovered: Boolean, onMemoryShort: () -> Unit, content: @Composable () -> Unit) {
+internal fun PagesUnderPlayer(
+    isCovered: Boolean,
+    onMemoryShort: () -> Unit,
+    onCurrent: (Boolean) -> Unit,
+    content: @Composable () -> Unit,
+) {
     val lifecycle = rememberLifecycleOwner(if (isCovered) Lifecycle.State.CREATED else Lifecycle.State.RESUMED)
     // As the last frame was drawn: whoever closes the player asks for the focus before the pages are back.
     val covered = remember { booleanArrayOf(isCovered) }
     SideEffect { covered[0] = isCovered }
     if (isCovered) WhenMemoryIsShort(onMemoryShort)
+    val current by rememberUpdatedState(onCurrent)
+    LaunchedEffect(isCovered) {
+        if (!isCovered) withFrameNanos { }
+        current(!isCovered)
+    }
+    DisposableEffect(Unit) { onDispose { current(true) } }
     Box(
         Modifier.fillMaxSize()
             .layout { measurable, constraints ->

@@ -226,6 +226,8 @@ fun OwnTVShell(
     // The page under the player that fills the screen is still there. Only when it opened the player itself, with OK on
     // what it shows: then no window of it is open, and going back to it is the same as opening it again.
     var pagesStay by remember { mutableStateOf(false) }
+    var pagesCurrent by remember { mutableStateOf(true) }
+    val restoreNow by remember { derivedStateOf { restoreFocus && pagesCurrent } }
     var searchReturn by remember { mutableStateOf<MainSection?>(null) }
     var restoreTrendingSearchFocus by remember { mutableStateOf(false) }
     var trendingSearchActive by remember { mutableStateOf(false) }
@@ -1333,7 +1335,7 @@ fun OwnTVShell(
 
       // Browse UI — hidden while the player is fullscreen (stays visible behind the docked mini-player).
       val pagesShown = !playerFillsScreen && lookChooser == null
-      if (pagesShown || (playerFillsScreen && pagesStay)) PagesUnderPlayer(isCovered = !pagesShown, onMemoryShort = { pagesStay = false }) {
+      if (pagesShown || (playerFillsScreen && pagesStay)) PagesUnderPlayer(isCovered = !pagesShown, onMemoryShort = { pagesStay = false }, onCurrent = { pagesCurrent = it }) {
         Column(
             modifier = Modifier.fillMaxSize()
                 // One group with a restorer: leaving for the mini player and coming back lands on the
@@ -1449,7 +1451,7 @@ fun OwnTVShell(
                                     onFullscreen = { openFullscreen() },
                                     onChildFocused = { focusedLayer = ShellLayer.CONTENT },
                                     onOpenGuide = { onSelectSection(MainSection.EPG) },
-                                    restoreFocus = restoreFocus,
+                                    restoreFocus = restoreNow,
                                     onRestored = { restoreFocus = false },
                                     onEntryHook = hook,
                                     contentStart = tv.own.owntv.ui.stage.StageFrame.Main,
@@ -1460,7 +1462,7 @@ fun OwnTVShell(
                                 tv.own.owntv.features.files.FilesScreen(
                                     contentStart = tv.own.owntv.ui.stage.StageFrame.Main,
                                     active = playerMode != PlayerMode.FULLSCREEN,
-                                    restoreFocus = restoreFocus,
+                                    restoreFocus = restoreNow,
                                     lastPlayedPath = filesLastPlayed,
                                     onRestored = { restoreFocus = false },
                                     onChildFocused = { focusedLayer = ShellLayer.CONTENT },
@@ -1506,7 +1508,7 @@ fun OwnTVShell(
                                 )
                             },
                             onEntryHook = { moreEntry = it },
-                            restoreFocus = restoreFocus,
+                            restoreFocus = restoreNow,
                             onRestored = { restoreFocus = false },
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1586,7 +1588,7 @@ fun OwnTVShell(
                                 onSelectSection(MainSection.SEARCH)
                             },
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
-                            restoreFocus = restoreFocus,
+                            restoreFocus = restoreNow,
                             restoreTrendingSearchFocus = restoreTrendingSearchFocus,
                             onRestored = {
                                 restoreFocus = false
@@ -1657,7 +1659,7 @@ fun OwnTVShell(
                             liveMode = true,
                             onEntryHook = { guideEntry = it },
                             onListView = { liveVm.setLiveView(tv.own.owntv.core.settings.SettingsRepository.LiveView.LIST) },
-                            restoreFocus = restoreFocus,
+                            restoreFocus = restoreNow,
                             onRestored = { restoreFocus = false },
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1674,7 +1676,7 @@ fun OwnTVShell(
                             backToGroups = searchReturn != MainSection.LIVE_TV,
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
                             previewEnabled = playerMode == PlayerMode.NONE,
-                            restoreFocus = restoreFocus,
+                            restoreFocus = restoreNow,
                             onRestored = { restoreFocus = false },
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -1684,7 +1686,7 @@ fun OwnTVShell(
                             // As in Live TV: a film opened from Search goes back there.
                             backToGroups = searchReturn != MainSection.MOVIES,
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
-                            restoreFocus = restoreFocus,
+                            restoreFocus = restoreNow,
                             onRestored = { restoreFocus = false },
                             onEntryHook = { vodEntry = it },
                             modifier = Modifier.fillMaxSize(),
@@ -1693,7 +1695,7 @@ fun OwnTVShell(
                         selectedSection == MainSection.SERIES -> SeriesScreen(
                             onFullscreen = { openFullscreen(fromPage = true) },
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
-                            restoreFocus = restoreFocus,
+                            restoreFocus = restoreNow,
                             onRestored = { restoreFocus = false },
                             onEntryHook = { vodEntry = it },
                             modifier = Modifier.fillMaxSize(),
@@ -1716,7 +1718,7 @@ fun OwnTVShell(
                             previewEnabled = playerMode == PlayerMode.NONE,
                             onEntryHook = { guideEntry = it },
                             onAddEpg = { openEpgAdd = true; onSelectSection(MainSection.SETTINGS) },
-                            restoreFocus = restoreFocus,
+                            restoreFocus = restoreNow,
                             onRestored = { restoreFocus = false },
                             modifier = Modifier
                                 .fillMaxSize()
