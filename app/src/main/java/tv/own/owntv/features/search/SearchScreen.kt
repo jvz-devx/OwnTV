@@ -81,6 +81,7 @@ import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHintLine
 import tv.own.owntv.ui.stage.StageTab
 import tv.own.owntv.ui.stage.StageTool
+import tv.own.owntv.ui.stage.headLineEnd
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
@@ -241,7 +242,7 @@ fun SearchScreen(
 
         // The header line: the field, then what is shown and how much of it.
         Row(
-            Modifier.padding(start = StageFrame.Start, top = StageFrame.HeadTop, end = StageFrame.ClockRoom).fillMaxWidth().height(StageFrame.HeadHeight),
+            Modifier.padding(start = StageFrame.Start, top = StageFrame.HeadTop, end = headLineEnd()).fillMaxWidth().height(StageFrame.HeadHeight),
             horizontalArrangement = Arrangement.spacedBy(24.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {

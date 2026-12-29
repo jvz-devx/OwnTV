@@ -39,6 +39,7 @@ import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StageTool
+import tv.own.owntv.ui.stage.headLineEnd
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
@@ -78,7 +79,7 @@ internal data class GuideHeaderFit(
 ) {
     companion object {
         /**
-         * [room] is what the line has up to the clock, in design pixels. A search needs a field to type in. Only the
+         * [room] is what the line has up to the clock and what plays, in design pixels. A search needs a field to type in. Only the
          * words grow with the size of the text the user chose, [textScale].
          */
         fun of(room: Float, searching: Boolean, textScale: Float = 1f): GuideHeaderFit {
@@ -121,9 +122,10 @@ internal fun GuideHeader(
     modifier: Modifier = Modifier,
 ) {
     val searching = tools.searchOpen || query.isNotEmpty()
-    val fit = GuideHeaderFit.of(width - StageFrame.ClockRoom / 1.mpx, searching, LocalDensity.current.fontScale)
+    val end = headLineEnd()
+    val fit = GuideHeaderFit.of(width - end / 1.mpx, searching, LocalDensity.current.fontScale)
     Row(
-        modifier.padding(top = StageFrame.HeadTop, end = StageFrame.ClockRoom).fillMaxWidth().height(StageFrame.HeadHeight),
+        modifier.padding(top = StageFrame.HeadTop, end = end).fillMaxWidth().height(StageFrame.HeadHeight),
         horizontalArrangement = Arrangement.spacedBy(8.mpx),
         verticalAlignment = Alignment.CenterVertically,
     ) {

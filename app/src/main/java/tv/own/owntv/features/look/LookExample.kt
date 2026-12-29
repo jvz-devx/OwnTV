@@ -63,6 +63,8 @@ import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.coversColumn
 import tv.own.owntv.ui.look.lookBackdrop
 import tv.own.owntv.ui.look.lookPanelIsInLight
+import tv.own.owntv.ui.stage.HeadLineTaken
+import tv.own.owntv.ui.stage.LocalHeadLineTaken
 import tv.own.owntv.ui.stage.LocalHintLineTaken
 import tv.own.owntv.ui.stage.LocalMenuHints
 import tv.own.owntv.ui.stage.LocalPageArrival
@@ -131,12 +133,14 @@ internal fun LookExampleScreen(
 ) {
     val cut = remember(cover) { cover?.let(::ExampleCut) }
     val nothingTaken = remember { mutableIntStateOf(0) }
+    val onlyClock = remember { HeadLineTaken() }
     CompositionLocalProvider(
         LocalLookScreen provides example.screen,
         LocalPageColumn provides null,
         LocalPageArrival provides null,
         LocalMenuHints provides null,
         LocalHintLineTaken provides nothingTaken,
+        LocalHeadLineTaken provides onlyClock,
     ) {
         Box(modifier.fillMaxSize().then(cut?.screen ?: Modifier).clipToBounds().clearAndSetSemantics {}) {
             when (example) {

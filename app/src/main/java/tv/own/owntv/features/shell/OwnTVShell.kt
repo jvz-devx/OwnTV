@@ -93,6 +93,7 @@ import tv.own.owntv.features.series.SeriesScreen
 import tv.own.owntv.features.series.SeriesViewModel
 import tv.own.owntv.core.settings.RemoteShortcutAction
 import tv.own.owntv.core.settings.RemoteShortcutBindings
+import tv.own.owntv.player.AudioBarRoom
 import tv.own.owntv.player.MiniPlayer
 import tv.own.owntv.player.MpvVideoSurface
 import tv.own.owntv.player.OwnTVPlayer
@@ -1401,6 +1402,11 @@ fun OwnTVShell(
                       // nav panel like the other chips, because its own D-pad trap keeps focus
                       // inside once entered and Back is the only way out.
                       focusable = true,
+                      room = when (selectedSection) {
+                          MainSection.HOME -> AudioBarRoom.FREE
+                          MainSection.FILES -> AudioBarRoom.MUSIC
+                          else -> AudioBarRoom.SMALL
+                      },
                       entryFocusRequester = audioEntryFocus,
                       favorite = favActive,
                       onToggleFavorite = favToggle,

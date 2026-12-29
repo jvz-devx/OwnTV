@@ -19,6 +19,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -31,6 +32,7 @@ import tv.own.owntv.ui.components.onDpadLeft
 import tv.own.owntv.ui.stage.StageHeader
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StageTool
+import tv.own.owntv.ui.stage.headLineEnd
 import tv.own.owntv.ui.theme.mpx
 
 /**
@@ -47,6 +49,25 @@ internal fun withGroupedCount(pattern: String, count: Int): String = pattern.rep
  * the focus goes from one to the other, because the one that has it cannot be taken away.
  */
 private enum class SearchTool { CLOSED, OPENING, OPEN, CLOSING }
+
+/**
+ * What the header of Live TV writes out. Every tool stays on the line. What gives way first is the order of the channels,
+ * which its icon says too, then how many there are, and the words of the guide view last.
+ */
+internal data class LiveHeaderFit(val sortLabel: Boolean, val count: Boolean, val guideLabel: Boolean) {
+    companion object {
+        /** [room] is what the line has, in design pixels. Only the words grow with the size of the text, [textScale]. */
+        fun of(room: Float, searching: Boolean, textScale: Float = 1f): LiveHeaderFit {
+            // The name of the group, the three icons with their gaps, and the field in the place of its icon.
+            var left = room - 180f * textScale - 228f - if (searching) 344f else 0f
+            fun fits(gap: Float, words: Float) = (left >= gap + words * textScale).also { if (it) left -= gap + words * textScale }
+            // The words are as wide as in Dutch, which is longer than English here.
+            val guide = fits(9f, 165f)
+            val count = searching || guide && fits(20f, 190f)
+            return LiveHeaderFit(sortLabel = guide && count && fits(9f, 130f), count = count, guideLabel = guide)
+        }
+    }
+}
 
 /**
  * The header of Live TV: the open group, how many channels it has, and the quiet tools search, sort and guide
@@ -68,6 +89,8 @@ internal fun LiveHeader(
     onDown: () -> Unit,
     onStart: (() -> Unit)?,
     onFocus: (Boolean) -> Unit,
+    /** From the start of the header to the end of the screen, in design pixels. */
+    width: Float,
     modifier: Modifier = Modifier,
 ) {
     var search by remember { mutableStateOf(if (query.isBlank()) SearchTool.CLOSED else SearchTool.OPEN) }
@@ -94,11 +117,12 @@ internal fun LiveHeader(
         search = SearchTool.CLOSING
     }
     val button = search != SearchTool.OPEN
+    val fit = LiveHeaderFit.of(width - headLineEnd() / 1.mpx, searching = search != SearchTool.CLOSED, LocalDensity.current.fontScale)
     val toStart = Modifier.onDpadLeft({ onStart != null && !typing }) { onStart?.invoke() }
     StageHeader(
         title = title,
         // The count is of the whole group, which is not what a search shows.
-        count = count.takeIf { search == SearchTool.CLOSED },
+        count = count.takeIf { search == SearchTool.CLOSED && fit.count },
         modifier = modifier
             .onFocusChanged { onFocus(it.hasFocus) }
             .onPreviewKeyEvent { e ->
@@ -135,18 +159,21 @@ internal fun LiveHeader(
                         .then(toStart),
                 )
             }
+            val order = when {
+                fixedOrder -> stringResource(R.string.content_newest_first)
+                sort == SortMode.ALPHA -> stringResource(R.string.settings_sort_alpha)
+                else -> stringResource(R.string.content_epg_sort_provider)
+            }
             StageTool(
                 text = null,
                 icon = OwnTVIcon.SORT,
-                value = when {
-                    fixedOrder -> stringResource(R.string.content_newest_first)
-                    sort == SortMode.ALPHA -> stringResource(R.string.settings_sort_alpha)
-                    else -> stringResource(R.string.content_epg_sort_provider)
-                },
+                value = order.takeIf { fit.sortLabel },
                 onClick = onSort,
                 enabled = !fixedOrder,
+                modifier = Modifier.semantics { contentDescription = order },
             )
-            StageTool(text = stringResource(R.string.content_live_guide_view), icon = OwnTVIcon.GRID, onClick = onGuide)
+            val guide = stringResource(R.string.content_live_guide_view)
+            StageTool(text = guide.takeIf { fit.guideLabel }, icon = OwnTVIcon.GRID, onClick = onGuide, modifier = Modifier.semantics { contentDescription = guide })
         },
     )
 }

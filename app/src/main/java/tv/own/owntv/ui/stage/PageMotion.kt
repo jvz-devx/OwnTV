@@ -52,11 +52,15 @@ import tv.own.owntv.ui.theme.mpx
  * Everything moves as a layer, so a step composes, measures and draws nothing of a page again. It starts with
  * the first frame that shows the new page and never waits, so focus, keys and loading go on as without it.
  *
- * A page in a popup is moved by Android itself: see res/anim/page_in.xml, which has the same easing and way.
+ * A page over the app comes in the same way and also goes softly, because the page under it is there all the time.
  */
 object PageMotion {
     const val PAGE_MS = 220
     const val COLUMN_MS = 260
+
+    /** A page over the app, on its way in and out. */
+    const val OVER_MS = 240
+    const val OVER_OUT_MS = 180
 
     /** A fast start and a soft end. */
     val Ease: Easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
@@ -327,7 +331,7 @@ internal fun Modifier.movesWithPanel(on: PageColumn?, inPicture: Boolean): Modif
  * one picture is then drawn again in each step. The translation of a layer would do the same on screen, but Compose
  * then works out the place of everything on the page again in every frame.
  */
-private fun Modifier.drawnAt(by: Density.() -> Offset): Modifier = graphicsLayer { }.drawWithContent {
+internal fun Modifier.drawnAt(by: Density.() -> Offset): Modifier = graphicsLayer { }.drawWithContent {
     val at = by()
     translate(at.x, at.y) { this@drawWithContent.drawContent() }
 }

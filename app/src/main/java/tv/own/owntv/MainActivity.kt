@@ -61,6 +61,8 @@ import tv.own.owntv.features.look.intro.introductionOpens
 import tv.own.owntv.features.look.intro.rememberIntroduction
 import tv.own.owntv.features.look.intro.rememberProfileEnd
 import tv.own.owntv.features.shell.PlayerMode
+import tv.own.owntv.ui.components.PageLayer
+import tv.own.owntv.ui.components.PagesOver
 import tv.own.owntv.ui.stage.stageBackground
 import tv.own.owntv.ui.theme.LocalUiFontScaleFactor
 import tv.own.owntv.ui.theme.OwnTVTheme
@@ -138,18 +140,23 @@ open class MainActivity : ComponentActivity() {
     /** Whether Android still shows its launch image; the introduction goes on from that. */
     private val launch = IntroLaunch()
 
+    /** The pages over the app. While one is open every key is for that, and none gets to the app under it. */
+    private val pages = PageLayer(this)
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val isDown = event.action == android.view.KeyEvent.ACTION_DOWN
-        if (!introKeys.take(event.keyCode, isDown, event.repeatCount)) return super.dispatchKeyEvent(event)
+        if (!introKeys.take(event.keyCode, isDown, event.repeatCount)) return giveKey(event)
         if (isDown) get<tv.own.owntv.ui.look.LookMotion>().keyPressed(window)
         return true
     }
 
+    private fun giveKey(event: android.view.KeyEvent): Boolean = pages.take(event) ?: super.dispatchKeyEvent(event)
+
     /** The key that ended the introduction early does its work on the page that has the focus now. */
     private fun giveKeyToPage() {
         val code = introKeys.takePending() ?: return
-        super.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
-        super.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+        giveKey(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
+        giveKey(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
     }
 
     /**
@@ -277,7 +284,10 @@ open class MainActivity : ComponentActivity() {
         tv.own.owntv.features.pip.PictureInPictureWindow.attach(this, get())
         // The window only pauses the activity, so onStop's relock never runs while it is open: going into
         // it is leaving the app, and a channel from a category the PIN opened stops there too.
-        addOnPictureInPictureModeChangedListener { if (it.isInPictureInPictureMode) shellViewModel.relockCategories() }
+        addOnPictureInPictureModeChangedListener {
+            if (it.isInPictureInPictureMode) shellViewModel.relockCategories()
+            pages.isHidden = it.isInPictureInPictureMode
+        }
         visibility.addListener(onVisibility)
         val createdAt = SystemClock.uptimeMillis()
         val splashDeadline = createdAt + SPLASH_TIMEOUT_MS
@@ -508,7 +518,7 @@ open class MainActivity : ComponentActivity() {
                         }
                         rememberIntroduction(introGate, introGoals, end, visibleSections)
                     }
-                    Box(Modifier.fillMaxSize().lookKeys().onPlaced { introGoals.root = it }) {
+                    PagesOver(pages) { Box(Modifier.fillMaxSize().lookKeys().onPlaced { introGoals.root = it }) {
                         // First, so everything else lies on top of it.
                         tv.own.owntv.ui.look.LookMotionSurface()
                         if (intro != null) IntroBehind(intro)
@@ -615,7 +625,7 @@ open class MainActivity : ComponentActivity() {
                                 introGate.close()
                             }
                         }
-                    }
+                    } }
                     } // end LocalizedContent
                 }
             }

@@ -44,11 +44,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import tv.own.owntv.R
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVPopup
+import tv.own.owntv.ui.components.focusWhenThere
 import tv.own.owntv.ui.components.trapAllFocusExit
 import tv.own.owntv.ui.look.LocalLook
 import tv.own.owntv.ui.look.LookScreen
@@ -117,14 +117,8 @@ fun MediaDetailsScreen(details: MediaDetailsUi, onExit: () -> Unit, modifier: Mo
             else -> false
         }
     }
-    OwnTVPopup(onDismissRequest = onExit, stageLayout = true, stageScaled = false, page = true) {
-        LaunchedEffect(Unit) {
-            // The window can take a few frames before it accepts the focus.
-            repeat(20) {
-                delay(50)
-                if (runCatching { focus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-            }
-        }
+    OwnTVPopup(onDismissRequest = onExit, stageLayout = true, stageScaled = false, page = details.title) {
+        LaunchedEffect(Unit) { focusWhenThere(focus) }
         val reading = if (actions.isEmpty()) Modifier.focusRequester(focus).focusable() else Modifier
         Box(modifier.fillMaxSize().lookBackdrop(LookScreen.DETAILS).trapAllFocusExit().onPreviewKeyEvent(onKey).then(reading)) {
             val inPicture = LocalLook.current.pattern.coversColumn(LookScreen.DETAILS)

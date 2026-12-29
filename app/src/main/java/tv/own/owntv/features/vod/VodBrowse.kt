@@ -183,6 +183,8 @@ internal fun <T : Any> VodBrowse(
     val openItem = groups.firstOrNull { it.key == selectedKey }
     val sealed = openItem?.sealed == true
     val latestSealed by rememberUpdatedState(sealed)
+    // Leaving the app closes the group again, and with it the menu and the details of a title in it.
+    LaunchedEffect(sealed) { if (sealed) window = null }
 
     // The user pressed something since the focus was put back after the player. Not drawn, so no state.
     val walkedOn = remember { booleanArrayOf(false) }

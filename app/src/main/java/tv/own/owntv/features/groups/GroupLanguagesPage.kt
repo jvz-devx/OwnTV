@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,7 +84,9 @@ internal fun GroupLanguagesQuestion(enabled: Boolean, onClosed: () -> Unit) {
     val ask by vm.ask.collectAsStateWithLifecycle()
     // Held open once shown: the answer itself makes [ask] false, and that must not close it half way.
     var open by remember { mutableStateOf(false) }
-    LaunchedEffect(ask, enabled) { if (ask && enabled) open = true }
+    // Not while a menu or another popup is open: that is a window over the app, and the page would come up under it.
+    val isInFront = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(ask, enabled, isInFront) { if (ask && enabled && isInFront) open = true }
     if (open) GroupLanguagesPage(onDismiss = { open = false; onClosed() }, question = true)
 }
 
@@ -114,7 +117,7 @@ internal fun GroupLanguagesPage(onDismiss: () -> Unit, question: Boolean = false
     /** The language in focus, or null on the button. */
     var focused by remember { mutableStateOf<String?>(null) }
     BackHandler { close() }
-    OwnTVPopup(onDismissRequest = close, stageLayout = true, stageScaled = false, page = true) {
+    OwnTVPopup(onDismissRequest = close, stageLayout = true, stageScaled = false, page = stringResource(R.string.groups_languages_title)) {
         LaunchedEffect(found.isNotEmpty()) {
             withFrameNanos { }
             runCatching { (if (found.isEmpty() || question && picked.isNotEmpty()) button else firstRow).requestFocus() }
