@@ -50,6 +50,9 @@ class LiveSourceSwitch(
     interface Host {
         /** The picture is behind live. Another version could not go on from there. */
         val rewound: Boolean
+
+        /** False once the user has zapped on, also before that channel starts to open. */
+        fun isOn(channel: ChannelEntity): Boolean
         suspend fun mayWatch(channel: ChannelEntity): Boolean
         suspend fun sourceOf(channel: ChannelEntity): SourceEntity?
     }
@@ -203,11 +206,11 @@ class LiveSourceSwitch(
     private suspend fun switch(reason: SwitchReason, reach: SourceReach): Boolean {
         val visit = _visit.value ?: return false
         val next = withTimeoutOrNull(LOOK_MS) {
-            sources.next(visit.chosen, visit.playing, visit.tried, reason, reach).firstOrNull { host.mayWatch(it.channel) }
+            sources.next(visit.chosen, visit.playing, visit.tried, reason, reach)
+                .firstOrNull { host.mayWatch(it.channel) && sources.gate.reaches(it.channel.streamUrl, host.sourceOf(it.channel)) }
         } ?: return false
-        if (_visit.value != visit) return true // the user went on meanwhile
         val source = host.sourceOf(next.channel)
-        if (_visit.value != visit) return true
+        if (_visit.value != visit || !host.isOn(visit.chosen)) return true // the user went on meanwhile
         // Read before the start below, which makes the version that failed the previous channel.
         val previous = if (visit.standIn == null && visit.previous == null) previousOf(live.previousChannel.value) else visit.previous
         stops.clear()

@@ -494,12 +494,16 @@ fun OwnTVShell(
     // connection in OpenStreamRegistry — that register is the Multiview/recording budget. This screen
     // holds the row, so this is the only place the answer exists.
     val watchSession = koinInject<tv.own.owntv.core.live.WatchSession>()
+    // Another version can play instead, from another playlist: that one's connection is in use then.
+    val standInSourceId by remember(liveVm) { liveVm.sourceVisit.map { it?.standIn?.channel?.sourceId }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(null)
+    val filmSourceId by movieVm.playingSourceId.collectAsStateWithLifecycle()
     val watchingSourceId = if (playerMode == PlayerMode.NONE) {
         null
     } else {
         when (zapSource) {
-            MainSection.LIVE_TV -> previewSourceId
-            MainSection.MOVIES -> playingMovie?.sourceId
+            MainSection.LIVE_TV -> standInSourceId ?: previewSourceId
+            MainSection.MOVIES -> filmSourceId
             MainSection.SERIES -> playingSeries?.sourceId
             else -> null
         }
@@ -751,6 +755,7 @@ fun OwnTVShell(
         // no-ops unless the player is on that section's item.
         movieVm.saveProgressNow()
         seriesVm.saveEpisodeProgressNow()
+        movieVm.stopOpening()
         resumeVideo() // restore mpv `vid=auto` before stop so the next played item isn't left video-less
         // Only a channel that filled the screen: a film or a song closed over the guide has no row there.
         val liveWasFull = playerMode == PlayerMode.FULLSCREEN && zapSource == MainSection.LIVE_TV

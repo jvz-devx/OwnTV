@@ -54,6 +54,7 @@ class SourceChoiceTest {
         assertTrue(SourceChoice.mayOpen(playlist(2), recording, downloadHoldsIt = false, instead = false))
         assertFalse(SourceChoice.mayOpen(playlist(2), none, downloadHoldsIt = true, instead = false))
         assertFalse(SourceChoice.mayOpen(playlist(0), recording, downloadHoldsIt = false, instead = false))
+        assertFalse(SourceChoice.mayOpen(playlist(1).copy(ignoreConnectionLimit = true), recording, downloadHoldsIt = false, instead = false))
         assertTrue(SourceChoice.mayOpen(playlist(0), recording, downloadHoldsIt = false, instead = true))
         assertFalse(SourceChoice.mayOpen(null, none, downloadHoldsIt = false, instead = false))
     }

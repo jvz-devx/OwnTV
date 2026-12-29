@@ -41,9 +41,10 @@ class FilmSources(
                 SameFilm.certain(mine, FilmLabel(row.name, other.group, row.titleSignature, other.year, row.sourceId, row.categoryId))
         }
         SourceChoice.ordered(certain, parsed.qualityRank, SwitchReason.DID_NOT_OPEN) { it.row.qualityRank }.firstNotNullOfOrNull { other ->
-            if (!gate.mayOpen(sourceDao.getById(other.row.sourceId), failedSourceId)) return@firstNotNullOfOrNull null
+            val source = sourceDao.getById(other.row.sourceId)
+            if (!gate.mayOpen(source, failedSourceId)) return@firstNotNullOfOrNull null
             val from = if (other.row.sourceId != movie.sourceId) other.playlist else other.group?.takeIf { other.row.categoryId != movie.categoryId }?.let { providerName(it).name }
-            movieDao.getById(other.row.id)?.let { Next(it, SourceMessage.quality(other.row.qualityRank, parsed.qualityRank), from) }
+            movieDao.getById(other.row.id)?.takeIf { gate.reaches(it.streamUrl, source) }?.let { Next(it, SourceMessage.quality(other.row.qualityRank, parsed.qualityRank), from) }
         }
     }
 }

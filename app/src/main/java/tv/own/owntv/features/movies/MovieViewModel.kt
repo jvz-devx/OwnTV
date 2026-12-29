@@ -404,6 +404,11 @@ class MovieViewModel(
     private val _playingMovie = MutableStateFlow<MovieEntity?>(null)
     val playingMovie: StateFlow<MovieEntity?> = _playingMovie.asStateFlow()
 
+    private val _playingSourceId = MutableStateFlow<Long?>(null)
+
+    /** The playlist [playingMovie] comes from now: another version of it can be from another one. */
+    val playingSourceId: StateFlow<Long?> = _playingSourceId.asStateFlow()
+
     /**
      * What we handed the player, pinned at [play] time — the only thing a resume position may be
      * written against.
@@ -798,17 +803,20 @@ class MovieViewModel(
             val tried = mutableSetOf(movie.id)
             var stream = movie
             var instead: FilmSources.Next? = null
-            var started = false
+            // What the player was given last. Once it holds something else, or nothing, the user has gone on.
+            var given: Pair<String?, MovieEntity>? = null
+            fun left() = given?.let { (key, film) -> !playerHolds(key, film) } == true
             _lookingForSource.value = gate.enabled.value && !jellyfin
             while (true) {
                 // Stalker: mint the playable URL right before playback (create_link, type=vod). The stored
                 // streamUrl stays the cmd — it's the item's identity (engine pins, downloads, history).
                 val url = if (jellyfin) movie.streamUrl else resolvedUrlOrNull(stream, report = false)
+                if (left()) break
                 var reach = SourceReach.ANYWHERE
                 if (url != null) {
                     val key = startStream(movie, stream, url, startPositionMs, pid)
-                    if (!started) recordWatched(movie, pid)
-                    started = true
+                    if (given == null) recordWatched(movie, pid)
+                    given = key to stream
                     val failure = openingFailure(key, stream)
                     if (failure == null) {
                         if (playerHolds(key, stream)) instead?.let { _sourceSwitched.tryEmit(SourceMessage(movie.name, SwitchReason.DID_NOT_OPEN, it.quality, it.from)) }
@@ -818,8 +826,9 @@ class MovieViewModel(
                 }
                 val next = if (jellyfin || !gate.enabled.value || reach == SourceReach.NOWHERE || !gate.online()) null
                 else kotlinx.coroutines.withTimeoutOrNull(LOOK_MS) { filmSources.next(movie, stream.sourceId, tried, reach) }
-                if (next == null || (started && !playerHolds(enginePin(stream), stream) && url != null)) {
-                    if (!started) _openFailed.tryEmit(Unit)
+                if (left()) break
+                if (next == null) {
+                    if (given == null) _openFailed.tryEmit(Unit)
                     break
                 }
                 tried += next.movie.id
@@ -828,6 +837,12 @@ class MovieViewModel(
             }
             _lookingForSource.value = false
         }
+    }
+
+    /** The player is closed: a version still being looked for must not start behind it. */
+    fun stopOpening() {
+        openingJob?.cancel()
+        _lookingForSource.value = false
     }
 
     private var openingJob: Job? = null
@@ -895,6 +910,7 @@ class MovieViewModel(
             } else null,
         )
         _playingMovie.value = movie
+        _playingSourceId.value = stream.sourceId
         playingRef = pid?.let { PlayingRef(movie, it, pinKey, stream) }
         // The film's TMDB details, looked up after playback has started: its title art for the
         // player bar, and its tmdbId as a stronger match for the OpenSubtitles search.

@@ -1316,6 +1316,7 @@ class LiveViewModel(
         sources = liveSources,
         host = object : LiveSourceSwitch.Host {
             override val rewound: Boolean get() = _catchupActive.value || timeshift.isRewound
+            override fun isOn(channel: ChannelEntity): Boolean = playingChannel?.id == channel.id
             override suspend fun mayWatch(channel: ChannelEntity): Boolean = isVisibleToActiveProfile(channel)
             override suspend fun sourceOf(channel: ChannelEntity): SourceEntity? = getSource(channel.sourceId)
         },

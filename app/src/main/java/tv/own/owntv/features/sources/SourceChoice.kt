@@ -60,11 +60,12 @@ internal object SourceChoice {
     /**
      * May a stream from [source] take the place of the one that failed? Counted as everywhere in the app
      * ([connectionBudget]). [instead] says that the failed stream came from the same playlist, so it asks for no extra
-     * connection. A playlist that never said how many it allows is left alone while it is recording.
+     * connection. A playlist that never said how many it allows, or whose limit the user ignores, is left alone while it
+     * is recording.
      */
     fun mayOpen(source: SourceEntity?, open: OpenStreams, downloadHoldsIt: Boolean, instead: Boolean): Boolean {
         if (source == null || downloadHoldsIt) return false
-        if (!instead && open.recording > 0 && source.maxConnections <= 0) return false
+        if (!instead && open.recording > 0 && (source.maxConnections <= 0 || source.ignoreConnectionLimit)) return false
         return connectionBudget(source, open, StreamPurpose.WATCHING) is StreamGrant.Allowed
     }
 
