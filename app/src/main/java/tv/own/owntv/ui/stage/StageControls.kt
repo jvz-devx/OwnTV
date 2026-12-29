@@ -197,7 +197,8 @@ fun StageSearchField(
                         if (query.isEmpty()) {
                             Text(placeholder, style = stageText(26, 500), color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        BasicTextField(
+                        // Empty and not in use it shows nothing, and it is more work than all the rest of the field.
+                        if (editing || query.isNotEmpty()) BasicTextField(
                             value = query,
                             onValueChange = onQueryChange,
                             modifier = Modifier
@@ -205,7 +206,8 @@ fun StageSearchField(
                                 .bringIntoViewRequester(bringIntoView)
                                 .focusRequester(fieldFocus)
                                 .focusProperties { canFocus = editing }
-                                .onFocusChanged { textFocused = it.isFocused; if (editing && !it.isFocused) editing = false }
+                                // The first call says "not focused" of a field that only just appeared: that is not an end.
+                                .onFocusChanged { if (textFocused && !it.isFocused) editing = false; textFocused = it.isFocused }
                                 .onPreviewKeyEvent { e ->
                                     when (e.key) {
                                         Key.Back -> { if (e.type == KeyEventType.KeyUp) stop(); true }

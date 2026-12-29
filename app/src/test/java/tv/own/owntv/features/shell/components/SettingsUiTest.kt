@@ -215,4 +215,14 @@ class SettingsUiTest {
         assertEquals("back", back.query)
         assertEquals(SettingsFocus.Row(resultKey(2), 0), back.focus)
     }
+
+    @Test
+    fun `only the rows that are asked for are built, but every key is known`() {
+        val filter = RowFilter(listOf("b", "gone"))
+        assertFalse(filter.wants("a"))
+        assertTrue(filter.wants("b"))
+        assertTrue("one of a pair is enough", filter.wants("c", "b"))
+        assertEquals(setOf("a", "b", "c"), filter.known)
+        assertTrue("without a list everything is asked for", RowFilter().wants("a"))
+    }
 }

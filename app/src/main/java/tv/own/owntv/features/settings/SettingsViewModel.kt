@@ -585,8 +585,8 @@ class SettingsViewModel(
     fun setUpdateCheckOnStart(enabled: Boolean) { viewModelScope.launch { settings.setUpdateCheckOnStart(enabled) } }
 
     /** The Settings rows pinned to the Quick group, in display order. */
-    val quickPinnedKeys: StateFlow<List<String>> =
-        settings.quickPinnedKeys.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val quickPinnedKeys: StateFlow<List<String>?> =
+        settings.quickPinnedKeys.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     fun setQuickPinnedKeys(keys: List<String>) { viewModelScope.launch { settings.setQuickPinnedKeys(keys) } }
 
     /** How one long-press content menu is arranged: its order and the actions hidden from it. */

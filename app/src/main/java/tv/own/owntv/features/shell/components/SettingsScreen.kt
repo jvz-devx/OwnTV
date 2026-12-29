@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +40,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.R
 import tv.own.owntv.core.i18n.HorizontalDirection
@@ -89,6 +92,7 @@ import tv.own.owntv.features.sports.SportsSettingsScreen
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.restoreAfterDialogClose
 import tv.own.owntv.ui.stage.ArrivingPage
+import tv.own.owntv.ui.stage.InTurn
 import tv.own.owntv.ui.stage.StageColumn
 import tv.own.owntv.ui.stage.StageGroupItem
 import tv.own.owntv.ui.stage.StageSearchField
@@ -143,6 +147,8 @@ internal fun SettingsScreen(
         onStartConsumed()
     }
     LaunchedEffect(Unit) { onPlaceConsumed() }
+    // Asks for every decoder of the device, which the first group with a video setting would wait for.
+    LaunchedEffect(vm) { withContext(Dispatchers.Default) { vm.tunnelingSupported } }
     LaunchedEffect(ui.focus) { if (ui.focus == null) panel.isComingBack = false }
     LaunchedEffect(openEpgAdd) {
         if (openEpgAdd) { addEpg = true; ui.openFromOutside(SettingsTab.EPG); onEpgAddConsumed() }
@@ -248,22 +254,25 @@ private fun SettingsColumn(ui: SettingsUi, panel: SettingsPanelState, typeAtOnce
             },
     ) {
         Column(Modifier.fillMaxSize().padding(horizontal = 12.mpx)) {
-            StageSearchField(
-                query = ui.query,
-                onQueryChange = ui::type,
-                placeholder = stringResource(R.string.common_search),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.mpx),
-                height = 60.mpx,
-                autoEdit = typeAtOnce,
-                onEditingChange = { if (it) onTyping() },
-                onEnd = {
-                    if (ui.tab != SettingsTab.ROOT || !toRows()) focusManager.moveFocus(if (direction == LayoutDirection.Rtl) FocusDirection.Left else FocusDirection.Right)
-                },
-                fieldModifier = Modifier
-                    .focusRequester(ui.searchField)
-                    // With something typed the results are what comes next, not the groups.
-                    .onPreviewKeyEvent { e -> e.key == Key.DirectionDown && ui.searching && (e.type != KeyEventType.KeyDown || toRows()) },
-            )
+            // Not the first thing anyone uses here, and the most work of all.
+            InTurn(Modifier.fillMaxWidth().padding(bottom = 16.mpx).height(60.mpx), enabled = !ui.searching) {
+                StageSearchField(
+                    query = ui.query,
+                    onQueryChange = ui::type,
+                    placeholder = stringResource(R.string.common_search),
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 60.mpx,
+                    autoEdit = typeAtOnce,
+                    onEditingChange = { if (it) onTyping() },
+                    onEnd = {
+                        if (ui.tab != SettingsTab.ROOT || !toRows()) focusManager.moveFocus(if (direction == LayoutDirection.Rtl) FocusDirection.Left else FocusDirection.Right)
+                    },
+                    fieldModifier = Modifier
+                        .focusRequester(ui.searchField)
+                        // With something typed the results are what comes next, not the groups.
+                        .onPreviewKeyEvent { e -> e.key == Key.DirectionDown && ui.searching && (e.type != KeyEventType.KeyDown || toRows()) },
+                )
+            }
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 40.mpx),
                 verticalArrangement = Arrangement.spacedBy(2.mpx),
@@ -334,14 +343,15 @@ internal fun languagesValue(chosen: List<String>, locale: java.util.Locale): Str
 @Composable
 private fun SettingsGroupPage(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState, panel: SettingsPanelState) {
     val group = ui.group
-    val pinned by vm.quickPinnedKeys.collectAsStateWithLifecycle()
-    val extras = rowExtras(vm, look)
-    val results = if (ui.searching) settingsSearchResults(vm, ui, look, app, extras) else emptyList()
+    val pins by vm.quickPinnedKeys.collectAsStateWithLifecycle()
+    val pinned = pins.orEmpty()
+    val results = if (ui.searching) settingsSearchResults(vm, ui, look, app, rowExtras(vm, look, rows = null)) else emptyList()
     val rows = when {
         ui.searching -> emptyList()
         group == SettingsGroup.QUICK -> quickRows(pinned, vm, ui, look, app)
         else -> settingsRows(group, vm, ui, look, app)
     }
+    val extras = if (ui.searching) emptyMap() else rowExtras(vm, look, rows.mapTo(HashSet()) { it.key })
     var menuRow by remember { mutableStateOf<RootRow?>(null) }
     CompositionLocalProvider(
         // Subtitle appearance is a page of its own, opened from a row of Sound & subtitles.
@@ -350,14 +360,15 @@ private fun SettingsGroupPage(vm: SettingsViewModel, ui: SettingsUi, look: Setti
     ) {
         StageSettingsPage(
             title = stringResource(if (ui.searching) R.string.common_search else group.titleRes),
-            count = if (ui.searching) pluralStringResource(R.plurals.settings_match_count, results.size, results.size) else groupCount(group, rows.size, vm),
+            count = if (ui.searching) pluralStringResource(R.plurals.settings_match_count, results.size, results.size) else if (group == SettingsGroup.QUICK && pins == null) "" else groupCount(group, rows.size, vm),
             scroll = ui.scroll,
             rowsFocus = ui.rows,
             panel = panel,
         ) {
             if (ui.searching) SearchResults(ui, results)
             // Keyed, so the focus and scroll memory of one group's rows never ends up on another's.
-            else androidx.compose.runtime.key(group) { GroupRows(group, rows, pinned, extras, ui) { menuRow = it } }
+            // The pins come a moment after the page: until then Quick is not empty, it is not known.
+            else if (group != SettingsGroup.QUICK || pins != null) androidx.compose.runtime.key(group) { GroupRows(group, rows, pinned, extras, ui) { menuRow = it } }
         }
     }
     menuRow?.let { row -> PinMenu(row, group, pinned, vm, ui) { menuRow = null } }

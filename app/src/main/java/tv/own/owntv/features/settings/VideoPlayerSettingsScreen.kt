@@ -146,70 +146,72 @@ internal val SUBTITLE_APPEARANCE_SEARCH_ROWS: List<Int> = listOf(
 )
 
 /** Every row of this screen that can be pinned to Quick, in the order the sections show them. */
-internal val VIDEO_QUICK_ROWS: List<VideoQuickRef> = listOf(
-    VideoQuickRef("vp_live_engine", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_live_tv_player, R.string.settings_live_player_description),
-    VideoQuickRef("vp_live_engine_sources", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_live_engine_per_playlist, R.string.settings_live_engine_per_playlist_description),
-    VideoQuickRef("vp_reset_live_pins", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_reset_live_player_choices, R.string.settings_reset_live_player_choices_description),
-    VideoQuickRef("vp_vod_engine", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_movies_series_player, R.string.settings_movies_player_description),
-    VideoQuickRef("vp_vod_engine_sources", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_vod_engine_per_playlist, R.string.settings_vod_engine_per_playlist_description),
-    VideoQuickRef("vp_reset_pins", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_reset_player_choices, R.string.settings_reset_player_choices_description),
-    VideoQuickRef("vp_external", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_external_player, R.string.settings_external_player_row_description),
-    VideoQuickRef("vp_hw", SECTION_PICTURE, OwnTVIcon.VIDEO, R.string.settings_hardware_decoding, R.string.settings_hardware_decoding_description),
-    VideoQuickRef("vp_sw_above_1080p", SECTION_PICTURE, OwnTVIcon.VIDEO, R.string.settings_software_decode_above_1080p, R.string.settings_software_decode_above_1080p_description),
-    VideoQuickRef("vp_hdr", SECTION_PICTURE, OwnTVIcon.VIDEO, R.string.settings_quick_prefer_sdr, R.string.settings_prefer_sdr_description),
-    VideoQuickRef("vp_max_quality", SECTION_PICTURE, OwnTVIcon.VIDEO, R.string.settings_max_video_quality, R.string.settings_max_video_quality_description),
-    VideoQuickRef("vp_tunneled", SECTION_PICTURE, OwnTVIcon.VIDEO, R.string.settings_tunneled_playback, R.string.settings_tunneled_playback_description),
-    VideoQuickRef("vp_zoom", SECTION_PICTURE, OwnTVIcon.ASPECT, R.string.settings_default_zoom, R.string.settings_default_zoom_description),
-    VideoQuickRef("vp_reset_zoom", SECTION_PICTURE, OwnTVIcon.ASPECT, R.string.settings_reset_saved_zoom, R.string.settings_reset_saved_zoom_description),
-    VideoQuickRef("vp_afr", SECTION_FRAME_RATE, OwnTVIcon.VIDEO, R.string.settings_auto_frame_rate_films, R.string.settings_auto_frame_rate_films_description),
-    VideoQuickRef("vp_afr_live", SECTION_FRAME_RATE, OwnTVIcon.LIVE_TV, R.string.settings_auto_frame_rate_live, R.string.settings_auto_frame_rate_live_description),
-    VideoQuickRef("vp_afr_pause", SECTION_FRAME_RATE, OwnTVIcon.PAUSE, R.string.settings_afr_pause, R.string.settings_afr_pause_description),
-    VideoQuickRef("vp_afr_resolution", SECTION_FRAME_RATE, OwnTVIcon.ASPECT, R.string.settings_afr_resolution, R.string.settings_afr_resolution_description),
-    VideoQuickRef("vp_free_timing", SECTION_FRAME_RATE, OwnTVIcon.VIDEO, R.string.settings_free_frame_timing, R.string.settings_free_frame_timing_description),
-    VideoQuickRef("vp_vod_buffer", SECTION_STREAMING, OwnTVIcon.DOWNLOADS, R.string.settings_vod_buffer, R.string.settings_vod_buffer_description),
-    VideoQuickRef("vp_vod_timeout", SECTION_STREAMING, OwnTVIcon.NETWORK, R.string.settings_vod_network_timeout, R.string.settings_vod_network_timeout_description),
-    VideoQuickRef("vp_vod_reconnects", SECTION_STREAMING, OwnTVIcon.REFRESH, R.string.settings_vod_reconnects, R.string.settings_vod_reconnects_description),
-    VideoQuickRef("vp_channel_numbers", SECTION_LIVE, OwnTVIcon.LIVE_TV, R.string.settings_channel_numbers, R.string.settings_channel_numbers_description),
-    VideoQuickRef("vp_live_preview", SECTION_LIVE, OwnTVIcon.LIVE_TV, R.string.settings_quick_live_preview, R.string.settings_live_preview_description),
-    VideoQuickRef("vp_preview_audio", SECTION_LIVE, OwnTVIcon.AUDIO, R.string.settings_preview_audio, R.string.settings_preview_audio_description),
-    VideoQuickRef("vp_preview_on_ok", SECTION_LIVE, OwnTVIcon.LIVE_TV, R.string.settings_preview_on_ok, R.string.settings_preview_on_ok_description),
-    VideoQuickRef("vp_timeshift", SECTION_LIVE, OwnTVIcon.REWIND, R.string.settings_timeshift, R.string.settings_timeshift_description),
-    VideoQuickRef("vp_timeshift_window", SECTION_LIVE, OwnTVIcon.REWIND, R.string.settings_timeshift_window, R.string.settings_timeshift_window_description),
-    VideoQuickRef("vp_timeshift_resume", SECTION_LIVE, OwnTVIcon.PLAY, R.string.settings_timeshift_resume, R.string.settings_timeshift_resume_description),
-    VideoQuickRef("vp_live_left_right", SECTION_LIVE, OwnTVIcon.SEEK_BACK, R.string.settings_live_left_right_rewinds, R.string.settings_live_left_right_rewinds_description),
-    VideoQuickRef("vp_live_latency", SECTION_LIVE_TUNING, OwnTVIcon.LIVE_TV, R.string.settings_live_latency, R.string.settings_live_latency_description),
-    VideoQuickRef("vp_latency_sources", SECTION_LIVE_TUNING, OwnTVIcon.LIVE_TV, R.string.settings_live_latency_per_playlist, R.string.settings_live_latency_per_playlist_description),
-    VideoQuickRef("vp_preroll", SECTION_LIVE_TUNING, OwnTVIcon.LIVE_TV, R.string.settings_live_preroll, R.string.settings_live_preroll_description),
-    VideoQuickRef("vp_preroll_sources", SECTION_LIVE_TUNING, OwnTVIcon.LIVE_TV, R.string.settings_live_preroll_per_playlist, R.string.settings_live_preroll_per_playlist_description),
-    VideoQuickRef("vp_tune_timeout", SECTION_LIVE_TUNING, OwnTVIcon.LIVE_TV, R.string.settings_live_tune_timeout, R.string.settings_live_tune_timeout_description),
-    VideoQuickRef("vp_tune_timeout_sources", SECTION_LIVE_TUNING, OwnTVIcon.LIVE_TV, R.string.settings_live_tune_timeout_per_playlist, R.string.settings_live_tune_timeout_per_playlist_description),
-    VideoQuickRef("vp_seek_step", SECTION_CONTROLS, OwnTVIcon.FORWARD, R.string.settings_seek_step, R.string.settings_seek_step_description),
-    VideoQuickRef("vp_rewind_step", SECTION_CONTROLS, OwnTVIcon.REWIND, R.string.settings_live_rewind_step, R.string.settings_live_rewind_step_description),
-    VideoQuickRef("vp_multiview", SECTION_MULTIVIEW, OwnTVIcon.LIST_GRID, R.string.settings_multiview, R.string.settings_multiview_description),
-    VideoQuickRef("vp_multiview_tiles", SECTION_MULTIVIEW, OwnTVIcon.LIST_GRID, R.string.settings_multiview_tiles_max, R.string.settings_multiview_description),
-    VideoQuickRef("vp_mini", SECTION_MULTIVIEW, OwnTVIcon.PIP, R.string.settings_mini_player_root, R.string.settings_mini_player_root_description),
-    VideoQuickRef("vp_pip", SECTION_MULTIVIEW, OwnTVIcon.PIP, R.string.settings_pip_on_leave, R.string.settings_pip_on_leave_description),
-    VideoQuickRef("vp_volume", SECTION_SOUND, OwnTVIcon.VOLUME_HIGH, R.string.settings_default_volume, R.string.settings_default_volume_description),
-    VideoQuickRef("vp_reset_volume", SECTION_SOUND, OwnTVIcon.VOLUME_HIGH, R.string.settings_reset_saved_volume, R.string.settings_reset_saved_volume_description),
-    VideoQuickRef("vp_surround", SECTION_SOUND, OwnTVIcon.AUDIO, R.string.settings_surround_sound),
-    VideoQuickRef("vp_passthrough", SECTION_SOUND, OwnTVIcon.AUDIO, R.string.settings_audio_passthrough, R.string.settings_audio_passthrough_description),
-    VideoQuickRef("vp_ffmpeg_audio", SECTION_SOUND, OwnTVIcon.AUDIO, R.string.settings_ffmpeg_audio, R.string.settings_ffmpeg_audio_description),
-    VideoQuickRef("vp_night_mode", SECTION_SOUND, OwnTVIcon.VOLUME_HIGH, R.string.settings_night_mode, R.string.settings_night_mode_description),
-    VideoQuickRef("vp_volume_leveling", SECTION_SOUND, OwnTVIcon.VOLUME_HIGH, R.string.settings_volume_leveling, R.string.settings_volume_leveling_description),
-    VideoQuickRef("vp_audio_sync", SECTION_SOUND, OwnTVIcon.AUDIO, R.string.settings_audio_sync, R.string.settings_audio_sync_description),
-    VideoQuickRef("vp_output_audio_delay", SECTION_SOUND, OwnTVIcon.AUDIO, R.string.settings_output_audio_delay, R.string.settings_output_audio_delay_description),
-    VideoQuickRef("vp_reset_audio_delay", SECTION_SOUND, OwnTVIcon.AUDIO, R.string.settings_reset_saved_audio_delay, R.string.settings_reset_saved_audio_delay_description),
-    VideoQuickRef("vp_audio_lang", SECTION_LANGUAGES, OwnTVIcon.AUDIO, R.string.settings_preferred_audio_language, R.string.settings_preferred_audio_language_description),
-    VideoQuickRef("vp_sub_lang", SECTION_LANGUAGES, OwnTVIcon.SUBTITLE, R.string.settings_preferred_subtitle_language, R.string.settings_preferred_language_description),
-    VideoQuickRef("vp_reset_tracks", SECTION_LANGUAGES, OwnTVIcon.SUBTITLE, R.string.settings_reset_saved_tracks, R.string.settings_reset_saved_tracks_description),
-    VideoQuickRef("vp_sub_style", SECTION_LANGUAGES, OwnTVIcon.SUBTITLE, R.string.settings_subtitle_appearance, R.string.settings_subtitle_appearance_description),
-    VideoQuickRef("vp_resume", SECTION_RESUME, OwnTVIcon.PLAY, R.string.settings_resume_playback, R.string.settings_resume_playback_description),
-    VideoQuickRef("vp_autoplay", SECTION_RESUME, OwnTVIcon.AUTOPLAY_NEXT, R.string.settings_autoplay_next, R.string.settings_autoplay_next_description),
-    VideoQuickRef("vp_measured_stats", SECTION_DIAGNOSTICS, OwnTVIcon.VIDEO, R.string.settings_measured_stats, R.string.settings_measured_stats_description),
-    VideoQuickRef("vp_logging", SECTION_DIAGNOSTICS, OwnTVIcon.INFO, R.string.settings_detailed_playback_logging, R.string.settings_detailed_playback_logging_description),
-    // No row, so nothing to find or pin, on a TV whose decoders cannot tunnel or has no picture-in-picture.
-).filter { it.key != "vp_tunneled" || tv.own.owntv.player.Tunneling.supported }
-    .filter { it.key != "vp_pip" || tv.own.owntv.features.pip.PictureInPicture.supported() }
+internal val VIDEO_QUICK_ROWS: List<VideoQuickRef> by lazy {
+    listOf(
+        VideoQuickRef("vp_live_engine", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_live_tv_player, R.string.settings_live_player_description),
+        VideoQuickRef("vp_live_engine_sources", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_live_engine_per_playlist, R.string.settings_live_engine_per_playlist_description),
+        VideoQuickRef("vp_reset_live_pins", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_reset_live_player_choices, R.string.settings_reset_live_player_choices_description),
+        VideoQuickRef("vp_vod_engine", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_movies_series_player, R.string.settings_movies_player_description),
+        VideoQuickRef("vp_vod_engine_sources", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_vod_engine_per_playlist, R.string.settings_vod_engine_per_playlist_description),
+        VideoQuickRef("vp_reset_pins", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_reset_player_choices, R.string.settings_reset_player_choices_description),
+        VideoQuickRef("vp_external", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_external_player, R.string.settings_external_player_row_description),
+        VideoQuickRef("vp_hw", SECTION_PICTURE, OwnTVIcon.VIDEO, R.string.settings_hardware_decoding, R.string.settings_hardware_decoding_description),
+        VideoQuickRef("vp_sw_above_1080p", SECTION_PICTURE, OwnTVIcon.VIDEO, R.string.settings_software_decode_above_1080p, R.string.settings_software_decode_above_1080p_description),
+        VideoQuickRef("vp_hdr", SECTION_PICTURE, OwnTVIcon.VIDEO, R.string.settings_quick_prefer_sdr, R.string.settings_prefer_sdr_description),
+        VideoQuickRef("vp_max_quality", SECTION_PICTURE, OwnTVIcon.VIDEO, R.string.settings_max_video_quality, R.string.settings_max_video_quality_description),
+        VideoQuickRef("vp_tunneled", SECTION_PICTURE, OwnTVIcon.VIDEO, R.string.settings_tunneled_playback, R.string.settings_tunneled_playback_description),
+        VideoQuickRef("vp_zoom", SECTION_PICTURE, OwnTVIcon.ASPECT, R.string.settings_default_zoom, R.string.settings_default_zoom_description),
+        VideoQuickRef("vp_reset_zoom", SECTION_PICTURE, OwnTVIcon.ASPECT, R.string.settings_reset_saved_zoom, R.string.settings_reset_saved_zoom_description),
+        VideoQuickRef("vp_afr", SECTION_FRAME_RATE, OwnTVIcon.VIDEO, R.string.settings_auto_frame_rate_films, R.string.settings_auto_frame_rate_films_description),
+        VideoQuickRef("vp_afr_live", SECTION_FRAME_RATE, OwnTVIcon.LIVE_TV, R.string.settings_auto_frame_rate_live, R.string.settings_auto_frame_rate_live_description),
+        VideoQuickRef("vp_afr_pause", SECTION_FRAME_RATE, OwnTVIcon.PAUSE, R.string.settings_afr_pause, R.string.settings_afr_pause_description),
+        VideoQuickRef("vp_afr_resolution", SECTION_FRAME_RATE, OwnTVIcon.ASPECT, R.string.settings_afr_resolution, R.string.settings_afr_resolution_description),
+        VideoQuickRef("vp_free_timing", SECTION_FRAME_RATE, OwnTVIcon.VIDEO, R.string.settings_free_frame_timing, R.string.settings_free_frame_timing_description),
+        VideoQuickRef("vp_vod_buffer", SECTION_STREAMING, OwnTVIcon.DOWNLOADS, R.string.settings_vod_buffer, R.string.settings_vod_buffer_description),
+        VideoQuickRef("vp_vod_timeout", SECTION_STREAMING, OwnTVIcon.NETWORK, R.string.settings_vod_network_timeout, R.string.settings_vod_network_timeout_description),
+        VideoQuickRef("vp_vod_reconnects", SECTION_STREAMING, OwnTVIcon.REFRESH, R.string.settings_vod_reconnects, R.string.settings_vod_reconnects_description),
+        VideoQuickRef("vp_channel_numbers", SECTION_LIVE, OwnTVIcon.LIVE_TV, R.string.settings_channel_numbers, R.string.settings_channel_numbers_description),
+        VideoQuickRef("vp_live_preview", SECTION_LIVE, OwnTVIcon.LIVE_TV, R.string.settings_quick_live_preview, R.string.settings_live_preview_description),
+        VideoQuickRef("vp_preview_audio", SECTION_LIVE, OwnTVIcon.AUDIO, R.string.settings_preview_audio, R.string.settings_preview_audio_description),
+        VideoQuickRef("vp_preview_on_ok", SECTION_LIVE, OwnTVIcon.LIVE_TV, R.string.settings_preview_on_ok, R.string.settings_preview_on_ok_description),
+        VideoQuickRef("vp_timeshift", SECTION_LIVE, OwnTVIcon.REWIND, R.string.settings_timeshift, R.string.settings_timeshift_description),
+        VideoQuickRef("vp_timeshift_window", SECTION_LIVE, OwnTVIcon.REWIND, R.string.settings_timeshift_window, R.string.settings_timeshift_window_description),
+        VideoQuickRef("vp_timeshift_resume", SECTION_LIVE, OwnTVIcon.PLAY, R.string.settings_timeshift_resume, R.string.settings_timeshift_resume_description),
+        VideoQuickRef("vp_live_left_right", SECTION_LIVE, OwnTVIcon.SEEK_BACK, R.string.settings_live_left_right_rewinds, R.string.settings_live_left_right_rewinds_description),
+        VideoQuickRef("vp_live_latency", SECTION_LIVE_TUNING, OwnTVIcon.LIVE_TV, R.string.settings_live_latency, R.string.settings_live_latency_description),
+        VideoQuickRef("vp_latency_sources", SECTION_LIVE_TUNING, OwnTVIcon.LIVE_TV, R.string.settings_live_latency_per_playlist, R.string.settings_live_latency_per_playlist_description),
+        VideoQuickRef("vp_preroll", SECTION_LIVE_TUNING, OwnTVIcon.LIVE_TV, R.string.settings_live_preroll, R.string.settings_live_preroll_description),
+        VideoQuickRef("vp_preroll_sources", SECTION_LIVE_TUNING, OwnTVIcon.LIVE_TV, R.string.settings_live_preroll_per_playlist, R.string.settings_live_preroll_per_playlist_description),
+        VideoQuickRef("vp_tune_timeout", SECTION_LIVE_TUNING, OwnTVIcon.LIVE_TV, R.string.settings_live_tune_timeout, R.string.settings_live_tune_timeout_description),
+        VideoQuickRef("vp_tune_timeout_sources", SECTION_LIVE_TUNING, OwnTVIcon.LIVE_TV, R.string.settings_live_tune_timeout_per_playlist, R.string.settings_live_tune_timeout_per_playlist_description),
+        VideoQuickRef("vp_seek_step", SECTION_CONTROLS, OwnTVIcon.FORWARD, R.string.settings_seek_step, R.string.settings_seek_step_description),
+        VideoQuickRef("vp_rewind_step", SECTION_CONTROLS, OwnTVIcon.REWIND, R.string.settings_live_rewind_step, R.string.settings_live_rewind_step_description),
+        VideoQuickRef("vp_multiview", SECTION_MULTIVIEW, OwnTVIcon.LIST_GRID, R.string.settings_multiview, R.string.settings_multiview_description),
+        VideoQuickRef("vp_multiview_tiles", SECTION_MULTIVIEW, OwnTVIcon.LIST_GRID, R.string.settings_multiview_tiles_max, R.string.settings_multiview_description),
+        VideoQuickRef("vp_mini", SECTION_MULTIVIEW, OwnTVIcon.PIP, R.string.settings_mini_player_root, R.string.settings_mini_player_root_description),
+        VideoQuickRef("vp_pip", SECTION_MULTIVIEW, OwnTVIcon.PIP, R.string.settings_pip_on_leave, R.string.settings_pip_on_leave_description),
+        VideoQuickRef("vp_volume", SECTION_SOUND, OwnTVIcon.VOLUME_HIGH, R.string.settings_default_volume, R.string.settings_default_volume_description),
+        VideoQuickRef("vp_reset_volume", SECTION_SOUND, OwnTVIcon.VOLUME_HIGH, R.string.settings_reset_saved_volume, R.string.settings_reset_saved_volume_description),
+        VideoQuickRef("vp_surround", SECTION_SOUND, OwnTVIcon.AUDIO, R.string.settings_surround_sound),
+        VideoQuickRef("vp_passthrough", SECTION_SOUND, OwnTVIcon.AUDIO, R.string.settings_audio_passthrough, R.string.settings_audio_passthrough_description),
+        VideoQuickRef("vp_ffmpeg_audio", SECTION_SOUND, OwnTVIcon.AUDIO, R.string.settings_ffmpeg_audio, R.string.settings_ffmpeg_audio_description),
+        VideoQuickRef("vp_night_mode", SECTION_SOUND, OwnTVIcon.VOLUME_HIGH, R.string.settings_night_mode, R.string.settings_night_mode_description),
+        VideoQuickRef("vp_volume_leveling", SECTION_SOUND, OwnTVIcon.VOLUME_HIGH, R.string.settings_volume_leveling, R.string.settings_volume_leveling_description),
+        VideoQuickRef("vp_audio_sync", SECTION_SOUND, OwnTVIcon.AUDIO, R.string.settings_audio_sync, R.string.settings_audio_sync_description),
+        VideoQuickRef("vp_output_audio_delay", SECTION_SOUND, OwnTVIcon.AUDIO, R.string.settings_output_audio_delay, R.string.settings_output_audio_delay_description),
+        VideoQuickRef("vp_reset_audio_delay", SECTION_SOUND, OwnTVIcon.AUDIO, R.string.settings_reset_saved_audio_delay, R.string.settings_reset_saved_audio_delay_description),
+        VideoQuickRef("vp_audio_lang", SECTION_LANGUAGES, OwnTVIcon.AUDIO, R.string.settings_preferred_audio_language, R.string.settings_preferred_audio_language_description),
+        VideoQuickRef("vp_sub_lang", SECTION_LANGUAGES, OwnTVIcon.SUBTITLE, R.string.settings_preferred_subtitle_language, R.string.settings_preferred_language_description),
+        VideoQuickRef("vp_reset_tracks", SECTION_LANGUAGES, OwnTVIcon.SUBTITLE, R.string.settings_reset_saved_tracks, R.string.settings_reset_saved_tracks_description),
+        VideoQuickRef("vp_sub_style", SECTION_LANGUAGES, OwnTVIcon.SUBTITLE, R.string.settings_subtitle_appearance, R.string.settings_subtitle_appearance_description),
+        VideoQuickRef("vp_resume", SECTION_RESUME, OwnTVIcon.PLAY, R.string.settings_resume_playback, R.string.settings_resume_playback_description),
+        VideoQuickRef("vp_autoplay", SECTION_RESUME, OwnTVIcon.AUTOPLAY_NEXT, R.string.settings_autoplay_next, R.string.settings_autoplay_next_description),
+        VideoQuickRef("vp_measured_stats", SECTION_DIAGNOSTICS, OwnTVIcon.VIDEO, R.string.settings_measured_stats, R.string.settings_measured_stats_description),
+        VideoQuickRef("vp_logging", SECTION_DIAGNOSTICS, OwnTVIcon.INFO, R.string.settings_detailed_playback_logging, R.string.settings_detailed_playback_logging_description),
+        // No row, so nothing to find or pin, on a TV whose decoders cannot tunnel or has no picture-in-picture.
+    ).filter { it.key != "vp_tunneled" || tv.own.owntv.player.Tunneling.supported }
+        .filter { it.key != "vp_pip" || tv.own.owntv.features.pip.PictureInPicture.supported() }
+}
 
 /**
  * What a Video player row pinned to Quick shows and does over there.
@@ -570,69 +572,69 @@ internal fun VideoPlayerGroupRows(
     firstHeading: Boolean = true,
 ) {
     val vm: SettingsViewModel = koinViewModel()
-    val hw by vm.hwDecoding.collectAsStateWithLifecycle()
-    val swAbove1080p by vm.softwareDecodeAbove1080p.collectAsStateWithLifecycle()
-    val vodEngine by vm.vodEnginePreference.collectAsStateWithLifecycle()
-    val liveEngine by vm.liveEnginePreference.collectAsStateWithLifecycle()
-    val enginePins by vm.vodEnginePinCount.collectAsStateWithLifecycle()
-    val livePins by vm.livePinCount.collectAsStateWithLifecycle()
-    val defaultVolume by vm.defaultVolume.collectAsStateWithLifecycle()
-    val savedZoom by vm.savedZoomCount.collectAsStateWithLifecycle()
-    val savedVolume by vm.savedVolumeCount.collectAsStateWithLifecycle()
-    val savedAudioDelay by vm.savedAudioDelayCount.collectAsStateWithLifecycle()
-    val savedTracks by vm.savedTrackCount.collectAsStateWithLifecycle()
-    val seekStep by vm.seekStepSec.collectAsStateWithLifecycle()
-    val liveRewindStep by vm.liveRewindStepSec.collectAsStateWithLifecycle()
-    val measuredStats by vm.measuredStreamStats.collectAsStateWithLifecycle()
-    val detailedDiagnostics by vm.detailedDiagnostics.collectAsStateWithLifecycle()
-    val directTune by vm.directTune.collectAsStateWithLifecycle()
-    val liveLeftRightRewinds by vm.liveLeftRightRewinds.collectAsStateWithLifecycle()
-    val timeshiftEnabled by vm.timeshiftEnabled.collectAsStateWithLifecycle()
-    val timeshiftWindowMinutes by vm.timeshiftWindowMinutes.collectAsStateWithLifecycle()
-    val timeshiftResumeMode by vm.timeshiftResumeMode.collectAsStateWithLifecycle()
-    val afrPauseSecs by vm.afrPauseSecs.collectAsStateWithLifecycle()
-    val vodBufferSecs by vm.vodBufferSecs.collectAsStateWithLifecycle()
-    val vodNetworkTimeoutSecs by vm.vodNetworkTimeoutSecs.collectAsStateWithLifecycle()
-    val vodReconnects by vm.vodReconnects.collectAsStateWithLifecycle()
-    val afrMatchResolution by vm.afrMatchResolution.collectAsStateWithLifecycle()
-    val exoFreeFrameTiming by vm.exoFreeFrameTiming.collectAsStateWithLifecycle()
-    val externalLive by vm.externalPlayerLive.collectAsStateWithLifecycle()
-    val externalMovies by vm.externalPlayerMovies.collectAsStateWithLifecycle()
-    val externalSeries by vm.externalPlayerSeries.collectAsStateWithLifecycle()
-    val zoom by vm.defaultZoom.collectAsStateWithLifecycle()
-    val subStyleOn by vm.subtitleStyleEnabled.collectAsStateWithLifecycle()
+    val hw by vm.hwDecoding.collectWhenRead()
+    val swAbove1080p by vm.softwareDecodeAbove1080p.collectWhenRead()
+    val vodEngine by vm.vodEnginePreference.collectWhenRead()
+    val liveEngine by vm.liveEnginePreference.collectWhenRead()
+    val enginePins by vm.vodEnginePinCount.collectWhenRead()
+    val livePins by vm.livePinCount.collectWhenRead()
+    val defaultVolume by vm.defaultVolume.collectWhenRead()
+    val savedZoom by vm.savedZoomCount.collectWhenRead()
+    val savedVolume by vm.savedVolumeCount.collectWhenRead()
+    val savedAudioDelay by vm.savedAudioDelayCount.collectWhenRead()
+    val savedTracks by vm.savedTrackCount.collectWhenRead()
+    val seekStep by vm.seekStepSec.collectWhenRead()
+    val liveRewindStep by vm.liveRewindStepSec.collectWhenRead()
+    val measuredStats by vm.measuredStreamStats.collectWhenRead()
+    val detailedDiagnostics by vm.detailedDiagnostics.collectWhenRead()
+    val directTune by vm.directTune.collectWhenRead()
+    val liveLeftRightRewinds by vm.liveLeftRightRewinds.collectWhenRead()
+    val timeshiftEnabled by vm.timeshiftEnabled.collectWhenRead()
+    val timeshiftWindowMinutes by vm.timeshiftWindowMinutes.collectWhenRead()
+    val timeshiftResumeMode by vm.timeshiftResumeMode.collectWhenRead()
+    val afrPauseSecs by vm.afrPauseSecs.collectWhenRead()
+    val vodBufferSecs by vm.vodBufferSecs.collectWhenRead()
+    val vodNetworkTimeoutSecs by vm.vodNetworkTimeoutSecs.collectWhenRead()
+    val vodReconnects by vm.vodReconnects.collectWhenRead()
+    val afrMatchResolution by vm.afrMatchResolution.collectWhenRead()
+    val exoFreeFrameTiming by vm.exoFreeFrameTiming.collectWhenRead()
+    val externalLive by vm.externalPlayerLive.collectWhenRead()
+    val externalMovies by vm.externalPlayerMovies.collectWhenRead()
+    val externalSeries by vm.externalPlayerSeries.collectWhenRead()
+    val zoom by vm.defaultZoom.collectWhenRead()
+    val subStyleOn by vm.subtitleStyleEnabled.collectWhenRead()
     val openSubtitleStyle = LocalOpenSubtitleStyle.current
-    val audioDelay by vm.audioDelayMs.collectAsStateWithLifecycle()
-    val audioOutput by tv.own.owntv.core.player.AudioOutputWatch.current(LocalContext.current).collectAsStateWithLifecycle()
-    val outputAudioDelay = vm.outputAudioDelays.collectAsStateWithLifecycle().value.offsetFor(audioOutput)
-    val audioLang by vm.preferredAudioLang.collectAsStateWithLifecycle()
-    val subLang by vm.preferredSubLang.collectAsStateWithLifecycle()
-    val resumeMode by vm.resumeMode.collectAsStateWithLifecycle()
-    val liveLatency by vm.liveLatencyMode.collectAsStateWithLifecycle()
-    val liveCustomSecs by vm.liveLatencyCustomSecs.collectAsStateWithLifecycle()
-    val livePreroll by vm.livePrerollSecs.collectAsStateWithLifecycle()
-    val liveTuneTimeout by vm.liveTuneTimeoutSecs.collectAsStateWithLifecycle()
+    val audioDelay by vm.audioDelayMs.collectWhenRead()
+    val audioOutput by tv.own.owntv.core.player.AudioOutputWatch.current(LocalContext.current).collectWhenRead()
+    val outputAudioDelay = vm.outputAudioDelays.collectWhenRead().value.offsetFor(audioOutput)
+    val audioLang by vm.preferredAudioLang.collectWhenRead()
+    val subLang by vm.preferredSubLang.collectWhenRead()
+    val resumeMode by vm.resumeMode.collectWhenRead()
+    val liveLatency by vm.liveLatencyMode.collectWhenRead()
+    val liveCustomSecs by vm.liveLatencyCustomSecs.collectWhenRead()
+    val livePreroll by vm.livePrerollSecs.collectWhenRead()
+    val liveTuneTimeout by vm.liveTuneTimeoutSecs.collectWhenRead()
     // The playback settings that Quick and Settings search also offer. Their rows live here, so these
     // groups are the one complete list; a pin or a search result is a shortcut to the same value.
-    val hdr by vm.preferSdr.collectAsStateWithLifecycle()
-    val autoFrameRateFilms by vm.autoFrameRateFilms.collectAsStateWithLifecycle()
-    val autoFrameRateLive by vm.autoFrameRateLive.collectAsStateWithLifecycle()
-    val multiviewEnabled by vm.multiviewEnabled.collectAsStateWithLifecycle()
-    val multiviewTiles by vm.multiviewTiles.collectAsStateWithLifecycle()
-    val multiviewWarningAccepted by vm.multiviewWarningAccepted.collectAsStateWithLifecycle()
-    val surroundMode by vm.surroundMode.collectAsStateWithLifecycle()
-    val audioPassthrough by vm.audioPassthrough.collectAsStateWithLifecycle()
-    val nightMode by vm.nightMode.collectAsStateWithLifecycle()
-    val volumeLevelling by vm.volumeLevelling.collectAsStateWithLifecycle()
-    val maxVideoHeight by vm.maxVideoHeight.collectAsStateWithLifecycle()
-    val tunneledPlayback by vm.tunneledPlayback.collectAsStateWithLifecycle()
-    val tunnelingFailed by vm.tunnelingFailed.collectAsStateWithLifecycle()
-    val autoPlayNext by vm.autoPlayNext.collectAsStateWithLifecycle()
-    val livePreview by vm.livePreviewEnabled.collectAsStateWithLifecycle()
-    val previewAudio by vm.livePreviewAudio.collectAsStateWithLifecycle()
-    val guidePreviewOnOk by vm.guidePreviewOnOk.collectAsStateWithLifecycle()
-    val livePreviewOnOk by vm.livePreviewOnOk.collectAsStateWithLifecycle()
-    val sources by vm.sources.collectAsStateWithLifecycle()
+    val hdr by vm.preferSdr.collectWhenRead()
+    val autoFrameRateFilms by vm.autoFrameRateFilms.collectWhenRead()
+    val autoFrameRateLive by vm.autoFrameRateLive.collectWhenRead()
+    val multiviewEnabled by vm.multiviewEnabled.collectWhenRead()
+    val multiviewTiles by vm.multiviewTiles.collectWhenRead()
+    val multiviewWarningAccepted by vm.multiviewWarningAccepted.collectWhenRead()
+    val surroundMode by vm.surroundMode.collectWhenRead()
+    val audioPassthrough by vm.audioPassthrough.collectWhenRead()
+    val nightMode by vm.nightMode.collectWhenRead()
+    val volumeLevelling by vm.volumeLevelling.collectWhenRead()
+    val maxVideoHeight by vm.maxVideoHeight.collectWhenRead()
+    val tunneledPlayback by vm.tunneledPlayback.collectWhenRead()
+    val tunnelingFailed by vm.tunnelingFailed.collectWhenRead()
+    val autoPlayNext by vm.autoPlayNext.collectWhenRead()
+    val livePreview by vm.livePreviewEnabled.collectWhenRead()
+    val previewAudio by vm.livePreviewAudio.collectWhenRead()
+    val guidePreviewOnOk by vm.guidePreviewOnOk.collectWhenRead()
+    val livePreviewOnOk by vm.livePreviewOnOk.collectWhenRead()
+    val sources by vm.sources.collectWhenRead()
     // The playlist whose per-playlist "Pre-buffer" override is being edited.
     var prerollSource by remember { mutableStateOf<tv.own.owntv.core.database.entity.SourceEntity?>(null) }
     // Same, for the per-playlist Live TV engine and Live latency overrides.
@@ -652,7 +654,8 @@ internal fun VideoPlayerGroupRows(
      *  Custom, and the low-latency acknowledgement, both hang off that rather than off merely opening it. */
     var customCommitted by remember { mutableStateOf(false) }
     // Rows here can be pinned to Quick just like the ones on the Settings root: hold OK for the menu.
-    val quickPinned by vm.quickPinnedKeys.collectAsStateWithLifecycle()
+    val pinnedKeys by vm.quickPinnedKeys.collectAsStateWithLifecycle()
+    val quickPinned = pinnedKeys.orEmpty()
     /** The row whose hold-OK menu is open, then the row that menu owes its focus back to. */
     var menuKey by remember { mutableStateOf<String?>(null) }
     var menuReturnKey by remember { mutableStateOf<String?>(null) }
