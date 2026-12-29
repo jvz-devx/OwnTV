@@ -8,10 +8,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.layout.layout
@@ -59,4 +63,12 @@ private fun WhenMemoryIsShort(onShort: () -> Unit) {
         context.registerComponentCallbacks(callbacks)
         onDispose { context.unregisterComponentCallbacks(callbacks) }
     }
+}
+
+/** False in the first frame of [wanted], for a part of the screen that is too much work next to the rest of that frame. */
+@Composable
+internal fun rememberNextFrame(wanted: Boolean): Boolean {
+    var isDue by remember(wanted) { mutableStateOf(false) }
+    if (wanted) LaunchedEffect(Unit) { withFrameNanos { }; isDue = true }
+    return wanted && isDue
 }
