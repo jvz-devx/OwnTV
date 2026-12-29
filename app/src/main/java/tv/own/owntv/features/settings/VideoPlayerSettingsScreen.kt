@@ -646,7 +646,7 @@ internal fun VideoPlayerGroupRows(
     // First lambda runs on "I understand", second on "Cancel".
     var lowWarning by remember { mutableStateOf<Pair<() -> Unit, () -> Unit>?>(null) }
 
-    // OpenSubtitles account lives as an in-place sub-screen of this tab. These three
+    // Online subtitles lives as an in-place sub-screen of this tab. These three
     // are declared before the early return so they survive while the sub-screen is shown — that's
     // what lets Back land focus on the row that opened it instead of the top of the list.
     var dialog by remember { mutableStateOf(Dialog.NONE) }

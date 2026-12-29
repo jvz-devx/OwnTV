@@ -416,7 +416,7 @@ private fun contentRows(ui: SettingsUi, filter: RowFilter): List<RootRow> {
         row(SettingsTab.OPEN_SUBTITLES.rowKey, filter) { key ->
             RootRow(
                 key, OwnTVIcon.SUBTITLE,
-                title = stringResource(R.string.settings_open_subtitles), desc = stringResource(R.string.settings_open_subtitles_description),
+                title = stringResource(R.string.online_subtitles_title), desc = stringResource(R.string.online_subtitles_description),
                 heading = stringResource(R.string.player_subtitles),
                 onClick = { ui.open(SettingsTab.OPEN_SUBTITLES) },
             )
@@ -841,9 +841,15 @@ private fun serviceExtras(vm: SettingsViewModel, rows: Set<String>): Map<String,
         RowExtra(SettingValue.Opens(if (introKey.isBlank()) stringResource(R.string.settings_shared) else tv.own.owntv.features.settings.maskSecret(introKey)))
     }
     extra("tab_OPEN_SUBTITLES", rows) {
-        val account by koinViewModel<tv.own.owntv.features.settings.OpenSubtitlesViewModel>().state.collectAsStateWithLifecycle()
-        val signedIn = account is tv.own.owntv.features.settings.OpenSubtitlesViewModel.UiState.SignedIn
-        RowExtra(SettingValue.Opens(stringResource(if (signedIn) R.string.settings_open_subtitles_connected else R.string.settings_signed_out)))
+        val chosen by vm.subSearchFilterEnabled.collectAsStateWithLifecycle()
+        val language by vm.subSearchLanguages.collectAsStateWithLifecycle()
+        val display = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+        RowExtra(
+            SettingValue.Opens(
+                if (chosen && language.isNotBlank()) java.util.Locale.forLanguageTag(language).getDisplayName(display)
+                else stringResource(R.string.online_subtitles_language_automatic),
+            ),
+        )
     }
     extra("tab_NETWORK", rows) {
         val proxy by vm.proxyConfig.collectAsStateWithLifecycle()

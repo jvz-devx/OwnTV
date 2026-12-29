@@ -110,7 +110,7 @@ fun MoviesScreen(
                     close()
                 })
                 add(MenuAction(CHECK_THEINTRODB_ACTION, stringResource(R.string.content_check_theintrodb), OwnTVIcon.SKIP_NEXT, group = VodGroupDetails) { close(); TheIntroDbCheckRequests.movie(movie) })
-                add(MenuAction("delete_subtitles", stringResource(R.string.content_delete_subtitles), OwnTVIcon.SUBTITLE, group = VodGroupDetails) { subtitlesOf = movie; close() })
+                add(MenuAction("delete_subtitles", stringResource(R.string.settings_delete_subtitles), OwnTVIcon.SUBTITLE, group = VodGroupDetails) { subtitlesOf = movie; close() })
             }
         },
         disabledActions = { movie ->

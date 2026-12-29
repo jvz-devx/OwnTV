@@ -807,7 +807,7 @@ class MovieViewModel(
             _playingMovie.value = movie
             playingRef = pid?.let { PlayingRef(movie, it, pinKey) }
             // The film's TMDB details, looked up after playback has started: its title art for the
-            // player bar, and its tmdbId as a stronger match for the OpenSubtitles search.
+            // player bar, and its tmdbId as a stronger match for the subtitle search.
             val details = runCatching { metadata.resolveMovie(movie) }.getOrNull()
             player.setTitleLogo(pinKey, tv.own.owntv.core.metadata.MetadataImages.logo(details?.logoPath))
             if (pid != null) {
@@ -854,7 +854,7 @@ class MovieViewModel(
         }
     }
 
-    /** Downloaded OpenSubtitles subtitles for this movie (long-press "Delete subtitles" popup). */
+    /** Downloaded subtitles for this movie (long-press "Delete subtitles" popup). */
     suspend fun downloadedSubtitles(movie: MovieEntity): List<tv.own.owntv.core.database.dao.LinkedSubtitle> =
         subtitleController.downloadsForMovie(movie)
 

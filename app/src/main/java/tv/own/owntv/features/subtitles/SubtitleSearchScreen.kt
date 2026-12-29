@@ -1,12 +1,11 @@
 package tv.own.owntv.features.subtitles
 
-import tv.own.owntv.ui.theme.StageColors
-import tv.own.owntv.ui.theme.stageText
-import tv.own.owntv.ui.theme.mpx
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,170 +23,171 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.koin.androidx.compose.koinViewModel
 import androidx.tv.material3.Text
+import java.text.Collator
+import org.koin.androidx.compose.koinViewModel
+import tv.own.owntv.R
+import tv.own.owntv.features.settings.StageFieldRow
+import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
+import tv.own.owntv.ui.format.localizedInteger
+import tv.own.owntv.ui.stage.StagePopup
+import tv.own.owntv.ui.stage.StagePopupButton
+import tv.own.owntv.ui.stage.StagePopupLabel
+import tv.own.owntv.ui.stage.StagePopupOption
+import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.mpx
+import tv.own.owntv.ui.theme.stageText
 
 /**
- * OpenSubtitles search overlay, opened from the player HUD's ADD SUBTITLES entry.
- * Shows results for the playing movie/episode; selecting one downloads, attaches, and remembers it.
+ * "Search subtitles" over the playing film or episode: the results at once, and one press loads a subtitle.
+ * No account and no key: the search starts when this opens.
  */
 @Composable
-fun SubtitleSearchScreen(
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+fun SubtitleSearchScreen(onDismiss: () -> Unit) {
     val vm: SubtitleSearchViewModel = koinViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val applying by vm.applying.collectAsStateWithLifecycle()
-    val quotaNote by vm.quotaNote.collectAsStateWithLifecycle()
-
-    // Fresh search each time the overlay opens (the ViewModel is reused across opens), and close on
-    // the one-shot "applied" event.
     LaunchedEffect(Unit) { vm.start() }
     LaunchedEffect(Unit) { vm.applied.collect { onDismiss() } }
 
     var editing by remember { mutableStateOf(false) }
-    BackHandler { if (editing) editing = false else onDismiss() }
+    val back = { if (editing) editing = false else if (!vm.leaveLanguages()) onDismiss() }
+    BackHandler(onBack = back)
 
-
-        val quotaText = quotaNote?.let { quota ->
-            if (quota.reset != null) {
-                pluralStringResource(tv.own.owntv.R.plurals.player_subtitles_remaining_reset, quota.remaining, quota.remaining, quota.reset)
-            } else {
-                pluralStringResource(tv.own.owntv.R.plurals.player_subtitles_remaining_count, quota.remaining, quota.remaining)
-            }
+    StagePopup(
+        onDismiss = back,
+        title = stringResource(R.string.online_subtitles_search),
+        eyebrow = null,
+        width = 1000.mpx,
+    ) {
+        if (editing) {
+            EditSearchField(
+                initial = vm.initialQuery,
+                onSubmit = { editing = false; vm.editSearch(it) },
+                onCancel = { editing = false },
+            )
+            return@StagePopup
         }
-        tv.own.owntv.ui.stage.StagePopup(
-            onDismiss = { if (editing) editing = false else onDismiss() },
-            title = stringResource(tv.own.owntv.R.string.player_subtitles_search_title),
-            body = quotaText,
-            eyebrow = null,
-            width = 1000.mpx,
-        ) {
-                if (editing) {
-                    EditSearchField(
-                        initial = vm.initialQuery,
-                        onSubmit = { q -> editing = false; vm.editSearch(q) },
-                        onCancel = { editing = false },
-                    )
-                } else {
-                    when (val s = state) {
-                        // Not signed in (or session expired) — sign-in lives in Settings only.
-                        is SubtitleSearchViewModel.UiState.SignedOut -> Message(
-                            if (s.sessionExpired) {
-                                stringResource(tv.own.owntv.R.string.player_subtitles_session_expired)
-                            } else {
-                                stringResource(tv.own.owntv.R.string.player_subtitles_account_needed)
-                            },
-                            primary = stringResource(tv.own.owntv.R.string.settings_close), onPrimary = onDismiss,
-                        )
-                        SubtitleSearchViewModel.UiState.Loading ->
-                            Centered { OwnTVSpinner(); Spacer(Modifier.height(12.mpx)); Text(stringResource(tv.own.owntv.R.string.player_subtitles_working), style = stageText(24, 500), color = StageColors.Muted, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-                        is SubtitleSearchViewModel.UiState.Empty -> Message(
-                            if (s.showingAllLanguages) {
-                                stringResource(tv.own.owntv.R.string.player_subtitles_no_matches_all_languages)
-                            } else {
-                                stringResource(tv.own.owntv.R.string.player_subtitles_no_matches_chosen_language)
-                            },
-                            primary = stringResource(tv.own.owntv.R.string.player_subtitles_edit_search), onPrimary = { editing = true },
-                            secondary = stringResource(tv.own.owntv.R.string.player_subtitles_show_all_languages).takeIf { !s.showingAllLanguages },
-                            onSecondary = vm::showAllLanguages,
-                            tertiary = stringResource(tv.own.owntv.R.string.settings_close), onTertiary = onDismiss,
-                        )
-                        is SubtitleSearchViewModel.UiState.Error -> Message(
-                            if (s.kind == SubtitleSearchViewModel.UiState.ErrorKind.LIMIT_REACHED) {
-                                stringResource(tv.own.owntv.R.string.player_subtitles_limit_reached)
-                            } else {
-                                stringResource(tv.own.owntv.R.string.player_subtitles_network_error)
-                            },
-                            primary = stringResource(tv.own.owntv.R.string.player_subtitles_try_again), onPrimary = vm::retry,
-                            tertiary = stringResource(tv.own.owntv.R.string.settings_close), onTertiary = onDismiss,
-                        )
-                        is SubtitleSearchViewModel.UiState.Results -> ResultsList(
-                            results = s.results,
-                            applyingFileId = applying,
-                            onSelect = vm::select,
-                            onEdit = { editing = true },
-                            onShowAll = if (!s.showingAllLanguages) vm::showAllLanguages else null,
-                            onClose = onDismiss,
-                        )
-                    }
-                    Spacer(Modifier.height(22.mpx))
-                    OpenSubtitlesAttribution()
-                }
+        val close = stringResource(R.string.settings_close)
+        when (val s = state) {
+            SubtitleSearchViewModel.UiState.Loading -> Centered {
+                OwnTVSpinner()
+                Spacer(Modifier.height(12.mpx))
+                Text(stringResource(R.string.player_subtitles_working), style = stageText(24, 500), color = StageColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-    
-
-    // Sign-in is handled in Settings › Content & metadata › OpenSubtitles only.
-}
-
-/** Logo + credit line, mirroring the TMDB attribution in Metadata settings. */
-@Composable
-private fun OpenSubtitlesAttribution() {
-    androidx.compose.foundation.Image(
-        painter = androidx.compose.ui.res.painterResource(tv.own.owntv.R.drawable.ic_opensubtitles_logo),
-        contentDescription = stringResource(tv.own.owntv.R.string.settings_open_subtitles),
-        modifier = Modifier.height(28.mpx),
-    )
-    Spacer(Modifier.height(8.mpx))
-    Text(
-        stringResource(tv.own.owntv.R.string.player_subtitles_api_notice),
-        style = stageText(20, 500),
-        color = StageColors.Dim,
-    )
+            SubtitleSearchViewModel.UiState.Empty -> Message(
+                stringResource(R.string.player_subtitles_no_matches_all_languages),
+                primary = stringResource(R.string.player_subtitles_edit_search), onPrimary = { editing = true },
+                secondary = close, onSecondary = onDismiss,
+            )
+            is SubtitleSearchViewModel.UiState.Error -> Message(
+                stringResource(
+                    when (s.kind) {
+                        SubtitleSearchViewModel.UiState.ErrorKind.NETWORK -> R.string.online_subtitles_unreachable
+                        SubtitleSearchViewModel.UiState.ErrorKind.DOWNLOAD -> R.string.online_subtitles_download_failed
+                    },
+                ),
+                primary = stringResource(R.string.player_subtitles_try_again), onPrimary = vm::retry,
+                secondary = close, onSecondary = onDismiss,
+            )
+            is SubtitleSearchViewModel.UiState.Results -> ResultsList(
+                results = s.results,
+                applying = applying,
+                onSelect = vm::select,
+                onEdit = { editing = true },
+                onLanguage = if (s.moreLanguages) vm::chooseLanguage else null,
+            )
+            is SubtitleSearchViewModel.UiState.Languages -> LanguageList(s.counts, s.noneOfOwn, onSelect = vm::showLanguage, onEdit = { editing = true })
+        }
+        val credit = when (val s = state) {
+            is SubtitleSearchViewModel.UiState.Results -> s.title
+            is SubtitleSearchViewModel.UiState.Languages -> s.title
+            else -> null
+        }?.let { title ->
+            stringResource(R.string.online_subtitles_credit_for, title.year?.let { "${title.name} ($it)" } ?: title.name)
+        } ?: stringResource(R.string.online_subtitles_credit)
+        Text(
+            credit, style = stageText(20, 500), color = StageColors.Dim, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 22.mpx),
+        )
+    }
 }
 
 @Composable
 private fun ResultsList(
-    results: List<SubtitleSearchViewModel.Result>,
-    applyingFileId: Long?,
-    onSelect: (SubtitleSearchViewModel.Result) -> Unit,
+    results: List<OnlineSubtitle>,
+    applying: String?,
+    onSelect: (OnlineSubtitle) -> Unit,
     onEdit: () -> Unit,
-    onShowAll: (() -> Unit)?,
-    onClose: () -> Unit,
+    onLanguage: (() -> Unit)?,
 ) {
     val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
+    LaunchedEffect(results) { runCatching { firstFocus.requestFocus() } }
+    val locale = LocalConfiguration.current.locales[0]
+    val unnamed = stringResource(R.string.player_subtitles_subtitle)
     Column {
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 430.mpx), verticalArrangement = Arrangement.spacedBy(4.mpx)) {
-            items(results, key = { it.fileId }) { r ->
-                val tags = buildList {
-                    if (r.fromTrusted) add(stringResource(tv.own.owntv.R.string.player_subtitles_trusted))
-                    if (r.hearingImpaired) add(stringResource(tv.own.owntv.R.string.player_subtitles_sdh))
-                    if (r.aiTranslated) add(stringResource(tv.own.owntv.R.string.player_subtitles_ai))
-                    if (r.downloads > 0) add(pluralStringResource(tv.own.owntv.R.plurals.player_subtitles_download_count, r.downloads, r.downloads))
-                }
-                val separator = stringResource(tv.own.owntv.R.string.player_subtitles_tags_separator)
-                tv.own.owntv.ui.stage.StagePopupOption(
-                    title = r.languageName ?: r.language ?: stringResource(tv.own.owntv.R.string.player_subtitles_subtitle),
-                    subtitle = r.releaseName ?: stringResource(tv.own.owntv.R.string.player_subtitles_subtitle),
+        // Above the list, one press Up from the first result: the list can be long.
+        ListButtons {
+            StagePopupButton(stringResource(R.string.player_subtitles_edit_search), onClick = onEdit, primary = false)
+            onLanguage?.let { StagePopupButton(stringResource(R.string.online_subtitles_other_language), onClick = it, primary = false) }
+        }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.mpx), verticalArrangement = Arrangement.spacedBy(4.mpx)) {
+            items(results, key = { it.id }) { subtitle ->
+                StagePopupOption(
+                    title = subtitleLanguageName(subtitle.language, locale),
+                    subtitle = subtitle.releaseName.ifBlank { unnamed },
                     // Not disabled while one is loading: a disabled row would drop the focus.
-                    onClick = { if (applyingFileId == null) onSelect(r) },
-                    modifier = if (r == results.first()) Modifier.focusRequester(firstFocus) else Modifier,
+                    onClick = { if (applying == null) onSelect(subtitle) },
+                    modifier = if (subtitle == results.first()) Modifier.focusRequester(firstFocus) else Modifier,
                     trailing = {
-                        if (tags.isNotEmpty()) {
-                            Text(tags.joinToString(separator), style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        }
-                        if (applyingFileId == r.fileId) OwnTVSpinner()
+                        if (applying == subtitle.id) OwnTVSpinner(sizeDp = 18)
                     },
                 )
             }
         }
-        ButtonRow {
-            tv.own.owntv.ui.stage.StagePopupButton(stringResource(tv.own.owntv.R.string.player_subtitles_edit_search), onClick = onEdit, primary = false)
-            onShowAll?.let { tv.own.owntv.ui.stage.StagePopupButton(stringResource(tv.own.owntv.R.string.player_subtitles_all_languages), onClick = it, primary = false) }
-            tv.own.owntv.ui.stage.StagePopupButton(stringResource(tv.own.owntv.R.string.settings_close), onClick = onClose, primary = false)
+    }
+}
+
+/** The languages there are subtitles in, by name. */
+@Composable
+private fun LanguageList(counts: Map<String, Int>, noneOfOwn: Boolean, onSelect: (String) -> Unit, onEdit: () -> Unit) {
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(counts) { runCatching { firstFocus.requestFocus() } }
+    val locale = LocalConfiguration.current.locales[0]
+    val languages = remember(counts, locale) {
+        counts.keys.map { it to subtitleLanguageName(it, locale) }.sortedWith(compareBy(Collator.getInstance(locale)) { it.second })
+    }
+    Column {
+        if (noneOfOwn) {
+            Text(stringResource(R.string.online_subtitles_none_of_own), style = stageText(24, 500), color = StageColors.Muted, modifier = Modifier.padding(bottom = 16.mpx))
+            ListButtons { StagePopupButton(stringResource(R.string.player_subtitles_edit_search), onClick = onEdit, primary = false) }
+        }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.mpx), verticalArrangement = Arrangement.spacedBy(4.mpx)) {
+            items(languages, key = { it.first }) { (code, name) ->
+                StagePopupOption(
+                    title = name,
+                    value = localizedInteger(counts.getValue(code)),
+                    onClick = { onSelect(code) },
+                    modifier = if (code == languages.first().first) Modifier.focusRequester(firstFocus) else Modifier,
+                )
+            }
         }
     }
 }
 
+@Composable
+private fun ListButtons(content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 16.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx), content = content)
+}
+
 /** The popup's buttons, bottom right as every Stage popup has them. */
 @Composable
-internal fun ButtonRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+internal fun ButtonRow(content: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 24.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx, Alignment.End), content = content)
 }
 
@@ -197,17 +197,17 @@ private fun EditSearchField(initial: String, onSubmit: (String) -> Unit, onCance
     val fieldFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { fieldFocus.requestFocus() } }
     Column {
-        tv.own.owntv.ui.stage.StagePopupLabel(stringResource(tv.own.owntv.R.string.player_subtitles_edit_search))
-        tv.own.owntv.features.settings.StageFieldRow(
-            icon = tv.own.owntv.ui.components.OwnTVIcon.SEARCH,
-            label = stringResource(tv.own.owntv.R.string.player_subtitles_title_label),
+        StagePopupLabel(stringResource(R.string.player_subtitles_edit_search))
+        StageFieldRow(
+            icon = OwnTVIcon.SEARCH,
+            label = stringResource(R.string.player_subtitles_title_label),
             value = value,
             onValueChange = { value = it },
             modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus),
         )
         ButtonRow {
-            tv.own.owntv.ui.stage.StagePopupButton(stringResource(tv.own.owntv.R.string.common_cancel), onClick = onCancel, primary = false)
-            tv.own.owntv.ui.stage.StagePopupButton(stringResource(tv.own.owntv.R.string.player_subtitles_search), onClick = { onSubmit(value.trim()) })
+            StagePopupButton(stringResource(R.string.common_cancel), onClick = onCancel, primary = false)
+            StagePopupButton(stringResource(R.string.player_subtitles_search), onClick = { onSubmit(value.trim()) })
         }
     }
 }
@@ -227,15 +227,15 @@ internal fun Message(
     Column {
         Text(text, style = stageText(24, 500), color = StageColors.Muted)
         ButtonRow {
-            secondary?.let { tv.own.owntv.ui.stage.StagePopupButton(it, onClick = { onSecondary?.invoke() }, primary = false) }
-            tertiary?.let { tv.own.owntv.ui.stage.StagePopupButton(it, onClick = { onTertiary?.invoke() }, primary = false) }
-            tv.own.owntv.ui.stage.StagePopupButton(primary, onClick = onPrimary, modifier = Modifier.focusRequester(focus))
+            secondary?.let { StagePopupButton(it, onClick = { onSecondary?.invoke() }, primary = false) }
+            tertiary?.let { StagePopupButton(it, onClick = { onTertiary?.invoke() }, primary = false) }
+            StagePopupButton(primary, onClick = onPrimary, modifier = Modifier.focusRequester(focus))
         }
     }
 }
 
 @Composable
-internal fun Centered(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+internal fun Centered(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(vertical = 24.mpx),
         horizontalAlignment = Alignment.CenterHorizontally,

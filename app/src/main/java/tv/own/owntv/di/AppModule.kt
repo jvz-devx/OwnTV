@@ -40,13 +40,13 @@ import tv.own.owntv.features.settings.DeleteSubtitlesViewModel
 import tv.own.owntv.features.settings.EpgSourcesViewModel
 import tv.own.owntv.features.settings.HomeSettingsViewModel
 import tv.own.owntv.features.settings.LanguageSettingsViewModel
-import tv.own.owntv.features.settings.OpenSubtitlesViewModel
 import tv.own.owntv.features.settings.PlayerButtonsSettingsViewModel
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.setup.DisplaySizeViewModel
 import tv.own.owntv.features.setup.SetupViewModel
 import tv.own.owntv.features.shell.ShellViewModel
 import tv.own.owntv.features.subtitles.FolderSubtitleViewModel
+import tv.own.owntv.features.subtitles.OnlineSubtitlesClient
 import tv.own.owntv.features.subtitles.SubtitleSearchViewModel
 import tv.own.owntv.features.update.AppUpdater
 
@@ -75,6 +75,7 @@ val appModule = module {
     singleOf(::SportsPlayback)
     // Favourite groups and preferred languages, per profile: every group list reads this one instance.
     singleOf(::GroupPreferencesStore)
+    singleOf(::OnlineSubtitlesClient)
     // The pattern and colors behind the screens. LookPictures is lazy: without a pattern nothing asks for it.
     singleOf(::LookPreferences)
     singleOf(::AppUpdater)
@@ -203,7 +204,6 @@ val appModule = module {
     viewModelOf(::LocalAutoSyncViewModel)
     viewModelOf(::HomeSettingsViewModel)
     viewModelOf(::LanguageSettingsViewModel)
-    viewModelOf(::OpenSubtitlesViewModel)
     viewModelOf(::DeleteSubtitlesViewModel)
     viewModelOf(::SubtitleSearchViewModel)
     viewModelOf(::FolderSubtitleViewModel)

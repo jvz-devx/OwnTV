@@ -122,12 +122,10 @@ class SettingsViewModel(
 
     /** TMDB settings handed over from another device, so a 32-character key never has to be typed with the remote. */
     val remoteTmdbConfigs get() = companion.tmdbConfigs
-    val remoteOpenSubtitlesConfigs get() = companion.openSubtitlesConfigs
 
     fun startRemoteTmdbConfigListener(port: Int) = companion.startForTmdbConfig(port)
     val remoteTheIntroDbConfigs get() = companion.theIntroDbConfigs
     fun startRemoteTheIntroDbConfigListener(port: Int) = companion.startForTheIntroDbConfig(port)
-    fun startRemoteOpenSubtitlesConfigListener(port: Int) = companion.startForOpenSubtitlesConfig(port)
 
     // Semi-auto EPG: after a playlist import, if the playlist has a guide URL we offer to sync the EPG now
     // (rather than a slow automatic sync). "Sync now" shows a live programme count, just like the import.
@@ -757,7 +755,7 @@ class SettingsViewModel(
     val preferredSubLang: StateFlow<String> = settings.preferredSubLang.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
     fun setPreferredSubLang(lang: String) { viewModelScope.launch { settings.setPreferredSubLang(lang) } }
 
-    /** OpenSubtitles search language filter — off (the default) means results come back in every language. */
+    /** Whether a language was chosen for the online subtitle search; off (the default) is automatic. */
     val subSearchFilterEnabled: StateFlow<Boolean> =
         settings.subSearchFilterEnabled.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     fun setSubSearchFilterEnabled(enabled: Boolean) { viewModelScope.launch { settings.setSubSearchFilterEnabled(enabled) } }
@@ -1547,14 +1545,6 @@ class SettingsViewModel(
     val metadataServerUrl: StateFlow<String> =
         settings.metadataServerUrl.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
     fun setMetadataServerUrl(url: String) { viewModelScope.launch { settings.setMetadataServerUrl(url) } }
-
-    val openSubtitlesApiKey: StateFlow<String> = settings.openSubtitlesApiKey
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
-    fun setOpenSubtitlesApiKey(key: String) { viewModelScope.launch { settings.setOpenSubtitlesApiKey(key) } }
-
-    val openSubtitlesServerUrl: StateFlow<String> = settings.openSubtitlesServerUrl
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
-    fun setOpenSubtitlesServerUrl(url: String) { viewModelScope.launch { settings.setOpenSubtitlesServerUrl(url) } }
 
     /** TMDB content language ("" = TMDB default en-US, "auto" = device locale, else an ISO 639-1 code). */
     val metadataLanguage: StateFlow<String> =

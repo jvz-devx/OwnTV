@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The player popup and its row in the Subtitles menu. -->
+    <string name="online_subtitles_search">Search subtitles</string>
+    <string name="online_subtitles_title">Online subtitles</string>
+    <string name="online_subtitles_line">Find and download subtitles</string>
+    <string name="online_subtitles_description">Subtitles for films and series from OpenSubtitles. No account needed: search from the player.</string>
+    <string name="online_subtitles_unreachable">The subtitle service did not answer. Try again in a moment.</string>
+    <string name="online_subtitles_download_failed">This subtitle could not be loaded. Try another one.</string>
+    <!-- The search language follows the profile and the app. -->
+    <string name="online_subtitles_language_automatic">Automatic</string>
+    <string name="online_subtitles_language_help">Automatic starts with your preferred subtitle language, the app\'s language and English. If there is nothing in those, you choose another language.</string>
+    <!-- Button: opens the list of languages there are subtitles in. -->
+    <string name="online_subtitles_other_language">Other language</string>
+    <string name="online_subtitles_none_of_own">There are no subtitles in your language. Choose another one.</string>
+    <string name="online_subtitles_credit">Subtitles from OpenSubtitles</string>
+    <!-- %1$s is the film or show the subtitles were found for, with its year: "The Matrix (1999)". -->
+    <string name="online_subtitles_credit_for">%1$s, subtitles from OpenSubtitles</string>
+</resources>

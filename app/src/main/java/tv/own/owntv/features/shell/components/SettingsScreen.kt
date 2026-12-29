@@ -67,7 +67,7 @@ import tv.own.owntv.features.settings.LocalSubtitleStyleRowFocus
 import tv.own.owntv.features.settings.ManageSourcesScreen
 import tv.own.owntv.features.settings.MetadataSettingsScreen
 import tv.own.owntv.features.settings.NetworkSettingsScreen
-import tv.own.owntv.features.settings.OpenSubtitlesAccountScreen
+import tv.own.owntv.features.settings.SubtitleSourceScreen
 import tv.own.owntv.features.settings.ProfileSettingsRows
 import tv.own.owntv.features.settings.ProfileWatchingRows
 import tv.own.owntv.features.settings.RecordingSettingsRows
@@ -499,7 +499,7 @@ private fun SettingsTabPage(ui: SettingsUi, look: SettingsLook, onOpenTeam: (Fol
         SettingsTab.DNS -> DnsSettingsScreen(onBack = onBack, modifier = modifier)
         SettingsTab.METADATA -> MetadataSettingsScreen(onBack = onBack, modifier = modifier)
         SettingsTab.THEINTRODB -> TheIntroDbSettingsScreen(onBack = onBack, modifier = modifier)
-        SettingsTab.OPEN_SUBTITLES -> OpenSubtitlesAccountScreen(onBack = onBack, modifier = modifier)
+        SettingsTab.OPEN_SUBTITLES -> SubtitleSourceScreen(onBack = onBack, modifier = modifier)
         SettingsTab.WEATHER -> WeatherSettingsScreen(onBack = onBack, modifier = modifier)
         SettingsTab.CH_NAV -> ChNavSettingsScreen(onBack = onBack, modifier = modifier)
         SettingsTab.CONTENT_MENUS -> ContentMenuSettingsScreen(onBack = onBack, modifier = modifier)

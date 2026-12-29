@@ -835,7 +835,7 @@ gives you more lookups, counted for your account. Focusing **TheIntroDB** in Set
    means it was copied wrongly.
 5. **Stop using your own key?** removes it; lookups carry on without a key.
 
-A backup with a password carries the key, encrypted, like the TMDB and OpenSubtitles keys; a backup
+A backup with a password carries the key, encrypted, like the TMDB key; a backup
 without a password leaves it out.
 
 ### 🔍 Check TheIntroDB
@@ -1116,10 +1116,15 @@ by itself.)*
 mpv lists teletext subtitles by language, one entry per language. **SDH** marks subtitles for the
 hard of hearing. ExoPlayer can’t show teletext subtitles. Switch the channel to mpv to see them.
 
-### 🔎 Search OpenSubtitles
-**Where:** player → Subtitles → **Search OpenSubtitles**
-Needs a free [opensubtitles.com](https://www.opensubtitles.com) account. Sign in at
-**Settings → Content & metadata → OpenSubtitles** — by remote (QR + PIN) or by typing.
+### 🔎 Search subtitles
+**Where:** player → Subtitles → **Search subtitles**
+Finds subtitles from OpenSubtitles. You need no account and no key: the search starts by itself. It goes
+through Stremio's public servers, which see the title you look for and your IP address.
+The film or show it found is named under the list. If that is the wrong one, choose **Edit search**; adding
+the year, as in "Undercover (2019)", helps.
+Results start with your preferred subtitle language, the app's language and English; **Other
+language**, above the list, shows the rest. Pick one fixed language or delete files at
+**Settings → Content & metadata → Online subtitles**.
 A downloaded subtitle is kept for its film or episode and removed once it has not been used for 180 days;
 those of downloaded films and episodes stay.
 
