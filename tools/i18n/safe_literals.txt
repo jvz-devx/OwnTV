@@ -787,6 +787,8 @@
 1	protocol	app/src/main/java/tv/own/owntv/features/shell/OwnTVShell.kt	vtt
 1	file-path	app/src/main/java/tv/own/owntv/features/shell/OwnTVShell.kt	webdav_subtitles
 1	protocol	app/src/main/java/tv/own/owntv/features/shell/OwnTVShell.kt	webvtt
+1	compiler	app/src/main/java/tv/own/owntv/features/shell/PagesUnderPlayer.kt	DEPRECATION
+1	compiler	app/src/main/java/tv/own/owntv/features/shell/PagesUnderPlayer.kt	Deprecated in Java
 1	technical	app/src/main/java/tv/own/owntv/features/shell/ReminderHost.kt	·
 6	technical	app/src/main/java/tv/own/owntv/features/shell/ShellViewModel.kt	\0
 1	log	app/src/main/java/tv/own/owntv/features/shell/ShellViewModel.kt	OwnTVHome

@@ -223,6 +223,11 @@ fun OwnTVShell(
     val opensUnderIntro = remember { focusHeld }
     val introGoals = LocalIntroGoals.current
     var restoreFocus by remember { mutableStateOf(opensUnderIntro) }
+    // The page under the player that fills the screen is still there. Only when it opened the player itself, with OK on
+    // what it shows: then no window of it is open, and going back to it is the same as opening it again.
+    var pagesStay by remember { mutableStateOf(false) }
+    var pagesCurrent by remember { mutableStateOf(true) }
+    val restoreNow by remember { derivedStateOf { restoreFocus && pagesCurrent } }
     var searchReturn by remember { mutableStateOf<MainSection?>(null) }
     var restoreTrendingSearchFocus by remember { mutableStateOf(false) }
     var trendingSearchActive by remember { mutableStateOf(false) }
@@ -667,7 +672,7 @@ fun OwnTVShell(
             }
         }
     }
-    fun openFullscreen(source: MainSection = selectedSection) {
+    fun openFullscreen(source: MainSection = selectedSection, fromPage: Boolean = false) {
         // A link or shortcut can open something while the grid is up, which draws over the player.
         closeMultiview()
         restoreFocus = false
@@ -684,13 +689,16 @@ fun OwnTVShell(
         // A new stream is opening — make sure any Audio Mode video-off state is cleared, else mpv keeps
         // `vid=no` and the new item would play with no picture.
         player.exitAudioOnly(); runCatching { liveVm.previewEngine.exitAudioOnly() }
+        pagesStay = fromPage && playerMode == PlayerMode.NONE
         if (playerMode != PlayerMode.MINI) playerMode = PlayerMode.FULLSCREEN
     }
+    OnSection(section, multiview != null) { pagesStay = false }
     // Every way to a channel by its id. A channel that goes to an external player has no player to open here.
     // The key is the list of Live TV its neighbours come from, if they do.
-    val playChannelById: (Long, List<ChannelEntity>, LiveKey?) -> Unit = { id, zap, key ->
-        scope.launch { if (liveVm.ensurePlayingByIdAsync(id, zap, key)) openFullscreen(MainSection.LIVE_TV) }
+    fun playChannel(id: Long, zap: List<ChannelEntity>, key: LiveKey?, fromPage: Boolean) {
+        scope.launch { if (liveVm.ensurePlayingByIdAsync(id, zap, key)) openFullscreen(MainSection.LIVE_TV, fromPage) }
     }
+    val playChannelById: (Long, List<ChannelEntity>, LiveKey?) -> Unit = { id, zap, key -> playChannel(id, zap, key, fromPage = false) }
     // "Watch from start", from the guide, Live TV or the player's Archive page alike: "Play catch-up in…"
     // decides, and only a programme played in the app opens the player.
     var askCatchupPlayer by remember { mutableStateOf<Pair<ChannelEntity, EpgProgrammeEntity>?>(null) }
@@ -727,7 +735,10 @@ fun OwnTVShell(
         }
     }
     // Every other mode change (the mini player opening, the player closing) reaches Live TV here.
-    LaunchedEffect(playerMode) { liveVm.onPlayerMode(mini = playerMode == PlayerMode.MINI, open = playerMode != PlayerMode.NONE) }
+    LaunchedEffect(playerMode) {
+        liveVm.onPlayerMode(mini = playerMode == PlayerMode.MINI, open = playerMode != PlayerMode.NONE)
+        if (playerMode != PlayerMode.FULLSCREEN) pagesStay = false
+    }
     val exitPlayer = {
         // Flush the resume position BEFORE the stream is torn down — stop() drops the loaded item's
         // identity, after which neither view model can tell the position was theirs. Both calls are
@@ -1323,7 +1334,8 @@ fun OwnTVShell(
       if (lookChooser != null) LookChooserPage(lookChooser, onClose = { openedLookChooser = null }, Modifier.focusRequester(shellContentFocus), lookArt)
 
       // Browse UI — hidden while the player is fullscreen (stays visible behind the docked mini-player).
-      if (!playerFillsScreen && lookChooser == null) {
+      val pagesShown = !playerFillsScreen && lookChooser == null
+      if (pagesShown || (playerFillsScreen && pagesStay)) PagesUnderPlayer(isCovered = !pagesShown, onMemoryShort = { pagesStay = false }, onCurrent = { pagesCurrent = it }) {
         Column(
             modifier = Modifier.fillMaxSize()
                 // One group with a restorer: leaving for the mini player and coming back lands on the
@@ -1439,7 +1451,7 @@ fun OwnTVShell(
                                     onFullscreen = { openFullscreen() },
                                     onChildFocused = { focusedLayer = ShellLayer.CONTENT },
                                     onOpenGuide = { onSelectSection(MainSection.EPG) },
-                                    restoreFocus = restoreFocus,
+                                    restoreFocus = restoreNow,
                                     onRestored = { restoreFocus = false },
                                     onEntryHook = hook,
                                     contentStart = tv.own.owntv.ui.stage.StageFrame.Main,
@@ -1450,7 +1462,7 @@ fun OwnTVShell(
                                 tv.own.owntv.features.files.FilesScreen(
                                     contentStart = tv.own.owntv.ui.stage.StageFrame.Main,
                                     active = playerMode != PlayerMode.FULLSCREEN,
-                                    restoreFocus = restoreFocus,
+                                    restoreFocus = restoreNow,
                                     lastPlayedPath = filesLastPlayed,
                                     onRestored = { restoreFocus = false },
                                     onChildFocused = { focusedLayer = ShellLayer.CONTENT },
@@ -1496,7 +1508,7 @@ fun OwnTVShell(
                                 )
                             },
                             onEntryHook = { moreEntry = it },
-                            restoreFocus = restoreFocus,
+                            restoreFocus = restoreNow,
                             onRestored = { restoreFocus = false },
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1539,9 +1551,9 @@ fun OwnTVShell(
                             seriesVm = seriesVm,
                             // Skip the fullscreen player when the global external-player toggle is on
                             // (mounting it spins up mpv even though playback went to the external app).
-                            onPlayMovie = { id, pos -> scope.launch { movieVm.playByIdAsync(id, pos) { openFullscreen(MainSection.MOVIES) } } },
-                            onPlayEpisode = { seriesId, epId, pos -> scope.launch { seriesVm.playFromHomeAsync(seriesId, epId, pos) { openFullscreen(MainSection.SERIES) } } },
-                            onPlayChannel = playChannelById,
+                            onPlayMovie = { id, pos -> scope.launch { movieVm.playByIdAsync(id, pos) { openFullscreen(MainSection.MOVIES, fromPage = true) } } },
+                            onPlayEpisode = { seriesId, epId, pos -> scope.launch { seriesVm.playFromHomeAsync(seriesId, epId, pos) { openFullscreen(MainSection.SERIES, fromPage = true) } } },
+                            onPlayChannel = { id, zap, key -> playChannel(id, zap, key, fromPage = true) },
                             onActivateTrending = { selected, onUnavailable ->
                                 scope.launch {
                                     when (val current = homeVm.revalidateTrendingItem(selected)) {
@@ -1576,7 +1588,7 @@ fun OwnTVShell(
                                 onSelectSection(MainSection.SEARCH)
                             },
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
-                            restoreFocus = restoreFocus,
+                            restoreFocus = restoreNow,
                             restoreTrendingSearchFocus = restoreTrendingSearchFocus,
                             onRestored = {
                                 restoreFocus = false
@@ -1647,7 +1659,7 @@ fun OwnTVShell(
                             liveMode = true,
                             onEntryHook = { guideEntry = it },
                             onListView = { liveVm.setLiveView(tv.own.owntv.core.settings.SettingsRepository.LiveView.LIST) },
-                            restoreFocus = restoreFocus,
+                            restoreFocus = restoreNow,
                             onRestored = { restoreFocus = false },
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1657,32 +1669,33 @@ fun OwnTVShell(
 
                         selectedSection == MainSection.LIVE_TV -> LiveScreen(
                             onFullscreen = { openFullscreen() },
+                            onFullscreenFromList = { openFullscreen(fromPage = true) },
                             onPlayCatchup = playCatchup,
                             onOpenGuide = { listThisVisit = false; liveVm.setLiveView(tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE) },
                             // Opened from a search result: Back goes there, not to the groups.
                             backToGroups = searchReturn != MainSection.LIVE_TV,
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
                             previewEnabled = playerMode == PlayerMode.NONE,
-                            restoreFocus = restoreFocus,
+                            restoreFocus = restoreNow,
                             onRestored = { restoreFocus = false },
                             modifier = Modifier.fillMaxSize(),
                         )
 
                         selectedSection == MainSection.MOVIES -> MoviesScreen(
-                            onFullscreen = { openFullscreen() },
+                            onFullscreen = { openFullscreen(fromPage = true) },
                             // As in Live TV: a film opened from Search goes back there.
                             backToGroups = searchReturn != MainSection.MOVIES,
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
-                            restoreFocus = restoreFocus,
+                            restoreFocus = restoreNow,
                             onRestored = { restoreFocus = false },
                             onEntryHook = { vodEntry = it },
                             modifier = Modifier.fillMaxSize(),
                         )
 
                         selectedSection == MainSection.SERIES -> SeriesScreen(
-                            onFullscreen = { openFullscreen() },
+                            onFullscreen = { openFullscreen(fromPage = true) },
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
-                            restoreFocus = restoreFocus,
+                            restoreFocus = restoreNow,
                             onRestored = { restoreFocus = false },
                             onEntryHook = { vodEntry = it },
                             modifier = Modifier.fillMaxSize(),
@@ -1705,7 +1718,7 @@ fun OwnTVShell(
                             previewEnabled = playerMode == PlayerMode.NONE,
                             onEntryHook = { guideEntry = it },
                             onAddEpg = { openEpgAdd = true; onSelectSection(MainSection.SETTINGS) },
-                            restoreFocus = restoreFocus,
+                            restoreFocus = restoreNow,
                             onRestored = { restoreFocus = false },
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1805,6 +1818,8 @@ fun OwnTVShell(
       }
       if (multiview == null && (playerMode == PlayerMode.FULLSCREEN || playerMode == PlayerMode.MINI)) {
         val isFull = playerMode == PlayerMode.FULLSCREEN
+        // The video first and the controls a frame later: each is enough work for one frame.
+        val controlsDue = rememberNextFrame(isFull && !inPip)
         Box(
             modifier = (if (isFull || inPip) {
                 Modifier.fillMaxSize().background(Color.Black)
@@ -1882,7 +1897,7 @@ fun OwnTVShell(
                     onDismiss = { scope.launch { settingsRepo.setAutoFrameRatePrompted() } },
                 )
             }
-            if (isFull && !inPip) {
+            if (controlsDue) {
                 // Engine state still distinguishes the live edge from catch-up/archive playback for
                 // controls such as direct number tuning. It must not gate the physical CH keys below.
                 val isLiveStream = liveOnExo || player.isLiveContent
@@ -2209,7 +2224,7 @@ fun OwnTVShell(
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-            } else if (!inPip) {
+            } else if (!isFull && !inPip) {
                 MiniPlayer(
                     player = if (liveOnExo) liveVm.previewEngine else mpvEngine,
                     onExpand = expandPlayer,

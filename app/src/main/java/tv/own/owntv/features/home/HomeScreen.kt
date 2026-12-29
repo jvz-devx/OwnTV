@@ -200,6 +200,8 @@ fun HomeScreen(
     val focusHeld = LocalFocusHeld.current
     LaunchedEffect(restore, state.isLoading, focusHeld) {
         if (!restore || state.isLoading || focusHeld) return@LaunchedEffect
+        // Back from the player is another visit.
+        removed = emptySet()
         withFrameNanos { }
         if (!focus.enter()) column.focus()
         onRestored()
