@@ -39,7 +39,7 @@ fun SubtitleDeletePopup(
     BackHandler { onDismiss() }
     tv.own.owntv.ui.stage.StagePopup(
         onDismiss = onDismiss,
-        title = stringResource(R.string.player_subtitles_delete_title),
+        title = stringResource(R.string.settings_delete_subtitles),
         body = contentTitle,
         eyebrow = null,
         width = 760.mpx,

@@ -775,7 +775,7 @@ fun OwnTVShell(
                 try { player.stopAndAwaitRelease(CLOSING_FILM_MS) } finally { closingFilms-- }
             }
         } else player.stop()
-        subtitleController.clear() // leaving the player drops the OpenSubtitles item context
+        subtitleController.clear() // leaving the player drops the subtitle search's item context
         if (selectedSection != MainSection.LIVE_TV) liveVm.clearLiveOnExo()
         // Closing back into a guide: it focuses the channel that was playing (zapped-to included).
         epgVm.focusPlayingOnLoad = liveWasFull && (selectedSection == MainSection.EPG ||
@@ -2078,7 +2078,7 @@ fun OwnTVShell(
                     vodOnExo = if (!isLiveStream && !isTunedLive) vodExoActive else null,
                     onToggleVodEngine = if (!isLiveStream && !isTunedLive) player::toggleVodEngine else null,
                     // ADD SUBTITLES entry: movies/episodes only, and only when the play path set an
-                    // item context. Opens the OpenSubtitles search overlay below.
+                    // item context. Opens the subtitle search overlay below.
                     onSearchSubtitles = if (!isLiveStream && !isLiveChannel && subtitleContext != null) {
                         { showSubtitleSearch = true }
                     } else null,
@@ -2146,12 +2146,11 @@ fun OwnTVShell(
                         onDismiss = { showOtherChannels = false },
                     )
                 }
-                // OpenSubtitles search overlay (movies/episodes) — drawn above the HUD; the HUD is inert
+                // Subtitle search overlay (movies/episodes) — drawn above the HUD; the HUD is inert
                 // while it's open so the D-pad stays on the overlay.
                 if (showSubtitleSearch) {
                     tv.own.owntv.features.subtitles.SubtitleSearchScreen(
                         onDismiss = { showSubtitleSearch = false },
-                        modifier = Modifier.fillMaxSize(),
                     )
                 }
                 // Local subtitle-file picker — hosted in a Dialog window, so D-pad focus

@@ -47,7 +47,6 @@ import tv.own.owntv.features.settings.DeleteSubtitlesViewModel
 import tv.own.owntv.features.settings.EpgSourcesViewModel
 import tv.own.owntv.features.settings.HomeSettingsViewModel
 import tv.own.owntv.features.settings.LanguageSettingsViewModel
-import tv.own.owntv.features.settings.OpenSubtitlesViewModel
 import tv.own.owntv.features.settings.PlayerButtonsSettingsViewModel
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.setup.DisplaySizeViewModel
@@ -59,6 +58,7 @@ import tv.own.owntv.features.sources.SourceGate
 import tv.own.owntv.features.sources.SourceSwitchPreferences
 import tv.own.owntv.features.sources.VodVersions
 import tv.own.owntv.features.subtitles.FolderSubtitleViewModel
+import tv.own.owntv.features.subtitles.OnlineSubtitlesClient
 import tv.own.owntv.features.subtitles.SubtitleSearchViewModel
 import tv.own.owntv.features.update.AppUpdater
 
@@ -101,6 +101,7 @@ val appModule = module {
     single { QuietMoments(get(), get(), get(), get(), get(), player = inject(), live = inject(), multiview = inject()) }
     singleOf(::EpisodeRounds)
     singleOf(::NewEpisodes)
+    singleOf(::OnlineSubtitlesClient)
     // The pattern and colors behind the screens. LookPictures is lazy: without a pattern nothing asks for it.
     singleOf(::LookPreferences)
     singleOf(::AppUpdater)
@@ -231,7 +232,6 @@ val appModule = module {
     viewModelOf(::LocalAutoSyncViewModel)
     viewModelOf(::HomeSettingsViewModel)
     viewModelOf(::LanguageSettingsViewModel)
-    viewModelOf(::OpenSubtitlesViewModel)
     viewModelOf(::DeleteSubtitlesViewModel)
     viewModelOf(::SubtitleSearchViewModel)
     viewModelOf(::FolderSubtitleViewModel)

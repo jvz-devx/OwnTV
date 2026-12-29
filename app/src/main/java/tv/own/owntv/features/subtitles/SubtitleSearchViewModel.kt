@@ -1,179 +1,206 @@
 package tv.own.owntv.features.subtitles
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
+import java.io.IOException
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.json.JSONObject
-import tv.own.owntv.core.subtitles.OpenSubtitlesClient
+import kotlinx.coroutines.withContext
+import tv.own.owntv.core.metadata.MetadataRepository
+import tv.own.owntv.core.metadata.MetadataType
+import tv.own.owntv.core.metadata.TitleNormalizer
+import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.subtitles.SubtitleController
 
 /**
- * Backs the OpenSubtitles search overlay opened from the player's ADD SUBTITLES menu.
- * Reads the current item from [SubtitleController], runs the search, and on selection downloads
- * + attaches + remembers the subtitle. All OpenSubtitles specifics stay in the controller/repository.
+ * Finds subtitles online for the film or episode playing, and loads the one picked. The file goes through
+ * [SubtitleController.applyLocal], so it is kept, offered again next time and deletable like any other.
  */
 class SubtitleSearchViewModel(
+    context: Context,
     private val controller: SubtitleController,
+    private val client: OnlineSubtitlesClient,
+    private val metadata: MetadataRepository,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
 
-    /** One OpenSubtitles result, distilled to what a TV user needs to choose a release. */
-    data class Result(
-        val fileId: Long,
-        val language: String?,
-        val languageName: String?,
-        val releaseName: String?,
-        val hearingImpaired: Boolean,
-        val aiTranslated: Boolean,
-        val fromTrusted: Boolean,
-        val downloads: Int,
-    )
-
     sealed interface UiState {
-        /** No usable session — fresh signed-out, or the token expired and silent re-login failed. */
-        data class SignedOut(val sessionExpired: Boolean = false) : UiState
         data object Loading : UiState
-        data class Results(val results: List<Result>, val showingAllLanguages: Boolean) : UiState
-        /** [showingAllLanguages] false means a language filter narrowed the search. */
-        data class Empty(val showingAllLanguages: Boolean) : UiState
-        enum class ErrorKind { LIMIT_REACHED, NETWORK }
+        /** [title] is what the subtitles are for, so a wrong match shows. [moreLanguages]: there are others than these. */
+        data class Results(val title: ImdbTitle, val results: List<OnlineSubtitle>, val moreLanguages: Boolean) : UiState
+        /** The languages there are, with how many of each. [noneOfOwn]: the search found nothing in the user's own. */
+        data class Languages(val title: ImdbTitle, val counts: Map<String, Int>, val noneOfOwn: Boolean) : UiState
+        data object Empty : UiState
+        enum class ErrorKind { NETWORK, DOWNLOAD }
         data class Error(val kind: ErrorKind) : UiState
     }
+
+    private val cacheDir = File(context.applicationContext.cacheDir, "online_subtitles")
 
     private val _state = MutableStateFlow<UiState>(UiState.Loading)
     val state: StateFlow<UiState> = _state.asStateFlow()
 
-    /** Prefilled title for the "Edit search" field (the cleaned title the search itself uses). */
-    val initialQuery: String get() = controller.searchTitle
+    /** The title in the "Edit search" field: the cleaned one the search itself uses. */
+    val initialQuery: String get() = editedTitle ?: controller.searchTitle
 
-    /** Non-null while a chosen subtitle is downloading (disables the list, shows progress). */
-    private val _applying = MutableStateFlow<Long?>(null)
-    val applying: StateFlow<Long?> = _applying.asStateFlow()
+    /** The subtitle being loaded, or null. */
+    private val _applying = MutableStateFlow<String?>(null)
+    val applying: StateFlow<String?> = _applying.asStateFlow()
 
-    /** One-shot "subtitle applied" event so the overlay closes. A SharedFlow (not a sticky flag) so
-     *  re-opening the overlay — this ViewModel is reused across opens — never re-fires an old event. */
+    /** One event per loaded subtitle, so an overlay opened again never sees an old one. */
     private val _applied = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val applied: SharedFlow<Unit> = _applied.asSharedFlow()
 
-    data class QuotaNote(val remaining: Int, val reset: String?)
+    private var editedTitle: String? = null
+    /** The last answer, every language in it, and the film or episode it was for. */
+    private var found: Pair<ImdbTitle, List<OnlineSubtitle>>? = null
+    private var foundFor: SubtitleController.Context? = null
+    /** The last list, which Back and a failed download go back to: results, or the languages when none were the user's. */
+    private var shown: UiState? = null
+    private var searching: Job? = null
+    private var applyingJob: Job? = null
 
-    /** Transient allowance data from the last download, or null. */
-    private val _quotaNote = MutableStateFlow<QuotaNote?>(null)
-    val quotaNote: StateFlow<QuotaNote?> = _quotaNote.asStateFlow()
-
-    private var preferred: List<String> = emptyList()
-
-    /**
-     * (Re)start for the item currently playing — called each time the overlay opens (the ViewModel
-     * instance is reused, so init-time work can't be relied on). Resets transient state and searches.
-     */
+    /** Each time the overlay opens; this ViewModel outlives it. A second look at the same title asks nothing again. */
     fun start() {
+        applyingJob?.cancel()
         _applying.value = null
-        _quotaNote.value = null
-        if (!controller.isSignedIn()) {
-            _state.value = UiState.SignedOut()
+        val list = shown?.takeIf { foundFor != null && foundFor == controller.current.value }
+        if (list != null) {
+            _state.value = list
             return
         }
-        viewModelScope.launch {
-            preferred = controller.preferredLanguages()
-            runSearch(languages = preferred, editedQuery = null, showingAll = preferred.isEmpty())
-        }
+        editedTitle = null
+        search()
     }
 
-    /** "Edit search" — free-text query overriding the metadata match. */
-    fun editSearch(query: String) {
-        viewModelScope.launch {
-            runSearch(languages = if (showingAll()) emptyList() else preferred, editedQuery = query, showingAll = showingAll())
-        }
-    }
-
-    /** "Show all languages" — drops the preferred-language filter for this search. */
-    fun showAllLanguages() {
-        viewModelScope.launch { runSearch(languages = emptyList(), editedQuery = null, showingAll = true) }
-    }
-
+    /** From an error: back to the list when there is one, else the search again. */
     fun retry() {
-        viewModelScope.launch { runSearch(languages = if (showingAll()) emptyList() else preferred, editedQuery = null, showingAll = showingAll()) }
+        shown?.let { _state.value = it } ?: search()
     }
 
-    fun select(result: Result) {
-        if (_applying.value != null) return
-        viewModelScope.launch {
-            _applying.value = result.fileId
-            runCatching {
-                controller.apply(
-                    fileId = result.fileId,
-                    language = result.language,
-                    languageName = result.languageName,
-                    releaseName = result.releaseName,
-                    hearingImpaired = result.hearingImpaired,
-                    onQuota = { remaining, reset ->
-                        _quotaNote.value = remaining?.let { QuotaNote(it, reset) }
-                    },
-                )
-            }.onSuccess {
-                _applying.value = null
-                _applied.tryEmit(Unit)
-            }.onFailure { e ->
-                _applying.value = null
-                _state.value = errorState(e)
-            }
-        }
+    fun editSearch(title: String) {
+        editedTitle = title.takeIf { it.isNotBlank() }
+        search()
     }
 
-    private fun showingAll(): Boolean = (_state.value as? UiState.Results)?.showingAllLanguages ?: preferred.isEmpty()
+    fun chooseLanguage() {
+        found?.let { (title, all) -> _state.value = UiState.Languages(title, languageCounts(all), noneOfOwn = false) }
+    }
 
-    private suspend fun runSearch(languages: List<String>, editedQuery: String?, showingAll: Boolean) {
+    fun showLanguage(language: String) {
+        val (title, all) = found ?: return
+        val results = all.filter { it.language == language }
+        UiState.Results(title, results, moreLanguages = results.size < all.size).let { shown = it; _state.value = it }
+    }
+
+    /** Back from the list of languages to the results it was opened from; false when there are none. */
+    fun leaveLanguages(): Boolean {
+        val results = shown as? UiState.Results ?: return false
+        if (_state.value !is UiState.Languages) return false
+        _state.value = results
+        return true
+    }
+
+    fun search() {
+        searching?.cancel()
+        found = null
+        shown = null
+        foundFor = controller.current.value
         _state.value = UiState.Loading
-        runCatching { controller.search(languages, editedQuery) }
-            .onSuccess { json ->
-                val results = parse(json)
-                _state.value =
-                    if (results.isEmpty()) UiState.Empty(showingAll) else UiState.Results(results, showingAll)
+        searching = viewModelScope.launch {
+            _state.value = try {
+                val hit = find()
+                found = hit
+                if (hit == null) UiState.Empty else {
+                    val own = inLanguages(hit.second, languages())
+                    val list = if (own.isEmpty()) UiState.Languages(hit.first, languageCounts(hit.second), noneOfOwn = true)
+                    else UiState.Results(hit.first, own, moreLanguages = own.size < hit.second.size)
+                    list.also { shown = it }
+                }
+            } catch (_: IOException) {
+                UiState.Error(UiState.ErrorKind.NETWORK)
             }
-            .onFailure { e -> _state.value = errorState(e) }
-    }
-
-    private fun parse(json: JSONObject): List<Result> {
-        val data = json.optJSONArray("data") ?: return emptyList()
-        val out = ArrayList<Result>(data.length())
-        for (i in 0 until data.length()) {
-            val attrs = data.optJSONObject(i)?.optJSONObject("attributes") ?: continue
-            val files = attrs.optJSONArray("files") ?: continue
-            val fileId = (0 until files.length())
-                .firstNotNullOfOrNull { files.optJSONObject(it)?.optLong("file_id")?.takeIf { id -> id > 0 } }
-                ?: continue
-            val lang = attrs.optString("language").takeIf { it.isNotBlank() }
-            out.add(
-                Result(
-                    fileId = fileId,
-                    language = lang,
-                    languageName = lang?.let(::languageDisplayName),
-                    releaseName = attrs.optString("release").takeIf { it.isNotBlank() }
-                        ?: attrs.optJSONObject("feature_details")?.optString("movie_name").orEmpty()
-                            .ifBlank { null },
-                    hearingImpaired = attrs.optBoolean("hearing_impaired"),
-                    aiTranslated = attrs.optBoolean("ai_translated") || attrs.optBoolean("machine_translated"),
-                    fromTrusted = attrs.optBoolean("from_trusted"),
-                    downloads = attrs.optInt("download_count"),
-                ),
-            )
         }
-        return out
     }
 
-    private fun languageDisplayName(code: String): String =
-        runCatching { java.util.Locale.forLanguageTag(code).displayLanguage.ifBlank { code } }.getOrDefault(code)
+    /** By the IMDb id TMDB gives for the match the app already has, then by title. */
+    private suspend fun find(): Pair<ImdbTitle, List<OnlineSubtitle>>? {
+        val playing = controller.current.value ?: return null
+        val known = if (editedTitle == null) knownTitle(playing) else null
+        known?.let { title -> subtitles(title, playing).let { if (it.isNotEmpty()) return title to it } }
 
-    /** Error mapping. 401 here means the one-shot silent re-login already failed → sign in via Settings. */
-    private fun errorState(e: Throwable): UiState = when {
-        e is OpenSubtitlesClient.ApiException && e.code == 406 -> UiState.Error(UiState.ErrorKind.LIMIT_REACHED)
-        e is OpenSubtitlesClient.ApiException && e.code == 401 -> UiState.SignedOut(sessionExpired = true)
-        else -> UiState.Error(UiState.ErrorKind.NETWORK)
+        val query = TitleNormalizer.normalize(editedTitle ?: playing.title)
+        val name = query.query.ifBlank { initialQuery }
+        val year = query.year ?: playing.year.takeIf { editedTitle == null }
+        val title = client.findTitle(name, year, playing.isEpisode)?.takeIf { it.id != known?.id } ?: return null
+        return subtitles(title, playing).takeIf { it.isNotEmpty() }?.let { title to it }
     }
+
+    private suspend fun knownTitle(playing: SubtitleController.Context): ImdbTitle? {
+        val tmdbId = playing.tmdbId?.toInt() ?: return null
+        val type = if (playing.isEpisode) MetadataType.TV else MetadataType.MOVIE
+        val details = metadata.cachedDetails(tmdbId, type, allowNetwork = true) ?: return null
+        return details.imdbId?.takeIf(::isImdbId)?.let { ImdbTitle(it, details.title, details.year) }
+    }
+
+    private suspend fun subtitles(title: ImdbTitle, playing: SubtitleController.Context): List<OnlineSubtitle> {
+        if (!playing.isEpisode) return client.subtitles(title.id, null, null)
+        val season = playing.season ?: return emptyList()
+        val episode = playing.episode ?: return emptyList()
+        return client.subtitles(title.id, season, episode)
+    }
+
+    private suspend fun languages(): List<String> =
+        startLanguages(controller.preferredLanguages(), settings.preferredSubLang.first(), Locale.getDefault())
+
+    fun select(subtitle: OnlineSubtitle) {
+        if (_applying.value != null) return
+        val playing = controller.current.value ?: return
+        _applying.value = subtitle.id
+        applyingJob = viewModelScope.launch {
+            try {
+                val bytes = client.download(subtitle)
+                // The next episode may have started meanwhile; this subtitle is not its.
+                if (controller.current.value != playing) return@launch
+                val file = File(cacheDir, subtitleFileName(subtitle, subtitleFormat(bytes), Locale.getDefault()))
+                try {
+                    withContext(Dispatchers.IO) { cacheDir.mkdirs(); file.writeBytes(bytes) }
+                    controller.applyLocal(file)
+                } finally {
+                    // The controller keeps its own copy.
+                    file.delete()
+                }
+                _applied.tryEmit(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.value = UiState.Error(UiState.ErrorKind.DOWNLOAD)
+            } finally {
+                if (_applying.value == subtitle.id) _applying.value = null
+            }
+        }
+    }
+}
+
+/** Between the release and the language in a file name; the player's list puts the language first again. */
+internal const val LANGUAGE_MARK = " · "
+
+/** The name the subtitle is kept under. The player keeps the end of a long name, so the language is last. */
+internal fun subtitleFileName(subtitle: OnlineSubtitle, format: String, display: Locale): String {
+    val language = subtitleLanguageName(subtitle.language, display)
+    val name = listOf(subtitle.releaseName.takeLast(80).trim(), language).filter { it.isNotEmpty() }.joinToString(LANGUAGE_MARK)
+        .map { if (it.isISOControl() || it in "/\\:*?\"<>|") '_' else it }.joinToString("")
+    return "$name.$format"
 }

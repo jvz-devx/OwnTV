@@ -807,7 +807,7 @@ private fun EpisodeMenu(
             add(MenuAction("refetch_tmdb", stringResource(R.string.content_refetch_tmdb), OwnTVIcon.REFRESH, group = VodGroupDetails) { say(refetching); vm.refetchEpisodeMeta(series, episode); close() })
         }
         add(MenuAction(CHECK_THEINTRODB_ACTION, stringResource(R.string.content_check_theintrodb), OwnTVIcon.SKIP_NEXT, group = VodGroupDetails) { close(); TheIntroDbCheckRequests.series(series, episode) })
-        add(MenuAction("delete_subtitles", stringResource(R.string.content_delete_subtitles), OwnTVIcon.SUBTITLE, group = VodGroupDetails) { onWindow(EpisodeWindow.Subtitles(episode)) })
+        add(MenuAction("delete_subtitles", stringResource(R.string.settings_delete_subtitles), OwnTVIcon.SUBTITLE, group = VodGroupDetails) { onWindow(EpisodeWindow.Subtitles(episode)) })
     }
     VodOptionsMenu(
         title = stringResource(R.string.content_episode_numbered, localizedInteger(episode.episodeNumber, grouping = false), name),

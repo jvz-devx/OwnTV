@@ -63,7 +63,7 @@ Questions, ideas, bug reports — **join the OwnTV Telegram group:**
 - Turn on certificate checks for HTTPS playback in mpv under **Network**.
 - **Two engines** — mpv for compatibility, ExoPlayer for instant Live TV, with automatic fallback and a per-channel override
 - **4K HDR** direct rendering, optional auto frame-rate matching, surround sound with a stereo safety net, 150% volume boost
-- **Subtitles** — text, image and closed captions, plus OpenSubtitles search and local files
+- **Subtitles** — text, image and closed captions, plus online search (OpenSubtitles, no account needed) and local files
 - **Skip intro, recap, end credits and preview** in films and series — a button or automatically, from [TheIntroDB](https://theintrodb.org/)
 - Resume, next-episode auto-play, mini-player/PiP, picture-in-picture when you press Home, audio-only mode, live stream-info overlay
 - **Go live** when a live HLS or DASH channel has fallen behind, and a channel's programmes from the channel list without leaving the picture
@@ -262,9 +262,8 @@ Movie & series metadata and trailers are provided by [TMDB](https://www.themovie
 
 <img src="extras/partner-logos/opensubtitles_logo.svg" alt="OpenSubtitles" width="200">
 
-Subtitle search & download is powered by [OpenSubtitles.com](https://www.opensubtitles.com/).
-**This product uses the OpenSubtitles API but is not endorsed or certified by OpenSubtitles.** You sign
-in with your own OpenSubtitles account and are subject to their terms and download quotas.
+Subtitles come from [OpenSubtitles](https://www.opensubtitles.com/), through the public add-on servers of
+[Stremio](https://www.stremio.com/). OwnTV is not made or endorsed by either of them.
 
 <img src="extras/partner-logos/theintrodb_logo.svg" alt="TheIntroDB" height="120">
 

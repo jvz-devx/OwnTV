@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The player popup and its row in the Subtitles menu. -->
+    <string name="online_subtitles_search">Ondertitels zoeken</string>
+    <string name="online_subtitles_title">Online ondertitels</string>
+    <string name="online_subtitles_line">Ondertitels zoeken en downloaden</string>
+    <string name="online_subtitles_description">Ondertitels voor films en series van OpenSubtitles. Je hebt geen account nodig: zoek vanuit de speler.</string>
+    <string name="online_subtitles_unreachable">De ondertiteldienst gaf geen antwoord. Probeer het zo nog eens.</string>
+    <string name="online_subtitles_download_failed">Deze ondertitel kon niet worden geladen. Probeer een andere.</string>
+    <!-- The search language follows the profile and the app. -->
+    <string name="online_subtitles_language_automatic">Automatisch</string>
+    <string name="online_subtitles_language_help">Automatisch begint met je voorkeurstaal voor ondertitels, de taal van de app en Engels. Is daar niets in, dan kies je een andere taal.</string>
+    <!-- Button: opens the list of languages there are subtitles in. -->
+    <string name="online_subtitles_other_language">Andere taal</string>
+    <string name="online_subtitles_none_of_own">Er zijn geen ondertitels in jouw taal. Kies een andere.</string>
+    <string name="online_subtitles_credit">Ondertitels van OpenSubtitles</string>
+    <!-- %1$s is the film or show the subtitles were found for, with its year: "The Matrix (1999)". -->
+    <string name="online_subtitles_credit_for">%1$s, ondertitels van OpenSubtitles</string>
+</resources>

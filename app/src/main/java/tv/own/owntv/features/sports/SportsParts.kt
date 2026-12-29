@@ -31,6 +31,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import tv.own.owntv.R
 import tv.own.owntv.core.sports.GuideSport
+import tv.own.owntv.core.sports.GuideSportItem
 import tv.own.owntv.core.sports.SportsCatalog
 import tv.own.owntv.core.sports.model.League
 import tv.own.owntv.core.sports.model.Match
@@ -174,6 +175,19 @@ internal fun sportEmoji(sport: Sport): String = when (sport) {
     Sport.RUGBY, Sport.RUGBY_LEAGUE, Sport.AUSSIE_RULES -> "🏉"
     Sport.VOLLEYBALL -> "🏐"
     Sport.LACROSSE -> "🥍"
+}
+
+/** How many programmes "Sport on your channels now" shows: four rows of three. */
+internal const val ON_CHANNELS_MAX = 12
+
+/**
+ * The programmes in that row: the first of every sport, then the second of every sport, and so on. In the
+ * guide's own order a busy football day filled the row, and the sports ESPN has no scores for (darts, snooker,
+ * handball), which are on this row alone, were never seen.
+ */
+internal fun onChannelsShown(bySport: Map<GuideSport, List<GuideSportItem>>): List<GuideSportItem> {
+    val longest = bySport.values.maxOfOrNull { it.size } ?: 0
+    return (0 until longest).flatMap { i -> bySport.values.mapNotNull { it.getOrNull(i) } }.take(ON_CHANNELS_MAX)
 }
 
 @Composable

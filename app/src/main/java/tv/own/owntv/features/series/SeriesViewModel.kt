@@ -1181,7 +1181,7 @@ class SeriesViewModel(
             if (pid != null) recordHistory(pid, episode)
             // The show's TMDB details, looked up after playback has started: its title art for the
             // player bar (keyed on the show, so it stays for the whole queue), and its TMDB id, which
-            // gives the OpenSubtitles search its strongest episode match.
+            // gives the subtitle search its strongest episode match.
             val showDetails = runCatching { metadata.lookUp(show) }.getOrNull()
             player.setTitleLogo(showKey, tv.own.owntv.core.metadata.MetadataImages.logo(showDetails?.logoPath))
             // Unless something else was started while the details were looked up; the player may also have
@@ -1194,7 +1194,7 @@ class SeriesViewModel(
         }
     }
 
-    /** Downloaded OpenSubtitles subtitles for an episode (long-press "Delete subtitles" popup).
+    /** Downloaded subtitles for an episode (long-press "Delete subtitles" popup).
      *  Uses the currently open series as the parent show for the content key. */
     suspend fun downloadedSubtitles(episode: EpisodeEntity): List<tv.own.owntv.core.database.dao.LinkedSubtitle> {
         val show = _openedSeries.value ?: return emptyList()

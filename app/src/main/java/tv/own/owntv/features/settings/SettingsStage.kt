@@ -671,7 +671,7 @@ fun PopupSizeSample(sizePercent: Int) {
     }
 }
 
-/** A "label  value" line in the side panel (OpenSubtitles' account details). */
+/** A "label  value" line in the side panel (an account's details). */
 @Composable
 fun SettingPanelLine(label: String, value: String) {
     Row(Modifier.padding(vertical = 4.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx)) {

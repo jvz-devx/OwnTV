@@ -201,8 +201,6 @@ private fun subScreenSearchEntries(ui: SettingsUi): List<SettingsSearchEntry> = 
     SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.settings_skip_button_show), OwnTVIcon.SKIP_NEXT) { ui.open(SettingsTab.THEINTRODB) },
     SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.settings_theintrodb_account), OwnTVIcon.PERSON) { ui.open(SettingsTab.THEINTRODB) },
     SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.player_subtitles_search_language), OwnTVIcon.SUBTITLE) { ui.open(SettingsTab.OPEN_SUBTITLES) },
-    SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.player_subtitles_filter_title), OwnTVIcon.SUBTITLE) { ui.open(SettingsTab.OPEN_SUBTITLES) },
-    SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.player_subtitles_stay_signed_in), OwnTVIcon.SUBTITLE) { ui.open(SettingsTab.OPEN_SUBTITLES) },
     // Sports is the one menu item that can be hidden; its switch is on the Sports page.
     SettingsSearchEntry(stringResource(R.string.settings_group_app), stringResource(R.string.sports_show_in_menu), OwnTVIcon.SPORTS) { ui.open(SettingsTab.SPORTS) },
     // The Catch-up popup's second row; its first, the time zone, is the Catch-up row itself.
