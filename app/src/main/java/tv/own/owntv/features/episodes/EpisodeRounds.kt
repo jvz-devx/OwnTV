@@ -6,6 +6,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -162,11 +164,14 @@ class EpisodeRounds(
         return loaded
     }
 
-    /** An episode that is watched is not new any more. Listens only while there is news. */
+    /**
+     * An episode that is watched is not new any more. Listens only while there is news. To the history too: another
+     * app that plays an episode does not say how far it got.
+     */
     private suspend fun followWatching() {
         settings.activeProfileId.distinctUntilChanged()
             .flatMapLatest { id -> if (id < 0) emptyFlow() else store.observe(id).map { it.news.isNotEmpty() }.distinctUntilChanged().map { id to it } }
-            .flatMapLatest { (id, any) -> if (!any) emptyFlow() else progressDao.observeLatestEpisodeProgressPerSeries(id).map { rows -> id to rows.associate { it.seriesId to it.updatedAt } } }
+            .flatMapLatest { (id, any) -> if (!any) emptyFlow() else watchedTimes(id).map { id to it } }
             .conflate()
             .collect { (id, times) ->
                 val before = seenTimes?.takeIf { it.first == id }?.second.orEmpty()
@@ -180,6 +185,17 @@ class EpisodeRounds(
                 // The position is saved every few seconds while something plays.
                 delay(WATCHING_MS)
             }
+    }
+
+    /** When something of each series was watched last. */
+    private fun watchedTimes(profileId: Long): Flow<Map<Long, Long>> = combine(
+        progressDao.observeLatestEpisodeProgressPerSeries(profileId),
+        historyDao.observeMostRecentOfType(profileId, MediaType.EPISODE).distinctUntilChanged()
+            .map { last -> last?.let { seriesDao.getEpisodeById(it.itemId)?.seriesId to it.watchedAt } },
+    ) { rows, last ->
+        val times = rows.associateTo(HashMap()) { it.seriesId to it.updatedAt }
+        last?.first?.let { times.merge(it, last.second, ::maxOf) }
+        times
     }
 
     private var seenTimes: Pair<Long, Map<Long, Long>>? = null
