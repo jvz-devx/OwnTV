@@ -27,10 +27,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import coil3.compose.AsyncImage
 import tv.own.owntv.R
 import tv.own.owntv.core.database.dao.TrendingDao
 import tv.own.owntv.core.database.entity.ChannelEntity
@@ -49,6 +47,8 @@ import tv.own.owntv.core.sports.model.Match
 import tv.own.owntv.features.episodes.SeriesNews
 import tv.own.owntv.features.episodes.newEpisodesLabel
 import tv.own.owntv.features.sports.MatchCard
+import tv.own.owntv.features.vod.VodPosterArt
+import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.PosterLabel
 import tv.own.owntv.ui.stage.StagePoster
@@ -350,7 +350,7 @@ internal fun HomeSectionView(
                 HomeHeading(stringResource(R.string.home_row_new_episodes))
                 HomeItemRow(section, line, section.items) { i, news ->
                     HomePoster(
-                        titles.of(news.series.name), news.series.posterUrl, onClick = { actions.onNewEpisode(news) }, modifier = item(i),
+                        titles.of(news.series.name), news.series.posterUrl, OwnTVIcon.SERIES, onClick = { actions.onNewEpisode(news) }, modifier = item(i),
                         line = stringResource(R.string.content_season_episode, news.season, news.number),
                         label = newEpisodesLabel(news.count),
                     )
@@ -370,7 +370,7 @@ internal fun HomeSectionView(
                 HomeHeading(section.row.displayTitle())
                 HomeItemRow(section, line, section.items) { i, item ->
                     HomePoster(
-                        titles.of(item.title), item.posterUrl, onClick = { actions.onContinue(section.row, item) }, modifier = item(i),
+                        titles.of(item.title), item.posterUrl, if (section.row == HomeRow.CONTINUE_SERIES) OwnTVIcon.SERIES else OwnTVIcon.MOVIES, onClick = { actions.onContinue(section.row, item) }, modifier = item(i),
                         progress = item.durationMs.takeIf { it > 0 }?.let { item.positionMs.toFloat() / it },
                     )
                 }
@@ -378,14 +378,14 @@ internal fun HomeSectionView(
             is HomeSection.Movies -> {
                 HomeHeading(HomeRow.FAVORITE_MOVIES.displayTitle())
                 HomeItemRow(section, line, section.items) { i, movie ->
-                    HomePoster(titles.of(movie.name), movie.posterUrl, onClick = { actions.onMovie(movie) }, modifier = item(i))
+                    HomePoster(titles.of(movie.name), movie.posterUrl, OwnTVIcon.MOVIES, onClick = { actions.onMovie(movie) }, modifier = item(i))
                 }
             }
             is HomeSection.Series -> {
                 HomeHeading(HomeRow.FAVORITE_SERIES.displayTitle())
                 HomeItemRow(section, line, section.items) { i, series ->
                     HomePoster(
-                        titles.of(series.name), series.posterUrl, onClick = { actions.onSeries(series) }, modifier = item(i),
+                        titles.of(series.name), series.posterUrl, OwnTVIcon.SERIES, onClick = { actions.onSeries(series) }, modifier = item(i),
                         label = newEpisodesLabel(section.fresh[series.id]),
                     )
                 }
@@ -395,7 +395,7 @@ internal fun HomeSectionView(
                 HomeItemRow(section, line, section.items) { i, title ->
                     val menu = { actions.onTitleMenu(title) }
                     HomePoster(
-                        titles.of(title.name), title.poster, onClick = { actions.onTitle(title) }, onLongClick = menu,
+                        titles.of(title.name), title.poster, if (title is TrendingHomeItem.Series) OwnTVIcon.SERIES else OwnTVIcon.MOVIES, onClick = { actions.onTitle(title) }, onLongClick = menu,
                         rating = title.snapshot.rating?.let { String.format(Locale.getDefault(), "%.1f", it) },
                         favorite = favoriteTitles(title),
                         modifier = item(i).menuKey(menu),
@@ -437,6 +437,8 @@ private fun <T> HomeItemRow(section: HomeSection, line: HomeLine, items: List<T>
 private fun HomePoster(
     title: String,
     url: String?,
+    /** Shown when there is no picture, or it cannot be loaded. */
+    placeholder: OwnTVIcon,
     onClick: () -> Unit,
     modifier: Modifier,
     onLongClick: (() -> Unit)? = null,
@@ -450,7 +452,7 @@ private fun HomePoster(
         title = title, onClick = onClick, onLongClick = onLongClick,
         width = HomeSize.POSTER.mpx, height = HomeSize.POSTER_PICTURE.mpx,
         compact = true, rating = rating, favorite = favorite, progress = progress, line = line, label = label, modifier = modifier,
-    ) { AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+    ) { VodPosterArt(url, placeholder) }
 }
 
 /** The Menu key opens the same menu as holding OK. */
