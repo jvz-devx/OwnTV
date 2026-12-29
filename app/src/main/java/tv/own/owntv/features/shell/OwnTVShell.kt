@@ -739,6 +739,8 @@ fun OwnTVShell(
         liveVm.onPlayerMode(mini = playerMode == PlayerMode.MINI, open = playerMode != PlayerMode.NONE)
         if (playerMode != PlayerMode.FULLSCREEN) pagesStay = false
     }
+    // The view of a film that was closed, kept as a few pixels until mpv has stopped (see exitPlayer).
+    var closingFilms by remember { mutableStateOf(0) }
     val exitPlayer = {
         // Flush the resume position BEFORE the stream is torn down — stop() drops the loaded item's
         // identity, after which neither view model can tell the position was theirs. Both calls are
@@ -748,12 +750,21 @@ fun OwnTVShell(
         resumeVideo() // restore mpv `vid=auto` before stop so the next played item isn't left video-less
         // Only a channel that filled the screen: a film or a song closed over the guide has no row there.
         val liveWasFull = playerMode == PlayerMode.FULLSCREEN && zapSource == MainSection.LIVE_TV
+        val closesFilm = (playerMode == PlayerMode.FULLSCREEN || playerMode == PlayerMode.MINI) && !liveOnExo && !player.isLiveContent
         playerMode = PlayerMode.NONE
         showChannelList = false
         showHistoryList = false
         liveVm.hideCategoryBrowser()
         liveVm.onFullscreenExited() // no longer full-screen on ExoPlayer → let the preview re-take the engine
-        player.stop()
+        if (closesFilm) {
+            // Taking the view away makes the screen wait until mpv has stopped, more than half a second for some
+            // films. So the page comes first and the view goes when mpv is done. Not for a channel: the preview
+            // may start it again at once, and must not do that next to a stream that is still open.
+            closingFilms++
+            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                try { player.stopAndAwaitRelease(CLOSING_FILM_MS) } finally { closingFilms-- }
+            }
+        } else player.stop()
         subtitleController.clear() // leaving the player drops the OpenSubtitles item context
         if (selectedSection != MainSection.LIVE_TV) liveVm.clearLiveOnExo()
         // Closing back into a guide: it focuses the channel that was playing (zapped-to included).
@@ -1816,12 +1827,16 @@ fun OwnTVShell(
       if (playerMode == PlayerMode.AUDIO_HUD) {
           tv.own.owntv.player.AudioPlayerHud(player = player, onMinimize = toAudioMode, onClose = exitPlayer)
       }
-      if (multiview == null && (playerMode == PlayerMode.FULLSCREEN || playerMode == PlayerMode.MINI)) {
+      val playerShown = playerMode == PlayerMode.FULLSCREEN || playerMode == PlayerMode.MINI
+      if (multiview == null && (playerShown || closingFilms > 0)) {
         val isFull = playerMode == PlayerMode.FULLSCREEN
+        val playsOnExo = liveOnExo && playerShown
         // The video first and the controls a frame later: each is enough work for one frame.
         val controlsDue = rememberNextFrame(isFull && !inPip)
         Box(
-            modifier = (if (isFull || inPip) {
+            modifier = (if (!playerShown) {
+                Modifier.align(Alignment.BottomEnd).size(CLOSING_FILM_DP.dp)
+            } else if (isFull || inPip) {
                 Modifier.fillMaxSize().background(Color.Black)
             } else {
                 // Dynamic docked size/position: a screen-width fraction at the chosen corner/edge, so it
@@ -1834,7 +1849,7 @@ fun OwnTVShell(
             // "Promote Preview": a Live channel playing on ExoPlayer renders the ExoPlayer surface — in BOTH
             // full-screen AND the docked mini-player (same call site = the surface persists across dock/
             // expand, so playback never blips). Everything else (mpv) renders mpv's surface.
-            if (liveOnExo) {
+            if (playsOnExo) {
                 tv.own.owntv.player.ExoPreviewSurface(
                     engine = liveVm.previewEngine, modifier = Modifier.fillMaxSize(),
                     keepAwake = true, autoFrameRate = isFull && !inPip && autoFrameRateLive,
@@ -1855,13 +1870,13 @@ fun OwnTVShell(
             } else {
                 player.audioOnlyMedia.collectAsStateWithLifecycle()
             }
-            if (audioOnlyMedia && !inPip) {
+            if (audioOnlyMedia && !inPip && playerShown) {
                 tv.own.owntv.player.AudioOnlyBadge(modifier = Modifier.fillMaxSize(), compact = !isFull)
             }
             // Direct render mode: mpv can't draw subtitles on the decoder-owned surface — the app does.
             // Also drawn docked: the mini-player is a real watching mode for a subtitled film, and
             // dropping the only line of dialogue there made subtitles look broken. Scaled to the box.
-            if (!liveOnExo && !inPip) {
+            if (!liveOnExo && !inPip && playerShown) {
                 tv.own.owntv.player.SubtitleOverlay(
                     player = player, modifier = Modifier.fillMaxSize(),
                     // Tied to the chosen mini size, but nudged up and floored: a strictly proportional
@@ -2450,6 +2465,10 @@ private const val GUIDE_READ_AHEAD_MS = 300L
 
 /** A goal toast stays this long. */
 private const val GOAL_TOAST_MS = 8_000L
+
+/** The view of a film that is being closed: small enough not to be seen, and not empty, or it would lose its surface. */
+private const val CLOSING_FILM_DP = 4
+private const val CLOSING_FILM_MS = 5_000L
 
 /** Long enough to read "Auto-matched 12 channels. 40 channels need review." from the sofa. */
 private const val EPG_MATCH_TOAST_MS = 6_000L
