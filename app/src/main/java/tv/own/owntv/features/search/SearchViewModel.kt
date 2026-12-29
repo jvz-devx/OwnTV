@@ -28,6 +28,7 @@ import tv.own.owntv.core.database.entity.MetadataCacheEntity
 import tv.own.owntv.core.database.entity.MovieEntity
 import tv.own.owntv.core.database.entity.SeriesEntity
 import tv.own.owntv.core.metadata.MetadataRepository
+import tv.own.owntv.features.vod.lookUp
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.core.database.dao.SourceDao
 import tv.own.owntv.core.database.dao.resolveExistingProfileId
@@ -159,7 +160,7 @@ class SearchViewModel(
             if (key == null) { emit(null); return@transformLatest }
             delay(MetadataRepository.FOCUS_DEBOUNCE_MS)
             val cache = runCatching {
-                when (item) { is MovieEntity -> metadata.resolveMovie(item); is SeriesEntity -> metadata.resolveSeries(item); else -> null }
+                when (item) { is MovieEntity -> metadata.lookUp(item); is SeriesEntity -> metadata.lookUp(item); else -> null }
             }.getOrNull()
             emit(key to cache)
         }

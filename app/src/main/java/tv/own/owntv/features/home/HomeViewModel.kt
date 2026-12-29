@@ -61,6 +61,7 @@ import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.categorylock.sealedCategoryIds
 import tv.own.owntv.core.categorylock.sealedCategoryKeys
 import tv.own.owntv.core.sync.LibraryLoading
+import tv.own.owntv.features.vod.lookUp
 import tv.own.owntv.player.HeroPreviewEngine
 
 /**
@@ -491,8 +492,8 @@ class HomeViewModel(
 
     /** The picture TMDB has for a film, or for a show and else for the episode. */
     private suspend fun backdropOf(item: HeroItem): String? = when (item) {
-        is HeroItem.MovieHero -> MetadataImages.backdrop(metadata.resolveMovie(item.movie)?.backdropPath)
-        is HeroItem.SeriesHero -> MetadataImages.backdrop(metadata.resolveSeries(item.series)?.backdropPath)
+        is HeroItem.MovieHero -> MetadataImages.backdrop(metadata.lookUp(item.movie)?.backdropPath)
+        is HeroItem.SeriesHero -> MetadataImages.backdrop(metadata.lookUp(item.series)?.backdropPath)
             ?: metadata.resolveEpisode(item.series, item.episode)?.let { MetadataImages.backdrop(it.backdropPath ?: it.posterPath) }
         is HeroItem.LiveHero -> null
     }

@@ -138,7 +138,7 @@ internal fun <T : Any> VodTitleWindows(
             VodOptionsMenu(
                 title = name,
                 subtitle = listOfNotNull(card.year?.toString(), card.categoryId?.let(categoryName)).joinToString(" · ").ifBlank { null },
-                posterUrl = card.posterUrl?.takeIf { it.isNotBlank() } ?: posters[card.id],
+                posterUrl = posters[card.id] ?: card.posterUrl?.takeIf { it.isNotBlank() },
                 x = 1320f,
                 menu = kind.menu,
                 actions = actions,

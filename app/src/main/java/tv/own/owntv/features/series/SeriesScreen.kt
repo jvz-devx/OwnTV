@@ -34,6 +34,7 @@ import tv.own.owntv.features.vod.VodBrowse
 import tv.own.owntv.features.vod.VodKind
 import tv.own.owntv.features.vod.jsonStrings
 import tv.own.owntv.features.vod.vodDetails
+import tv.own.owntv.ui.components.FailedPictures
 import tv.own.owntv.ui.components.MenuAction
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberInAppToast
@@ -131,7 +132,7 @@ internal fun seriesKind(vm: SeriesViewModel, pageActions: @Composable (SeriesEnt
  */
 internal fun seriesTitleInfo(series: SeriesEntity, meta: MetadataCacheEntity?, tmdbWins: Boolean): VodTitleInfo {
     val providerPlot = series.plot?.takeIf { it.isNotBlank() }
-    val providerPoster = series.posterUrl?.takeIf { it.isNotBlank() }
+    val providerPoster = series.posterUrl?.takeIf { it.isNotBlank() && it !in FailedPictures.shared }
     val tmdbPoster = MetadataImages.poster(meta?.posterPath)
     return VodTitleInfo(
         title = series.name,

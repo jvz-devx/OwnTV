@@ -94,6 +94,7 @@ import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.listRules
 import tv.own.owntv.features.live.visibleOffMain
 import tv.own.owntv.features.vod.FavouriteTitles
+import tv.own.owntv.features.vod.StandInPosters
 import tv.own.owntv.features.vod.TitleMeta
 import tv.own.owntv.features.vod.TmdbNamePrefill
 import tv.own.owntv.features.vod.VodBrowseModel
@@ -103,6 +104,7 @@ import tv.own.owntv.features.vod.VodPlace
 import tv.own.owntv.features.vod.VodProgress
 import tv.own.owntv.core.repository.activeProfileSources
 import tv.own.owntv.core.settings.SettingsRepository
+import tv.own.owntv.features.vod.lookUp
 import tv.own.owntv.player.MediaMeta
 import tv.own.owntv.player.OwnTVPlayer
 import tv.own.owntv.player.PlaylistItem
@@ -360,7 +362,7 @@ class SeriesViewModel(
             if (s == null) { emit(null); return@transformLatest }
             resolvedMeta[s.id]?.let { emit(TitleMeta(s.id, it)); return@transformLatest }
             delay(tv.own.owntv.core.metadata.MetadataRepository.FOCUS_DEBOUNCE_MS)
-            val cache = runCatching { metadata.resolveSeries(s) }.getOrNull()
+            val cache = runCatching { metadata.lookUp(s) }.getOrNull()
             if (cache != null) {
                 if (resolvedMeta.size > 500) resolvedMeta.clear()
                 resolvedMeta[s.id] = cache
@@ -378,6 +380,22 @@ class SeriesViewModel(
     override val cachedPosters: StateFlow<Map<Long, String>> = _cachedPosters.asStateFlow()
 
     override fun onPosterlessVisible(series: List<SeriesEntity>) { _posterProbe.value = series }
+
+    private val standIns = StandInPosters<SeriesEntity>(
+        scope = viewModelScope,
+        id = { it.id },
+        stored = { runCatching { metadata.cachedSeriesPosters(it) }.getOrDefault(emptyMap()) },
+        lookUp = { runCatching { metadata.lookUp(it) }.getOrNull()?.let { found -> tv.own.owntv.core.metadata.MetadataImages.poster(found.posterPath) } },
+        onFound = ::addPosters,
+    )
+
+    override fun onPosterFailed(title: SeriesEntity) = standIns.failed(title)
+
+    private fun addPosters(found: Map<Long, String>) {
+        // Bounded: a session spent browsing a huge catalog would otherwise grow this forever.
+        val base = if (_cachedPosters.value.size > 500) emptyMap() else _cachedPosters.value
+        _cachedPosters.value = base + found
+    }
 
     /** Source mode — the pane/details use it to flip provider/TMDB precedence. */
     override val metadataMode: StateFlow<tv.own.owntv.core.metadata.MetadataMode> = settings.metadataMode
@@ -460,10 +478,7 @@ class SeriesViewModel(
                     val wanted = probe.filterNot { it.id in _cachedPosters.value }
                     if (wanted.isEmpty()) return@collectLatest
                     val found = runCatching { metadata.cachedSeriesPosters(wanted) }.getOrDefault(emptyMap())
-                    if (found.isEmpty()) return@collectLatest
-                    // Bounded: a long browse of a huge catalog would otherwise grow this forever.
-                    val base = if (_cachedPosters.value.size > 500) emptyMap() else _cachedPosters.value
-                    _cachedPosters.value = base + found
+                    if (found.isNotEmpty()) addPosters(found)
                 }
         }
         // Moving through the show (auto-next / HUD prev-next) happens inside the player — re-point the
@@ -785,6 +800,7 @@ class SeriesViewModel(
             runCatching { metadata.clearSeries(series) }
             resolvedMeta.remove(series.id)
             _cachedPosters.value = _cachedPosters.value - series.id
+            standIns.forget(series.id)
             _seriesMetaTick.value++
         }
     }
@@ -1154,7 +1170,7 @@ class SeriesViewModel(
             // The show's TMDB details, looked up after playback has started: its title art for the
             // player bar (keyed on the show, so it stays for the whole queue), and its TMDB id, which
             // gives the OpenSubtitles search its strongest episode match.
-            val showDetails = runCatching { metadata.resolveSeries(show) }.getOrNull()
+            val showDetails = runCatching { metadata.lookUp(show) }.getOrNull()
             player.setTitleLogo(showKey, tv.own.owntv.core.metadata.MetadataImages.logo(showDetails?.logoPath))
             // Unless something else was started while the details were looked up; the player may also have
             // moved on to another episode of this queue.

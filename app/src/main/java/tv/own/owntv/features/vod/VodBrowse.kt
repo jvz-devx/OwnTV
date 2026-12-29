@@ -722,7 +722,7 @@ private fun <T : Any> VodTitles(
                 }
                 val card = vm.card(title)
                 val name = remember(card.name, shownTitles) { shownTitles.of(card.name) }
-                val poster = card.posterUrl?.takeIf { it.isNotBlank() } ?: cachedPosters[card.id]
+                val poster = cachedPosters[card.id] ?: card.posterUrl?.takeIf { it.isNotBlank() }
                 val favourite = card.id in favourites
                 val seen = progress[card.id]
                 val item = Modifier
@@ -735,7 +735,7 @@ private fun <T : Any> VodTitles(
                     )
                 if (asList) {
                     VodListRow(
-                        card = card, name = name, posterUrl = poster, placeholder = kind.icon, progress = seen, mark = marks[card.sourceId],
+                        card = card, name = name, posterUrl = poster, onPosterFailed = { vm.onPosterFailed(title) }, placeholder = kind.icon, progress = seen, mark = marks[card.sourceId],
                         heart = favourite.takeIf { favourite || inFavourites },
                         onClick = { onOpen(title) }, onLongClick = { onMenu(title) }, modifier = item,
                     )
@@ -747,7 +747,7 @@ private fun <T : Any> VodTitles(
                         progress = seen?.fraction, watched = seen?.finished == true, favorite = favourite,
                         onClick = { onOpen(title) }, onLongClick = { onMenu(title) }, modifier = item,
                     ) {
-                        VodPosterArt(poster, kind.icon)
+                        VodPosterArt(poster, kind.icon) { vm.onPosterFailed(title) }
                         if (inFavourites && !favourite) RemovedHeart()
                     }
                 }

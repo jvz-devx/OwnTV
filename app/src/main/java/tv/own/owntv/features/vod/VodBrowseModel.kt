@@ -55,6 +55,7 @@ interface VodBrowseModel<T : Any> {
     val viewMode: StateFlow<SettingsRepository.VodViewMode>
     val favoriteIds: StateFlow<Set<Long>>
     val titleProgress: StateFlow<Map<Long, VodProgress>>
+    /** Posters of the film database, for titles without one of the playlist that works. */
     val cachedPosters: StateFlow<Map<Long, String>>
     val playlistMarks: StateFlow<Map<Long, PlaylistMark>>
     fun card(title: T): VodCard
@@ -63,6 +64,8 @@ interface VodBrowseModel<T : Any> {
     fun toggleViewMode()
     /** These titles are on screen and their playlist has no poster for them. */
     fun onPosterlessVisible(titles: List<T>)
+    /** There is no picture at the address the playlist gives for the poster of [title]. */
+    fun onPosterFailed(title: T)
     /** The user comes to this section, and does not return from the player or a page. */
     fun onOpened()
 

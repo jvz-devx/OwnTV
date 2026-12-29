@@ -86,6 +86,7 @@ import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.listRules
 import tv.own.owntv.features.live.visibleOffMain
 import tv.own.owntv.features.vod.FavouriteTitles
+import tv.own.owntv.features.vod.StandInPosters
 import tv.own.owntv.features.vod.TitleMeta
 import tv.own.owntv.features.vod.TmdbNamePrefill
 import tv.own.owntv.features.vod.VodBrowseModel
@@ -98,6 +99,7 @@ import tv.own.owntv.core.storage.StorageAccess
 import tv.own.owntv.core.storage.MediaFolders
 import tv.own.owntv.core.repository.activeProfileSources
 import tv.own.owntv.core.settings.SettingsRepository
+import tv.own.owntv.features.vod.lookUp
 import tv.own.owntv.player.OwnTVPlayer
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.core.live.LiveKey
@@ -364,7 +366,7 @@ class MovieViewModel(
             // Some Xtream panels keep a film's plot out of their list; asked once the film has settled.
             providerDetails.complete(m).takeIf { it != m }?.let { _selectedMovie.compareAndSet(m, it) }
             jellyfinProgress.refreshTitle(MediaType.MOVIE, m.id)
-            val cache = runCatching { metadata.resolveMovie(m) }.getOrNull()
+            val cache = runCatching { metadata.lookUp(m) }.getOrNull()
             if (cache != null) {
                 if (resolvedMeta.size > 500) resolvedMeta.clear()
                 resolvedMeta[m.id] = cache
@@ -386,6 +388,22 @@ class MovieViewModel(
     override val cachedPosters: StateFlow<Map<Long, String>> = _cachedPosters.asStateFlow()
 
     override fun onPosterlessVisible(movies: List<MovieEntity>) { _posterProbe.value = movies }
+
+    private val standIns = StandInPosters<MovieEntity>(
+        scope = viewModelScope,
+        id = { it.id },
+        stored = { runCatching { metadata.cachedMoviePosters(it) }.getOrDefault(emptyMap()) },
+        lookUp = { runCatching { metadata.lookUp(it) }.getOrNull()?.let { found -> tv.own.owntv.core.metadata.MetadataImages.poster(found.posterPath) } },
+        onFound = ::addPosters,
+    )
+
+    override fun onPosterFailed(title: MovieEntity) = standIns.failed(title)
+
+    private fun addPosters(found: Map<Long, String>) {
+        // Bounded: a session spent browsing a huge catalog would otherwise grow this forever.
+        val base = if (_cachedPosters.value.size > 500) emptyMap() else _cachedPosters.value
+        _cachedPosters.value = base + found
+    }
 
     /** Source mode — the detail pane uses it to flip provider/TMDB field precedence. */
     override val metadataMode: StateFlow<tv.own.owntv.core.metadata.MetadataMode> = settings.metadataMode
@@ -445,10 +463,7 @@ class MovieViewModel(
                     val wanted = probe.filterNot { it.id in _cachedPosters.value }
                     if (wanted.isEmpty()) return@collectLatest
                     val found = runCatching { metadata.cachedMoviePosters(wanted) }.getOrDefault(emptyMap())
-                    if (found.isEmpty()) return@collectLatest
-                    // Bounded: a session spent browsing a 170k catalog would otherwise grow this forever.
-                    val base = if (_cachedPosters.value.size > 500) emptyMap() else _cachedPosters.value
-                    _cachedPosters.value = base + found
+                    if (found.isNotEmpty()) addPosters(found)
                 }
         }
     }
@@ -657,6 +672,7 @@ class MovieViewModel(
             runCatching { metadata.clearMovie(movie) }
             resolvedMeta.remove(movie.id)
             _cachedPosters.value = _cachedPosters.value - movie.id
+            standIns.forget(movie.id)
             _metaRefreshTick.value++
         }
     }
@@ -808,7 +824,7 @@ class MovieViewModel(
             playingRef = pid?.let { PlayingRef(movie, it, pinKey) }
             // The film's TMDB details, looked up after playback has started: its title art for the
             // player bar, and its tmdbId as a stronger match for the OpenSubtitles search.
-            val details = runCatching { metadata.resolveMovie(movie) }.getOrNull()
+            val details = runCatching { metadata.lookUp(movie) }.getOrNull()
             player.setTitleLogo(pinKey, tv.own.owntv.core.metadata.MetadataImages.logo(details?.logoPath))
             if (pid != null) {
                 subtitleController.setMovie(pid, movie, details?.tmdbId?.toLong())

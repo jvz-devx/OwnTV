@@ -36,6 +36,7 @@ import tv.own.owntv.features.vod.VodKind
 import tv.own.owntv.features.vod.jsonStrings
 import tv.own.owntv.features.vod.resumePosition
 import tv.own.owntv.features.vod.vodDetails
+import tv.own.owntv.ui.components.FailedPictures
 import tv.own.owntv.ui.components.MenuAction
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberInAppToast
@@ -156,7 +157,7 @@ fun MoviesScreen(
  */
 internal fun movieTitleInfo(movie: MovieEntity, meta: MetadataCacheEntity?, tmdbWins: Boolean): VodTitleInfo {
     val providerPlot = movie.plot?.takeIf { it.isNotBlank() }
-    val providerPoster = movie.posterUrl?.takeIf { it.isNotBlank() }
+    val providerPoster = movie.posterUrl?.takeIf { it.isNotBlank() && it !in FailedPictures.shared }
     val tmdbPoster = MetadataImages.poster(meta?.posterPath)
     return VodTitleInfo(
         title = movie.name,

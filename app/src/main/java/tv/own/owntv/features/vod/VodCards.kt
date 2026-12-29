@@ -12,7 +12,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +36,7 @@ import tv.own.owntv.features.shell.components.MediaDetailsUi
 import tv.own.owntv.features.shell.components.VodTitleInfo
 import tv.own.owntv.features.shell.components.vodRating
 import tv.own.owntv.features.shell.components.vodRuntime
+import tv.own.owntv.ui.components.FailedPictures
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.forOneLine
@@ -51,12 +56,14 @@ import tv.own.owntv.ui.theme.stageText
 internal fun vodCount(series: Boolean, count: Int): String =
     pluralStringResource(if (series) R.plurals.content_vod_series_count else R.plurals.content_vod_title_count, count, count)
 
-/** The artwork of a poster, or the glyph of the section on a quiet plate. */
+/** The artwork of a poster, or the glyph of the section on a quiet plate. [onFailed] when there is no picture at [url]. */
 @Composable
-internal fun VodPosterArt(url: String?, placeholder: OwnTVIcon) {
+internal fun VodPosterArt(url: String?, placeholder: OwnTVIcon, onFailed: () -> Unit = {}) {
+    var failed by remember(url) { mutableStateOf(url in FailedPictures.shared) }
+    if (failed) LaunchedEffect(url) { onFailed() }
     Box(Modifier.fillMaxSize().background(StageColors.Raised), contentAlignment = Alignment.Center) {
-        if (!url.isNullOrBlank()) {
-            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (!url.isNullOrBlank() && !failed) {
+            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, onError = { failed = true }, modifier = Modifier.fillMaxSize())
         } else {
             OwnTVIcon(placeholder, StageColors.Dim, Modifier.size(56.mpx))
         }
@@ -128,6 +135,7 @@ internal fun VodListRow(
     /** The name of [card] as it is shown. */
     name: String,
     posterUrl: String?,
+    onPosterFailed: () -> Unit,
     placeholder: OwnTVIcon,
     progress: VodProgress?,
     mark: PlaylistMark?,
@@ -138,7 +146,7 @@ internal fun VodListRow(
     modifier: Modifier = Modifier,
 ) {
     StageRow(onClick = onClick, onLongClick = onLongClick, height = VodRowHeight, horizontalPadding = 12.mpx, gap = 20.mpx, modifier = modifier.fillMaxWidth()) {
-        Box(Modifier.size(66.mpx, 94.mpx).clip(RoundedCornerShape(StageRadii.Plate))) { VodPosterArt(posterUrl, placeholder) }
+        Box(Modifier.size(66.mpx, 94.mpx).clip(RoundedCornerShape(StageRadii.Plate))) { VodPosterArt(posterUrl, placeholder, onPosterFailed) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.mpx)) {
             Text(name, style = stageText(28, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val line = factParts(card.year, card.runtimeSecs, card.rating).joinToString(" · ")
