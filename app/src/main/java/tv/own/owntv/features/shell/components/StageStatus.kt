@@ -19,6 +19,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +35,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import tv.own.owntv.ui.theme.parseAccentHex
 import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.stage.LocalHeadLineTaken
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StagePill
 import tv.own.owntv.ui.theme.StageColors
@@ -67,7 +69,7 @@ fun StageStatusCluster(
 ) {
     Row(
         modifier.padding(end = StageFrame.End, top = StageFrame.HeadTop),
-        horizontalArrangement = Arrangement.spacedBy(24.mpx),
+        horizontalArrangement = Arrangement.spacedBy(StageFrame.StatusGap),
         verticalAlignment = Alignment.Top,
     ) {
         // Top, not centred: a taller audio bar (focused / open) must not push the playlist pill down.
@@ -86,7 +88,9 @@ fun StageStatusCluster(
                     },
             )
         }
-        StageClock(weatherInfo.takeIf { home }, weatherFahrenheit, clockColors, date = false)
+        // The time alone: the weather is only on Home, which has no header.
+        val taken = LocalHeadLineTaken.current
+        StageClock(weatherInfo.takeIf { home }, weatherFahrenheit, clockColors, date = false, timeModifier = Modifier.onSizeChanged { taken.time = it.width })
     }
 }
 
@@ -106,7 +110,7 @@ fun clockColor(stored: String, default: Color): Color = when (stored) {
  * its colour from [colors] (Settings › Appearance › Date, time & weather).
  */
 @Composable
-fun StageClock(weatherInfo: WeatherInfo?, fahrenheit: Boolean, colors: ClockColors, date: Boolean = true) {
+fun StageClock(weatherInfo: WeatherInfo?, fahrenheit: Boolean, colors: ClockColors, date: Boolean = true, timeModifier: Modifier = Modifier) {
     val timeColor = clockColor(colors.time, StageColors.Text)
     val dateColor = clockColor(colors.date, StageColors.Muted)
     val weatherColor = clockColor(colors.weather, StageColors.Muted)
@@ -138,7 +142,7 @@ fun StageClock(weatherInfo: WeatherInfo?, fahrenheit: Boolean, colors: ClockColo
         }
         Text(
             time, style = stageText(32, 600).copy(fontFeatureSettings = "tnum"), color = timeColor,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = if (date) 12.mpx else 0.mpx),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = timeModifier.padding(start = if (date) 12.mpx else 0.mpx),
         )
     }
 }

@@ -14,9 +14,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +27,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -69,8 +73,11 @@ object StageFrame {
     val HeadTop = 44.mpx
     val HeadHeight = 60.mpx
 
-    /** What the clock takes of the header line, with a gap. */
+    /** What the clock takes of the header line, with a gap. More where the text is large or something plays: [headLineEnd]. */
     val ClockRoom = 210.mpx
+
+    /** Between the clock and what stands before it. */
+    val StatusGap = 24.mpx
     val BodyTop = 140.mpx
 
     /** From the bottom of the screen: the body stops at [BodyBottom], the hints are centred on their line. */
@@ -120,6 +127,27 @@ fun StageColumn(
     }
 }
 
+/** What the shell has at the end of the header line, in pixels wide: the time, and the small bar of what plays without a picture. */
+@Stable
+class HeadLineTaken {
+    var time by mutableIntStateOf(0)
+
+    /** 0 while nothing plays, and where the bar has more room than a header can give: see AudioNowPlayingBar. */
+    var sound by mutableIntStateOf(0)
+}
+
+val LocalHeadLineTaken = staticCompositionLocalOf { HeadLineTaken() }
+
+/** Where a header has to stop, from the end of the screen: before the clock, and before the bar beside that. */
+@Composable
+fun headLineEnd(): Dp {
+    val taken = LocalHeadLineTaken.current
+    return with(LocalDensity.current) {
+        val clock = maxOf(StageFrame.ClockRoom, StageFrame.End + taken.time.toDp() + 24.mpx)
+        if (taken.sound == 0) clock else maxOf(clock, StageFrame.End + (taken.time + taken.sound).toDp() + StageFrame.StatusGap + 28.mpx)
+    }
+}
+
 /**
  * The header of the main part: what is open, and how much of it there is. [large] for a screen without a
  * column, where this is the only title.
@@ -134,7 +162,7 @@ fun StageHeader(
     tools: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
-        modifier.padding(top = StageFrame.HeadTop, end = StageFrame.ClockRoom).fillMaxWidth().height(StageFrame.HeadHeight),
+        modifier.padding(top = StageFrame.HeadTop, end = headLineEnd()).fillMaxWidth().height(StageFrame.HeadHeight),
         horizontalArrangement = Arrangement.spacedBy(20.mpx),
         verticalAlignment = Alignment.CenterVertically,
     ) {

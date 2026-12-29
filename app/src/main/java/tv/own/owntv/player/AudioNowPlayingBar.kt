@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,6 +65,8 @@ import androidx.tv.material3.Text
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import tv.own.owntv.ui.stage.LocalHeadLineTaken
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.stageGlass
 import tv.own.owntv.ui.theme.StageColors
@@ -83,6 +86,18 @@ import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberSteppedMillis
 import tv.own.owntv.ui.components.swing
 import tv.own.owntv.ui.theme.animationsOn
+
+/** How much of the header line the bar may take while it does not have the focus. */
+enum class AudioBarRoom {
+    /** Home has no header: the title with "Now playing", and music as a card. */
+    FREE,
+
+    /** Files is where music is played from, so that stays a card there. Anything else is small. */
+    MUSIC,
+
+    /** The page has its own tools on the line, which stop before the bar. */
+    SMALL,
+}
 
 /**
  * The wide "now-playing" bar shown in the top bar (left of the weather chip) while [PlayerMode.AUDIO]
@@ -116,6 +131,7 @@ fun AudioNowPlayingBar(
     onClose: () -> Unit,
     focusable: Boolean,
     modifier: Modifier = Modifier,
+    room: AudioBarRoom = AudioBarRoom.FREE,
     /** Focus target for "enter the audio session" from the sidebar's Now Playing item. Lands on stage 1. */
     entryFocusRequester: FocusRequester? = null,
     /** The favourite state of whatever is playing — the same channel/movie/series the fullscreen HUD toggles. */
@@ -179,7 +195,12 @@ fun AudioNowPlayingBar(
         stringResource(R.string.content_close),
     )
 
-    val expanded = localAudio || (hasFocus || active) && focusable
+    val isCard = localAudio && room != AudioBarRoom.SMALL
+    val expanded = isCard || (hasFocus || active) && focusable
+    // The header of the page stops before the bar at rest. The card in focus lies over it for as long as it has the focus,
+    // as a menu does, so nothing on the page moves for that.
+    val taken = LocalHeadLineTaken.current
+    if (!isCard && room != AudioBarRoom.FREE) DisposableEffect(taken) { onDispose { taken.sound = 0 } }
     val hasTime = !isLive && duration > 0L
 
     fun moveFocus(dir: Int) {
@@ -231,14 +252,16 @@ fun AudioNowPlayingBar(
             .focusGroup(),
     ) {
         if (!expanded) {
-            // Rest: a small solid bar with the equaliser, "Now playing" and the title.
+            // Rest: a small solid bar with the equaliser, "Now playing" and the title. Beside a header without the words:
+            // the bars that dance say it too.
+            val free = room == AudioBarRoom.FREE
             Row(
-                Modifier.height(56.mpx).widthIn(max = 560.mpx).stageGlass(StageRadii.Pill, overContent = true).padding(horizontal = 18.mpx),
+                Modifier.onSizeChanged { taken.sound = if (free) 0 else it.width }.height(56.mpx).widthIn(max = if (free) 560.mpx else 300.mpx).stageGlass(StageRadii.Pill, overContent = true).padding(horizontal = 18.mpx),
                 horizontalArrangement = Arrangement.spacedBy(12.mpx),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Equalizer(playing = isPlaying, color = accent.accent, modifier = Modifier.size(24.mpx, 20.mpx))
-                Text(stringResource(R.string.shell_now_playing), style = stageText(22, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (free) Text(stringResource(R.string.shell_now_playing), style = stageText(22, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(meta.shownTitle(isLive).orEmpty(), style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else {

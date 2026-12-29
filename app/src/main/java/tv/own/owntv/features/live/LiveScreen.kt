@@ -725,6 +725,7 @@ fun LiveScreen(
                 onDown = { if (channels.itemCount > 0 || sealed) focusChannelList() },
                 onStart = { column.focus(); Unit }.takeIf { lockedKey == null },
                 onFocus = { toolsFocused = it; if (it) place = null },
+                width = (this@BoxWithConstraints.maxWidth - start) / 1.mpx,
                 modifier = Modifier.padding(start = StageFrame.RowInset),
             )
             val listModifier = Modifier.padding(top = StageFrame.BodyTop, bottom = StageFrame.BodyBottom).width(listWidth).fillMaxHeight()
