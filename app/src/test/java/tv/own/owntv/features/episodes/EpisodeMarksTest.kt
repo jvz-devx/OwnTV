@@ -33,6 +33,15 @@ class EpisodeMarksTest {
     }
 
     @Test
+    fun theShowWrittenInAnotherWayIsNoTitle() {
+        assertEquals("s1e5", episodeTitle("The Harbor (2024)", "The Harbor (2024) - S01E05"))
+        assertEquals("s1e5", episodeTitle("NL | The Harbor [4K]", "The Harbor S01E05"))
+        assertEquals("s1e5", episodeTitle("The Harbor", "NL - The Harbor (2024) - S01E05 - FHD"))
+        assertEquals("low water", episodeTitle("The Harbor (2024)", "NL - The Harbor - S01E02 - Low Water"))
+        assertNull(episodeTitle("The Harbor (2024)", "The Harbor (2024) - Episode 5"))
+    }
+
+    @Test
     fun otherAlphabetsHaveTitlesToo() {
         assertEquals("маяк на скале", title("Маяк на скале"))
         assertEquals("s2e1", title("S02E01"))

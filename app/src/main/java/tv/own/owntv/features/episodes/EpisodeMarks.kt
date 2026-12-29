@@ -25,8 +25,10 @@ internal fun episodeMark(show: String, season: Int, number: Int, remoteId: Strin
  */
 internal fun episodeTitle(show: String, name: String): String? {
     val number = SeasonEpisode.find(name)
-    val bare = words(name.replace(SeasonEpisode, " ").replace(Brackets, " "))
-    val own = words(show)
+    // With a number in it, what stands before that is the show again, often written in another way: with the
+    // language, or without the year. As a title it would be the same for every episode.
+    val bare = words((if (number == null) name else name.substring(number.range.last + 1)).replace(Brackets, " "))
+    val own = words(show.replace(Brackets, " "))
     // Only at the front: a show called "Friends" can have an episode "The One with the Friends".
     val title = (if (own.isNotEmpty() && bare.take(own.size) == own) bare.drop(own.size) else bare).filterNot(Quality::matches)
     val text = title.filterNot { word -> word.all(Char::isDigit) }

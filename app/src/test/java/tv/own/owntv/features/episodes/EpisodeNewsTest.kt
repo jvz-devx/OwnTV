@@ -168,6 +168,20 @@ class EpisodeNewsTest {
     fun aTitleEveryEpisodeHasSaysNothing() {
         val before = season(1, 1..8, title = { "Talk of the town" })
         assertEquals(1, newsOf(before, season(1, 1..9, title = { "Talk of the town" }))?.count)
+        // Three came, and it is not one episode in three qualities.
+        assertEquals(EpisodeNews(3, 1, 9), newsOf(before, season(1, 1..11, title = { "Talk of the town" })))
+        // Nor does it hide that the second season is counted on from the first.
+        val seasons = before + season(2, 1..8, title = { "Talk of the town" })
+        assertNull(newsOf(seasons, season(1, 1..16, title = { "Talk of the town" })))
+    }
+
+    @Test
+    fun theNameOfTheShowInEveryEpisodeHidesNothing() {
+        fun listed(numbers: IntRange) = numbers.map {
+            ListedEpisode(++ids, episodeMark("The Harbor (2024)", 1, it, null, "NL - The Harbor (2024) - S01E%02d".format(it)))
+        }
+        assertEquals(EpisodeNews(1, 1, 2), newsOf(listed(1..1), listed(1..2)))
+        assertEquals(EpisodeNews(3, 1, 9), newsOf(listed(1..8), listed(1..11)))
     }
 
     @Test

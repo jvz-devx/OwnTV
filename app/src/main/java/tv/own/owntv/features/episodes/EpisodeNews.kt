@@ -51,7 +51,7 @@ internal fun readEpisodes(before: KnownEpisodes?, episodes: List<ListedEpisode>)
     val fresh = regular.drop(last + 1).filter { it.id in seen.unknown }
         .distinctBy { it.mark.place }
         // The same episode a second time in another quality, under a number of its own.
-        .distinctBy { if (it.mark.title == 0) it.mark else it.mark.season to it.mark.title }
+        .distinctBy { if (it.mark.title == 0 || it.mark.title in seen.shared) it.mark.place else it.mark.season to it.mark.title }
 
     // What the user has gone past is known from now on, also when they clear their history later.
     val passed = regular.take(last + 1).filter { it.id in seen.unknown }
@@ -70,21 +70,26 @@ internal fun lookedAt(before: KnownEpisodes?, episodes: List<ListedEpisode>): Kn
     return KnownEpisodes(present, (before.gone + lost).filterNot { it.place in places }.distinctBy { it.place }.takeLast(GONE_KEPT))
 }
 
-/** [unknown]: ids of the listed episodes that are not known. [lost]: known ones that were taken off the list. */
-private class Recognised(val unknown: Set<Long>, val lost: List<EpisodeMark>)
+/**
+ * [unknown]: ids of the listed episodes that are not known. [lost]: known ones that were taken off the list.
+ * [shared]: titles that more than one known episode has, so they do not say which one it is.
+ */
+private class Recognised(val unknown: Set<Long>, val lost: List<EpisodeMark>, val shared: Set<Int>)
 
 /** Compares [list] with what was known. Null when they have nothing in common. */
 private fun recognise(known: KnownEpisodes, list: List<ListedEpisode>): Recognised? {
-    val here = Marks(list.map { it.mark })
+    val all = known.present + known.gone
+    // A title says something only when one episode had it: a talk show can call every one of them the same.
+    val titled = all.filter { it.title != 0 }.distinctBy { it.title to it.place }.groupBy { it.title }
+    val shared = titled.filterValues { it.size > 1 }.keys
+
+    val here = Marks(list.map { it.mark }, shared)
     val missing = known.present.filterNot(here::has)
     if (missing.size == known.present.size) return null
 
-    val all = known.present + known.gone
-    val marks = Marks(all)
-    // A title says something only when one episode had it: a talk show can call every one of them the same.
-    val titled = all.filter { it.title != 0 }.groupBy { it.title }
+    val marks = Marks(all, shared)
     fun sameTitle(mark: EpisodeMark): Boolean {
-        val had = titled[mark.title]?.distinctBy { it.place }?.singleOrNull() ?: return false
+        val had = titled[mark.title]?.singleOrNull() ?: return false
         return had.season == mark.season || had.place !in here.places
     }
     val unknown = list.filterNot { it.mark.place in marks.places || it.mark.id in marks.ids || sameTitle(it.mark) }
@@ -98,13 +103,13 @@ private fun recognise(known: KnownEpisodes, list: List<ListedEpisode>): Recognis
     val same = unknown.map { it.mark.place }.distinct().take(renumbered.size).toSet()
     // With nothing new in their place they were simply taken away.
     val lost = if (same.isEmpty()) missing else missing - renumbered.toSet()
-    return Recognised(unknown.filterNot { it.mark.place in same }.mapTo(HashSet()) { it.id }, lost)
+    return Recognised(unknown.filterNot { it.mark.place in same }.mapTo(HashSet()) { it.id }, lost, shared)
 }
 
-private class Marks(marks: List<EpisodeMark>) {
+private class Marks(marks: List<EpisodeMark>, shared: Set<Int>) {
     val places = marks.mapTo(HashSet()) { it.place }
     val ids = marks.mapNotNullTo(HashSet()) { mark -> mark.id.takeIf { it != 0 } }
-    private val titles = marks.mapNotNullTo(HashSet()) { mark -> mark.title.takeIf { it != 0 } }
+    private val titles = marks.mapNotNullTo(HashSet()) { mark -> mark.title.takeIf { it != 0 && it !in shared } }
 
     fun has(mark: EpisodeMark) = mark.place in places || mark.id in ids || mark.title in titles
 }
