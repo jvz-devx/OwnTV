@@ -119,8 +119,8 @@ fun StageRail(
     avatarPath: String = "",
     selectedItemFocusRequester: FocusRequester,
     contentFocusRequester: FocusRequester,
-    /** A screen's own way in, when it has one (Home returns to the exact control left from). */
-    enterContent: (() -> Boolean)? = null,
+    /** A screen's own way in, when it has one (Home returns to the exact control left from). Asked at the key. */
+    enterContent: () -> (() -> Boolean)?,
     onFocused: () -> Unit,
     nowPlaying: NowPlayingRail?,
     onNowPlaying: () -> Unit,
@@ -149,13 +149,14 @@ fun StageRail(
                 .focusProperties {
                     onExit = {
                         val out = if (rtl) FocusDirection.Left else FocusDirection.Right
-                        if (requestedFocusDirection == out && enterContent != null) {
+                        val enter = enterContent()
+                        if (requestedFocusDirection == out && enter != null) {
                             // Focus cannot be moved from inside a focus change: stop this one, and let
                             // the screen place focus itself on the next frame.
                             cancelFocusChange()
                             scope.launch {
                                 withFrameNanos { }
-                                if (!enterContent()) runCatching { contentFocusRequester.requestFocus() }
+                                if (!enter()) runCatching { contentFocusRequester.requestFocus() }
                             }
                         } else if (requestedFocusDirection == out && runCatching { contentFocusRequester.requestFocus() }.getOrDefault(false)) {
                             cancelFocusChange()
@@ -166,7 +167,7 @@ fun StageRail(
                     val out = if (rtl) Key.DirectionLeft else Key.DirectionRight
                     if (e.key != out) return@onKeyEvent false
                     if (e.type == KeyEventType.KeyDown) scope.launch {
-                        if (enterContent?.invoke() != true) runCatching { contentFocusRequester.requestFocus() }
+                        if (enterContent()?.invoke() != true) runCatching { contentFocusRequester.requestFocus() }
                     }
                     true
                 }

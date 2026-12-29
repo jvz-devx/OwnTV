@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -144,7 +146,7 @@ internal enum class PlayerMode { NONE, FULLSCREEN, MINI, AUDIO, AUDIO_HUD }
  */
 @Composable
 fun OwnTVShell(
-    selectedSection: MainSection,
+    section: State<MainSection>,
     visibleSections: Set<MainSection>,
     onSelectSection: (MainSection) -> Unit,
     themeMode: ThemeMode,
@@ -177,6 +179,10 @@ fun OwnTVShell(
     // Settings opens the introduction over all of this; it gives the focus back to its row.
     onOpenIntroduction: () -> Unit = {},
 ) {
+    // Read it only in callbacks, in [OnSection] and in [Apart]: anywhere else the whole shell is composed again for
+    // each item of the menu.
+    val selectedSection by section
+    val inSettings by remember(section) { derivedStateOf { section.value == MainSection.SETTINGS } }
     val noSourceLabel = stringResource(R.string.shell_no_source)
     tv.own.owntv.features.downloads.DownloadDestinationDialogs()
     val subtitleLoadFailed = stringResource(R.string.content_subtitle_load_failed)
@@ -268,7 +274,7 @@ fun OwnTVShell(
     var settingsPlace by remember { mutableStateOf<tv.own.owntv.features.shell.components.SettingsPlace?>(null) }
     val lookPreferences = koinInject<LookPreferences>()
     // Its drawings, from the moment its row in Settings has the focus until Settings is left.
-    val lookArt = androidx.compose.runtime.key(selectedSection == MainSection.SETTINGS) { rememberLookExampleArt() }
+    val lookArt = androidx.compose.runtime.key(inSettings) { rememberLookExampleArt() }
     val lookDensity = androidx.compose.ui.platform.LocalDensity.current
     // The playlist pill's place on screen, where the playlist menu redraws it above its scrim.
     var playlistPillBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
@@ -640,7 +646,7 @@ fun OwnTVShell(
     // A group opened from Home or a channel from Search shows the list, also when Live TV is set to the guide. That
     // is for this visit: the setting stays what the user chose, and holds again once Live TV was left.
     var listThisVisit by remember { mutableStateOf(false) }
-    LaunchedEffect(selectedSection) { if (selectedSection != MainSection.LIVE_TV) listThisVisit = false }
+    OnSection(section) { if (it != MainSection.LIVE_TV) listThisVisit = false }
     /** Live TV shows the guide, or would when it is opened. */
     fun liveInGuide(): Boolean = !listThisVisit && liveVm.liveView.value == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE
 
@@ -866,10 +872,11 @@ fun OwnTVShell(
     var clusterFocused by remember { mutableStateOf(false) }
     // The menu itself, not [focusedLayer]: a question over the page keeps the layer it was opened from.
     var menuFocused by remember { mutableStateOf(false) }
-    val menuHints = listOf(
+    val menuHints by rememberUpdatedState(listOf(
         stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open),
         HorizontalDirection.END.arrow(androidx.compose.ui.platform.LocalLayoutDirection.current) to stringResource(R.string.menu_key_page),
-    )
+    ))
+    val shownMenuHints = remember { derivedStateOf { menuHints.takeIf { menuFocused } } }
     // The playlist chip reflects the active filter: "All playlists" when none is chosen (id <= 0), the
     // chosen playlist's name otherwise. With a single playlist there's nothing to switch, so just its name.
     val playlistLabel = when {
@@ -937,13 +944,13 @@ fun OwnTVShell(
     // film and show lists keep theirs). Each says what it did, since a key press has no menu to show it.
     val context = androidx.compose.ui.platform.LocalContext.current
     val shortcutRes = androidx.compose.ui.platform.LocalResources.current
-    val shortcutSection = if (playerMode == PlayerMode.FULLSCREEN) zapSource else selectedSection
+    fun shortcutSection() = if (playerMode == PlayerMode.FULLSCREEN) zapSource else selectedSection
     val shownTitles = rememberShownTitles()
     val favoriteByShortcut: () -> Unit = {
         val full = playerMode == PlayerMode.FULLSCREEN
         // The guide's own row, also when it is Live TV's view: the preview can be on another channel there.
-        val inGuide = !full && (shortcutSection == MainSection.EPG || liveInGuide())
-        val target: Triple<String, Boolean, () -> Unit>? = when (shortcutSection) {
+        val inGuide = !full && (shortcutSection() == MainSection.EPG || liveInGuide())
+        val target: Triple<String, Boolean, () -> Unit>? = when (shortcutSection()) {
             MainSection.LIVE_TV, MainSection.EPG -> (if (inGuide) epgVm.focusedChannel else previewChannel)?.let { ch -> Triple(shownChannelName(ch.name), ch.id in liveFavoriteIds) { liveVm.toggleFavorite(ch) } }
             MainSection.MOVIES -> (if (full) playingMovie else movieVm.selectedMovie.value)
                 ?.let { m -> Triple(shownTitles.of(m.name), m.id in movieFavoriteIds) { movieVm.toggleFavorite(m) } }
@@ -963,7 +970,7 @@ fun OwnTVShell(
     }
     val recordOrDownloadByShortcut: () -> Unit = {
         val full = playerMode == PlayerMode.FULLSCREEN
-        when (shortcutSection) {
+        when (shortcutSection()) {
             MainSection.LIVE_TV -> previewChannel?.let { ch ->
                 scope.launch {
                     val name = shownChannelName(ch.name)
@@ -1123,12 +1130,12 @@ fun OwnTVShell(
     // too (but never while fullscreen/mini plays).
     // The preview runs on the ExoPlayer live engine, not mpv: stopping only mpv here (as when the preview
     // was mpv) left it decoding and holding a provider connection after a shortcut or deep link out.
-    LaunchedEffect(selectedSection, playerMode) {
+    OnSection(section, playerMode) { selectedSection ->
         if (selectedSection != MainSection.LIVE_TV && selectedSection != MainSection.EPG && playerMode == PlayerMode.NONE) liveVm.stopPreview()
         if (selectedSection != MainSection.HOME || playerMode != PlayerMode.NONE) homeVm.stopPreview()
     }
 
-    LaunchedEffect(selectedSection, playerMode, activeProfileId, activePlaylistId) {
+    OnSection(section, playerMode, activeProfileId, activePlaylistId) { selectedSection ->
         if (selectedSection == MainSection.HOME && playerMode == PlayerMode.NONE && (activeProfileId?.let { it >= 0 } == true)) {
             homeVm.refresh(activeProfileId)
         }
@@ -1142,7 +1149,7 @@ fun OwnTVShell(
         searchTakesFocus = true
         onSelectSection(MainSection.SEARCH)
     }
-    LaunchedEffect(selectedSection) {
+    OnSection(section) { selectedSection ->
         if (selectedSection != MainSection.SEARCH && selectedSection != searchReturn) searchReturn = null
     }
     val openedSeries by seriesVm.openedSeries.collectAsStateWithLifecycle()
@@ -1166,18 +1173,18 @@ fun OwnTVShell(
     }
 
     // Leaving Settings any other way than Back (a shortcut, a deep link) closes the page over it as well.
-    LaunchedEffect(selectedSection) {
+    OnSection(section) { selectedSection ->
         if (selectedSection != MainSection.SETTINGS) {
             openedLookChooser = null
             settingsPlace = null
         }
     }
     val playerFillsScreen = playerMode == PlayerMode.FULLSCREEN || playerMode == PlayerMode.AUDIO_HUD
-    val lookChooser = openedLookChooser.takeIf { selectedSection == MainSection.SETTINGS && !playerFillsScreen }
+    val lookChooser = openedLookChooser.takeIf { inSettings && !playerFillsScreen }
 
     // Nothing but the flat page under a video or the music player that fills the screen, and under the example of one.
     val look = LocalLook.current
-    val lookScreen = when {
+    fun lookScreen(): LookScreen? = when {
         playerFillsScreen -> null
         lookChooser != null -> lookChooser.example.screen.takeIf { it != LookScreen.PLAYER }
         else -> selectedSection.lookScreen
@@ -1203,18 +1210,23 @@ fun OwnTVShell(
         else -> null
     }
 
+    val pageTurns = tv.own.owntv.ui.stage.rememberPageTurns()
     CompositionLocalProvider(
+        tv.own.owntv.ui.stage.LocalPageTurns provides pageTurns,
         LocalRemoteShortcuts provides remoteShortcutEnvironment,
         LocalShowChannelNumbers provides directTuneEnabled,
         tv.own.owntv.features.shell.components.LocalClockWeather provides (weatherInfo to weatherFahrenheit),
-        tv.own.owntv.ui.stage.LocalMenuHints provides menuHints.takeIf { menuFocused },
-        LocalLookScreen provides lookScreen,
+        tv.own.owntv.ui.stage.LocalMenuHints provides shownMenuHints,
     ) {
-    Box(
-        // The only page under all sections: nothing between this and their content may fill the screen again.
-        modifier = modifier.fillMaxSize().lookBackdrop(lookScreen ?: LookScreen.LISTS, if (lookScreen == null) LookChoice() else look)
+    ShellPage(
+        screen = ::lookScreen,
+        modifier = modifier,
+        keys = Modifier
             .onFocusChanged { shellHasFocus[0] = it.hasFocus }
             .onPreviewKeyEvent { e ->
+                // Any key finds the page complete, except those that stay in the menu.
+                val inMenu = menuFocused && (e.key == Key.DirectionUp || e.key == Key.DirectionDown || e.key == Key.DirectionCenter || e.key == Key.Enter)
+                if (e.type == KeyEventType.KeyDown && !inMenu) pageTurns.finish()
                 if (e.key != Key.Back) return@onPreviewKeyEvent false
                 when (e.type) {
                     KeyEventType.KeyDown -> {
@@ -1365,7 +1377,7 @@ fun OwnTVShell(
           } else null
           Box(Modifier.weight(1f).fillMaxWidth()) {
           Row(modifier = Modifier.fillMaxSize()) {
-            Column(Modifier.weight(1f).fillMaxSize()) {
+            Column(Modifier.weight(1f).fillMaxSize()) { Apart {
                 // Live TV's view (List / Guide), and how a guide — the TV Guide or Live TV's Guide view —
                 // starts a channel: through LiveViewModel, the one live path.
                 val liveView by liveVm.liveView.collectAsStateWithLifecycle()
@@ -1381,7 +1393,8 @@ fun OwnTVShell(
                 }
                 // The pages of the Library are one screen; Live TV as a list and as a guide are two.
                 val menuPlace = tv.own.owntv.features.shell.components.menuPlace(selectedSection)
-                tv.own.owntv.ui.stage.PagesBesideMenu(
+                val lookScreen = lookScreen()
+                CompositionLocalProvider(LocalLookScreen provides lookScreen) { tv.own.owntv.ui.stage.PagesBesideMenu(
                     page = menuPlace to (selectedSection == MainSection.LIVE_TV && liveAsGuide),
                     place = menuPlace,
                     columnInPicture = lookScreen?.let { look.pattern.coversColumn(it) } == true,
@@ -1701,17 +1714,17 @@ fun OwnTVShell(
                         )
 
                     }
-                }
-            }
+                } }
+            } }
           }
-            tv.own.owntv.features.shell.components.StageStatusCluster(
+            Apart { tv.own.owntv.features.shell.components.StageStatusCluster(
                 audioBar = audioBarContent,
                 playlistLabel = playlistLabel,
                 // The other pages have their own tools on that line.
                 playlistInteractive = playlists.size > 1 && selectedSection == MainSection.HOME,
                 onPlaylistClick = { showPlaylistPicker = true },
                 // Out of reach from deep in a list: from the rail or on Home only.
-                pillsFocusable = focusedLayer == ShellLayer.SIDEBAR || clusterFocused || selectedSection == MainSection.HOME,
+                pillsFocusable = { focusedLayer == ShellLayer.SIDEBAR || clusterFocused || selectedSection == MainSection.HOME },
                 weatherInfo = weatherInfo,
                 weatherFahrenheit = weatherFahrenheit,
                 clockColors = clockColors,
@@ -1719,8 +1732,8 @@ fun OwnTVShell(
                 playlistDownFocusRequester = homeFirstRowFocus.takeIf { selectedSection == MainSection.HOME },
                 onPlaylistPillBounds = { playlistPillBounds = it },
                 modifier = Modifier.align(Alignment.TopEnd).onFocusChanged { clusterFocused = it.hasFocus }.focusGroup(),
-            )
-            tv.own.owntv.features.shell.components.StageRail(
+            ) }
+            Apart { tv.own.owntv.features.shell.components.StageRail(
                 selected = selectedSection,
                 visibleSections = visibleSections,
                 onSelect = selectFromNav,
@@ -1735,7 +1748,7 @@ fun OwnTVShell(
                 avatarPath = avatarPath,
                 selectedItemFocusRequester = sidebarFocus,
                 contentFocusRequester = contentAreaFocus,
-                enterContent = when (selectedSection) {
+                enterContent = { when (selectedSection) {
                     MainSection.HOME -> homeEntry
                     MainSection.EPG, MainSection.LIVE_TV -> guideEntry
                     MainSection.MOVIES, MainSection.SERIES -> vodEntry
@@ -1743,11 +1756,11 @@ fun OwnTVShell(
                     MainSection.SEARCH -> searchEntry
                     MainSection.SPORTS -> sportsEntry
                     MainSection.SETTINGS -> settingsEntry
-                },
+                } },
                 onFocused = { focusedLayer = ShellLayer.SIDEBAR },
                 nowPlaying = nowPlayingRail,
                 onNowPlaying = enterNowPlaying,
-            )
+            ) }
           }
         }
       }
@@ -1765,7 +1778,7 @@ fun OwnTVShell(
       // engines. The player surface below is not composed while it is up: its stream was stopped when
       // the grid opened, so there is nothing behind the tiles to keep alive.
       multiview?.let { grid ->
-          tv.own.owntv.features.multiview.MultiviewScreen(
+          CompositionLocalProvider(LocalLookScreen provides lookScreen()) { tv.own.owntv.features.multiview.MultiviewScreen(
               state = grid,
               onFullscreen = { channel ->
                   closeMultiview()
@@ -1784,7 +1797,7 @@ fun OwnTVShell(
                   exitPlayer()
               },
               modifier = Modifier.fillMaxSize(),
-          )
+          ) }
       }
 
       if (playerMode == PlayerMode.AUDIO_HUD) {
@@ -2255,6 +2268,7 @@ fun OwnTVShell(
     // Guide to come back — but finishing off the Guide said nothing at all. Say how it went, here
     // because this layer is on screen everywhere, the player included. Not on the Guide itself:
     // there the line beside the button, or the review window, already says it.
+    Apart {
     val epgMatchToast = tv.own.owntv.ui.components.rememberInAppToast()
     val shellLiveView by liveVm.liveView.collectAsStateWithLifecycle()
     val inGuide = selectedSection == MainSection.EPG ||
@@ -2274,6 +2288,7 @@ fun OwnTVShell(
         }
     }
     tv.own.owntv.ui.components.InAppToast(epgMatchToast)
+    }
 
     // The shell's own notices — subtitle loads, a refused recording, the remote's Favorite and Record
     // keys, a film or catch-up that could not be opened — on this layer, which is on screen everywhere,
@@ -2378,7 +2393,7 @@ fun OwnTVShell(
             // Full "What's New" changelog (same dialog the manual Settings check uses), shown when
             // the startup card's "What's New" is pressed. No second check: the release is already loaded.
             UpdateDialog(onDismiss = closeUpdateCard, checkOnOpen = false)
-        } else if (showStartupToast && !focusHeld && selectedSection != MainSection.SETTINGS && playerMode == PlayerMode.NONE) {
+        } else if (showStartupToast && !focusHeld && !inSettings && playerMode == PlayerMode.NONE) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
                 tv.own.owntv.features.shell.components.UpdateCard(
                     onDone = { showStartupToast = false; updateManager.reset() },
@@ -2389,6 +2404,27 @@ fun OwnTVShell(
         }
     }
     }
+}
+
+/** What [content] reads composes only [content] again when it changes, and not all of the shell. */
+@Composable
+private fun Apart(content: @Composable () -> Unit) = content()
+
+/** Runs [block] with the section that is open, again for each other one and when one of [keys] changes. */
+@Composable
+private fun OnSection(section: State<MainSection>, vararg keys: Any?, block: suspend (MainSection) -> Unit) {
+    val now = section.value
+    LaunchedEffect(now, *keys) { block(now) }
+}
+
+/**
+ * The only page under all sections, with the picture of the look for [screen]: nothing between this and their content may
+ * fill the screen again. Null is the flat page.
+ */
+@Composable
+private fun ShellPage(screen: () -> LookScreen?, modifier: Modifier, keys: Modifier, content: @Composable BoxScope.() -> Unit) {
+    val now = screen()
+    Box(modifier.fillMaxSize().lookBackdrop(now ?: LookScreen.LISTS, if (now == null) LookChoice() else LocalLook.current).then(keys), content = content)
 }
 
 /** A page that opens under the introduction has so long to take the focus. */

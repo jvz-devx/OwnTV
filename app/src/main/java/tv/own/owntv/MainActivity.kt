@@ -380,7 +380,8 @@ open class MainActivity : ComponentActivity() {
             val activePlaylistId by viewModel.activePlaylistId.collectAsStateWithLifecycle()
             val weather by viewModel.weather.collectAsStateWithLifecycle()
             val weatherFahrenheit by viewModel.weatherFahrenheit.collectAsStateWithLifecycle()
-            val selectedSection by viewModel.selectedSection.collectAsStateWithLifecycle()
+            // Not read here: another section is the business of the shell, and of the parts of it that show the section.
+            val selectedSection = viewModel.selectedSection.collectAsStateWithLifecycle()
             val visibleSections by viewModel.visibleSections.collectAsStateWithLifecycle()
             val activeProfileId by viewModel.activeProfileId.collectAsStateWithLifecycle()
             val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
@@ -549,7 +550,7 @@ open class MainActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxSize(),
                             )
                             shellReady -> OwnTVShell(
-                                selectedSection = selectedSection,
+                                section = selectedSection,
                                 visibleSections = visibleSections,
                                 onSelectSection = viewModel::selectSection,
                                 themeMode = themeMode,
