@@ -11,12 +11,6 @@
         <item name="android:windowNoTitle">true</item>
     </style>
 
-    <!-- How a page in a window of its own comes and goes (OwnTVPopup with page = true). -->
-    <style name="PageWindow">
-        <item name="android:windowEnterAnimation">@anim/page_in</item>
-        <item name="android:windowExitAnimation">@anim/page_out</item>
-    </style>
-
     <!--
       Launch theme (audit ST3). The activity starts in this theme so the cold start shows the flip-card
       mark on the same window background as Theme.OwnTV — no colour flash at handoff — and

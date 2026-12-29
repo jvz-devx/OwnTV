@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import tv.own.owntv.R
 import tv.own.owntv.ui.theme.PopupFontTheme
 
 /**
@@ -40,6 +39,10 @@ import tv.own.owntv.ui.theme.PopupFontTheme
  * is cleared inside it, so a picker opened here draws its own popup and a row here never writes its
  * help into the page behind.
  *
+ * A whole [page] is the exception: it goes in the window of the app, on the [PageLayer], and all of the above about windows
+ * is not for it. It can have no text field for that reason. The small popups keep their window: they have text fields, open
+ * popups of their own and dim what is behind them.
+ *
  * [stageLayout] is for the Stage popups and menus, which are drawn in design pixels at the screen's own
  * scale times the user's Popup size, and placed by their caller: no 0.70 host scale, no centring.
  */
@@ -52,27 +55,31 @@ fun OwnTVPopup(
     stageLayout: Boolean = false,
     /** Stage popups follow Popup size and popup font size (the drawn size = 100%). False for a full-screen player. */
     stageScaled: Boolean = true,
-    /** A full page over the page behind it, which it covers completely: it comes and goes softly, as pages do. */
-    page: Boolean = false,
+    /** The name of a full page over the page behind it, which it covers completely. It comes and goes softly, as pages do. */
+    page: String? = null,
     content: @Composable () -> Unit,
 ) {
     // The app's own density (2.0 × UI Zoom). A dialog window starts again from the display's density,
     // so Stage menus, drawn in design pixels, would come out at 100% zoom whatever the user chose.
     val appDensity = LocalDensity.current
+    val layer = if (page != null) LocalPageLayer.current else null
     // The menu keeps its focus in the window behind this one. The keys belong to the popup now.
-    // The surface of the moving picture lies under the main window, so a page in here has the still one.
+    // The surface of the moving picture belongs to the app behind it, so a page in here has the still one.
     val inner: @Composable () -> Unit = {
         CompositionLocalProvider(
             tv.own.owntv.ui.stage.LocalMenuHints provides null,
             tv.own.owntv.ui.look.LocalLookOnSurface provides false,
             tv.own.owntv.ui.stage.LocalPageArrival provides null,
             tv.own.owntv.ui.stage.LocalPageColumn provides null,
+            tv.own.owntv.features.settings.LocalSettingsPanel provides null,
+            LocalPageLayer provides layer,
             content = content,
         )
     }
-    // Over a video it opens as every popup does. 0 is no movement at all.
-    val pageMotion = if (!page || tv.own.owntv.ui.stage.LocalPageArrival.current == null) null
-        else if (tv.own.owntv.ui.stage.pageMotionMs(1) > 0) R.style.PageWindow else 0
+    if (page != null && layer != null) {
+        PageOnLayer(layer, page, onBack = { if (dismissOnBackPress) onDismissRequest() }, content = inner)
+        return
+    }
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
@@ -99,14 +106,6 @@ fun OwnTVPopup(
             onDispose {
                 if (previousMode != null) dialogWindow.setSoftInputMode(previousMode)
             }
-        }
-        DisposableEffect(dialogWindow, pageMotion) {
-            if (pageMotion != null) {
-                dialogWindow?.setWindowAnimations(pageMotion)
-                // The page covers the screen: darkening what is behind it only shows as a dip while it fades.
-                dialogWindow?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            }
-            onDispose { }
         }
         SideEffect {
             // Compose/OEM code can update dialog attributes after initial attachment.
@@ -150,7 +149,7 @@ fun OwnTVPopup(
                 fontScale = appDensity.fontScale / tv.own.owntv.ui.theme.LocalUiFontScaleFactor.current *
                     tv.own.owntv.ui.theme.LocalPopupFontScaleFactor.current,
             )
-            CompositionLocalProvider(LocalDensity provides stageDensity, LocalTvImeWatcher provides watcher, LocalTvImeMetrics provides metrics, tv.own.owntv.features.settings.LocalSettingsPanel provides null) {
+            CompositionLocalProvider(LocalDensity provides stageDensity, LocalTvImeWatcher provides watcher, LocalTvImeMetrics provides metrics) {
                 Box(Modifier.fillMaxSize()) { inner() }
             }
             return@Dialog
@@ -178,7 +177,6 @@ fun OwnTVPopup(
                     LocalDensity provides popupDensity,
                     LocalTvImeWatcher provides watcher,
                     LocalTvImeMetrics provides metrics,
-                    tv.own.owntv.features.settings.LocalSettingsPanel provides null,
                 ) {
                     PopupFontTheme(fontScale = fontScale) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

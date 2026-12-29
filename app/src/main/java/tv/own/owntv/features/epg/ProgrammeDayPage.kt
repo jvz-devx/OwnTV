@@ -61,6 +61,7 @@ import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.chNavPaging
+import tv.own.owntv.ui.components.focusWhenThere
 import tv.own.owntv.ui.format.forOneLine
 import tv.own.owntv.ui.format.rememberBestDateFormatter
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
@@ -287,8 +288,10 @@ internal fun ProgrammeDayPage(
     val layoutDirection = LocalLayoutDirection.current
     val ownPresses = remember { OwnKeyPresses() }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(60); runCatching { focus.requestFocus() } }
-    tv.own.owntv.ui.components.OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true, stageScaled = false, page = true) {
+    tv.own.owntv.ui.components.OwnTVPopup(
+        onDismissRequest = onDismiss, stageLayout = true, stageScaled = false, page = stringResource(R.string.content_programme_details),
+    ) {
+        LaunchedEffect(Unit) { focusWhenThere(focus) }
         PageTurnsHost { Box(
             Modifier.fillMaxSize().lookBackdrop(LookScreen.PROGRAMMES)
                 .focusRequester(focus)

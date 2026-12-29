@@ -114,7 +114,7 @@ internal fun GroupLanguagesPage(onDismiss: () -> Unit, question: Boolean = false
     /** The language in focus, or null on the button. */
     var focused by remember { mutableStateOf<String?>(null) }
     BackHandler { close() }
-    OwnTVPopup(onDismissRequest = close, stageLayout = true, stageScaled = false, page = true) {
+    OwnTVPopup(onDismissRequest = close, stageLayout = true, stageScaled = false, page = stringResource(R.string.groups_languages_title)) {
         LaunchedEffect(found.isNotEmpty()) {
             withFrameNanos { }
             runCatching { (if (found.isEmpty() || question && picked.isNotEmpty()) button else firstRow).requestFocus() }

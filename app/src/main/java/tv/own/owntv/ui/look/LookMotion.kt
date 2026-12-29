@@ -303,7 +303,7 @@ internal class LookMotion(private val preferences: LookPreferences) {
         }
         keys.value = false
         // Not over a popup that the last key opened: then it waits for the next quiet moment.
-        if (hasFocus && trials == 0) inquiry.quiet()
+        if (hasFocus && rests == 0 && trials == 0) inquiry.quiet()
         pace()
     }
 

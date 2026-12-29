@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import kotlinx.coroutines.delay
 
 /**
  * Keeps D-pad focus INSIDE this focus group for vertical moves: when a held Up/Down outruns a lazy
@@ -42,6 +43,14 @@ fun Modifier.trapAllFocusExit(): Modifier =
     // No imePadding here: OwnTVPopup already lays a popup out in the room above the keyboard, and
     // padding by the keyboard again left a 74 px strip — only the popup's heading — on the TCL.
     focusProperties { onExit = { cancelFocusChange() } }
+
+/** Gives [target] the focus as soon as it takes it. What was only just opened can need a few frames for that. */
+suspend fun focusWhenThere(target: FocusRequester) {
+    repeat(20) {
+        if (runCatching { target.requestFocus() }.getOrDefault(false)) return
+        delay(50)
+    }
+}
 
 /**
  * Put focus back on the control that opened a dialog, and hold the list still while it lands.
