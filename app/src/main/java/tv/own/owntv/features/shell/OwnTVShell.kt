@@ -1598,8 +1598,8 @@ fun OwnTVShell(
                                 movieVm.revealMovie(movie)
                                 onSelectSection(MainSection.MOVIES)
                             },
-                            onOpenSeries = { series ->
-                                seriesVm.openSeries(series)
+                            onOpenSeries = { series, atNew ->
+                                seriesVm.openSeries(series, atNew)
                                 restoreFocus = true
                                 onSelectSection(MainSection.SERIES)
                             },

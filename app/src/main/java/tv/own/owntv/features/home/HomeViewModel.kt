@@ -61,6 +61,8 @@ import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.categorylock.sealedCategoryIds
 import tv.own.owntv.core.categorylock.sealedCategoryKeys
 import tv.own.owntv.core.sync.LibraryLoading
+import tv.own.owntv.features.episodes.NewEpisodes
+import tv.own.owntv.features.episodes.ShownNews
 import tv.own.owntv.player.HeroPreviewEngine
 
 /**
@@ -92,6 +94,8 @@ data class HomeUiState(
     val favoriteLive: List<ChannelEntity> = emptyList(),
     val favoriteMovies: List<MovieEntity> = emptyList(),
     val favoriteSeries: List<SeriesEntity> = emptyList(),
+    /** Series the user follows that have a new episode. For their own row, and for a label in the row of favorites. */
+    val news: ShownNews? = null,
     val config: HomeConfig = HomeConfig(),
     val recentGuide: GuideSliceState = GuideSliceState(),
     val favoriteGuide: GuideSliceState = GuideSliceState(),
@@ -137,6 +141,7 @@ class HomeViewModel(
     private val userDataWriter: tv.own.owntv.core.backup.UserDataWriter,
     private val customize: CustomizationStore,
     private val libraryLoading: LibraryLoading,
+    private val newEpisodes: NewEpisodes,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -211,6 +216,12 @@ class HomeViewModel(
                     if (pid != null && pid == lastProfile) reloadRequests.emit(pid)
                     lastProfile = pid
                 }
+        }
+        // The rows are loaded with the news that is there. This is for what changes while Home stays open.
+        viewModelScope.launch {
+            newEpisodes.shown.collect { news ->
+                _uiState.update { if (it.isLoading || news == null || it.news == null || it.news.profileId != news.profileId) it else it.copy(news = news) }
+            }
         }
         // A favourite marked on Home itself belongs in the favourites row at once. The same rule: only a
         // change within one profile, since the shell asks for the load after a switch.
@@ -428,6 +439,8 @@ class HomeViewModel(
             favoriteLive = favoriteLive,
             favoriteMovies = data.favoriteMovies,
             favoriteSeries = data.favoriteSeries,
+            // Read at the same time as the rows, so it is here by now. If not, it follows.
+            news = newEpisodes.shown.value?.takeIf { it.profileId == profileId } ?: ShownNews(profileId),
             config = data.config,
             recentGuide = data.recentGuide,
             favoriteGuide = data.favoriteGuide,

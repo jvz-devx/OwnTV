@@ -44,6 +44,7 @@ import tv.own.owntv.core.database.entity.SeriesEntity
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.core.model.MediaType
+import tv.own.owntv.features.episodes.newEpisodesLabel
 import tv.own.owntv.features.home.ChannelPlate
 import tv.own.owntv.features.home.shownName
 import tv.own.owntv.features.home.timeLeftText
@@ -142,6 +143,7 @@ internal fun FavoritesPage(
     }
 
     val titles = rememberShownTitles()
+    val newEpisodes by vm.newEpisodes.collectAsStateWithLifecycle()
     val live = if (filter == null || filter == MediaType.LIVE) lists.live else emptyList()
     val movies = if (filter == null || filter == MediaType.MOVIE) lists.movies.map { posterOf(it, titles) } else emptyList()
     val series = if (filter == null || filter == MediaType.SERIES) lists.series.map { posterOf(it, titles) } else emptyList()
@@ -219,6 +221,7 @@ internal fun FavoritesPage(
                         onLongClick = { returnTo = item.key; menu = item.key to item.name },
                         width = 223.mpx, height = 317.mpx,
                         favorite = item.key !in removed,
+                        label = if (item.key.first == MediaType.SERIES) newEpisodesLabel(newEpisodes[item.key.second]) else null,
                         modifier = rows.modifier(item.key),
                     ) {
                         if (!item.art.isNullOrBlank()) {

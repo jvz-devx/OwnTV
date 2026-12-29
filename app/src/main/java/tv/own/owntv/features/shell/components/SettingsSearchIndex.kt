@@ -183,6 +183,7 @@ private fun screenRowEntries(ui: SettingsUi): List<SettingsSearchEntry> {
 private fun subScreenSearchEntries(ui: SettingsUi): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(stringResource(R.string.settings_group_sources), stringResource(R.string.settings_epg_sources_auto_refresh_title), OwnTVIcon.EPG) { ui.open(SettingsTab.EPG) },
     SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.home_row_now_trending), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },
+    SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.home_row_new_episodes), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },
     SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_hero_preview), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },
     SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_live_keep_watching), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },
     SettingsSearchEntry(stringResource(R.string.settings_group_layout), stringResource(R.string.settings_movies_keep_watching), OwnTVIcon.HOME) { ui.open(SettingsTab.HOME) },

@@ -1,5 +1,11 @@
 package tv.own.owntv.di
 
+import tv.own.owntv.features.episodes.EpisodeNewsKeeper
+import tv.own.owntv.features.episodes.EpisodeRounds
+import tv.own.owntv.features.episodes.NewEpisodes
+import tv.own.owntv.features.episodes.NewEpisodesStore
+import tv.own.owntv.features.episodes.QuietMoments
+import tv.own.owntv.features.episodes.SeriesRules
 import tv.own.owntv.features.sports.SportsPlayback
 import tv.own.owntv.features.pip.PictureInPicture
 import tv.own.owntv.features.sports.SportsSettingsViewModel
@@ -75,6 +81,13 @@ val appModule = module {
     singleOf(::SportsPlayback)
     // Favourite groups and preferred languages, per profile: every group list reads this one instance.
     singleOf(::GroupPreferencesStore)
+    // New episodes of the series someone follows: finding them, remembering what is known, and what is shown.
+    singleOf(::NewEpisodesStore)
+    singleOf(::SeriesRules)
+    singleOf(::EpisodeNewsKeeper)
+    singleOf(::QuietMoments)
+    singleOf(::EpisodeRounds)
+    singleOf(::NewEpisodes)
     // The pattern and colors behind the screens. LookPictures is lazy: without a pattern nothing asks for it.
     singleOf(::LookPreferences)
     singleOf(::AppUpdater)
@@ -140,7 +153,7 @@ val appModule = module {
     viewModelOf(::SportsViewModel)
     viewModelOf(::SportsSettingsViewModel)
     viewModelOf(::PlayerButtonsSettingsViewModel)
-    // 24 constructor parameters — two past the highest arity Koin's `*Of` DSL generates; named
+    // 26 constructor parameters — four past the highest arity Koin's `*Of` DSL generates; named
     // arguments for the same reason as the binding below.
     viewModel {
         SeriesViewModel(
@@ -150,7 +163,7 @@ val appModule = module {
             player = get(), downloadManager = get(), launcherIntegrationRepository = get(),
             contentOrderDao = get(), customCategoryDao = get(), seriesSortOrderDao = get(),
             metadata = get(), externalPlayerLauncher = get(), streamUrlResolver = get(),
-            subtitleController = get(), skip = get(),
+            subtitleController = get(), skip = get(), episodeNews = get(), newEpisodes = get(),
         )
     }
     viewModelOf(::SearchViewModel)

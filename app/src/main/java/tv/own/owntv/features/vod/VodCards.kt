@@ -37,8 +37,10 @@ import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.forOneLine
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.stage.PlaylistMark
+import tv.own.owntv.ui.stage.PosterLabel
 import tv.own.owntv.ui.stage.StageHeart
 import tv.own.owntv.ui.stage.StagePlaylistMark
+import tv.own.owntv.ui.stage.StagePosterLabel
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageRow
 import tv.own.owntv.ui.theme.StageColors
@@ -136,6 +138,7 @@ internal fun VodListRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    label: PosterLabel? = null,
 ) {
     StageRow(onClick = onClick, onLongClick = onLongClick, height = VodRowHeight, horizontalPadding = 12.mpx, gap = 20.mpx, modifier = modifier.fillMaxWidth()) {
         Box(Modifier.size(66.mpx, 94.mpx).clip(RoundedCornerShape(StageRadii.Plate))) { VodPosterArt(posterUrl, placeholder) }
@@ -145,6 +148,7 @@ internal fun VodListRow(
             if (line.isNotEmpty()) Text(line, style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (progress != null && !progress.finished && progress.fraction > 0f) StageProgress(progress.fraction, Modifier.padding(top = 4.mpx).width(260.mpx), flat = true)
         }
+        label?.let { StagePosterLabel(it) }
         if (progress?.finished == true) OwnTVIcon(OwnTVIcon.CHECK, StageColors.Muted, Modifier.size(28.mpx))
         mark?.let { StagePlaylistMark(it) }
         if (heart != null) StageHeart(heart, 30)

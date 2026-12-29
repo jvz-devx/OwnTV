@@ -61,6 +61,9 @@ internal fun <T> besideFavourites(channels: List<T>, above: Set<Long>, count: In
 internal fun <T> beyondKeepWatching(rows: List<HomeRow>, row: HomeRow, items: List<T>, kept: Set<String>, key: (T) -> String): List<T> =
     if (rows.indexOf(HomeRow.HERO) in 0 until rows.indexOf(row)) items.filter { key(it) !in kept } else items
 
+/** [items] without the ones whose [nextEpisode] the row of new episodes shows ([fresh]). */
+internal fun <T> besideNews(items: List<T>, fresh: Set<Long>, nextEpisode: (T) -> Long?): List<T> = items.filterNot { nextEpisode(it) in fresh }
+
 /**
  * What Keep watching shows of [items], the newest first: every film and episode, and of the channels only the last
  * one. After zapping along a few, the film would be pushed out of sight, and Recently watched has them all.

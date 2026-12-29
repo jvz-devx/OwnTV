@@ -4,6 +4,7 @@ package tv.own.owntv.features.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -27,6 +29,7 @@ import tv.own.owntv.core.sync.TrendingActivityTracker
 import tv.own.owntv.core.trending.TrendingAvailability
 import tv.own.owntv.core.trending.trendingAvailability
 import tv.own.owntv.core.sync.work.CatalogSyncScheduler
+import tv.own.owntv.features.episodes.NewEpisodesStore
 import tv.own.owntv.features.home.homeRowOrder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,7 +58,20 @@ class HomeSettingsViewModel(
     private val trendingDao: TrendingDao,
     private val trendingActivity: TrendingActivityTracker,
     private val syncScheduler: CatalogSyncScheduler,
+    private val newEpisodes: NewEpisodesStore,
 ) : ViewModel() {
+    /** Whether Home has its row of new episodes. The app keeps this itself: core's settings know only core's rows. */
+    val newEpisodesRow: StateFlow<Boolean> = settings.activeProfileId
+        .flatMapLatest { pid -> if (pid < 0) flowOf(true) else newEpisodes.observe(pid).map { it.rowOn } }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    fun setNewEpisodesRow(on: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            settings.activeProfileId.first().takeIf { it >= 0 }?.let { newEpisodes.setRowOn(it, on) }
+        }
+    }
+
     val config: StateFlow<HomeConfig> = settings.activeProfileId
         .flatMapLatest { pid -> if (pid < 0) flowOf(HomeConfig()) else settings.homeConfig(pid) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeConfig())

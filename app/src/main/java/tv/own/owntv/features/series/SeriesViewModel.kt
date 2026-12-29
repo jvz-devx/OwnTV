@@ -52,6 +52,8 @@ import tv.own.owntv.core.categorylock.lockAwareCountsByContexts
 import tv.own.owntv.core.customize.seals
 import tv.own.owntv.core.customize.sealsItemIn
 import tv.own.owntv.core.customize.CategoryMove
+import tv.own.owntv.features.episodes.EpisodeNewsKeeper
+import tv.own.owntv.features.episodes.NewEpisodes
 import tv.own.owntv.features.groups.ArrangedRail
 import tv.own.owntv.features.groups.GroupPreferencesStore
 import tv.own.owntv.features.groups.GroupRailEditor
@@ -142,7 +144,12 @@ class SeriesViewModel(
     private val subtitleController: tv.own.owntv.core.subtitles.SubtitleController,
     /** Leaving during the end credits saves the episode as finished. */
     private val skip: tv.own.owntv.player.SkipSegmentController,
+    private val episodeNews: EpisodeNewsKeeper,
+    newEpisodes: NewEpisodes,
 ) : ViewModel(), VodBrowseModel<SeriesEntity> {
+
+    override val newEpisodes: StateFlow<Map<Long, Int>> = newEpisodes.counts
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** The categories' search text, held here so it survives the player (see LiveViewModel). */
     private val _categoryQuery = kotlinx.coroutines.flow.MutableStateFlow("")
@@ -940,7 +947,8 @@ class SeriesViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    fun openSeries(s: SeriesEntity) {
+    /** [atNew]: with the focus on its first new episode, and not on the one watched last. */
+    fun openSeries(s: SeriesEntity, atNew: Boolean = false) {
         _openedSeries.value = s
         _selectedSeason.value = 1 // reset season when opening a different show
         _lastPlayedEpisodeId.value = null
@@ -948,17 +956,21 @@ class SeriesViewModel(
         viewModelScope.launch {
             _episodesLoading.value = true
             _episodesFailure.value = null
+            val profileId = ctx.value.profileId
+            val firstNew = if (atNew) episodeNews.firstNew(profileId, s) else null
             _episodesFailure.value = (seriesRepository.loadEpisodes(s) as? EpisodeLoad.Failed)?.reason
             // Jump to where you left off: seed the last-watched episode (and its season) from saved progress
             // BEFORE clearing loading, so the screen's focus effect lands on it instead of episode 1.
             val eps = seriesDao.episodesBySeries(s.id).first()
-            val lastEp = progressDao.lastWatchedEpisodeId(ctx.value.profileId, s.id)
-                ?.let { id -> eps.firstOrNull { it.id == id } }
+            val lastEp = firstNew?.let { new -> eps.firstOrNull { it.seasonNumber == new.season && it.episodeNumber == new.number } }
+                ?: progressDao.lastWatchedEpisodeId(profileId, s.id)?.let { id -> eps.firstOrNull { it.id == id } }
             if (lastEp != null) {
                 _selectedSeason.value = lastEp.seasonNumber
                 _lastPlayedEpisodeId.value = lastEp.id
             }
             _episodesLoading.value = false
+            // Now the user sees them, so they are not new any more. Unless they went back before it was there.
+            if (_openedSeries.value?.id == s.id) episodeNews.looked(profileId, s)
         }
     }
 

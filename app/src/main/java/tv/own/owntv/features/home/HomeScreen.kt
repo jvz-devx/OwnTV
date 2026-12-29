@@ -103,7 +103,8 @@ fun HomeScreen(
     onPlayChannel: (channelId: Long, zapChannels: List<ChannelEntity>, key: LiveKey?) -> Unit,
     onActivateTrending: (TrendingHomeItem, onUnavailable: () -> Unit) -> Unit,
     onOpenMovie: (MovieEntity) -> Unit,
-    onOpenSeries: (SeriesEntity) -> Unit,
+    /** [atNew]: on its first new episode. */
+    onOpenSeries: (series: SeriesEntity, atNew: Boolean) -> Unit,
     onOpenTrendingSearch: (String) -> Unit,
     onChildFocused: () -> Unit,
     modifier: Modifier = Modifier,
@@ -253,7 +254,8 @@ fun HomeScreen(
             if (row == HomeRow.CONTINUE_MOVIES) onPlayMovie(item.sourceItemId, item.positionMs) else onPlayEpisode(0L, item.targetItemId, item.positionMs)
         },
         onMovie = onOpenMovie,
-        onSeries = onOpenSeries,
+        onSeries = { onOpenSeries(it, false) },
+        onNewEpisode = { onOpenSeries(it.series, true) },
         onTitle = { item ->
             onActivateTrending(item) {
                 toast.show(unavailable)

@@ -21,4 +21,20 @@
     <string name="home_key_more">Favorite and more</string>
     <string name="home_key_choose">Choose channels</string>
     <string name="home_key_back">Back to Home</string>
+    <!-- Row on Home, and its name in Settings: series the user follows that have an episode they did not see yet. -->
+    <string name="home_row_new_episodes">New episodes</string>
+    <string name="home_row_new_episodes_description">Series you follow with a new episode</string>
+    <!-- Said in Settings beside this row: what following means, and why the row cannot be moved. -->
+    <string name="home_row_new_episodes_place">You follow your favorites and the series you watched in the last 90 days. This row is always under Keep watching.</string>
+    <!-- Label on the poster of a series with one new episode, or with more. Keep it very short. -->
+    <string name="episodes_new">New</string>
+    <plurals name="episodes_new_count">
+        <item quantity="one"><xliff:g id="count" example="1">%1$d</xliff:g> new</item>
+        <item quantity="other"><xliff:g id="count" example="3">%1$d</xliff:g> new</item>
+    </plurals>
+    <!-- What a screen reader says for that label. -->
+    <plurals name="episodes_new_spoken">
+        <item quantity="one"><xliff:g id="count" example="1">%1$d</xliff:g> new episode</item>
+        <item quantity="other"><xliff:g id="count" example="3">%1$d</xliff:g> new episodes</item>
+    </plurals>
 </resources>

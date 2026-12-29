@@ -800,6 +800,8 @@ fun StagePoster(
     watched: Boolean = false,
     /** A favourite: the red heart in the bottom corner. */
     favorite: Boolean = false,
+    /** Something new about the title ("3 new"), in the corner across from the heart. */
+    label: PosterLabel? = null,
     artwork: @Composable BoxScope.() -> Unit,
 ) {
     val accent = stageAccent.accent
@@ -809,6 +811,8 @@ fun StagePoster(
             if (rating != null) StageRatingChip(rating, Modifier.padding(8.mpx), small = compact)
             if (watched) PictureWatched(accent, Modifier.align(Alignment.TopEnd).padding(8.mpx))
             if (favorite) PictureHeart(Modifier.align(Alignment.BottomEnd).padding(start = 8.mpx, top = 8.mpx, end = 8.mpx, bottom = 14.mpx))
+            // It leaves the heart its corner, also with large text.
+            if (label != null) StagePosterLabel(label, Modifier.align(Alignment.BottomStart).padding(start = 8.mpx, end = if (favorite) 60.mpx else 8.mpx, bottom = 14.mpx))
             if (!watched) PictureProgress(progress, accent)
         }
         Spacer(Modifier.height(10.mpx))

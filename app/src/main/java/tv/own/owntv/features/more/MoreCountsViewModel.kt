@@ -51,6 +51,7 @@ import tv.own.owntv.core.sync.local.LocalSyncManager
 import tv.own.owntv.core.sync.local.PairedDevice
 import tv.own.owntv.core.categorylock.lockAwareCount
 import tv.own.owntv.core.categorylock.sealedCategoryIds
+import tv.own.owntv.features.episodes.NewEpisodes
 import tv.own.owntv.features.profiles.onProfileSwitch
 
 /** How many channels, films and shows a list holds, one number per type. */
@@ -118,7 +119,12 @@ class MoreCountsViewModel(
     private val settings: SettingsRepository,
     sourceDao: SourceDao,
     localSync: LocalSyncManager,
+    newEpisodes: NewEpisodes,
 ) : ViewModel() {
+
+    /** How many new episodes a favourite series has. */
+    val newEpisodes: StateFlow<Map<Long, Int>> = newEpisodes.counts
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Where the user was. Here and not in the screen, because the player takes the screen away. */
     var place by mutableStateOf(LibraryPlace())
