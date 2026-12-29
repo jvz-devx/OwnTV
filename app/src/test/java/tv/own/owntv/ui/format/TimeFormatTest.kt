@@ -49,4 +49,15 @@ class TimeFormatTest {
 
         assertNotEquals(us, german)
     }
+
+    @Test
+    fun `a writer gives what its format gives, also for a time it had before and after many others`() {
+        val format = { SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = utc } }
+        val write = TimeWriter(format())
+        val times = List(400) { instant.time + it * 60_000L }
+
+        assertEquals("12:00", write(instant.time))
+        assertEquals(times.map { format().format(Date(it)) }, times.map(write))
+        assertEquals("12:00", write(instant.time))
+    }
 }
