@@ -131,6 +131,8 @@ fun LiveScreen(
      * More → History show channels without a second copy of this list existing.
      */
     lockedKey: LiveKey? = null,
+    /** [onFullscreen] for OK on a channel in the list, when no window of this screen is open. */
+    onFullscreenFromList: () -> Unit = onFullscreen,
     /** Guide view (Live TV tool row): opens the TV Guide until an in-place guide exists. */
     onOpenGuide: () -> Unit = {},
     /** Back from the channels goes to the groups. Off where the shell has somewhere closer to go back to, such as Search. */
@@ -182,13 +184,7 @@ fun LiveScreen(
     }
     // Turnover happens on the minute, so wait for the next one rather than 60s from mount — otherwise
     // rows change late and at different instants from each other.
-    LaunchedEffect(Unit) {
-        while (true) {
-            val now = System.currentTimeMillis()
-            kotlinx.coroutines.delay(60_000 - (now % 60_000))
-            vm.refreshNowPlaying(channels.itemSnapshotList.items.filterNotNull())
-        }
-    }
+    OnEachMinute { vm.refreshNowPlaying(channels.itemSnapshotList.items.filterNotNull()) }
     val rowClockMs = rememberMinuteClock()
     // Preview runs only when the player isn't busy (previewEnabled) AND the user hasn't turned it off.
     val effectivePreview = previewEnabled && livePreviewSetting
@@ -816,7 +812,7 @@ fun LiveScreen(
                                         OkAction.PREVIEW -> vm.playPreview(channel)
                                         OkAction.WATCH -> {
                                             vm.watchFullscreen(channel, channels.itemSnapshotList.items.filterNotNull())
-                                            if (vm.playsInApp(channel)) onFullscreen()
+                                            if (vm.playsInApp(channel)) onFullscreenFromList()
                                         }
                                     }
                                 },

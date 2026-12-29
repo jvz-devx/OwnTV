@@ -223,6 +223,9 @@ fun OwnTVShell(
     val opensUnderIntro = remember { focusHeld }
     val introGoals = LocalIntroGoals.current
     var restoreFocus by remember { mutableStateOf(opensUnderIntro) }
+    // The page under the player that fills the screen is still there. Only when it opened the player itself, with OK on
+    // what it shows: then no window of it is open, and going back to it is the same as opening it again.
+    var pagesStay by remember { mutableStateOf(false) }
     var searchReturn by remember { mutableStateOf<MainSection?>(null) }
     var restoreTrendingSearchFocus by remember { mutableStateOf(false) }
     var trendingSearchActive by remember { mutableStateOf(false) }
@@ -667,7 +670,7 @@ fun OwnTVShell(
             }
         }
     }
-    fun openFullscreen(source: MainSection = selectedSection) {
+    fun openFullscreen(source: MainSection = selectedSection, fromPage: Boolean = false) {
         // A link or shortcut can open something while the grid is up, which draws over the player.
         closeMultiview()
         restoreFocus = false
@@ -684,13 +687,16 @@ fun OwnTVShell(
         // A new stream is opening — make sure any Audio Mode video-off state is cleared, else mpv keeps
         // `vid=no` and the new item would play with no picture.
         player.exitAudioOnly(); runCatching { liveVm.previewEngine.exitAudioOnly() }
+        pagesStay = fromPage && playerMode == PlayerMode.NONE
         if (playerMode != PlayerMode.MINI) playerMode = PlayerMode.FULLSCREEN
     }
+    OnSection(section, multiview != null) { pagesStay = false }
     // Every way to a channel by its id. A channel that goes to an external player has no player to open here.
     // The key is the list of Live TV its neighbours come from, if they do.
-    val playChannelById: (Long, List<ChannelEntity>, LiveKey?) -> Unit = { id, zap, key ->
-        scope.launch { if (liveVm.ensurePlayingByIdAsync(id, zap, key)) openFullscreen(MainSection.LIVE_TV) }
+    fun playChannel(id: Long, zap: List<ChannelEntity>, key: LiveKey?, fromPage: Boolean) {
+        scope.launch { if (liveVm.ensurePlayingByIdAsync(id, zap, key)) openFullscreen(MainSection.LIVE_TV, fromPage) }
     }
+    val playChannelById: (Long, List<ChannelEntity>, LiveKey?) -> Unit = { id, zap, key -> playChannel(id, zap, key, fromPage = false) }
     // "Watch from start", from the guide, Live TV or the player's Archive page alike: "Play catch-up in…"
     // decides, and only a programme played in the app opens the player.
     var askCatchupPlayer by remember { mutableStateOf<Pair<ChannelEntity, EpgProgrammeEntity>?>(null) }
@@ -727,7 +733,10 @@ fun OwnTVShell(
         }
     }
     // Every other mode change (the mini player opening, the player closing) reaches Live TV here.
-    LaunchedEffect(playerMode) { liveVm.onPlayerMode(mini = playerMode == PlayerMode.MINI, open = playerMode != PlayerMode.NONE) }
+    LaunchedEffect(playerMode) {
+        liveVm.onPlayerMode(mini = playerMode == PlayerMode.MINI, open = playerMode != PlayerMode.NONE)
+        if (playerMode != PlayerMode.FULLSCREEN) pagesStay = false
+    }
     val exitPlayer = {
         // Flush the resume position BEFORE the stream is torn down — stop() drops the loaded item's
         // identity, after which neither view model can tell the position was theirs. Both calls are
@@ -1323,7 +1332,8 @@ fun OwnTVShell(
       if (lookChooser != null) LookChooserPage(lookChooser, onClose = { openedLookChooser = null }, Modifier.focusRequester(shellContentFocus), lookArt)
 
       // Browse UI — hidden while the player is fullscreen (stays visible behind the docked mini-player).
-      if (!playerFillsScreen && lookChooser == null) {
+      val pagesShown = !playerFillsScreen && lookChooser == null
+      if (pagesShown || (playerFillsScreen && pagesStay)) PagesUnderPlayer(isCovered = !pagesShown, onMemoryShort = { pagesStay = false }) {
         Column(
             modifier = Modifier.fillMaxSize()
                 // One group with a restorer: leaving for the mini player and coming back lands on the
@@ -1539,9 +1549,9 @@ fun OwnTVShell(
                             seriesVm = seriesVm,
                             // Skip the fullscreen player when the global external-player toggle is on
                             // (mounting it spins up mpv even though playback went to the external app).
-                            onPlayMovie = { id, pos -> scope.launch { movieVm.playByIdAsync(id, pos) { openFullscreen(MainSection.MOVIES) } } },
-                            onPlayEpisode = { seriesId, epId, pos -> scope.launch { seriesVm.playFromHomeAsync(seriesId, epId, pos) { openFullscreen(MainSection.SERIES) } } },
-                            onPlayChannel = playChannelById,
+                            onPlayMovie = { id, pos -> scope.launch { movieVm.playByIdAsync(id, pos) { openFullscreen(MainSection.MOVIES, fromPage = true) } } },
+                            onPlayEpisode = { seriesId, epId, pos -> scope.launch { seriesVm.playFromHomeAsync(seriesId, epId, pos) { openFullscreen(MainSection.SERIES, fromPage = true) } } },
+                            onPlayChannel = { id, zap, key -> playChannel(id, zap, key, fromPage = true) },
                             onActivateTrending = { selected, onUnavailable ->
                                 scope.launch {
                                     when (val current = homeVm.revalidateTrendingItem(selected)) {
@@ -1657,6 +1667,7 @@ fun OwnTVShell(
 
                         selectedSection == MainSection.LIVE_TV -> LiveScreen(
                             onFullscreen = { openFullscreen() },
+                            onFullscreenFromList = { openFullscreen(fromPage = true) },
                             onPlayCatchup = playCatchup,
                             onOpenGuide = { listThisVisit = false; liveVm.setLiveView(tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE) },
                             // Opened from a search result: Back goes there, not to the groups.
@@ -1669,7 +1680,7 @@ fun OwnTVShell(
                         )
 
                         selectedSection == MainSection.MOVIES -> MoviesScreen(
-                            onFullscreen = { openFullscreen() },
+                            onFullscreen = { openFullscreen(fromPage = true) },
                             // As in Live TV: a film opened from Search goes back there.
                             backToGroups = searchReturn != MainSection.MOVIES,
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
@@ -1680,7 +1691,7 @@ fun OwnTVShell(
                         )
 
                         selectedSection == MainSection.SERIES -> SeriesScreen(
-                            onFullscreen = { openFullscreen() },
+                            onFullscreen = { openFullscreen(fromPage = true) },
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },
                             restoreFocus = restoreFocus,
                             onRestored = { restoreFocus = false },

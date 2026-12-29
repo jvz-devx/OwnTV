@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,7 +30,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.Text
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
@@ -91,13 +95,28 @@ internal fun progressOf(p: XtEpgEntry, nowMs: Long = System.currentTimeMillis())
 @Composable
 internal fun rememberMinuteClock(): Long {
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            kotlinx.coroutines.delay(60_000 - (System.currentTimeMillis() % 60_000))
-            nowMs = System.currentTimeMillis()
+    OnEachMinute { nowMs = System.currentTimeMillis() }
+    return nowMs
+}
+
+/** Runs [block] at the start of each minute. Not under the full-screen player: then once, when the page is back. */
+@Composable
+internal fun OnEachMinute(block: () -> Unit) {
+    val latest by rememberUpdatedState(block)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val minute = remember { longArrayOf(System.currentTimeMillis() / 60_000) }
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val now = System.currentTimeMillis()
+                if (now / 60_000 != minute[0]) {
+                    minute[0] = now / 60_000
+                    latest()
+                }
+                kotlinx.coroutines.delay(60_000 - (now % 60_000))
+            }
         }
     }
-    return nowMs
 }
 
 /** "Horror · 2026 · FSK 16 · 105 min": only what the feed carries, null when it carries nothing. */
