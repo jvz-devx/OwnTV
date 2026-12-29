@@ -59,7 +59,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.intl.Locale
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.Text
 import kotlinx.coroutines.Job
@@ -82,6 +81,7 @@ import tv.own.owntv.ui.stage.StageHeart
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.inTurns
+import tv.own.owntv.ui.stage.rememberKeptMeasurer
 import tv.own.owntv.ui.stage.shownColor
 import tv.own.owntv.ui.stage.stageSelectedBar
 import tv.own.owntv.ui.theme.StageColors
@@ -473,7 +473,7 @@ private fun GroupColumnLine(
 /** "132 groups" behind a heading, or only "132" where the name of the heading would be cut for it. */
 @Composable
 private fun headingCount(title: String, row: GroupColumnRow.Heading, text: GroupColumnText): String {
-    val measurer = rememberTextMeasurer()
+    val measurer = rememberKeptMeasurer()
     val density = LocalDensity.current
     val titleStyle = stageText(28, if (row.nested) 600 else 700)
     val countStyle = stageText(22, 500)

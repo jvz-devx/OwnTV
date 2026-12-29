@@ -1,7 +1,6 @@
 package tv.own.owntv.features.epg
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -10,7 +9,6 @@ import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -32,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -40,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -53,25 +52,28 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.epg.displayLogoUrl
-import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.drawStageGlyph
+import tv.own.owntv.ui.format.providerName
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
-import tv.own.owntv.ui.stage.StageHeart
+import tv.own.owntv.ui.stage.rememberKeptMeasurer
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
@@ -80,6 +82,7 @@ import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 import tv.own.owntv.ui.theme.stageTone
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Sizes of the guide, in design pixels of a 1920 x 1080 screen. */
 internal object GuideSize {
@@ -228,13 +231,43 @@ private fun Modifier.guideGridKeys(state: GuideGridState, now: () -> Long, actio
     }
 }
 
+/** What every row is written and drawn with, the same for all of them. */
+internal class GuideLook(
+    val measurer: TextMeasurer,
+    /** The name of a channel, and the smaller one for a name that takes two lines. */
+    val name: TextStyle,
+    val smallName: TextStyle,
+    val nameColor: Color,
+    val activeName: Color,
+    val favorite: Color,
+    val title: TextStyle,
+    val cells: GuideCellColors,
+    val nothing: String,
+)
+
+@Composable
+private fun rememberGuideLook(): GuideLook {
+    val measurer = rememberKeptMeasurer()
+    val name = stageText(30, 600)
+    val smallName = stageText(24, 600).copy(lineHeight = 28.mpxSp)
+    val title = stageText(25, 600).copy(textDirection = TextDirection.Content)
+    val palette = LocalStagePalette.current
+    val accent = stageAccent.accent
+    val cells = guideCellColors()
+    val nothing = stringResource(R.string.content_epg_no_programme)
+    return remember(measurer, name, smallName, title, palette, accent, nothing) {
+        GuideLook(measurer, name, smallName, palette.text, accent, palette.favorite, title, cells, nothing)
+    }
+}
+
 /** The rows on screen. [row] draws one, in the state the focus is in there. */
 @Composable
-internal fun GuideRows(state: GuideGridState, row: @Composable (index: Int, channel: ChannelEntity, selected: Boolean) -> Unit) {
+internal fun GuideRows(state: GuideGridState, row: @Composable (index: Int, channel: ChannelEntity, selected: Boolean, look: GuideLook) -> Unit) {
+    val look = rememberGuideLook()
     Column(verticalArrangement = Arrangement.spacedBy(GuideSize.ROW_GAP.mpx)) {
         for (i in state.firstRow until minOf(state.firstRow + state.visibleRows, state.channels.size)) {
             val channel = state.channels[i]
-            key(channel.id) { row(i, channel, i == state.row) }
+            key(channel.id) { row(i, channel, i == state.row, look) }
         }
     }
 }
@@ -247,6 +280,7 @@ internal fun GuideRows(state: GuideGridState, row: @Composable (index: Int, chan
 internal fun GuideRow(
     vm: EpgViewModel,
     state: GuideGridState,
+    look: GuideLook,
     index: Int,
     channel: ChannelEntity,
     name: String,
@@ -256,11 +290,12 @@ internal fun GuideRow(
     focused: Boolean,
     windowStart: Long,
     now: Long,
+    /** Another number when programmes that were read before may have changed. */
+    cacheRevision: Int,
     recordingStarts: Set<Long>,
     reminderStarts: Set<Long>,
 ) {
     // The cache first, so a row that comes back is drawn at once. A miss reads this one channel.
-    val cacheRevision by vm.cacheRevision.collectAsStateWithLifecycle()
     // The guide id is a key too: a match that is made or cleared gives the same channel other programmes.
     val programmes by produceState(initialValue = vm.cachedProgrammes(channel), channel.id, channel.epgChannelId, windowStart, cacheRevision) {
         value = vm.cachedProgrammes(channel) ?: vm.programmesFor(channel, index)
@@ -277,43 +312,66 @@ internal fun GuideRow(
         delay(ARCHIVE_ROW_VISIBLE_MS)
         vm.requestArchiveGuide(channel)
     }
-    Row(Modifier.fillMaxWidth().height(GuideSize.ROW.mpx)) {
-        GuideChannelCell(channel, name, dot, favorite, active = selected && focused)
-        Box(Modifier.padding(start = (GuideSize.CHANNEL + GuideSize.CHANNEL_OUT - GuideSize.CHANNEL_CELL).mpx).weight(1f).fillMaxHeight()) {
-            GuideCells(state, programmes, now, focused = selected && focused, { vm.canCatchup(channel, it, now) }, recordingStarts, reminderStarts)
-        }
+    Box(Modifier.fillMaxWidth().height(GuideSize.ROW.mpx)) {
+        GuideChannelCell(look, channel, name, dot, favorite, active = selected && focused)
+        GuideCells(
+            look, state, programmes, now, focused = selected && focused, { vm.canCatchup(channel, it, now) }, recordingStarts, reminderStarts,
+            Modifier.padding(start = (GuideSize.CHANNEL + GuideSize.CHANNEL_OUT).mpx),
+        )
     }
 }
 
 /**
  * The channel: the playlist's dot, the logo, the name and the heart, which is there for a favourite and on the row
- * with the focus. A name that does not fit on one line is set smaller on two.
+ * with the focus. A name that does not fit on one line is set smaller on two. All but the logo is drawn on one
+ * canvas, and as a layer of its own: a step through the rows then draws two of them again, not the page.
  */
 @Composable
-private fun GuideChannelCell(channel: ChannelEntity, name: String, dot: Color?, favorite: Boolean, active: Boolean) {
-    Box(Modifier.width(GuideSize.CHANNEL_CELL.mpx).fillMaxHeight()) {
-        if (dot != null) Box(Modifier.align(Alignment.CenterStart).size(8.mpx).background(dot, CircleShape))
-        Row(
-            Modifier.fillMaxSize().padding(start = GuideSize.DOT_ROOM.mpx, end = GuideSize.CELL_END.mpx),
-            horizontalArrangement = Arrangement.spacedBy(GuideSize.CELL_GAP.mpx),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LivePlate(channel.displayLogoUrl, GuideSize.LOGO.mpx, 44.mpx, radius = 7.mpx)
-            val large = stageText(30, 600)
-            val small = stageText(24, 600).copy(lineHeight = 28.mpxSp)
-            val measurer = rememberTextMeasurer(cacheSize = 2)
-            val room = with(LocalDensity.current) { (GuideSize.NAME - NAME_ROUNDING).mpx.toPx() }
-            val fits = remember(name, large, room) { measurer.measure(name, large, maxLines = 1, softWrap = false).size.width <= room }
-            Text(
-                name, style = if (fits) large else small, color = if (active) stageAccent.accent else StageColors.Text,
-                maxLines = if (fits) 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-            )
-            Box(Modifier.size(GuideSize.HEART.mpx)) { if (favorite || active) StageHeart(favorite, 24) }
-        }
+private fun GuideChannelCell(look: GuideLook, channel: ChannelEntity, name: String, dot: Color?, favorite: Boolean, active: Boolean) {
+    Box(
+        Modifier.width(GuideSize.CHANNEL_CELL.mpx).fillMaxHeight().graphicsLayer { }
+            .semantics { text = AnnotatedString(name) }
+            .drawWithCache {
+                val start = GuideSize.DOT_ROOM.mpx.roundToPx() + GuideSize.LOGO.mpx.roundToPx() + GuideSize.CELL_GAP.mpx.roundToPx()
+                val heart = GuideSize.HEART.mpx.roundToPx()
+                val heartStart = size.width.toInt() - GuideSize.CELL_END.mpx.roundToPx() - heart
+                val room = Constraints(maxWidth = (heartStart - GuideSize.CELL_GAP.mpx.roundToPx() - start).coerceAtLeast(0), maxHeight = size.height.toInt())
+                val title = look.nameLayout(name, room, (GuideSize.NAME - NAME_ROUNDING).mpx.toPx(), layoutDirection)
+                val dotSize = 8.mpx.roundToPx()
+                /** Something of this size, in the middle of the height and so far from the start. */
+                fun at(from: Int, width: Int, height: Int) = Offset(
+                    if (layoutDirection == LayoutDirection.Rtl) size.width - from - width else from.toFloat(),
+                    ((size.height - height) / 2f).roundToInt().toFloat(),
+                )
+                onDrawBehind {
+                    if (dot != null) drawCircle(dot, dotSize / 2f, at(0, dotSize, dotSize) + Offset(dotSize / 2f, dotSize / 2f))
+                    drawText(title, if (active) look.activeName else look.nameColor, at(start, title.size.width, title.size.height))
+                    if (favorite || active) {
+                        val color = if (favorite) look.favorite else look.nameColor
+                        drawStageGlyph(OwnTVIcon.FAVORITE, color, at(heartStart, heart, heart), heart.toFloat(), filled = favorite)
+                    }
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(Modifier.padding(start = GuideSize.DOT_ROOM.mpx)) { LivePlate(channel.displayLogoUrl, GuideSize.LOGO.mpx, 44.mpx, radius = 7.mpx) }
     }
 }
 
-private class GuideCellColors(
+/** [name] on one line when that is no wider than [oneLine], else smaller on two, in [room]. */
+private fun GuideLook.nameLayout(name: String, room: Constraints, oneLine: Float, direction: LayoutDirection): TextLayoutResult {
+    val large = measurer.measure(name, this.name, maxLines = 1, softWrap = false)
+    val fits = large.size.width <= oneLine
+    // As it is, that layout only stands at the start of its room when it is written from left to right.
+    val isPlain = direction == LayoutDirection.Ltr && large.getParagraphDirection(0) == ResolvedTextDirection.Ltr && large.size.height <= room.maxHeight
+    if (fits && isPlain) return large
+    return measurer.measure(
+        name, if (fits) this.name else smallName, TextOverflow.Ellipsis, maxLines = if (fits) 1 else 2,
+        constraints = room.copy(minWidth = room.maxWidth),
+    )
+}
+
+internal class GuideCellColors(
     val idle: Color, val idleText: Color, val past: Color, val pastText: Color, val running: Color, val runningText: Color,
     val elapsed: Color, val focus: Color, val focusText: Color, val focusElapsed: Color, val mark: Color, val focusMark: Color,
     val recording: Color, val focusRecording: Color,
@@ -339,6 +397,7 @@ private fun guideCellColors(): GuideCellColors {
  */
 @Composable
 private fun GuideCells(
+    look: GuideLook,
     state: GuideGridState,
     programmes: List<EpgProgrammeEntity>?,
     now: Long,
@@ -347,14 +406,12 @@ private fun GuideCells(
     canReplay: (EpgProgrammeEntity) -> Boolean,
     recordingStarts: Set<Long>,
     reminderStarts: Set<Long>,
+    modifier: Modifier,
 ) {
-    val measurer = rememberTextMeasurer(cacheSize = 32)
-    val style = stageText(25, 600).copy(textDirection = TextDirection.Content)
-    val colors = guideCellColors()
-    val nothing = stringResource(R.string.content_epg_no_programme)
+    val colors = look.cells
     // Mirrored, the cells end at the other edge of the screen, where the first of them would touch it.
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    Canvas(Modifier.fillMaxSize().padding(end = if (rtl) GuideSize.END_ROOM.mpx else 0.mpx).clipToBounds()) {
+    Canvas(modifier.fillMaxSize().padding(end = if (rtl) GuideSize.END_ROOM.mpx else 0.mpx).clipToBounds()) {
         val px = 1.mpx.toPx()
         val ppm = GuideSize.PX_PER_MIN * px
         val view = state.viewStart
@@ -385,8 +442,8 @@ private fun GuideCells(
             }
             val room = (textRight - x - 11 * px).toInt()
             if (room < TITLE_ROOM * px || text.isEmpty()) return
-            val title = measurer.measure(text, style.copy(color = textColor), TextOverflow.Ellipsis, softWrap = false, maxLines = 1, constraints = Constraints(maxWidth = room))
-            drawText(title, topLeft = Offset(x + 11 * px, (size.height - title.size.height) / 2f))
+            val title = look.measurer.measure(text, look.title, TextOverflow.Ellipsis, softWrap = false, maxLines = 1, constraints = Constraints(maxWidth = room))
+            drawText(title, textColor, topLeft = Offset(x + 11 * px, (size.height - title.size.height) / 2f))
         }
 
         if (programmes == null) return@Canvas cell(view, viewEnd + HALF_HOUR_MS, if (focused) colors.focus else colors.past, null, "", colors.pastText, emptyList())
@@ -422,9 +479,9 @@ private fun GuideCells(
             // The cursor is on a stretch with nothing on, so that stretch is the cell with the focus.
             val from = programmes.lastOrNull { it.stopMs <= cursor }?.stopMs ?: view
             val to = programmes.firstOrNull { it.startMs > cursor }?.startMs ?: (viewEnd + HALF_HOUR_MS)
-            cell(from, to, colors.focus, null, nothing, colors.focusText, emptyList())
+            cell(from, to, colors.focus, null, look.nothing, colors.focusText, emptyList())
         } else if (empty) {
-            cell(view, viewEnd + HALF_HOUR_MS, colors.past, null, nothing, colors.pastText, emptyList())
+            cell(view, viewEnd + HALF_HOUR_MS, colors.past, null, look.nothing, colors.pastText, emptyList())
         }
     }
 }
@@ -436,13 +493,14 @@ private fun GuideCells(
 @Composable
 internal fun GuideTimeLine(state: GuideGridState, now: Long, modifier: Modifier = Modifier) {
     val formatTime = rememberSystemTimeFormatter()
-    val measurer = rememberTextMeasurer(cacheSize = 16)
+    val measurer = rememberKeptMeasurer()
     val timeStyle = stageText(24, 500).copy(color = StageColors.Muted, fontFeatureSettings = "tnum")
     val accent = stageAccent.accent
     val nowStyle = stageText(24, 700).copy(color = accent)
     val nowText = stringResource(R.string.content_epg_now_short)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    Canvas(modifier.height(GuideSize.TIMES.mpx).padding(end = if (rtl) GuideSize.END_ROOM.mpx else 0.mpx)) {
+    // A layer, so it is not drawn again for what changes around it.
+    Canvas(modifier.graphicsLayer { }.height(GuideSize.TIMES.mpx).padding(end = if (rtl) GuideSize.END_ROOM.mpx else 0.mpx)) {
         val px = 1.mpx.toPx()
         val ppm = GuideSize.PX_PER_MIN * px
         val view = state.viewStart
@@ -474,7 +532,7 @@ internal fun GuideTimeLine(state: GuideGridState, now: Long, modifier: Modifier 
  * with it ("Cinema Highlights" is "Highlights" in the group Cinema).
  */
 internal fun guideChannelName(name: String, group: String?): String {
-    val plain = ProviderTags.parse(name).name
+    val plain = providerName(name).name
     val rest = group?.let { g -> plain.takeIf { it.startsWith("$g ", ignoreCase = true) }?.substring(g.length)?.trim() }
     return rest?.takeIf { it.isNotEmpty() } ?: plain
 }
