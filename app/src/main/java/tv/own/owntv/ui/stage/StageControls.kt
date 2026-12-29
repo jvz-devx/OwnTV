@@ -178,7 +178,7 @@ fun StageSearchField(
                 .background(if (pillFocused && !editing) focus else StageColors.Raised, RoundedCornerShape(radius))
                 .then(if (editing) Modifier.drawBehind { drawInnerRing(focus, 3.mpx.toPx(), radius.toPx()) } else Modifier)
                 .focusRequester(pillFocus)
-                .clickable(interaction, null) { if (onActivate != null) onActivate() else { voice?.stop(); editing = true } },
+                .clickable(interaction, null) { if (onActivate != null) onActivate() else { voice?.stop?.invoke(); editing = true } },
             contentAlignment = Alignment.CenterStart,
         ) {
             Row(
