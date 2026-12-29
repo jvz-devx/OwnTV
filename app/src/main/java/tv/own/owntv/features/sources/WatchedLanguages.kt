@@ -29,7 +29,7 @@ internal class WatchedLanguages(chosen: List<String>, appLanguage: String) {
         private fun plain(code: String): String = code.substringBefore('-').ifEmpty { ENGLISH }
 
         /** A group for one of these says the country and not which of its languages. */
-        private fun spokenIn(code: String): List<String> = COUNTRIES[code].orEmpty()
+        fun spokenIn(code: String): List<String> = COUNTRIES[code].orEmpty()
 
         private val COUNTRIES = mapOf(
             "BE" to listOf("nl", "fr"), "CH" to listOf("de", "fr", "it"), "EXYU" to listOf("sr", "hr", "bs", "sl", "mk"),

@@ -9,7 +9,8 @@ import java.text.Normalizer
 internal object PictureMarks {
 
     // Written small and raised, a word is always a mark. In normal letters RAW, VIP and GOLD can be the name itself.
-    private const val MARKS = """(?:full|ultra)[ -]?hd|[uf]?hd|sd|[48]k|hq|lq|hevc|avc|[hx][. ]?26[45]|\d{2,3} ?fps|""" +
+    // "RTL HD+" is RTL in HD and not RTL+; the plus of "HD +1" is an hour later.
+    private const val MARKS = """(?:(?:full|ultra)[ -]?|[uf]?)hd(?:\+(?!\s*\d))?|sd|[48]k|hq|lq|hevc|avc|[hx][. ]?26[45]|\d{2,3} ?fps|""" +
         """(?:480|540|576|720|1080|1440|2160|4320)[pi](?:\d{2})?|hdr(?:10\+?)?|sdr|10[ -]?bit|backup|bkp"""
     private const val RAISED_ONLY = "raw|vip|gold|ppv|dolby|vision|uhdr"
     private val marks = Regex("(?<![\\p{L}\\p{N}])(?:$MARKS)(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)

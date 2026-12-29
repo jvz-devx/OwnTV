@@ -14,15 +14,27 @@ internal data class ChannelLabel(
 ) {
     private val plain = PictureMarks.strip(name)
 
-    /** The language and country it is for: what its name says, or else its group. Null when neither says. */
+    /** The language and country it is for: the code in its name, or else its group. Null when neither says. */
     val voice: String?
 
     /** What the group alone says, to catch two groups that contradict what their names agree on. */
     val groupVoice: String? = group?.let { GroupLanguage.withCountry(it) }
 
     init {
-        voice = GroupLanguage.withCountry(plain) ?: groupVoice
+        // A word in the name is what the channel is about: "France 24" is there in French, English and Arabic.
+        val named = GroupLanguage.withCountry(plain, words = false)
+        voice = when {
+            groupVoice == null -> named
+            // Letters alone say less than the group: Bulgarian is written in Cyrillic too.
+            named == null || GroupLanguage.mark(plain) == null -> groupVoice
+            // "EN|" in a group for the United Kingdom is the British one.
+            groupVoice.startsWith("$named-") -> groupVoice
+            else -> named
+        }
     }
+
+    /** See [SameChannel.tongue]. */
+    val tongue: String? = SameChannel.tongue(voice, group)
 
     /** Its name without the language code and without how the picture looks, in one way of writing. */
     val key: String = SameChannel.keyOf(plain)
@@ -44,18 +56,32 @@ internal object SameChannel {
         val guideA = guideCountry(a.guideId)
         val guideB = guideCountry(b.guideId)
         if (guideA != null && guideB != null && guideA != guideB) return false
-        if (clash(a.groupVoice, b.groupVoice)) return false
+        if (clash(a.groupVoice, b.groupVoice) || a.tongue != b.tongue) return false
+        // "EN" does not say which country, and another playlist can mean another one by it.
+        if (a.voice == ENGLISH && a.sourceId != b.sourceId) return false
         if (a.voice != null && b.voice != null) return a.voice == b.voice
         return a.voice == null && b.voice == null && a.sourceId == b.sourceId && a.categoryId != null && a.categoryId == b.categoryId
     }
 
     /**
      * Two groups for different languages. The start of a name can look like a code ("IT - Chapter Two"), and then
-     * the groups still tell the two apart. A country with several languages contradicts nothing.
+     * the groups still tell the two apart. A country with several languages contradicts none of those.
      */
     fun clash(a: String?, b: String?): Boolean {
-        if (a == null || b == null || !a.first().isLowerCase() || !b.first().isLowerCase()) return false
-        return a.substringBefore('-') != b.substringBefore('-')
+        if (a == null || b == null) return false
+        return spoken(a).none { it in spoken(b) }
+    }
+
+    private fun spoken(voice: String): List<String> = voice.substringBefore('-').let { listOf(it) + WatchedLanguages.spokenIn(it) }
+
+    /**
+     * Which of its languages, when [voice] is a country with several: Belgium has a Dutch and a French channel under
+     * one name. Where the group does not say it either this is the group itself, so only the same group is the same.
+     */
+    fun tongue(voice: String?, group: String?): String? {
+        if (voice == null || group == null || voice.first().isLowerCase()) return null
+        val name = PictureMarks.strip(group)
+        return GroupLanguage.of(withoutCode(name)) ?: keyOf(name)
     }
 
     private fun isName(key: String): Boolean = key.length >= 2 && key.any { it.isLetter() }
@@ -102,6 +128,7 @@ internal object SameChannel {
     private enum class Kind { GAP, LETTER, DIGIT, PLUS }
 
     private const val MAX_CODES = 3
+    private const val ENGLISH = "en"
     private val accents = Regex("[\\p{InCombiningDiacriticalMarks}\\u064B-\\u065F\\u0670\\u0640]")
     private val flags = Regex("[\\x{1F1E6}-\\x{1F1FF}]{2}")
     private val countries: Set<String> = Locale.getISOCountries().toSet() - "TV"

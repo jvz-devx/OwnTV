@@ -914,18 +914,20 @@
 2	empty	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	$1
 1	regex	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	(?:$MARKS|$RAISED_ONLY)(?:[ /]+(?:$MARKS|$RAISED_ONLY))*
+1	regex	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	(?:(?:full|ultra)[ -]?|[uf]?)hd(?:\\+(?!\\s*\\d))?|sd|[48]k|hq|lq|hevc|avc|[hx][. ]?26[45]|\\d{2,3} ?fps|
 1	regex	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	(?:480|540|576|720|1080|1440|2160|4320)[pi](?:\\d{2})?|hdr(?:10\\+?)?|sdr|10[ -]?bit|backup|bkp
-1	regex	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	(?:full|ultra)[ -]?hd|[uf]?hd|sd|[48]k|hq|lq|hevc|avc|[hx][. ]?26[45]|\\d{2,3} ?fps|
 1	regex	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	(?<![\\p{L}\\p{N}])((?:$MARKS)[ /|]+)(?:raw|vip|gold)(?![\\p{L}\\p{N}])
 1	regex	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	(?<![\\p{L}\\p{N}])(?:$MARKS)(?![\\p{L}\\p{N}])
 1	technical	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	\\s+
 1	regex	app/src/main/java/tv/own/owntv/features/sources/PictureMarks.kt	raw|vip|gold|ppv|dolby|vision|uhdr
 6	empty	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	\0
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	$named-
 1	technical	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	GB
 1	technical	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	TV
 1	technical	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	UK
 1	regex	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	[\\p{InCombiningDiacriticalMarks}\\u064B-\\u065F\\u0670\\u0640]
 1	regex	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	[\\x{1F1E6}-\\x{1F1FF}]{2}
+1	technical	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	en
 1	technical	app/src/main/java/tv/own/owntv/features/sources/SameChannel.kt	plus
 2	empty	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	[${it.uppercase(Locale.ROOT)}]
@@ -948,6 +950,7 @@
 1	regex	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	truefrench|dublado|legendado|castellano|latino|synchro|omu|
 1	technical	app/src/main/java/tv/own/owntv/features/sources/SameFilm.kt	ts
 1	regex	app/src/main/java/tv/own/owntv/features/sources/SourceChoice.kt	\\b(?:expired|subscription|unauthori[sz]ed|max(?:imum)? connections?|too many|limit (?:has been )?reached|active streams?)\\b
+1	url	app/src/main/java/tv/own/owntv/features/sources/SourceGate.kt	/
 1	technical	app/src/main/java/tv/own/owntv/features/sources/SourceMessage.kt	$what $now
 1	technical	app/src/main/java/tv/own/owntv/features/sources/SourceMessage.kt	4K
 1	technical	app/src/main/java/tv/own/owntv/features/sources/SourceMessage.kt	8K

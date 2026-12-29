@@ -23,6 +23,9 @@ internal data class FilmLabel(
         voice = GroupLanguage.withCountry(plain, words = false)?.let(SameFilm::spoken) ?: groupVoice
     }
 
+    /** See [SameChannel.tongue]. */
+    val tongue: String? = SameChannel.tongue(voice, group)
+
     /** What else the name says about this version: dubbed or subtitled, a longer cut, a recording in a cinema. */
     val extras: Set<String> = SameFilm.extrasOf(plain)
 }
@@ -34,7 +37,7 @@ internal object SameFilm {
         if (a.signature.isBlank() || a.signature != b.signature || a.extras != b.extras) return false
         val sameGroup = a.sourceId == b.sourceId && a.categoryId != null && a.categoryId == b.categoryId
         val sameYear = if (a.year != null && b.year != null) a.year == b.year else a.year == b.year && sameGroup
-        if (!sameYear || SameChannel.clash(a.groupVoice, b.groupVoice)) return false
+        if (!sameYear || SameChannel.clash(a.groupVoice, b.groupVoice) || a.tongue != b.tongue) return false
         if (a.voice != null && b.voice != null) return a.voice == b.voice
         return a.voice == null && b.voice == null && sameGroup
     }

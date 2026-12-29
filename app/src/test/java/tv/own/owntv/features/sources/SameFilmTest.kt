@@ -28,6 +28,12 @@ class SameFilmTest {
     }
 
     @Test
+    fun `a film for a country with several languages needs the language too`() {
+        different(film("BE| The Quiet Harbor", "BE| FILMS NL"), film("BE| The Quiet Harbor", "BE| FILMS FR", category = 20))
+        same(film("BE| The Quiet Harbor", "BE| FILMS NL"), film("BE| The Quiet Harbor", "BE| VLAAMS", category = 20))
+    }
+
+    @Test
     fun `a word in a title is no language`() {
         val job = film("The Italian Harbor", "Movies")
         assertTrue(job.voice == null)

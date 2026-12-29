@@ -85,6 +85,47 @@ class SameChannelTest {
     }
 
     @Test
+    fun `a code without a country takes it from the group`() {
+        different(channel("EN| Discovery", "UK| DOCUMENTARY"), channel("EN| Discovery", "US| DOCUMENTARY", category = 20))
+        different(channel("EN| Discovery", "UK| DOCUMENTARY"), channel("EN| Discovery", "Documentary", category = 20))
+        different(channel("DE| Pro7", "DE| SENDER"), channel("DE| Pro7", "AT| SENDER", category = 20))
+        // Two playlists can mean another country by it.
+        different("EN| Discovery", "EN| Discovery HD")
+        same(channel("EN| Discovery"), channel("EN| Discovery HD", category = 20))
+    }
+
+    @Test
+    fun `a word in the name is what a channel is about`() {
+        different(channel("France 24", "News"), channel("France 24", "AR| NEWS", category = 20))
+        different(channel("France 24", "News"), channel("France 24", "News", source = 2))
+    }
+
+    @Test
+    fun `a country with several languages needs the language too`() {
+        different(channel("BE| Nickelodeon", "BE| VLAAMS"), channel("BE| Nickelodeon", "BE| FRANCAIS", category = 20))
+        different(channel("BE| Nickelodeon", "BE| NL"), channel("BE| Nickelodeon", "BE| KIDS", category = 20))
+        different(channel("BE| Nickelodeon", "BE| WALLONIE"), channel("BE| Nickelodeon", "BE| KIDS", category = 20))
+        same(channel("BE| VTM", "BE| VLAAMS"), channel("BE| VTM FHD", "BE| NL FHD", source = 2, category = 20))
+        same(channel("BE| VTM", "BE| ALGEMEEN"), channel("BE| VTM FHD", "BE| ALGEMEEN 4K", category = 20))
+        different(channel("IT - Live", "BE| FILMS"), channel("IT - Live", "AR| FILMS", category = 20))
+    }
+
+    @Test
+    fun `the group goes before the letters of the name`() {
+        different(channel("Нова", "BG| ТВ"), channel("Нова", null, category = 20))
+        same(channel("Нова", "BG| ТВ"), channel("Нова HD", "BG| ТВ HD", category = 20))
+    }
+
+    @Test
+    fun `the plus of HD+ belongs to the mark`() {
+        different("DE| RTL HD+", "DE| RTL+")
+        same("DE| RTL HD+", "DE| RTL")
+        different("DE| RTL HD+1", "DE| RTL")
+        different("DE| RTL HD +1", "DE| RTL")
+        same("DE| RTL+ HD", "DE| RTL+")
+    }
+
+    @Test
     fun `without a language only a twin in the same group counts`() {
         same(channel("Discovery HD", "Documentary"), channel("Discovery FHD", "Documentary"))
         different(channel("Discovery", "Documentary"), channel("Discovery", "Documentary", source = 2))
