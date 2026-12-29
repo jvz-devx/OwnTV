@@ -46,6 +46,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -435,7 +436,7 @@ fun StagePlaylistMark(mark: PlaylistMark) {
         Modifier
             .height(28.mpx)
             .defaultMinSize(minWidth = 34.mpx)
-            .drawBehind { drawInnerRing(color, 1.5f * 1.mpx.toPx(), 7.mpx.toPx()) }
+            .drawBehind { drawPlaylistMarkRing(color) }
             .clip(shape)
             .padding(horizontal = 6.mpx),
         contentAlignment = Alignment.Center,
@@ -443,6 +444,9 @@ fun StagePlaylistMark(mark: PlaylistMark) {
         Text(mark.text, style = stageText(20, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** The outline of a [StagePlaylistMark], around what it is drawn in. */
+internal fun DrawScope.drawPlaylistMarkRing(color: Color) = drawInnerRing(color, 1.5f * 1.mpx.toPx(), 7.mpx.toPx())
 
 /** The mark's colour as shown: the pastel marks are darkened in light (`.mine.light .pm`, brightness .72) to read on white. */
 val PlaylistMark.shownColor: Color

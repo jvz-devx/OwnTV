@@ -7,10 +7,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -37,10 +36,13 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -53,13 +55,18 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.tv.material3.Text
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -73,14 +80,17 @@ import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.drawStageGlyph
 import tv.own.owntv.ui.components.formatCount
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.StageColumn
 import tv.own.owntv.ui.stage.StageFrame
-import tv.own.owntv.ui.stage.StageHeart
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StageSurface
+import tv.own.owntv.ui.stage.fromStart
 import tv.own.owntv.ui.stage.inTurns
+import tv.own.owntv.ui.stage.line
+import tv.own.owntv.ui.stage.middle
 import tv.own.owntv.ui.stage.rememberKeptMeasurer
 import tv.own.owntv.ui.stage.shownColor
 import tv.own.owntv.ui.stage.stageSelectedBar
@@ -415,59 +425,92 @@ private fun GroupColumnLine(
     val here by remember(row.id, state) { derivedStateOf { state.hasFocus && state.row?.id == row.id } }
     val accent = stageAccent.accent
     val title = remember(row, text) { text.title(row) }
-    Box(
-        Modifier
+    StageSurface(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        radius = StageRadii.Row,
+        highlighted = here,
+        modifier = Modifier
             .padding(top = if (gap) HeadingGap else 0.mpx, bottom = RowPitch - RowHeight)
             .fillMaxWidth()
             .height(RowHeight)
-            .then(if (open && !here) Modifier.stageSelectedBar(accent, 9.mpx) else Modifier),
+            .then(if (open && !here) Modifier.stageSelectedBar(accent, 9.mpx) else Modifier)
+            .padding(horizontal = 12.mpx)
+            .fillMaxSize()
+            .semantics { selected = open }
+            .focusProperties { canFocus = false },
     ) {
-        StageSurface(
-            onClick = onClick,
-            onLongClick = onLongClick,
-            radius = StageRadii.Row,
-            highlighted = here,
-            modifier = Modifier
-                .padding(horizontal = 12.mpx)
-                .fillMaxSize()
-                .semantics { selected = open }
-                .focusProperties { canFocus = false },
-        ) {
-            val color = if (open) stageAccent.accent else StageColors.Text
-            val quiet = if (open) stageAccent.accent else StageColors.Muted
-            Row(Modifier.fillMaxWidth().padding(start = 14.mpx, end = 16.mpx), verticalAlignment = Alignment.CenterVertically) {
-                if (row !is GroupColumnRow.Heading) Box(Modifier.width(46.mpx)) { GroupColumnIcon(row, count, state.type, quiet) }
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        title,
-                        style = stageText(28, if (row is GroupColumnRow.Heading && !row.nested) 700 else 600),
-                        color = if (row is GroupColumnRow.Group || row is GroupColumnRow.Heading) color else quiet,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                    )
-                    val tags = (row as? GroupColumnRow.Group)?.group?.tags.orEmpty()
-                    if (tags.isNotEmpty()) Text(
-                        tags, style = stageText(22, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 12.mpx),
-                    )
-                }
-                when (row) {
-                    is GroupColumnRow.Group -> if (count != null) Text(
-                        remember(count) { formatCount(count) }, style = stageText(24, 500), color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 12.mpx),
-                    )
-                    is GroupColumnRow.Heading -> {
-                        Text(
-                            headingCount(title, row, text), style = stageText(22, 500), color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 12.mpx, end = 10.mpx),
-                        )
-                        OwnTVIcon(if (row.open) OwnTVIcon.CHEVRON_DOWN else OwnTVIcon.CHEVRON, quiet, Modifier.size(28.mpx))
-                    }
-                    else -> Unit
-                }
-                if (mark != null) Box(Modifier.padding(start = 10.mpx).size(10.mpx).background(mark.shownColor, CircleShape))
-            }
+        val number = when (row) {
+            is GroupColumnRow.Group -> count?.let { remember(it) { formatCount(it) } }
+            is GroupColumnRow.Heading -> headingCount(title, row, text)
+            else -> null
         }
+        GroupColumnWords(row, title, number, icon = groupColumnIcon(row, count, state.type), open, mark?.shownColor)
     }
+}
+
+/** What stands in a row: the icon, the name with its tags, the count, the chevron of a heading and the dot of the playlist. */
+@Composable
+private fun GroupColumnWords(row: GroupColumnRow, title: String, number: String?, icon: RowIcon?, open: Boolean, dot: Color?) {
+    val measurer = rememberKeptMeasurer()
+    val heading = row as? GroupColumnRow.Heading
+    val tags = (row as? GroupColumnRow.Group)?.group?.tags?.takeIf { it.isNotEmpty() }
+    val titleStyle = stageText(28, if (heading != null && !heading.nested) 700 else 600)
+    val tagStyle = stageText(22, 500)
+    val numberStyle = if (heading != null) tagStyle else stageText(24, 500)
+    val quiet = if (open) stageAccent.accent else StageColors.Muted
+    val titleColor = if (row !is GroupColumnRow.Group && heading == null) quiet else if (open) stageAccent.accent else StageColors.Text
+    val tagColor = StageColors.Dim
+    val iconColor = when (icon?.isHeart) {
+        true -> if (icon.isFilled) StageColors.Favorite else StageColors.Text
+        else -> quiet
+    }
+    Spacer(
+        Modifier
+            .fillMaxSize()
+            .semantics { this[SemanticsProperties.Text] = listOfNotNull(title, tags, number).map(::AnnotatedString) }
+            .drawWithCache {
+                val height = size.height.toInt()
+                val gap = 12.mpx.roundToPx()
+                val start = 14.mpx.roundToPx() + if (heading == null) 46.mpx.roundToPx() else 0
+                var end = size.width.toInt() - 16.mpx.roundToPx()
+                val dotSize = 10.mpx.roundToPx()
+                val dotStart = end - dotSize
+                if (dot != null) end = dotStart - dotSize
+                val chevronSize = 28.mpx.roundToPx()
+                val chevronStart = end - chevronSize
+                if (heading != null) end = chevronStart - 10.mpx.roundToPx()
+                val numberText = number?.let { measurer.line(it, numberStyle, end - start - gap) }
+                val numberStart = end - (numberText?.size?.width ?: 0)
+                if (numberText != null) end = numberStart - gap
+                val tagText = tags?.let { measurer.line(it, tagStyle, end - start - gap) }
+                if (tagText != null) end -= tagText.size.width + gap
+                val titleText = measurer.line(title, titleStyle, end - start)
+                val tagStart = start + titleText.size.width + gap
+                val iconSize = icon?.size?.mpx?.roundToPx() ?: 0
+                fun place(from: Int, width: Int, high: Int) = fromStart(from, middle(height, high), width)
+                fun place(from: Int, text: TextLayoutResult) = place(from, text.size.width, text.size.height)
+                onDrawBehind {
+                    if (icon != null) {
+                        val at = place(14.mpx.roundToPx() + icon.start.mpx.roundToPx(), iconSize, iconSize)
+                        drawStageGlyph(icon.icon, iconColor, at, iconSize.toFloat(), icon.isFilled)
+                    }
+                    drawText(titleText, titleColor, place(start, titleText))
+                    if (tagText != null) drawText(tagText, tagColor, place(tagStart, tagText))
+                    if (numberText != null) drawText(numberText, quiet, place(numberStart, numberText))
+                    if (heading != null) {
+                        val at = place(chevronStart, chevronSize, chevronSize)
+                        val chevron = when {
+                            heading.open -> OwnTVIcon.CHEVRON_DOWN
+                            layoutDirection == LayoutDirection.Rtl -> OwnTVIcon.CHEVRON_LEFT
+                            else -> OwnTVIcon.CHEVRON
+                        }
+                        drawStageGlyph(chevron, quiet, at, chevronSize.toFloat())
+                    }
+                    if (dot != null) drawCircle(dot, dotSize / 2f, place(dotStart, dotSize, dotSize) + Offset(dotSize / 2f, dotSize / 2f))
+                }
+            },
+    )
 }
 
 /** "132 groups" behind a heading, or only "132" where the name of the heading would be cut for it. */
@@ -488,31 +531,32 @@ private fun headingCount(title: String, row: GroupColumnRow.Heading, text: Group
 internal fun shortUnlessItFits(full: String, short: String, room: Int, width: (String) -> Int): String =
     if (width(full) <= room) full else short
 
-@Composable
-private fun GroupColumnIcon(row: GroupColumnRow, count: Int?, type: MediaType, tint: androidx.compose.ui.graphics.Color) {
-    val icon = when (row) {
-        is GroupColumnRow.Group -> when (row.group.item.key) {
-            // An empty heart says there is nothing in it yet.
-            LiveKey.Favorites -> return StageHeart(count != 0, 32)
-            LiveKey.History -> OwnTVIcon.CLOCK
-            LiveKey.Catchup -> OwnTVIcon.REWIND
-            LiveKey.All -> when (type) {
+/** The icon in front of a name. A heart has its own colors and can be [isFilled]; [start] is the room before it. */
+private class RowIcon(val icon: OwnTVIcon, val size: Int = 30, val isHeart: Boolean = false, val isFilled: Boolean = false, val start: Int = 0)
+
+private fun groupColumnIcon(row: GroupColumnRow, count: Int?, type: MediaType): RowIcon? = when (row) {
+    is GroupColumnRow.Group -> when (row.group.item.key) {
+        // An empty heart says there is nothing in it yet.
+        LiveKey.Favorites -> RowIcon(OwnTVIcon.FAVORITE, size = 32, isHeart = true, isFilled = count != 0)
+        LiveKey.History -> RowIcon(OwnTVIcon.CLOCK)
+        LiveKey.Catchup -> RowIcon(OwnTVIcon.REWIND)
+        LiveKey.All -> RowIcon(
+            when (type) {
                 MediaType.MOVIE -> OwnTVIcon.MOVIES
                 MediaType.SERIES -> OwnTVIcon.SERIES
                 else -> OwnTVIcon.LIVE_TV
-            }
-            else -> when {
-                row.group.item.locked -> OwnTVIcon.LOCK
-                row.group.isFavourite -> return StageHeart(true, 24, Modifier.padding(start = 3.mpx))
-                else -> return
-            }
+            },
+        )
+        else -> when {
+            row.group.item.locked -> RowIcon(OwnTVIcon.LOCK)
+            row.group.isFavourite -> RowIcon(OwnTVIcon.FAVORITE, size = 24, isHeart = true, isFilled = true, start = 3)
+            else -> null
         }
-        is GroupColumnRow.More -> OwnTVIcon.CHEVRON_DOWN
-        GroupColumnRow.Search -> OwnTVIcon.SEARCH
-        GroupColumnRow.Languages -> OwnTVIcon.LANGUAGE
-        is GroupColumnRow.Heading -> return
     }
-    OwnTVIcon(icon, tint, Modifier.size(30.mpx))
+    is GroupColumnRow.More -> RowIcon(OwnTVIcon.CHEVRON_DOWN)
+    GroupColumnRow.Search -> RowIcon(OwnTVIcon.SEARCH)
+    GroupColumnRow.Languages -> RowIcon(OwnTVIcon.LANGUAGE)
+    is GroupColumnRow.Heading -> null
 }
 
 /** What the rows are called, in the app's language. */
