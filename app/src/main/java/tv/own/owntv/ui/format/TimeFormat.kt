@@ -2,6 +2,7 @@ package tv.own.owntv.ui.format
 
 import android.content.Context
 import android.text.format.DateFormat
+import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
@@ -13,24 +14,48 @@ import java.util.TimeZone
 
 internal data class DateFormatterKey(
     val locale: Locale,
-    val skeleton: String,
+    /** Null for the time as the device writes it. */
+    val skeleton: String?,
     val timeZoneId: String,
+    val is24Hour: Boolean = false,
 )
+
+/**
+ * Writes times, and keeps the last ones: a guide asks for the same few again and again. One is shared by everything on
+ * screen, because a format takes long to make, and it can be asked from any thread.
+ */
+internal class TimeWriter(private val format: java.text.DateFormat) : (Long) -> String {
+    private val date = Date(0L)
+    private val written = object : LinkedHashMap<Long, String>(WRITTEN * 2, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, String>) = size > WRITTEN
+    }
+
+    override fun invoke(ms: Long): String = synchronized(this) {
+        written.getOrPut(ms) {
+            date.time = ms
+            format.format(date)
+        }
+    }
+
+    private companion object {
+        const val WRITTEN = 128
+    }
+}
+
+/** The writers in use, by what they depend on: another language, time zone or hour cycle gets another one. */
+private val writers = LruCache<DateFormatterKey, TimeWriter>(12)
+
+private fun writer(key: DateFormatterKey, format: () -> java.text.DateFormat): TimeWriter =
+    writers[key] ?: TimeWriter(format()).also { writers.put(key, it) }
 
 @Composable
 fun rememberSystemTimeFormatter(): (Long) -> String {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val formatter = remember(context, configuration) {
-        DateFormat.getTimeFormat(context)
-    }
-    return remember(formatter) {
-        val date = Date(0L)
-        val format: (Long) -> String = { ms ->
-            date.time = ms
-            formatter.format(date)
-        }
-        format
+    return remember(context, configuration) {
+        val locale = context.resources.configuration.locales[0]
+        val key = DateFormatterKey(locale, skeleton = null, TimeZone.getDefault().id, DateFormat.is24HourFormat(context))
+        writer(key) { DateFormat.getTimeFormat(context) }
     }
 }
 
@@ -46,10 +71,7 @@ fun rememberBestDateFormatter(
     val locale = configuration.locales[0]
     val timeZone = TimeZone.getDefault()
     val key = DateFormatterKey(locale, skeleton, timeZone.id)
-    val formatter = remember(key) {
-        bestDateFormatter(locale, skeleton, timeZone)
-    }
-    return remember(formatter) { { ms -> formatter.format(Date(ms)) } }
+    return remember(key) { writer(key) { bestDateFormatter(locale, skeleton, timeZone) } }
 }
 
 /**

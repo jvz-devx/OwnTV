@@ -33,9 +33,9 @@ import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.epg.displayLogoUrl
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
-import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.features.shell.LocalShowChannelNumbers
 import tv.own.owntv.ui.components.ChannelLogoTile
+import tv.own.owntv.ui.format.providerName
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StageFocus
 import tv.own.owntv.ui.stage.StageHeart
@@ -203,7 +203,7 @@ internal fun ChannelCellFace(name: String, line: String?, favorite: Boolean?, pl
 
 /** The name without the marks of the provider ("NL| ... HD"). */
 @Composable
-internal fun ChannelEntity.shownName(): String = remember(name) { ProviderTags.parse(name).name }
+internal fun ChannelEntity.shownName(): String = remember(name) { providerName(name).name }
 
 /**
  * In place of the favourites while there are none: what the row is for and how to fill it, with the two keys

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -19,18 +20,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.Text
 import tv.own.owntv.R
@@ -42,13 +49,20 @@ import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.core.live.ProviderName
 import tv.own.owntv.core.parser.XtEpgEntry
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.drawStageGlyph
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.StageHeartCell
-import tv.own.owntv.ui.stage.StagePlaylistMark
-import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageSurface
-import tv.own.owntv.ui.stage.StageTag
+import tv.own.owntv.ui.stage.drawPlaylistMarkRing
+import tv.own.owntv.ui.stage.drawStageProgress
+import tv.own.owntv.ui.stage.fromStart
+import tv.own.owntv.ui.stage.line
+import tv.own.owntv.ui.stage.middle
+import tv.own.owntv.ui.stage.rememberKeptMeasurer
+import tv.own.owntv.ui.stage.shownColor
+import tv.own.owntv.ui.stage.stageProgressColors
 import tv.own.owntv.ui.stage.stageSelectedBar
+import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -134,44 +148,19 @@ internal fun LiveChannelRow(
                     if (it.hasFocus) onFocus(RowPart.CHANNEL)
                 },
         ) {
-            val marked = onHeart || playing
-            Row(Modifier.fillMaxWidth().padding(end = 20.mpx), verticalAlignment = Alignment.CenterVertically) {
-                if (showNumber) ChannelNumber(channel.number, marked) else Spacer(Modifier.width(14.mpx))
-                LivePlate(channel.displayLogoUrl, 96.mpx, 60.mpx, StageRadii.Plate)
-                Column(Modifier.weight(1f).padding(start = 18.mpx)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            name.name, style = stageText(31, 600).copy(lineHeight = 38.mpxSp),
-                            color = if (marked) stageAccent.accent else StageColors.Text,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                        )
-                        name.tags.forEach { StageTag(it) }
-                        if (channel.catchup) OwnTVIcon(OwnTVIcon.REWIND, StageColors.Dim, Modifier.size(22.mpx))
-                        mark?.let { StagePlaylistMark(it) }
-                    }
-                    now?.title?.let {
-                        Text(
-                            it, style = stageText(24, 500).copy(lineHeight = 30.mpxSp), color = StageColors.Muted,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                when {
-                    trailing != null -> Text(
-                        trailing, style = stageText(24, 500), color = if (playing) stageAccent.accent else StageColors.Muted,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
-                        modifier = Modifier.padding(start = 20.mpx).widthIn(max = 260.mpx),
-                    )
-                    now != null -> Column(Modifier.padding(start = 20.mpx).width(150.mpx)) {
-                        Text(
-                            timeLeftInRowText(minutesLeft(now, nowMs)), style = stageText(24, 500).copy(lineHeight = 28.mpxSp),
-                            color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(7.mpx))
-                        StageProgress(progressOf(now, nowMs), Modifier.fillMaxWidth(), flat = true)
-                    }
-                }
-            }
+            val number = if (showNumber) channel.number?.toString().orEmpty() else null
+            ChannelWords(
+                number = number,
+                name = name,
+                catchup = channel.catchup,
+                mark = mark,
+                now = now?.title,
+                end = trailing ?: now?.let { timeLeftInRowText(minutesLeft(it, nowMs)) },
+                progress = if (trailing == null && now != null) progressOf(now, nowMs) else null,
+                marked = onHeart || playing,
+                endColor = if (trailing != null && playing) stageAccent.accent else StageColors.Muted,
+            )
+            Box(Modifier.padding(start = numberRoom(number).mpx)) { LivePlate(channel.displayLogoUrl, PLATE_WIDTH.mpx, PLATE_HEIGHT.mpx, StageRadii.Plate) }
         }
         if (onToggleFavorite != null) StageHeartCell(
             favorite = favorite,
@@ -188,16 +177,112 @@ internal fun LiveChannelRow(
     }
 }
 
-/** The number in the middle of its place. Five digits take a wider one, so they do not touch the logo. */
+private const val PLATE_WIDTH = 96
+private const val PLATE_HEIGHT = 60
+
+/** The place of the number. Five digits take a wider one, so they do not touch the logo. */
+private fun numberRoom(number: String?): Int = when {
+    number == null -> 14
+    number.length > 4 -> 78
+    else -> 56
+}
+
+/**
+ * What a row says: the number in the middle of its place, then around the logo the name with its tags and marks, the
+ * programme below it, and at the end [end] with the bar of [progress] below that.
+ */
 @Composable
-private fun ChannelNumber(number: Int?, marked: Boolean) {
-    val text = number?.toString().orEmpty()
-    Box(Modifier.width(if (text.length > 4) 78.mpx else 56.mpx), contentAlignment = Alignment.Center) {
-        Text(
-            text, style = stageText(if (text.length > 3) 22 else 24, 500).copy(fontFeatureSettings = "tnum"),
-            color = if (marked) stageAccent.accent else StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-    }
+private fun ChannelWords(
+    number: String?,
+    name: ProviderName,
+    catchup: Boolean,
+    mark: PlaylistMark?,
+    now: String?,
+    end: String?,
+    /** Null: no bar, and [end] is as wide as it needs. */
+    progress: Float?,
+    marked: Boolean,
+    endColor: Color,
+) {
+    val measurer = rememberKeptMeasurer()
+    val numberStyle = stageText(if (number.orEmpty().length > 3) 22 else 24, 500).copy(fontFeatureSettings = "tnum")
+    val nameStyle = stageText(31, 600).copy(lineHeight = 38.mpxSp)
+    val tagStyle = stageText(22, 500)
+    val markStyle = stageText(20, 700)
+    val nowStyle = stageText(24, 500).copy(lineHeight = 30.mpxSp)
+    val endStyle = if (progress == null) stageText(24, 500) else stageText(24, 500).copy(lineHeight = 28.mpxSp)
+    val palette = LocalStagePalette.current
+    val accent = stageAccent.accent
+    val markColor = mark?.shownColor
+    val barColors = stageProgressColors(flat = true)
+    Spacer(
+        Modifier
+            .fillMaxSize()
+            .semantics { this[SemanticsProperties.Text] = (listOf(number, name.name) + name.tags + listOf(mark?.text, now, end)).filterNotNull().map(::AnnotatedString) }
+            .drawWithCache {
+                val gap = 12.mpx.roundToPx()
+                val numberPlace = numberRoom(number).mpx.roundToPx()
+                val start = numberPlace + PLATE_WIDTH.mpx.roundToPx() + 18.mpx.roundToPx()
+                val rowEnd = size.width.toInt() - 20.mpx.roundToPx()
+
+                val numberText = number?.let { measurer.line(it, numberStyle, numberPlace) }
+                val endRoom = (if (progress == null) 260 else 150).mpx.roundToPx()
+                val endText = end?.let { measurer.line(it, endStyle, endRoom) }
+                val endWidth = if (progress == null) endText?.size?.width ?: 0 else endRoom
+                val endStart = rowEnd - endWidth
+                val barTop = (endText?.size?.height ?: 0) + 7.mpx.roundToPx()
+                val barHeight = 5.mpx.roundToPx()
+                val endHeight = if (progress == null) endText?.size?.height ?: 0 else barTop + barHeight
+
+                val room = (if (endText == null) rowEnd else endStart - 20.mpx.roundToPx()) - start
+                val tagTexts = name.tags.map { measurer.line(it, tagStyle, room) }
+                val catchupSize = if (catchup) 22.mpx.roundToPx() else 0
+                val markText = mark?.let { measurer.line(it.text, markStyle, room) }
+                val markWidth = if (markText == null) 0 else maxOf(34.mpx.roundToPx(), markText.size.width + 2 * 6.mpx.roundToPx())
+                val markHeight = 28.mpx.roundToPx()
+                val behindName = tagTexts.sumOf { it.size.width + gap } + (if (catchup) catchupSize + gap else 0) + (if (markText != null) markWidth + gap else 0)
+                val nameText = measurer.line(name.name, nameStyle, room - behindName)
+                val nowText = now?.let { measurer.line(it, nowStyle, room) }
+
+                val lineHeight = maxOf(nameText.size.height, tagTexts.maxOfOrNull { it.size.height } ?: 0, if (markText != null) markHeight else 0)
+                val wordsHeight = lineHeight + (nowText?.size?.height ?: 0)
+                val rowHeight = maxOf(PLATE_HEIGHT.mpx.roundToPx(), wordsHeight, endHeight)
+                val rowTop = middle(size.height.toInt(), rowHeight)
+                val lineTop = rowTop + middle(rowHeight, wordsHeight)
+                val endTop = rowTop + middle(rowHeight, endHeight)
+                fun inLine(from: Int, width: Int, height: Int) = fromStart(from, lineTop + middle(lineHeight, height), width)
+                onDrawBehind {
+                    if (numberText != null) {
+                        val at = fromStart(middle(numberPlace, numberText.size.width), rowTop + middle(rowHeight, numberText.size.height), numberText.size.width)
+                        drawText(numberText, if (marked) accent else palette.dim, at)
+                    }
+                    drawText(nameText, if (marked) accent else palette.text, inLine(start, nameText.size.width, nameText.size.height))
+                    var next = start + nameText.size.width + gap
+                    for (tag in tagTexts) {
+                        drawText(tag, palette.tagText, inLine(next, tag.size.width, tag.size.height))
+                        next += tag.size.width + gap
+                    }
+                    if (catchup) {
+                        drawStageGlyph(OwnTVIcon.REWIND, palette.dim, inLine(next, catchupSize, catchupSize), catchupSize.toFloat())
+                        next += catchupSize + gap
+                    }
+                    if (markText != null && markColor != null) {
+                        val at = inLine(next, markWidth, markHeight)
+                        inset(at.x, at.y, size.width - at.x - markWidth, size.height - at.y - markHeight) {
+                            drawPlaylistMarkRing(markColor)
+                            val left = middle(markWidth, markText.size.width)
+                            drawText(markText, markColor, Offset(left.toFloat(), middle(markHeight, markText.size.height).toFloat()))
+                        }
+                    }
+                    if (nowText != null) drawText(nowText, palette.muted, fromStart(start, lineTop + lineHeight, nowText.size.width))
+                    if (endText != null) drawText(endText, endColor, fromStart(endStart, endTop, endText.size.width))
+                    if (progress != null) {
+                        val at = fromStart(endStart, endTop + barTop, endWidth)
+                        inset(at.x, at.y, size.width - at.x - endWidth, size.height - at.y - barHeight) { drawStageProgress(barColors, progress) }
+                    }
+                }
+            },
+    )
 }
 
 /** "31 min left", "4 h left". */

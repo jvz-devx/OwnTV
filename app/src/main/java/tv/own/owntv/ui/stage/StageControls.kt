@@ -3,6 +3,7 @@ package tv.own.owntv.ui.stage
 import tv.own.owntv.ui.components.EndTypingWithKeyboard
 import tv.own.owntv.ui.components.holdFocus
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.runtime.withFrameNanos
@@ -321,17 +322,29 @@ fun StageSpecChip(text: String) {
  */
 @Composable
 fun StageProgress(fraction: Float, modifier: Modifier = Modifier, flat: Boolean = false) {
-    val palette = LocalStagePalette.current
-    val track = palette.ink.copy(alpha = if (palette.focused) 0.2f else 0.16f)
-    val fill = if (!flat) stageAccent.accent else if (palette.focused) palette.text else palette.muted
+    val colors = stageProgressColors(flat)
     Box(
         modifier
             .height(if (flat) 5.mpx else 8.mpx)
-            .drawBehind {
-                val r = CornerRadius(size.height / 2f)
-                drawRoundRect(track, cornerRadius = r)
-                val w = size.width * fraction.coerceIn(0f, 1f)
-                if (w > 0f) drawRoundRect(fill, size = Size(w, size.height), cornerRadius = r)
-            },
+            .drawBehind { drawStageProgress(colors, fraction) },
     )
+}
+
+internal data class StageProgressColors(val track: Color, val fill: Color)
+
+@Composable
+internal fun stageProgressColors(flat: Boolean): StageProgressColors {
+    val palette = LocalStagePalette.current
+    return StageProgressColors(
+        track = palette.ink.copy(alpha = if (palette.focused) 0.2f else 0.16f),
+        fill = if (!flat) stageAccent.accent else if (palette.focused) palette.text else palette.muted,
+    )
+}
+
+/** The bar of [StageProgress], as large as what it is drawn in. */
+internal fun DrawScope.drawStageProgress(colors: StageProgressColors, fraction: Float) {
+    val r = CornerRadius(size.height / 2f)
+    drawRoundRect(colors.track, cornerRadius = r)
+    val w = size.width * fraction.coerceIn(0f, 1f)
+    if (w > 0f) drawRoundRect(colors.fill, size = Size(w, size.height), cornerRadius = r)
 }

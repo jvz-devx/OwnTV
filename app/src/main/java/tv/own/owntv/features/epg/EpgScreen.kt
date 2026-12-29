@@ -54,7 +54,6 @@ import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.live.LiveKey
-import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.model.RecordingStatus
 import tv.own.owntv.features.categorylock.CategoryLockPrompts
@@ -83,6 +82,7 @@ import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.rememberFavouriteToast
 import tv.own.owntv.ui.components.rememberInAppToast
+import tv.own.owntv.ui.format.providerName
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.look.clearOfRibs
 import tv.own.owntv.ui.stage.LocalPageColumn
@@ -431,7 +431,7 @@ fun EpgScreen(
     // --- Names and marks -------------------------------------------------------------------------------
     val rawGroupName = openGroup?.displayLabel() ?: stringResource(R.string.content_category_all_channels)
     val ownName = categoryKey is LiveKey.Folder || categoryKey is LiveKey.Custom
-    val groupName = if (ownName) ProviderTags.parse(rawGroupName).name else rawGroupName
+    val groupName = if (ownName) providerName(rawGroupName).name else rawGroupName
     val remindersByChannel = remember(reminderRows) { reminderRows.groupBy({ it.channelId }, { it.startMs }).mapValues { it.value.toSet() } }
     val recordingsByChannel = remember(recordingRows) {
         recordingRows.filter { it.status != RecordingStatus.CANCELLED }
@@ -579,14 +579,15 @@ fun EpgScreen(
             } else if (state.channels.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OwnTVSpinner(sizeDp = 44) }
             } else {
-                GuideRows(grid) { index, ch, selected ->
+                val cacheRevision by vm.cacheRevision.collectAsStateWithLifecycle()
+                GuideRows(grid) { index, ch, selected, look ->
                     GuideRow(
-                        vm = vm, state = grid, index = index, channel = ch,
+                        vm = vm, state = grid, look = look, index = index, channel = ch,
                         name = remember(ch.name, groupName, ownName) { guideChannelName(ch.name, groupName.takeIf { ownName }) },
                         dot = playlistMarks[ch.sourceId]?.shownColor,
                         favorite = ch.id in favoriteIds,
                         selected = selected, focused = gridFocused,
-                        windowStart = state.windowStart, now = liveNow,
+                        windowStart = state.windowStart, now = liveNow, cacheRevision = cacheRevision,
                         recordingStarts = recordingsByChannel[ch.id].orEmpty(),
                         reminderStarts = remindersByChannel[ch.id].orEmpty(),
                     )
@@ -822,16 +823,16 @@ private fun GuideCursorBand(
 ) {
     val channel = grid.channel
     val programme = grid.programme
+    // Of the programme before for a moment, which [shown] does not take.
     val full by produceState<EpgProgrammeEntity?>(null, programme?.id) {
-        value = null
         value = programme?.id?.takeIf { it > 0 }?.let { vm.programmeFull(it) }
     }
-    fun channelLine(ch: ChannelEntity) = listOfNotNull(ch.number?.takeIf { showChannelNumbers }?.toString(), shownChannelName(ch.name)).joinToString(" ")
+    fun channelLine(ch: ChannelEntity) = listOfNotNull(ch.number?.takeIf { showChannelNumbers }?.toString(), providerName(ch.name).name).joinToString(" ")
     var spoken = nothing
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(40.mpx)) {
         if (channel != null) {
             val shown = full?.takeIf { it.id == programme?.id }?.copy(startMs = programme!!.startMs, stopMs = programme.stopMs) ?: programme
-            val title = shown?.title ?: shownChannelName(channel.name)
+            val title = shown?.title ?: providerName(channel.name).name
             val times = if (shown != null) programmeEyebrow(shown, null, now) else stringResource(R.string.content_epg_no_programme)
             val by = if (shown != null) channelLine(channel) else null
             spoken = listOfNotNull(title, times, by).joinToString(", ")
