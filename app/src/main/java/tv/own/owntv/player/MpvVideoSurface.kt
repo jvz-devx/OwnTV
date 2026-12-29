@@ -54,6 +54,61 @@ private fun LayoutUntilSurface(generation: Int, hasSurface: () -> Boolean) {
  */
 private fun SurfaceView.overLook() = setZOrderMediaOverlay(true)
 
+/**
+ * Whether a preview stops now because its page is left for a page without one, and not because the full-screen player
+ * or another preview takes the stream over. See [LivePreviewView].
+ */
+internal val LocalPreviewEnds = androidx.compose.runtime.compositionLocalOf<() -> Boolean> { { false } }
+
+/** Long enough for a decoder to stop, and for the new page to have come in. */
+private const val PREVIEW_VIEW_STAYS_MS = 500L
+
+/**
+ * The video of the preview beside the channels.
+ *
+ * A view that goes takes its surface away, and then the screen has to wait until the player has let go of it. On a
+ * change of page that wait was in the first frame of the new page. So this view can stay in the window after Compose
+ * has taken it out, the way a view does that still plays a closing animation: it is not drawn any more, which hides
+ * its surface, and the surface goes when the player has long stopped.
+ */
+private class LivePreviewView(context: Context, private val engine: LivePreviewEngine) :
+    SurfaceView(context), SurfaceHolder.Callback {
+
+    init {
+        overLook()
+        holder.addCallback(this)
+    }
+
+    /** The view Compose wraps this one in, and the one that holds all of those. Both take their child out. */
+    private var wrapper: android.view.ViewGroup? = null
+    private var host: android.view.ViewGroup? = null
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        letGo()
+        wrapper = (parent as? android.view.ViewGroup)?.also { it.startViewTransition(this) }
+        host = (wrapper?.parent as? android.view.ViewGroup)?.also { it.startViewTransition(wrapper) }
+    }
+
+    /** Compose has taken the view out. */
+    fun leave(playerStops: Boolean) {
+        // Before Android 10 a surface may stay in sight when its view is no longer drawn.
+        if (playerStops && android.os.Build.VERSION.SDK_INT >= 29) postDelayed(::letGo, PREVIEW_VIEW_STAYS_MS) else letGo()
+    }
+
+    private fun letGo() {
+        val from = wrapper ?: return
+        wrapper = null
+        from.endViewTransition(this)
+        host?.endViewTransition(from)
+        host = null
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) = engine.setSurface(holder.surface)
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+    override fun surfaceDestroyed(holder: SurfaceHolder) = engine.detachSurface(holder.surface)
+}
+
 private class MpvSurfaceView(context: Context, private val player: OwnTVPlayer) :
     SurfaceView(context), SurfaceHolder.Callback {
 
@@ -200,6 +255,7 @@ fun ExoPreviewSurface(
     val fps by engine.videoFps.collectAsStateWithLifecycle()
     // Media3 has its own Surface.setFrameRate path, independent of FrameRateController. Keep it off in
     // previews/mini-player and make the full-screen path obey the same AFR setting.
+    val previewEnds = LocalPreviewEnds.current
     LaunchedEffect(engine, autoFrameRate) { engine.setAutoFrameRateEnabled(autoFrameRate) }
     AutoFrameRateEffect(fps, autoFrameRate)
     BoxWithConstraints(modifier.background(Color.Black).clipToBounds(), contentAlignment = Alignment.Center) {
@@ -243,16 +299,8 @@ fun ExoPreviewSurface(
             } else {
                 AndroidView(
                     modifier = viewModifier,
-                    factory = { ctx ->
-                        SurfaceView(ctx).apply {
-                            overLook()
-                            holder.addCallback(object : SurfaceHolder.Callback {
-                                override fun surfaceCreated(holder: SurfaceHolder) = engine.setSurface(holder.surface)
-                                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
-                                override fun surfaceDestroyed(holder: SurfaceHolder) = engine.detachSurface(holder.surface)
-                            })
-                        }
-                    },
+                    factory = { ctx -> LivePreviewView(ctx, engine) },
+                    onRelease = { it.leave(playerStops = previewEnds()) },
                     update = { it.keepScreenOn = keepAwake },
                 )
             }

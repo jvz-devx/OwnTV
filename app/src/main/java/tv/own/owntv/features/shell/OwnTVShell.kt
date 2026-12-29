@@ -1417,7 +1417,15 @@ fun OwnTVShell(
                 // The pages of the Library are one screen; Live TV as a list and as a guide are two.
                 val menuPlace = tv.own.owntv.features.shell.components.menuPlace(selectedSection)
                 val lookScreen = lookScreen()
-                CompositionLocalProvider(LocalLookScreen provides lookScreen) { tv.own.owntv.ui.stage.PagesBesideMenu(
+                // Read when the preview of this page goes: true once the menu went to a page that has none (OnSection stops it).
+                val previewEnds = remember(selectedSection) {
+                    val page = selectedSection
+                    {
+                        val next = section.value
+                        playerMode == PlayerMode.NONE && next != page && next != MainSection.LIVE_TV && next != MainSection.EPG
+                    }
+                }
+                CompositionLocalProvider(LocalLookScreen provides lookScreen, tv.own.owntv.player.LocalPreviewEnds provides previewEnds) { tv.own.owntv.ui.stage.PagesBesideMenu(
                     page = menuPlace to (selectedSection == MainSection.LIVE_TV && liveAsGuide),
                     place = menuPlace,
                     columnInPicture = lookScreen?.let { look.pattern.coversColumn(it) } == true,
