@@ -12,10 +12,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -28,7 +30,19 @@ import tv.own.owntv.R
 import tv.own.owntv.features.pip.startAsHandOff
 
 /** A search field's microphone: whether it is listening now, and what pressing it does. */
-internal class VoiceInput(val listening: Boolean, val press: () -> Unit, val stop: () -> Unit)
+internal class VoiceInput(context: Context) {
+    var listening by mutableStateOf(false)
+    internal var pressed by mutableStateOf(false)
+    internal val inApp by lazy(LazyThreadSafetyMode.NONE) { InAppVoiceSearch(context) }
+
+    fun press() { pressed = true }
+
+    fun stop() {
+        if (!listening) return
+        inApp.stop()
+        listening = false
+    }
+}
 
 /**
  * The microphone of a search field; what is heard goes to [onQuery]. Null where this device cannot listen,
@@ -43,12 +57,22 @@ internal fun rememberVoiceInput(onQuery: (String) -> Unit): VoiceInput? {
     VoiceWays.look(context)
     if (!VoiceWays.service && !VoiceWays.screen) return null
 
+    val voice = remember(context) { VoiceInput(context) }
+    // Most search fields are never spoken to, and every list has one. Saved, because the answer of the recogniser's
+    // screen may come to a new activity.
+    var used by rememberSaveable { mutableStateOf(false) }
+    if (voice.pressed) used = true
+    if (used) Listener(voice, onQuery)
+    return voice
+}
+
+/** What answers the microphone's button. */
+@Composable
+private fun Listener(voice: VoiceInput, onQuery: (String) -> Unit) {
+    val context = LocalContext.current
     val query by rememberUpdatedState(onQuery)
-    var listening by remember { mutableStateOf(false) }
-    val inApp = remember(context) { InAppVoiceSearch(context) }
-    val stop = { inApp.stop(); listening = false }
-    DisposableEffect(inApp) { onDispose { inApp.stop() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { stop() }
+    DisposableEffect(voice) { onDispose { voice.stop() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { voice.stop() }
 
     val prompt = stringResource(R.string.search_voice_prompt)
     val language = LocalConfiguration.current.locales[0].toLanguageTag()
@@ -68,8 +92,8 @@ internal fun rememberVoiceInput(onQuery: (String) -> Unit): VoiceInput? {
     }
 
     fun listen() {
-        listening = inApp.start(language, onEnd = { listening = false }, onQuery = { query(it) }, onCannotListen = { openScreen() })
-        if (!listening) {
+        voice.listening = voice.inApp.start(language, onEnd = { voice.listening = false }, onQuery = { query(it) }, onCannotListen = { openScreen() })
+        if (!voice.listening) {
             VoiceWays.service = false
             openScreen()
         }
@@ -86,7 +110,7 @@ internal fun rememberVoiceInput(onQuery: (String) -> Unit): VoiceInput? {
 
     fun press() {
         when {
-            listening -> stop()
+            voice.listening -> voice.stop()
             !VoiceWays.service -> openScreen()
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> listen()
             // Android's "explain why" flag is set exactly after a refusal: do not ask again.
@@ -95,7 +119,12 @@ internal fun rememberVoiceInput(onQuery: (String) -> Unit): VoiceInput? {
             else -> startAsHandOff(Intent()) { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
         }
     }
-    return VoiceInput(listening, ::press, stop)
+    LaunchedEffect(voice.pressed) {
+        if (voice.pressed) {
+            voice.pressed = false
+            press()
+        }
+    }
 }
 
 /**
