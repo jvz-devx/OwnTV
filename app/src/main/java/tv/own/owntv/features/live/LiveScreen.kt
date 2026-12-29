@@ -581,6 +581,18 @@ fun LiveScreen(
     val placeGone by remember(channels) {
         derivedStateOf { place?.let { p -> channels.itemSnapshotList.items.none { it.id == p.id } } == true }
     }
+    // The focused row went to another place in the list, as in the history, where the channel just watched goes to the
+    // top. The list keeps the rows on screen where they are, so that place can be outside it.
+    val movedTo by remember(channels) {
+        derivedStateOf {
+            place?.takeIf { channels.itemSnapshotList.getOrNull(it.index)?.id != it.id }?.let { rowOf(it.id) }?.takeIf { it >= 0 }
+        }
+    }
+    LaunchedEffect(movedTo) {
+        val row = movedTo ?: return@LaunchedEffect
+        if (channelPaneFocused) revealRow(row)
+        place = place?.copy(index = row)
+    }
     val overlayOpen = contextChannel != null || moveState != null || programmeDetails != null || restoreFocus || reveal != null
     LaunchedEffect(column.hasFocus) { if (column.hasFocus) place = null }
     // The focus left the channels some time ago, for the menu for instance: then a lost row is no reason to take it back.
