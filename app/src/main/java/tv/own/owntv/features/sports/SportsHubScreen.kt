@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -114,28 +115,21 @@ fun SportsHubScreen(
     restoreKey: String? = null,
 ) {
     val state by vm.hub.collectAsStateWithLifecycle()
-    val cardFocus = remember { HashMap<String, FocusRequester>() }
-    fun focusOf(key: String) = cardFocus.getOrPut(key) { FocusRequester() }
+    val cardFocus = remember { KeyFocus() }
     val config = state.config
-    val now = System.currentTimeMillis()
+    val now = state.nowMs
     val chips by vm.chips.collectAsStateWithLifecycle()
     val leagues by vm.leagues.collectAsStateWithLifecycle()
     var menuFor by remember { mutableStateOf<Match?>(null) }
     // The menu's Remind me needs a channel: one Find channels already found for that match, if any.
     var menuChannels by remember { mutableStateOf<List<WatchOption>>(emptyList()) }
     androidx.compose.runtime.LaunchedEffect(menuFor) { menuChannels = menuFor?.let { vm.channelsFound(it) }.orEmpty() }
-    // The tab under focus in the header, for the key hints.
+    // The tab under focus in the header, read only in HubHints so tab focus moves do not recompose the page.
     var tabFocused by remember { mutableStateOf<SportsTab?>(null) }
 
     val filter = remember(config, chips, leagues) { ChipFilter(config, chips, leagues) }
-    fun Match.isMine() = filter.isMine(this)
-    fun Match.passes() = filter.passes(this)
-    // ESPN's tennis and golf feeds list a whole tournament; "today" is what is live or starts today.
-    val today = state.board.today.values.flatten().distinctBy { it.key }.filter { it.isLive || isToday(it.startMs) }
-    val live = today.filter { it.isLive && it.passes() }
-        .sortedWith(compareBy<Match>({ config.rankOf(it.sport, it.feed).first }, { config.rankOf(it.sport, it.feed).second }, { !it.isMine() }, { it.startMs }))
-    val soon = state.board.startingSoon(now) { it.passes() }
-        .sortedWith(compareBy<Match>({ config.rankOf(it.sport, it.feed).first }, { config.rankOf(it.sport, it.feed).second }, { it.startMs })).take(12)
+    val live = state.live
+    val soon = state.soon
     val onNow = remember(state.onNow) { onChannelsShown(state.onNow) }
 
     val featuredFocus = remember { FocusRequester() }
@@ -163,22 +157,18 @@ fun SportsHubScreen(
         val key = restoreKey ?: return@LaunchedEffect
         for (attempt in 0 until 10) {
             androidx.compose.runtime.withFrameNanos { }
-            if (runCatching { focusOf(key).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            if (runCatching { cardFocus.requester(key).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
         }
         // The match has left the lists since.
         enter()
     }
-    var focusedCard by remember { mutableStateOf<String?>(null) }
-    val trackCard: (Match) -> Modifier = { m ->
-        Modifier.onFocusChanged { if (it.isFocused) focusedCard = m.key else if (focusedCard == m.key) focusedCard = null }
-    }
-    RefocusWhenGone(focusedCard, (live + soon).map { it.key }) { enter() }
+    RefocusWhenGone({ cardFocus.focused }, state.cardKeys) { enter() }
     Box(modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onChildFocused() }) {
         Column(Modifier.fillMaxSize().padding(bottom = StageFrame.BodyBottom).focusGroup()) {
             SportsHeader(SportsTab.SCORES, onTab, tabFocus, { tabFocused = it }, contentStart) {
                 if (state.board.paused) {
                     Text(stringResource(R.string.sports_paused), style = stageText(24, 600), color = StageColors.Warn, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                } else HubSubtitle(today.filter { it.passes() })
+                } else HubSubtitle(state.todayCount, state.liveCount)
             }
             SportsChipRows(vm, filter, contentStart, tabFocus, chipFocus)
             LazyColumn(Modifier.weight(1f).fillMaxWidth().focusGroup(), state = rowsState, contentPadding = PaddingValues(bottom = 24.mpx)) {
@@ -207,11 +197,18 @@ fun SportsHubScreen(
                                 horizontalArrangement = Arrangement.spacedBy(18.mpx),
                             ) {
                                 itemsIndexed(live, key = { _, m -> m.key }) { i, m ->
+                                    val cardMod = if (i == 0) {
+                                        remember(featuredFocus, cardFocus, m.key) {
+                                            Modifier.focusRequester(featuredFocus).then(cardFocus.trackingModifier(m.key))
+                                        }
+                                    } else {
+                                        cardFocus.trackingModifier(m.key)
+                                    }
                                     MatchCard(
                                         m, featured = i == 0, config = config, now = now,
                                         reminded = false,
                                         onClick = { onOpenMatch(m) }, onPlay = { onOpenMatch(m) }, onHold = { menuFor = m },
-                                        modifier = (if (i == 0) Modifier.focusRequester(featuredFocus) else Modifier).focusRequester(focusOf(m.key)).then(trackCard(m)),
+                                        modifier = cardMod,
                                     )
                                 }
                             }
@@ -255,7 +252,7 @@ fun SportsHubScreen(
                                         m, featured = false, config = config, now = now,
                                         reminded = SportsViewModel.reminderKey(m.startMs, MatchNotifications.pair(context, m)) in state.reminders,
                                         onClick = { onOpenMatch(m) }, onPlay = { onOpenMatch(m) }, onHold = { menuFor = m },
-                                        modifier = Modifier.focusRequester(focusOf(m.key)).then(trackCard(m)),
+                                        modifier = cardFocus.trackingModifier(m.key),
                                     )
                                 }
                             }
@@ -265,13 +262,7 @@ fun SportsHubScreen(
             }
 
         }
-        StageHintLine(
-            tabHints(SportsTab.SCORES, tabFocused) ?: listOf(
-                stringResource(R.string.common_ok) to stringResource(R.string.sports_hint_match_page),
-                stringResource(R.string.content_key_hold_ok) to stringResource(R.string.sports_hint_follow_remind),
-            ),
-            Modifier.padding(start = contentStart),
-        )
+        HubHints({ tabFocused }, contentStart)
     }
 
     menuFor?.let { m ->
@@ -284,6 +275,18 @@ fun SportsHubScreen(
             onDismiss = { menuFor = null },
         )
     }
+}
+
+/** Own scope so focusing the Scores/Calendar/Leagues tabs only redraws the hint line. */
+@Composable
+private fun BoxScope.HubHints(tabFocused: () -> SportsTab?, contentStart: Dp) {
+    StageHintLine(
+        tabHints(SportsTab.SCORES, tabFocused()) ?: listOf(
+            stringResource(R.string.common_ok) to stringResource(R.string.sports_hint_match_page),
+            stringResource(R.string.content_key_hold_ok) to stringResource(R.string.sports_hint_follow_remind),
+        ),
+        Modifier.padding(start = contentStart),
+    )
 }
 
 /**
@@ -395,13 +398,12 @@ internal fun SportsChipRows(
 
 /** "**Today** · 6 live · 41 matches · Scores: ESPN" (no channel count, channels are found per match). */
 @Composable
-private fun HubSubtitle(today: List<Match>) {
+private fun HubSubtitle(todayCount: Int, liveCount: Int) {
     val lead = StageColors.Body
     val sep = stringResource(R.string.content_epg_bits_separator)
-    val liveCount = today.count { it.isLive }
     val todayLabel = stringResource(R.string.content_epg_today)
     val liveText = pluralStringResource(R.plurals.sports_hub_live, liveCount, liveCount)
-    val matchesText = pluralStringResource(R.plurals.sports_hub_matches, today.size, today.size)
+    val matchesText = pluralStringResource(R.plurals.sports_hub_matches, todayCount, todayCount)
     val credit = stringResource(R.string.sports_scores_espn)
     val dim = StageColors.Dim
     Text(
@@ -495,6 +497,7 @@ internal fun MatchCard(
 ) {
     val r = StageRadii.Row
     val locale = LocalConfiguration.current.locales[0]
+    val today = rememberToday(now)
     StageSurface(
         onClick = onClick,
         onLongClick = onHold,
@@ -515,7 +518,7 @@ internal fun MatchCard(
         Column(Modifier.fillMaxSize().padding(horizontal = 20.mpx, vertical = 16.mpx)) {
             // League line · minute (red while live) or kick-off.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val day = if (m.isLive) null else dayOf(m.startMs, locale)
+                val day = if (m.isLive) null else dayOf(m.startMs, locale, today)
                 val league = listOfNotNull(leagueName(m), m.subtitle?.takeIf { featured }, day).joinToString(stringResource(R.string.content_epg_bits_separator))
                 Text(league, style = stageText(22, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 val right = when {
