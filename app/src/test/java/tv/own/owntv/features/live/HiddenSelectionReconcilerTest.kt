@@ -29,12 +29,11 @@ class HiddenSelectionReconcilerTest {
         }
     }
 
-    private fun rail(showAll: Boolean, showCatchup: Boolean = true, hasCatchup: Boolean = false, withFolder: Boolean = true) =
-        LiveViewModel.railWithCatchup(hasCatchup, LiveBuiltIns(showAll, showCatchup)).let { if (withFolder) it + folder else it }
+    private fun rail(showAll: Boolean, withFolder: Boolean = true) =
+        LiveViewModel.builtInLists(LiveBuiltIns(showAll)).let { if (withFolder) it + folder else it }
 
     /** The rail input as the view model builds it: the built-in lists with the rail they made. */
-    private fun built(showAll: Boolean, showCatchup: Boolean = true, hasCatchup: Boolean = false, withFolder: Boolean = true) =
-        LiveBuiltIns(showAll, showCatchup) to rail(showAll, showCatchup, hasCatchup, withFolder)
+    private fun built(showAll: Boolean, withFolder: Boolean = true) = LiveBuiltIns(showAll) to rail(showAll, withFolder)
 
     @Test
     fun `hiding All moves to the first folder and unhiding does not jump back`() = runBlocking {
@@ -53,18 +52,6 @@ class HiddenSelectionReconcilerTest {
         val selected = MutableStateFlow<LiveKey>(LiveKey.All)
         val job = launch { reconcileHiddenSelection(MutableStateFlow(built(showAll = false, withFolder = false)), selected) { false } }
         await("favorites") { selected.value == LiveKey.Favorites }
-        job.cancel()
-    }
-
-    @Test
-    fun `hiding Catch-up moves to All when All is shown`() = runBlocking {
-        val rail = MutableStateFlow<Pair<LiveBuiltIns, List<LiveRailItem>>?>(built(showAll = true, hasCatchup = true))
-        val selected = MutableStateFlow<LiveKey>(LiveKey.Catchup)
-        val job = launch { reconcileHiddenSelection(rail, selected) { false } }
-        delay(40)
-        assertEquals(LiveKey.Catchup, selected.value)
-        rail.value = built(showAll = true, showCatchup = false, hasCatchup = true)
-        await("all") { selected.value == LiveKey.All }
         job.cancel()
     }
 
@@ -92,7 +79,7 @@ class HiddenSelectionReconcilerTest {
         selected.value = LiveKey.All
         delay(40)
         assertEquals(LiveKey.All, selected.value)
-        rail.value = LiveBuiltIns(showAll = true) to (LiveViewModel.railWithCatchup(false) + LiveRailItem(LiveKey.Folder(7), title = "New"))
+        rail.value = LiveBuiltIns(showAll = true) to (LiveViewModel.builtInLists() + LiveRailItem(LiveKey.Folder(7), title = "New"))
         delay(40)
         assertEquals(LiveKey.All, selected.value)
         job.cancel()
@@ -110,10 +97,10 @@ class HiddenSelectionReconcilerTest {
     @Test
     fun `a selected folder is never changed`() = runBlocking {
         val selected = MutableStateFlow<LiveKey>(LiveKey.Folder(1))
-        val rail = MutableStateFlow<Pair<LiveBuiltIns, List<LiveRailItem>>?>(built(showAll = false, showCatchup = false))
+        val rail = MutableStateFlow<Pair<LiveBuiltIns, List<LiveRailItem>>?>(built(showAll = false))
         val job = launch { reconcileHiddenSelection(rail, selected) { false } }
         delay(40)
-        rail.value = built(showAll = true, showCatchup = false)
+        rail.value = built(showAll = true)
         delay(40)
         assertEquals(LiveKey.Folder(1), selected.value)
         job.cancel()
@@ -122,18 +109,18 @@ class HiddenSelectionReconcilerTest {
     @Test
     fun `a switch waits for a rail without the stale folder then lands on the new first folder`() = runBlocking {
         val placeholder = LiveViewModel.defaultRail
-        val rail = MutableStateFlow(LiveViewModel.railWithCatchup(false, LiveBuiltIns(showAll = false)) + LiveRailItem(LiveKey.Folder(1), title = "Old"))
+        val rail = MutableStateFlow(LiveViewModel.builtInLists(LiveBuiltIns(showAll = false)) + LiveRailItem(LiveKey.Folder(1), title = "Old"))
         val deferred = async { fallbackAfterSwitch(rail, placeholder, LiveKey.Folder(1)) }
         delay(40)
         assertEquals(false, deferred.isCompleted)
-        rail.value = LiveViewModel.railWithCatchup(false, LiveBuiltIns(showAll = false)) + LiveRailItem(LiveKey.Folder(7), title = "New")
+        rail.value = LiveViewModel.builtInLists(LiveBuiltIns(showAll = false)) + LiveRailItem(LiveKey.Folder(7), title = "New")
         await("folder 7") { deferred.isCompleted }
         assertEquals(LiveKey.Folder(7), deferred.await())
     }
 
     @Test
     fun `a switch with All shown lands on All`() = runBlocking {
-        val rail = MutableStateFlow(LiveViewModel.railWithCatchup(false) + LiveRailItem(LiveKey.Folder(7), title = "New"))
+        val rail = MutableStateFlow(LiveViewModel.builtInLists() + LiveRailItem(LiveKey.Folder(7), title = "New"))
         assertEquals(LiveKey.All, fallbackAfterSwitch(rail, LiveViewModel.defaultRail, LiveKey.Folder(1)))
     }
 

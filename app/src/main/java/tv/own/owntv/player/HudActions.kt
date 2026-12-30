@@ -45,6 +45,8 @@ private val BAR_ORDER = listOf(
     HudAction.PLAY_PAUSE,
     HudAction.FAVOURITE,
     HudAction.GO_LIVE,
+    // Before "From the start": it opens on what is on now, so OK twice is the same.
+    HudAction.CATCH_UP,
     HudAction.FROM_START,
     HudAction.SUBTITLES,
     HudAction.CHANNELS,

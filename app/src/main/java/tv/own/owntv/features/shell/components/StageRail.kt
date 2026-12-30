@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,7 +52,7 @@ import androidx.compose.ui.unit.coerceAtMost
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
 import tv.own.owntv.R
-import tv.own.owntv.core.nav.MainSection
+import tv.own.owntv.features.shell.MainSection
 import tv.own.owntv.ui.components.BrandMark
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberAppliedIcon
@@ -79,7 +80,7 @@ data class NowPlayingRail(val logoUrl: String?, val audioMode: Boolean, val play
 
 /** The menu from top to bottom. Library and Settings follow, and are always there. */
 private val StageRailOrder = listOf(
-    MainSection.SEARCH, MainSection.HOME, MainSection.LIVE_TV, MainSection.EPG,
+    MainSection.SEARCH, MainSection.HOME, MainSection.LIVE_TV, MainSection.EPG, MainSection.WATCH_BACK,
     MainSection.MOVIES, MainSection.SERIES, MainSection.SPORTS,
 )
 
@@ -190,7 +191,8 @@ fun StageRail(
                     modifier = Modifier.height(itemHeight),
                 )
             }
-            items.forEach { section ->
+            // By name: Watch back comes and goes with the playlist, and must not take the focus from the item below it.
+            items.forEach { section -> key(section) {
                 RailItem(
                     icon = section.stageIcon,
                     label = stringResource(section.railLabelRes),
@@ -198,7 +200,7 @@ fun StageRail(
                     onClick = { onSelect(section) },
                     modifier = Modifier.height(itemHeight).onFocusChanged { onItemFocus(section, it.isFocused) }.then(if (section == open) Modifier.focusRequester(selectedItemFocusRequester) else Modifier),
                 )
-            }
+            } }
             Spacer(Modifier.weight(1f))
             RailProfile(profileName, avatarId, avatarPath, onSwitchProfile, onPickAvatar, Modifier.height(itemHeight))
         }
@@ -227,6 +229,7 @@ internal val MainSection.stageIcon: OwnTVIcon
         MainSection.HOME -> OwnTVIcon.HOME
         MainSection.LIVE_TV -> OwnTVIcon.LIVE_TV
         MainSection.EPG -> OwnTVIcon.EPG
+        MainSection.WATCH_BACK -> OwnTVIcon.REWIND
         MainSection.SPORTS -> OwnTVIcon.SPORTS
         MainSection.MOVIES -> OwnTVIcon.MOVIES
         MainSection.SERIES -> OwnTVIcon.SERIES

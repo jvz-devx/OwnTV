@@ -403,9 +403,9 @@ internal fun GuideOrderMenu(
         StageMenuHeader(title = stringResource(R.string.content_epg_order_title), subtitle = stringResource(R.string.content_epg_order_hint))
         GuideSortOrder.forEach { (sort, icon) ->
             StageMenuItem(
-                text = guideSortLabel(sort), icon = icon, checked = sort == current || (sort == SettingsRepository.GuideSort.PROVIDER && current == SettingsRepository.GuideSort.LIVE_TV),
+                text = guideSortLabel(sort), icon = icon, checked = sort == current || (sort == SettingsRepository.GuideSort.PROVIDER && (current == SettingsRepository.GuideSort.LIVE_TV || current == SettingsRepository.GuideSort.CATCHUP)),
                 onClick = { onPick(sort); onDismiss() },
-                modifier = if (sort == current || (sort == SettingsRepository.GuideSort.PROVIDER && current == SettingsRepository.GuideSort.LIVE_TV)) Modifier.focusRequester(focus) else Modifier,
+                modifier = if (sort == current || (sort == SettingsRepository.GuideSort.PROVIDER && (current == SettingsRepository.GuideSort.LIVE_TV || current == SettingsRepository.GuideSort.CATCHUP))) Modifier.focusRequester(focus) else Modifier,
             )
         }
         // SHOW, as the Series page's order menu has it: a filter, not an order.
@@ -464,21 +464,19 @@ internal fun GuideChannelMenu(
     }
 }
 
-/** Provider, A–Z, Catch-up first, Favourites first. No Channel number: it is the provider's order. */
+/** Provider, A–Z, Favourites first. No Channel number: it is the provider's order. */
 private val GuideSortOrder = listOf(
     SettingsRepository.GuideSort.PROVIDER to OwnTVIcon.SORT,
     SettingsRepository.GuideSort.ALPHA to OwnTVIcon.SORT,
-    SettingsRepository.GuideSort.CATCHUP to OwnTVIcon.REWIND,
     SettingsRepository.GuideSort.FAVORITES to OwnTVIcon.FAVORITE,
 )
 
 @Composable
 internal fun guideSortLabel(sort: SettingsRepository.GuideSort): String = stringResource(
     when (sort) {
-        // LIVE_TV is the old stored default: it now means the provider's order.
-        SettingsRepository.GuideSort.LIVE_TV, SettingsRepository.GuideSort.PROVIDER -> R.string.content_epg_sort_provider
+        // LIVE_TV is the old stored default and CATCHUP an order the guide had once: both are the provider's order now.
+        SettingsRepository.GuideSort.LIVE_TV, SettingsRepository.GuideSort.CATCHUP, SettingsRepository.GuideSort.PROVIDER -> R.string.content_epg_sort_provider
         SettingsRepository.GuideSort.ALPHA -> R.string.content_epg_sort_alpha
-        SettingsRepository.GuideSort.CATCHUP -> R.string.content_epg_sort_catchup_first
         SettingsRepository.GuideSort.FAVORITES -> R.string.content_epg_sort_favorites_first
     },
 )
@@ -487,17 +485,16 @@ internal fun guideSortLabel(sort: SettingsRepository.GuideSort): String = string
 private val GuideMenuTop = 112.mpx
 
 /**
- * The days the guide holds, the one on screen ticked. Picking one goes there at this time of day. [onEarlier]
- * goes back a few hours: from now, Left stops at the programme before it.
+ * The days the guide holds, the one on screen ticked. Picking one goes there at this time of day. What has been on is a
+ * page of its own: [onWatchback].
  */
 @Composable
-internal fun GuideDayMenu(x: Float, days: List<Long>, currentDay: Long, onEarlier: () -> Unit, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+internal fun GuideDayMenu(x: Float, days: List<Long>, currentDay: Long, onWatchback: (() -> Unit)?, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    val today = localMidnight(System.currentTimeMillis())
     GuideMenuHost(x = x, top = GuideMenuTop, width = 420.mpx, onDismiss = onDismiss) {
+        if (onWatchback != null) StageMenuItem(text = stringResource(R.string.nav_watch_back), icon = OwnTVIcon.REWIND, onClick = { onDismiss(); onWatchback() })
         days.forEach { day ->
-            if (day == today) StageMenuItem(text = stringResource(R.string.guide_earlier_today), icon = OwnTVIcon.CLOCK, onClick = { onEarlier(); onDismiss() })
             StageMenuItem(
                 text = guideDayLabel(day), icon = OwnTVIcon.CALENDAR, checked = day == currentDay,
                 onClick = { onPick(day); onDismiss() },

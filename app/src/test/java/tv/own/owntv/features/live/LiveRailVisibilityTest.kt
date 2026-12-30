@@ -8,45 +8,23 @@ import tv.own.owntv.core.live.LiveKey
 
 class LiveRailVisibilityTest {
 
-    private fun keys(hasCatchup: Boolean, showAll: Boolean = true, showCatchup: Boolean = true) =
-        LiveViewModel.railWithCatchup(hasCatchup, LiveBuiltIns(showAll, showCatchup)).map { it.key }
+    private fun keys(showAll: Boolean = true, showCatchup: Boolean = true) = LiveViewModel.builtInLists(LiveBuiltIns(showAll, showCatchup)).map { it.key }
 
     @Test
-    fun `defaults without catch-up are today's rail`() {
-        val rail = LiveViewModel.railWithCatchup(false)
-        assertSame(LiveViewModel.defaultRail, rail)
-        assertEquals(listOf(LiveKey.Favorites, LiveKey.History, LiveKey.All), rail.map { it.key })
+    fun `the app's own lists, without one for what can go back`() {
+        assertSame(LiveViewModel.defaultRail, LiveViewModel.builtInLists())
+        assertEquals(listOf(LiveKey.Favorites, LiveKey.History, LiveKey.All), keys())
+        // Switched on or off in an older version: that list is gone either way.
+        assertEquals(keys(), keys(showCatchup = false))
     }
 
     @Test
-    fun `defaults with catch-up insert Catchup before All`() {
-        assertEquals(
-            listOf(LiveKey.Favorites, LiveKey.History, LiveKey.Catchup, LiveKey.All),
-            keys(true),
-        )
-    }
-
-    @Test
-    fun `showAll false drops All only`() {
-        assertEquals(listOf(LiveKey.Favorites, LiveKey.History), keys(false, showAll = false))
-        assertEquals(
-            listOf(LiveKey.Favorites, LiveKey.History, LiveKey.Catchup),
-            keys(true, showAll = false),
-        )
-    }
-
-    @Test
-    fun `showCatchup false drops Catchup only even when hasCatchup`() {
-        assertEquals(
-            listOf(LiveKey.Favorites, LiveKey.History, LiveKey.All),
-            keys(true, showCatchup = false),
-        )
-    }
+    fun `showAll false drops All only`() = assertEquals(listOf(LiveKey.Favorites, LiveKey.History), keys(showAll = false))
 
     @Test
     fun `fallbackKey follows the rail as shown`() {
         val open = LiveRailItem(LiveKey.Folder(2), title = "B")
-        assertEquals(LiveKey.All, LiveViewModel.fallbackKey(LiveViewModel.railWithCatchup(false) + open))
-        assertEquals(LiveKey.Folder(2), LiveViewModel.fallbackKey(LiveViewModel.railWithCatchup(true, LiveBuiltIns(showAll = false)) + open))
+        assertEquals(LiveKey.All, LiveViewModel.fallbackKey(LiveViewModel.builtInLists() + open))
+        assertEquals(LiveKey.Folder(2), LiveViewModel.fallbackKey(LiveViewModel.builtInLists(LiveBuiltIns(showAll = false)) + open))
     }
 }

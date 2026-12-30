@@ -2,6 +2,7 @@
 
 package tv.own.owntv.features.live
 
+import tv.own.owntv.core.content.allItemIds
 import tv.own.owntv.core.content.allItemKeys
 import tv.own.owntv.core.content.listChannels
 import tv.own.owntv.core.epg.displayLogoUrl
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.launch
@@ -55,12 +57,10 @@ import tv.own.owntv.features.customize.MoveTarget
 import tv.own.owntv.core.customize.CategoryRestorePlan
 import tv.own.owntv.core.customize.planCategoryRestore
 import tv.own.owntv.core.customize.restoreCategoryToDefault
-import tv.own.owntv.core.epg.CatchupUrl
 import tv.own.owntv.core.live.StreamGrant
 import tv.own.owntv.core.recording.RecordingSchedule
 import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.customize.sealsItemIn
-import tv.own.owntv.core.categorylock.lockAwareCatchupCount
 import tv.own.owntv.core.categorylock.lockAwareCountsByContexts
 import tv.own.owntv.core.categorylock.whileSealed
 import tv.own.owntv.core.customize.CategoryMove
@@ -86,7 +86,6 @@ import tv.own.owntv.core.database.entity.WatchHistoryEntity
 import tv.own.owntv.core.launcher.LauncherIntegrationRepository
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.util.throttleLatest
-import tv.own.owntv.core.model.SourceType
 import tv.own.owntv.core.parser.XtEpgEntry
 import tv.own.owntv.core.parser.XtreamClient
 import tv.own.owntv.core.repository.activeProfileSources
@@ -738,11 +737,8 @@ class LiveViewModel(
                     shownLiveBuiltIns(settings.liveBuiltIns, channelDao, c.sourceIds),
                     groupPreferences.observe(c.profileId),
                 ) { s, b, g -> Triple(s, b, g) },
-                // Catch-up sits between History and All, but ONLY when the provider actually advertises
-                // an archive — otherwise every user without catch-up gets a folder that can never fill.
-                channelDao.lockAwareCatchupCount(c.sourceIds.ifEmpty { listOf(-1L) }, sealedCategoryIds).distinctUntilChanged(),
                 profileDao.observeById(c.profileId),
-            ) { cats, cust, (sort, builtIns, groups), catchupCount, profile ->
+            ) { cats, cust, (sort, builtIns, groups), profile ->
                 // The categories follow the sort chip too (A–Z by shown name, custom categories
                 // included); a category the user moved keeps its place in either sort. Custom categories
                 // ride the SAME customization keys, so renames/hides/reorders apply to them too.
@@ -755,7 +751,7 @@ class LiveViewModel(
                 )
                 val multiSourceNames = c.sourceNames.takeIf { it.size > 1 }.orEmpty()
                 val categoriesById = cats.associateBy { it.id }
-                RailBuild(c, builtIns, railWithCatchup(catchupCount > 0, builtIns) + folders.map { (e, section) ->
+                RailBuild(c, builtIns, builtInLists(builtIns) + folders.map { (e, section) ->
                     LiveRailItem(
                         key = e.categoryId?.let { LiveKey.Folder(it) } ?: LiveKey.Custom(e.customId!!),
                         title = e.displayName, locked = e.locked, sealed = e.sealed, section = section,
@@ -772,6 +768,43 @@ class LiveViewModel(
     val railItems: StateFlow<List<LiveRailItem>> = railSnapshot
         .map { it.items }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), defaultRail)
+
+    /**
+     * The channels that can go back, for the page Watch back; null until they are read. In the order and under the
+     * names of [railItems]. Read once and kept for a moment, so coming back from the player shows the list at once.
+     */
+    internal val watchbackChannels: StateFlow<tv.own.owntv.features.watchback.WatchbackList?> = ctx
+        .flatMapLatest<Ctx, tv.own.owntv.features.watchback.WatchbackList?> { c ->
+            if (c.profileId < 0) flowOf(null)
+            else combine(
+                rulesRead.mapNotNull { read -> read?.takeIf { it.first == c }?.second },
+                railSnapshot.filter { it.ctx == c },
+                observeGroups(c.sourceIds),
+                sortMode,
+                // Not only when the number changes: a sync can replace channels one for one.
+                combine(favoriteIds, channelDao.observeCatchupCount(c.sourceIds.ifEmpty { listOf(-1L) }).throttleLatest(WATCHBACK_READ_MS)) { hearts, count -> hearts to count },
+            ) { rules, rail, groups, sort, _ -> WatchbackRead(rules, rail.items, groups.associate { it.id to it.name }, sort == SettingsRepository.SortMode.ALPHA) }
+                .mapLatest<WatchbackRead, tv.own.owntv.features.watchback.WatchbackList?> { readWatchback(c, it) }
+                .flowOn(Dispatchers.Default)
+                // Never the channels of the playlists or the profile before this one.
+                .onStart { emit(null) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(60_000, replayExpirationMillis = 0), null)
+
+    private class WatchbackRead(val rules: ListRules, val rail: List<LiveRailItem>, val groupNames: Map<Long, String>, val alphabetical: Boolean)
+
+    private suspend fun readWatchback(c: Ctx, read: WatchbackRead): tv.own.owntv.features.watchback.WatchbackList {
+        val sources = c.sourceIds.ifEmpty { listOf(-1L) }
+        val cust = read.rules.cust
+        return tv.own.owntv.features.watchback.watchbackList(
+            // Each playlist by itself, so a large one never pushes out another.
+            archive = sources.flatMap { channelDao.snapshotCatchup(listOf(it), WATCHBACK_LIMIT) },
+            favorites = channelDao.snapshotFavoritesManual(c.profileId, ContentOrderEntity.FAV_CONTEXT, sources, ZAP_LIST_LIMIT),
+            members = read.rail.mapNotNull { it.key as? LiveKey.Custom }
+                .associate { it.id to customCategoryDao.allItemIds(c.profileId, MediaType.LIVE, it.id, cust.foldersOf(it.id)) },
+            rail = read.rail, rules = read.rules, folderKeys = folderContextKeys.value, groupNames = read.groupNames, alphabetical = read.alphabetical,
+        )
+    }
 
     /**
      * The rail built for the profile and playlists in use, with the built-in lists it was built from;
@@ -2148,14 +2181,10 @@ class LiveViewModel(
 
     // ---- Catch-up from Live TV: pick a recent programme to replay from the archive (#proposal) ----
 
-    /** Recent (already-aired) programmes for a catch-up channel, newest first — drives the Live TV
-     *  catch-up picker. Bounded to the EPG we retain (≈ 2 days) and the channel's archive window. */
+    /** Recent (already-aired) programmes for a catch-up channel, newest first — drives the player's live
+     *  timeline. Bounded to the EPG we retain (≈ 2 days) and the channel's archive window. */
     suspend fun catchupProgrammes(ch: ChannelEntity): List<tv.own.owntv.core.database.entity.EpgProgrammeEntity> =
         epgReader.catchupProgrammes(ch, custom.value, epgOffset.value, ctx.value.sourceIds)
-
-    /** Full description for a programme picked in the catch-up dialog. The list query drops it to stay
-     *  under the CursorWindow limit, so the detail popup fetches it on demand (same as the Guide). */
-    suspend fun programmeDescription(programmeId: Long): String? = epgReader.programmeDescription(programmeId)
 
     /** True while a catch-up **archive programme** is what's on screen, rather than the live stream.
      *  The HUD keys off this: an archive is VOD-style playback, so it must offer the mpv/ExoPlayer VOD
@@ -2206,20 +2235,7 @@ class LiveViewModel(
      *  whenever the picture is not a fixed catch-up programme. */
     private var playingCatchupProgramme: tv.own.owntv.core.database.entity.EpgProgrammeEntity? = null
 
-    /**
-     * Whether the guide holds any programme for [ch], through a manual match or its own guide id, in
-     * the days its Archive page shows. Rows only outside them — a feed that stopped weeks ago, or one
-     * that lists only days ahead — would open a page of empty days. One indexed lookup, cheap enough to
-     * ask when a button is pressed. A channel with none keeps the "Go back to…" offsets, which need no guide.
-     */
-    suspend fun hasGuideData(ch: ChannelEntity): Boolean {
-        val key = (custom.value.epgMatchResolver.epgIdFor(ch) ?: ch.epgChannelId)
-            ?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
-        val span = tv.own.owntv.features.epg.archivePageSpan(ch, System.currentTimeMillis())
-        return runCatching { epgDao.hasProgrammesBetween(key, span.first, span.last) }.getOrDefault(false)
-    }
-
-    /** Start of the archive programme on screen, so the Archive page can open on it; null while live. */
+    /** Start of the archive programme on screen, so Watch back can open on it; null while live. */
     fun currentCatchupProgrammeStartMs(): Long? = if (_catchupActive.value) playingCatchupProgramme?.startMs else null
 
     /** Replay a past programme from the channel's archive (seekable, like the Guide's "Watch from start"). */
@@ -2392,15 +2408,19 @@ class LiveViewModel(
 
     /** Open [ch] straight into its archive at [offsetSec] behind live, from the browse list — the
      *  channel is not playing yet, so this also arms CH+/CH− and records the watch, exactly as tuning
-     *  it live would. Without that the channel-list overlay and zapping stay dead for the session. */
-    fun playCatchupAt(ch: ChannelEntity, offsetSec: Int) {
-        if (!ch.catchup) return
-        if (ch.categoryId != null && ch.categoryId in unreachableCategoryIds) return
-        zapList.armFor(ch)
+     *  it live would. Without that the channel-list overlay and zapping stay dead for the session. False when this profile
+     *  may not play it. */
+    suspend fun playCatchupAt(ch: ChannelEntity, offsetSec: Int): Boolean {
+        val pid = currentProfileId() ?: return false
+        if (!ch.catchup || !tv.own.owntv.core.content.AdultCategoryClassifier.allows(pid, ch.categoryId, profileDao, categoryDao) ||
+            customize.sealsCategory(pid, ch.categoryId)
+        ) return false
+        zapList.keepOrArmFor(ch)
         tuned(ch)
         _catchupActive.value = false
         timeshift.beginAt(ch, offsetSec)
         recordLiveHistory(ch, immediate = true)
+        return true
     }
 
     /** Move [deltaSec] further back (+) or toward live (−) into the archive (also drives the timeline
@@ -2653,17 +2673,13 @@ class LiveViewModel(
             LiveRailItem(LiveKey.All),
         )
 
-        /** [defaultRail] with the Catch-up entry inserted before All when [hasCatchup], minus whichever
-         *  of the two the user hid ([builtIns]). */
-        fun railWithCatchup(hasCatchup: Boolean, builtIns: LiveBuiltIns = LiveBuiltIns()): List<LiveRailItem> {
-            val base =
-                if (!hasCatchup) defaultRail
-                // CATCHUP (a TV with a replay loop), not EPG or a calendar: this rail is the guide-free
-                // route, and a calendar next to Favorites/History would read as "schedule" — the one thing
-                // it deliberately is not.
-                else defaultRail.dropLast(1) + LiveRailItem(LiveKey.Catchup, icon = OwnTVIcon.CATCHUP) + defaultRail.last()
-            return if (builtIns == LiveBuiltIns()) base else base.filter { builtIns.shows(it.key) }
-        }
+        /** [defaultRail] without All when the user hid it ([builtIns]). What can go back has a page of its own. */
+        fun builtInLists(builtIns: LiveBuiltIns = LiveBuiltIns()): List<LiveRailItem> =
+            if (builtIns.showAll) defaultRail else defaultRail.filter { builtIns.shows(it.key) }
+
+        /** Channels of one playlist that can go back. More than any has; only a playlist that is broken reaches it. */
+        const val WATCHBACK_LIMIT = 30_000
+        const val WATCHBACK_READ_MS = 2_000L
 
         /** Where Live TV lands when nothing else is chosen — core's rule, shared with the phone. */
         fun fallbackKey(rail: List<LiveRailItem>): LiveKey = liveLandingKey(rail, { it.key }, { it.sealed })

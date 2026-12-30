@@ -44,7 +44,6 @@ import tv.own.owntv.R
 import tv.own.owntv.core.categorylock.PinDoor
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.horizontalDirection
-import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.core.settings.guardsPage
 import tv.own.owntv.features.customize.CustomizeScreen
 import tv.own.owntv.features.profiles.PinPrompt
@@ -53,6 +52,7 @@ import tv.own.owntv.features.settings.DeveloperScreen
 import tv.own.owntv.features.settings.LocalSyncScreen
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.settings.lock.SettingsPinViewModel
+import tv.own.owntv.features.shell.MainSection
 import tv.own.owntv.player.PlaybackErrorLog
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.stage.ArrivingPage

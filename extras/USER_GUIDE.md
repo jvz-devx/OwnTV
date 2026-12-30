@@ -339,20 +339,17 @@ If the stream stalls, the last picture stays on screen; after about 10 seconds t
 
 ### 🗂️ Categories
 **Where:** Live TV → **Left**
-The categories slide in as a sheet over the list — Favorites, History, Catch-up, All, your custom
+The categories slide in as a sheet over the list — Favorites, History, All, your custom
 categories, then the provider's groups, each with its channel count. **Back** closes it.
 **Settings → Layout → Live TV layout** → **Separate** keeps them on screen as a column instead.
 
 ### 📅 Program details
-**Where:** Live TV → a channel → **Right**, the remote's **Info** key, or hold OK → **Program details**
-A full page with the channel's day: every programme on one line, grouped **Earlier · On now ·
-Later**, the one under the cursor opened with its times, facts, categories and whole description.
-**▲▼** move through the programmes; **Right** or **OK** goes to the opened programme's buttons —
-**Watch channel**, **Watch from start**, **Record**, **Record every showing**, **Remind me**,
-**Record from catch-up**, whichever fit it — **Left/Right** between them, **OK** runs one. **Left**
-reaches the days on the left — **Tomorrow**, **Today**, **Yesterday** and, on a catch-up channel, every
-older day its archive keeps; **▲▼** change the day, **Right** or **OK** go into its programmes. **Back** closes. The next and
-later lines under the preview are for reading only.
+**Where:** hold OK on a channel → **Program details**. On a channel that can't go back also **Right** past the heart, or the remote's **Info** key
+A full page with what is on now and later: every programme on one line, the one under the cursor opened with its times,
+facts, categories and whole description. **▲▼** move through the programmes; **Right** or **OK** goes to the opened
+programme's buttons — **Watch channel**, **Watch from start**, **Record**, **Record every showing**, **Remind me**,
+whichever fit it — **Left/Right** between them, **OK** runs one. **Left** reaches **Today** and **Tomorrow**. **Back**
+closes. What has been on is in **Watch back**.
 You can open this page without leaving the picture: in the channel list over the player, press **Right**
 (towards the picture) or hold **OK** on a channel. **Back** returns to the same row. In the recently watched
 list only held **OK** does it, because **Right** closes that list.
@@ -365,7 +362,7 @@ opens in** chooses which one you start in.
 ### ⭐ Favourite, rename, hide
 **Where:** long-press **OK** (or **Menu**) on a channel
 The channel menu is grouped **Watch · Channel · Guide data · Organise** and also holds **Match EPG**,
-**Archive** (**Catch-up** on a channel without a guide), **Record**, **Move**, **Add to Multiview**, **Remove from this category** (inside a
+**Watch back**, **Record**, **Move**, **Add to Multiview**, **Remove from this category** (inside a
 custom category) and **Play in external player**.
 
 ### ↕️ Move
@@ -429,12 +426,12 @@ then the grid, opened at now with the now-line about a third of the way across.
   steps out. Across an empty stretch, Left/Right move 30 minutes at a time.
 - **Hold OK** on a programme: **Program details** (the channel's day as a page, opened on this
   programme — see Live TV › Program details), **Remind me** (upcoming) or **Watch from start**
-  (past), **Record**, **Watch channel** and more. The remote's **Info** key opens Program details
+  (just over), **Record**, **Watch channel** and more. The remote's **Info** key opens Program details
   straight away.
 - **OK on a programme** plays its channel in the video at the top; **OK** again watches it full
   screen. With the TV Guide's switch in **OK previews first** off, OK watches at once and the video
   follows the highlighted row.
-- **Order:** Provider, A–Z, Catch-up first or Favourites first. **Category** uses Live TV's own list,
+- **Order:** Provider, A–Z or Favourites first. **Category** uses Live TV's own list,
   and in Provider or A–Z the channels come in Live TV's order, moved ones in their place.
   Its **Show** group: **Channels without guide**, and **Video preview** — off, the top shows the
   channel's logo instead of playing it (also off whenever Live TV's preview is off).
@@ -489,8 +486,7 @@ much is downloaded, how much is kept, and how far the grid scrolls — so raisin
 guide, and lowering it frees space. Old programmes are kept only on channels with catch-up, since
 those are the only ones that can play them back: up to seven days, even when the provider's newer guide no
 longer lists them. For catch-up channels whose guide stops a day back,
-OwnTV asks the provider's archive for the rest of the week as their rows come on screen, so the guide
-reaches back as far as the recordings do.
+OwnTV asks the provider's archive for the rest of the week when you open them in **Watch back**.
 
 ### 🕰️ Guide time offset
 **Where:** Settings → Sources & guide → **EPG time offset** (global) · long-press a channel (just that one)
@@ -503,27 +499,27 @@ For a provider publishing its guide in another time zone. A re-sync never undoes
 
 ---
 
-## ⏪ Catch-up & recording
+## ⏪ Watch back & recording
 
-### ▶️ Replay a past programme
-**Where:** Guide → a past programme → **Watch from start**
-Up to 7 days, limited by what your provider actually keeps.
+### ⏪ Watch back
+**Where:** **Watch back** in the menu, under TV Guide. It is there when a playlist has channels that can go back
+Three columns: the channels that can go back, the days of the one you are on, and what was on that day. **Left/Right** go
+from one to the next, **▲▼** move in them, **OK** plays from the start. An older day opens in the evening, today on what is
+on now. The day and the time stay when you go to another channel. **Hold OK** on a programme for its whole description,
+**Record** and **Watch channel**. **Back** from the player returns to the programme you picked.
+- Favourites come first, then your languages; other languages are one row at the end that **OK** opens.
+- The same channel in HD, FHD and 4K is one row.
+- Where the guide does not know what was on you pick a time, and it plays on from there.
+- Other ways in: **Right** past the heart of a channel in Live TV, hold OK on a channel, **Watch back** in the player, and
+  the day menu of the TV Guide.
 
-### ↗️ Play catch-up in another app
-**Where:** Settings → Sources & guide → **Catch-up** → **Play catch-up in**, or hold OK on a programme in
-the Guide → **Play catch-up in…** (each **OK** steps to the next choice)
-**OwnTV player** (default), **External player** (VLC, MX Player…) or **Always ask**. It counts wherever you
-choose **Watch from start**: the Guide, Live TV's Program details and the player's Archive. Protected (DRM)
-channels and **Go back to…** always play in OwnTV.
-
-### 🗄️ Archive
-**Where:** long-press a channel → **Archive**, or the catch-up button in the full-screen player
-The channel's Program details page, opened on **Yesterday** (during a replay, on the programme you are
-watching), with its days on the left as far back as the archive goes. Pick a day, then a programme →
-**Watch from start**. A channel with no guide has **Catch-up** there instead, which opens **Go back to…**.
+### ↗️ Play past programmes in another app
+**Where:** Settings → Sources & guide → **Watch back** → **Play past programs in**
+**OwnTV player** (default), **External player** (VLC, MX Player…) or **Always ask**. Protected (DRM) channels, and a time
+you pick where the guide is empty, always play in OwnTV.
 
 ### 🕐 Go back to a time
-**Where:** full-screen player → **Go back to…** (the catch-up button, on a channel with no guide)
+**Where:** full-screen player → **From the start**, on a channel with no guide
 Offers times counted back from now — `21:30`, `19:00`, `Sun 20:00`. The last row opens a
 day/hour/minute picker. **This works even on channels with no guide at all.** When the guide knows what
 is on, the first row is **Start of “…”** — back to the beginning of the programme on air.

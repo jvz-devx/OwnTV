@@ -47,7 +47,7 @@ class HudActionsTest {
     @Test
     fun moreListsWhatDidNotFitFirstAndThenTheToolsInTheSharedOrder() {
         val more = split(live, room = 1220).more
-        assertEquals(listOf(HudAction.CHANNELS, HudAction.AUDIO), more.take(2))
+        assertEquals(listOf(HudAction.SUBTITLES, HudAction.CHANNELS), more.take(2))
         assertTrue(more.indexOf(HudAction.REWIND) < more.indexOf(HudAction.VOLUME))
         assertTrue(more.indexOf(HudAction.VOLUME) < more.indexOf(HudAction.SPEED))
         assertTrue(more.indexOf(HudAction.SLEEP_TIMER) < more.indexOf(HudAction.INFO))

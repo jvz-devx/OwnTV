@@ -57,8 +57,7 @@ import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.core.parser.XtEpgEntry
-import tv.own.owntv.features.groups.GroupLanguage
-import tv.own.owntv.features.groups.GroupSection
+import tv.own.owntv.features.groups.sectionName
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.LiveViewModel
@@ -417,19 +416,6 @@ private fun groupIcon(item: LiveRailItem): OwnTVIcon? = when (item.key) {
     LiveKey.Catchup -> OwnTVIcon.REWIND
     LiveKey.All -> OwnTVIcon.LIVE_TV
     is LiveKey.Folder, is LiveKey.Custom -> if (item.locked) OwnTVIcon.LOCK else null
-}
-
-@Composable
-private fun sectionName(section: GroupSection): String {
-    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
-    return when (section) {
-        GroupSection.Favourites -> stringResource(R.string.groups_favourites)
-        GroupSection.Own -> stringResource(R.string.groups_own)
-        is GroupSection.Language -> GroupLanguage.label(section.code, locale)
-        is GroupSection.OtherLanguage -> GroupLanguage.label(section.code, locale)
-        GroupSection.General -> stringResource(R.string.groups_general)
-        GroupSection.Others -> stringResource(R.string.groups_others)
-    }
 }
 
 /** Up and Down end at the list's ends instead of crossing to the list beside it. */

@@ -8,10 +8,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import org.koin.androidx.compose.koinViewModel
-import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.core.settings.SettingsPinLock
 import tv.own.owntv.core.settings.requiresPin
 import tv.own.owntv.features.profiles.PinLockedScreen
+import tv.own.owntv.features.shell.MainSection
 
 /** Whether a visit to Settings starts without the PIN: there is none, or this is the visit it was entered for. */
 internal fun SettingsPinLock.opensAtOnce(comesBack: Boolean): Boolean = comesBack || !requiresPin(unlocked = false)

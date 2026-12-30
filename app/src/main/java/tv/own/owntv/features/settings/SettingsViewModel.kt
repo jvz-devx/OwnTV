@@ -918,9 +918,6 @@ class SettingsViewModel(
         viewModelScope.launch { settings.setLiveShowAllRail(enabled) }
     }
 
-    fun setLiveShowCatchupRail(enabled: Boolean) {
-        viewModelScope.launch { settings.setLiveShowCatchupRail(enabled) }
-    }
 
     fun setRememberCategoryMovies(enabled: Boolean) {
         viewModelScope.launch { settings.setRememberCategoryMovies(enabled) }

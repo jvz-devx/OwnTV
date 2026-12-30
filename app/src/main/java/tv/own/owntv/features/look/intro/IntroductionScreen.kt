@@ -53,7 +53,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.compose.koinInject
 import tv.own.owntv.R
-import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.features.look.ExampleMenu
 import tv.own.owntv.features.look.ExamplePerson
 import tv.own.owntv.features.look.LookExample
@@ -61,6 +60,7 @@ import tv.own.owntv.features.look.LookKey
 import tv.own.owntv.features.look.LookOnTrial
 import tv.own.owntv.features.look.LookTrial
 import tv.own.owntv.features.look.rememberLookExampleArt
+import tv.own.owntv.features.shell.MainSection
 import tv.own.owntv.features.shell.components.RailBottom
 import tv.own.owntv.features.shell.components.RailTop
 import tv.own.owntv.features.shell.components.railItemHeight
@@ -155,7 +155,7 @@ internal fun rememberIntroduction(gate: IntroGate, goals: IntroGoals, end: Intro
         val lastEnd = rememberUpdatedState(end)
         val texts = introTexts(situation)
         // At a first installation there is no menu of somebody yet, so it has everything.
-        val sections = remember(visibleSections) { railSections(if (situation == IntroSituation.FIRST) MainSection.entries.toSet() else visibleSections) }
+        val sections = remember(visibleSections) { railSections(if (situation == IntroSituation.FIRST) MainSection.allBrowse else visibleSections) }
         lateinit var fit: IntroFit
         OnIntroStrip { fit = rememberIntroFit(texts) }
         val places = introPlaces(fit, sections.size + 1)

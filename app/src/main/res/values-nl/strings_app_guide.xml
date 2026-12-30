@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="guide_earlier_today">Eerder vandaag</string>
     <string name="guide_key_more">Favoriet en meer</string>
     <string name="guide_key_preview">Voorbeeld</string>
     <string name="guide_no_favorites">Nog geen favorieten</string>

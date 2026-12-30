@@ -39,8 +39,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.tv.material3.Text
 import tv.own.owntv.R
-import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.features.groups.GroupLanguage
+import tv.own.owntv.features.shell.MainSection
 import tv.own.owntv.features.shell.components.RailBottom
 import tv.own.owntv.features.shell.components.RailItemFace
 import tv.own.owntv.features.shell.components.RailItemWidth
@@ -193,7 +193,7 @@ internal fun ExampleClockText() = Text(
 /** Who has the profile at the bottom of the menu. */
 internal class ExamplePerson(val name: String = EXAMPLE_PROFILE, val avatarId: Int = -1, val avatarPath: String = "")
 
-private val EVERY_SECTION = railSections(MainSection.entries.toSet())
+private val EVERY_SECTION = railSections(MainSection.allBrowse)
 
 /** The menu, with [open] marked. [icon] goes on the icon at the top and [layer] on each item, with its place. */
 @Composable

@@ -84,6 +84,8 @@ internal val ChannelPanelWidth = ChannelRowWidth + PanelSide * 2
  */
 class ChannelListGuide(
     val vm: EpgViewModel,
+    /** For a channel that can go back: Watch back, in the place of the list. */
+    val onWatchback: (ChannelEntity) -> Unit,
     val onPlayFromStart: (ChannelEntity, EpgProgrammeEntity) -> Unit,
 )
 
@@ -268,7 +270,9 @@ internal fun ChannelListPanel(
 
     val line = StageColors.Line
     val lineAtStart = (outward == HorizontalDirection.END) == (LocalLayoutDirection.current == LayoutDirection.Ltr)
-    val openGuide: (ChannelEntity) -> Unit = { if (guide != null) guideFor = it }
+    val openGuide: (ChannelEntity) -> Unit = { ch ->
+        if (guide != null) { if (ch.catchup) guide.onWatchback(ch) else guideFor = ch }
+    }
     Box(
         modifier
             .width(ChannelPanelWidth)
@@ -344,7 +348,8 @@ internal fun ChannelListPanel(
         }
         // The hints change with every row, the list and the panel around it do not.
         OwnScope {
-            val programmes = stringResource(R.string.content_key_programmes).takeIf { guide != null }
+            val goesBack = channels.getOrNull(focusedIndex)?.catchup == true
+            val programmes = stringResource(if (goesBack) R.string.nav_watch_back else R.string.content_key_programmes).takeIf { guide != null }
             val hints = if (!listFocused) idleHints else channelRowHints(
                 focusedPart,
                 favorite = channels.getOrNull(focusedIndex)?.id in favoriteIds,

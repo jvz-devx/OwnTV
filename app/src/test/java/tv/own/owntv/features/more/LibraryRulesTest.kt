@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.core.database.entity.EpisodeEntity
 import tv.own.owntv.core.model.MediaType
-import tv.own.owntv.core.nav.MainSection
+import tv.own.owntv.features.shell.MainSection
 
 class LibraryRulesTest {
 

@@ -43,9 +43,9 @@ import androidx.tv.material3.Text
 import tv.own.owntv.R
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
-import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.features.look.LookOption
 import tv.own.owntv.features.look.valueRes
+import tv.own.owntv.features.shell.MainSection
 import tv.own.owntv.ui.look.LocalLook
 import tv.own.owntv.ui.look.LookChoice
 import tv.own.owntv.ui.look.LookHue

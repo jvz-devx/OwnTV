@@ -8,7 +8,6 @@ import tv.own.owntv.player.playJellyfinFiles
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -34,7 +33,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
@@ -68,7 +66,6 @@ import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.launcher.LauncherDeepLink
-import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.core.launcher.LauncherIntegrationRepository
 import tv.own.owntv.core.launcher.LauncherLaunch
 import tv.own.owntv.features.update.UpdateDialog
@@ -121,7 +118,6 @@ import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.LookPreferences
 import tv.own.owntv.ui.look.lookBackdrop
 import tv.own.owntv.ui.theme.mpx
-import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.LocalRemoteShortcuts
 import tv.own.owntv.ui.components.RemoteShortcutEnvironment
 import tv.own.owntv.ui.components.showFavourite
@@ -278,6 +274,7 @@ fun OwnTVShell(
     var homeEntry by remember { mutableStateOf<(() -> Boolean)?>(null) }
     // The guide's entry hook: the TV Guide, or Live TV in Guide view (null while Live TV shows its list).
     var guideEntry by remember { mutableStateOf<(() -> Boolean)?>(null) }
+    var watchbackEntry by remember { mutableStateOf<(() -> Boolean)?>(null) }
     var vodEntry by remember { mutableStateOf<(() -> Boolean)?>(null) }
     var filesLastPlayed by remember { mutableStateOf<String?>(null) }
     var searchEntry by remember { mutableStateOf<(() -> Boolean)?>(null) }
@@ -674,7 +671,11 @@ fun OwnTVShell(
     // A group opened from Home or a channel from Search shows the list, also when Live TV is set to the guide. That
     // is for this visit: the setting stays what the user chose, and holds again once Live TV was left.
     var listThisVisit by remember { mutableStateOf(false) }
-    OnSection(section) { if (it != MainSection.LIVE_TV) listThisVisit = false }
+    // The page Watch back was opened from, for Back, with the channel. Null when it was chosen in the menu.
+    var watchbackReturn by remember { mutableStateOf<Pair<MainSection, ChannelEntity?>?>(null) }
+    /** Watch back over [page] is a look aside: that page is as it was when the user comes back. */
+    fun isAside(now: MainSection, page: MainSection?) = now == MainSection.WATCH_BACK && page != null && watchbackReturn?.first == page
+    OnSection(section) { if (it != MainSection.LIVE_TV && !isAside(it, MainSection.LIVE_TV)) listThisVisit = false }
     /** Live TV shows the guide, or would when it is opened. */
     fun liveInGuide(): Boolean = !listThisVisit && liveVm.liveView.value == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE
 
@@ -734,9 +735,10 @@ fun OwnTVShell(
     // "Watch from start", from the guide, Live TV or the player's Archive page alike: "Play catch-up in…"
     // decides, and only a programme played in the app opens the player.
     var askCatchupPlayer by remember { mutableStateOf<Pair<ChannelEntity, EpgProgrammeEntity>?>(null) }
+    // Watch back stays under the player: Back returns to the program that was picked.
     val playCatchupInApp: (ChannelEntity, EpgProgrammeEntity) -> Unit = { ch, prog ->
         liveVm.playCatchupProgramme(ch, prog)
-        openFullscreen(MainSection.LIVE_TV)
+        openFullscreen(MainSection.LIVE_TV, fromPage = selectedSection == MainSection.WATCH_BACK)
     }
     val playCatchup: (ChannelEntity, EpgProgrammeEntity) -> Unit = { ch, prog ->
         scope.launch {
@@ -746,6 +748,31 @@ fun OwnTVShell(
                 tv.own.owntv.core.settings.SettingsRepository.CatchupPlayer.EXTERNAL -> liveVm.playCatchupExternal(ch, prog)
             }
         }
+    }
+    val watchback = org.koin.androidx.compose.koinViewModel<tv.own.owntv.features.watchback.WatchbackViewModel>().state
+    val watchbackActions = tv.own.owntv.features.watchback.WatchbackActions(
+        onPlay = playCatchup,
+        // Always in the app: this goes on from piece to piece until now, which another player can't.
+        onPlayFrom = { ch, startMs ->
+            scope.launch {
+                if (liveVm.playCatchupAt(ch, ((System.currentTimeMillis() - startMs) / 1000L).toInt())) openFullscreen(MainSection.LIVE_TV, fromPage = selectedSection == MainSection.WATCH_BACK)
+            }
+        },
+        onWatchLive = { ch ->
+            // Over the player the list that CH+ and CH- step through stays.
+            if (playerMode == PlayerMode.FULLSCREEN) liveVm.tunePicked(ch)
+            else {
+                liveVm.watchFullscreen(ch, emptyList())
+                if (liveVm.playsInApp(ch)) openFullscreen(MainSection.LIVE_TV, fromPage = selectedSection == MainSection.WATCH_BACK)
+            }
+        },
+    )
+    /** Watch back from another page, on what is on now, or on yesterday evening. */
+    fun openWatchback(ch: ChannelEntity?, evening: Boolean = false) {
+        ch?.let { watchback.open(it, evening = evening) }
+        watchbackReturn = selectedSection to ch
+        restoreFocus = true
+        onSelectSection(MainSection.WATCH_BACK)
     }
     // Restore video output on both engines (no-op unless we were in Audio Mode). mpv `vid=auto` /
     // ExoPlayer surface is re-attached by the surface remount right after.
@@ -1215,8 +1242,9 @@ fun OwnTVShell(
         onSelectSection(MainSection.SEARCH)
     }
     OnSection(section) { selectedSection ->
-        if (selectedSection != MainSection.SEARCH && selectedSection != searchReturn) searchReturn = null
+        if (selectedSection != MainSection.SEARCH && selectedSection != searchReturn && !isAside(selectedSection, searchReturn)) searchReturn = null
     }
+    OnSection(section) { selectedSection -> if (selectedSection != MainSection.WATCH_BACK) watchbackReturn = null }
     val openedSeries by seriesVm.openedSeries.collectAsStateWithLifecycle()
     LaunchedEffect(openedSeries == null) {
         if (openedSeries == null && searchReturn == MainSection.SERIES && selectedSection == MainSection.SERIES) returnToSearch()
@@ -1232,6 +1260,13 @@ fun OwnTVShell(
             showExit -> showExit = false
             // Reached from a Search result: Back returns to Search once, its query, tab and row kept.
             searchReturn == selectedSection && focusedLayer != ShellLayer.SIDEBAR -> returnToSearch()
+            selectedSection == MainSection.WATCH_BACK && watchbackReturn != null && focusedLayer != ShellLayer.SIDEBAR -> {
+                val (page, channel) = watchbackReturn!!
+                // Another channel can have played meanwhile. The list goes back to the one it was left from.
+                if (page == MainSection.LIVE_TV && channel != null && !liveInGuide()) liveVm.onChannelFocused(channel)
+                restoreFocus = true
+                onSelectSection(page)
+            }
             focusedLayer == ShellLayer.SIDEBAR -> showExit = true
             else -> focusRail()
         }
@@ -1408,6 +1443,8 @@ fun OwnTVShell(
                   restoreTrendingSearchFocus = false
               }
               if (section == MainSection.SEARCH) searchTakesFocus = false
+              if (selectedSection == MainSection.WATCH_BACK) { listThisVisit = false; searchReturn = null }
+              watchbackReturn = null
               onSelectSection(section)
           }
           // Audio Mode: the now-playing bar — in the top bar left of the weather chip, or in the Stage
@@ -1726,6 +1763,7 @@ fun OwnTVShell(
                         selectedSection == MainSection.LIVE_TV && liveAsGuide -> EpgScreen(
                             onPlayChannel = guidePlayChannel,
                             onPlayCatchup = playCatchup,
+                            onWatchback = if (MainSection.WATCH_BACK in visibleSections) { ch -> openWatchback(ch, evening = true) } else null,
                             onAddEpg = { openEpgAdd = true; onSelectSection(MainSection.SETTINGS) },
                             previewEnabled = playerMode == PlayerMode.NONE,
                             liveMode = true,
@@ -1743,6 +1781,7 @@ fun OwnTVShell(
                             onFullscreen = { openFullscreen() },
                             onFullscreenFromList = { openFullscreen(fromPage = true) },
                             onPlayCatchup = playCatchup,
+                            onWatchback = { ch -> openWatchback(ch) },
                             onOpenGuide = { listThisVisit = false; liveVm.setLiveView(tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE) },
                             // Opened from a search result: Back goes there, not to the groups.
                             backToGroups = searchReturn != MainSection.LIVE_TV,
@@ -1787,6 +1826,7 @@ fun OwnTVShell(
                             onFullscreen = { openFullscreen() },
                             onPlayChannel = guidePlayChannel,
                             onPlayCatchup = playCatchup,
+                            onWatchback = if (MainSection.WATCH_BACK in visibleSections) { ch -> openWatchback(ch, evening = true) } else null,
                             previewEnabled = playerMode == PlayerMode.NONE,
                             onEntryHook = { guideEntry = it },
                             onAddEpg = { openEpgAdd = true; onSelectSection(MainSection.SETTINGS) },
@@ -1796,6 +1836,15 @@ fun OwnTVShell(
                                 .fillMaxSize()
                                 .onFocusChanged { if (it.hasFocus) focusedLayer = ShellLayer.CONTENT }
                                 .focusGroup(),
+                        )
+
+                        selectedSection == MainSection.WATCH_BACK -> tv.own.owntv.features.watchback.WatchbackPage(
+                            state = watchback,
+                            actions = watchbackActions,
+                            restoreFocus = restoreNow,
+                            onRestored = { restoreFocus = false },
+                            onEntryHook = { watchbackEntry = it },
+                            modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedLayer = ShellLayer.CONTENT },
                         )
 
                     }
@@ -1836,6 +1885,7 @@ fun OwnTVShell(
                 enterContent = { when (selectedSection) {
                     MainSection.HOME -> homeEntry
                     MainSection.EPG, MainSection.LIVE_TV -> guideEntry
+                    MainSection.WATCH_BACK -> watchbackEntry
                     MainSection.MOVIES, MainSection.SERIES -> vodEntry
                     MainSection.MORE, MainSection.DOWNLOADS, MainSection.FILES -> moreEntry
                     MainSection.SEARCH -> searchEntry
@@ -2030,13 +2080,12 @@ fun OwnTVShell(
                 val filmChoice by movieVm.filmChoice.collectAsStateWithLifecycle()
                 val matchSession = sportsSession?.takeIf { s -> isTunedLive && s.options.any { it.channel.id == previewChannel?.id } }
                 var showOtherChannels by remember { mutableStateOf(false) }
-                // Names the catch-up button; the press asks again.
-                val archiveHasGuide by produceState(false, previewChannel?.id, catchupActive) {
-                    value = catchupActive || previewChannel?.takeIf { it.catchup }?.let { liveVm.hasGuideData(it) } == true
+                var showWatchback by remember { mutableStateOf(false) }
+                /** Watch back over the picture, on the program that plays when that is one of the past. */
+                fun openOverPlayer(ch: ChannelEntity) {
+                    watchback.open(ch, (liveVm.currentCatchupProgrammeStartMs() ?: liveVm.watchingWallMs.value)?.takeIf { ch.id == previewChannel?.id })
+                    showWatchback = true
                 }
-                var archiveFor by remember { mutableStateOf<tv.own.owntv.core.database.entity.ChannelEntity?>(null) }
-                // The programme on screen when the page was opened from an archive replay; null opens on yesterday.
-                var archiveFocusMs by remember { mutableStateOf<Long?>(null) }
                 var goalToast by remember { mutableStateOf<tv.own.owntv.core.sports.MatchAlert?>(null) }
                 LaunchedEffect(isTunedLive) { if (isTunedLive) sportsPlayback.goals().collect { goalToast = it } }
                 LaunchedEffect(goalToast) { if (goalToast != null) { kotlinx.coroutines.delay(GOAL_TOAST_MS); goalToast = null } }
@@ -2064,7 +2113,7 @@ fun OwnTVShell(
                     onAudioMode = toAudioMode,
                     // The channel-list overlay draws ABOVE the HUD; while it's open the HUD goes inert so
                     // its hide/error focus grabs can't yank D-pad focus off the overlay.
-                    inert = showChannelList || showHistoryList || showCategoryBrowser || showSubtitleSearch || showLocalSubPicker || showFolderSubs || showSubFolderPicker || showOtherChannels || archiveFor != null,
+                    inert = showChannelList || showHistoryList || showCategoryBrowser || showSubtitleSearch || showLocalSubPicker || showFolderSubs || showSubFolderPicker || showOtherChannels || showWatchback,
                     onChannelUp = zap?.let { z -> { z(-1) } },
                     onChannelDown = zap?.let { z -> { z(1) } },
                     onOpenChannelList = if (isTunedLive && liveCanZap) { { showChannelList = true } } else null,
@@ -2095,16 +2144,7 @@ fun OwnTVShell(
                     // bar and the buttons, and must not show a catch-up control on a channel without catch-up.
                     jumpBackOptions = if (isTunedLive && previewChannel?.catchup == true) liveVm::currentJumpOptions else null,
                     onJumpBack = if (isTunedLive && previewChannel?.catchup == true) liveVm::jumpBackTo else null,
-                    // False when the channel has no guide: the HUD then opens "Go back to…" as before.
-                    onOpenArchive = if (isLiveChannel && previewChannel?.catchup == true) {
-                        {
-                            val ch = previewChannel
-                            if (ch != null && (catchupActive || liveVm.hasGuideData(ch))) {
-                                archiveFocusMs = liveVm.currentCatchupProgrammeStartMs(); archiveFor = ch; true
-                            } else false
-                        }
-                    } else null,
-                    catchupOpensArchive = archiveHasGuide,
+                    onOpenArchive = previewChannel?.takeIf { isLiveChannel && it.catchup }?.let { ch -> { openOverPlayer(ch) } },
                     onPreviousChannel = if (isTunedLive && previousLiveChannel != null) liveVm::previousChannel else null,
                     jumpBackWindowSec = if (isTunedLive && previewChannel?.catchup == true) liveVm::currentCatchupWindowSec else null,
                     jumpBackProgrammeStart = if (isTunedLive && previewChannel?.catchup == true) liveVm::currentProgrammeStart else null,
@@ -2190,18 +2230,7 @@ fun OwnTVShell(
                 goalToast?.let { a ->
                     tv.own.owntv.features.sports.GoalToast(a, Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 45.mpx, end = 60.mpx))
                 }
-                archiveFor?.let { ch ->
-                    tv.own.owntv.features.epg.ProgrammeDayPage(
-                        vm = epgVm,
-                        channel = ch,
-                        showNumber = directTuneEnabled,
-                        focusStartMs = archiveFocusMs,
-                        startDay = -1,
-                        onWatch = { if (timeshifted || catchupActive) liveVm.goToLive() },
-                        onPlayFromStart = { p -> playCatchup(ch, p) },
-                        onDismiss = { archiveFor = null },
-                    )
-                }
+                if (showWatchback) tv.own.owntv.features.watchback.WatchbackOverPlayer(watchback, watchbackActions) { showWatchback = false }
                 if (showOtherChannels) {
                     val s = matchSession
                     if (s == null) showOtherChannels = false
@@ -2288,7 +2317,7 @@ fun OwnTVShell(
                             onEnterCategory = liveVm::enterPeekCategory,
                             onFocusChannel = { liveVm.rememberPeekFocus(it.id) },
                             onWatch = { liveVm.watchFromPeek(it); showChannelList = false },
-                            guide = tv.own.owntv.features.shell.components.ChannelListGuide(epgVm) { ch, p ->
+                            guide = tv.own.owntv.features.shell.components.ChannelListGuide(epgVm, onWatchback = { liveVm.hideCategoryBrowser(); showChannelList = false; openOverPlayer(it) }) { ch, p ->
                                 liveVm.hideCategoryBrowser(); showChannelList = false; playCatchup(ch, p)
                             },
                             onDismiss = { liveVm.hideCategoryBrowser(); showChannelList = false },
@@ -2321,7 +2350,7 @@ fun OwnTVShell(
                             total = zapListKey?.let(listCounts::get)?.takeIf { isPart },
                             showNumbers = directTuneEnabled,
                             onSelect = { liveVm.ensurePlaying(it); showChannelList = false },
-                            guide = tv.own.owntv.features.shell.components.ChannelListGuide(epgVm) { ch, p -> showChannelList = false; playCatchup(ch, p) },
+                            guide = tv.own.owntv.features.shell.components.ChannelListGuide(epgVm, onWatchback = { showChannelList = false; openOverPlayer(it) }) { ch, p -> showChannelList = false; playCatchup(ch, p) },
                             onDismiss = { showChannelList = false },
                             onOpenCategories = { liveVm.openChannelBrowser() },
                             modifier = Modifier.fillMaxSize(),
@@ -2343,7 +2372,7 @@ fun OwnTVShell(
                         showNumbers = directTuneEnabled,
                         alignEnd = true,
                         onSelect = { liveVm.tunePicked(it); showHistoryList = false },
-                        guide = tv.own.owntv.features.shell.components.ChannelListGuide(epgVm) { ch, p -> showHistoryList = false; playCatchup(ch, p) },
+                        guide = tv.own.owntv.features.shell.components.ChannelListGuide(epgVm, onWatchback = { showHistoryList = false; openOverPlayer(it) }) { ch, p -> showHistoryList = false; playCatchup(ch, p) },
                         onDismiss = { showHistoryList = false },
                         modifier = Modifier.fillMaxSize(),
                     )

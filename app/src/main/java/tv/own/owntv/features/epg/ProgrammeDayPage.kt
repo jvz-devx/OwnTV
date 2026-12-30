@@ -58,8 +58,6 @@ import tv.own.owntv.core.epg.displayLogoUrl
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.core.i18n.horizontalDirection
-import tv.own.owntv.core.live.CatchupJumps
-import tv.own.owntv.core.live.CatchupWindow
 import tv.own.owntv.core.parser.EpgDetails
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.features.live.LiveViewModel
@@ -68,7 +66,6 @@ import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.focusWhenThere
 import tv.own.owntv.ui.format.forOneLine
-import tv.own.owntv.ui.format.rememberBestDateFormatter
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.lookBackdrop
@@ -109,13 +106,6 @@ internal fun openingIndex(list: List<EpgProgrammeEntity>, wantedStartMs: Long?, 
     return 0
 }
 
-/**
- * The row to stay on when the same day is read again with other programmes in it: the one that starts at [startMs],
- * else the one that runs then, else the first.
- */
-internal fun indexAfterReload(list: List<EpgProgrammeEntity>, startMs: Long): Int =
-    list.indexOfLast { it.startMs <= startMs }.coerceAtLeast(0)
-
 /** What was read for the day that starts at [dayStart]. */
 private class DayList(val dayStart: Long, val programmes: List<EpgProgrammeEntity>)
 
@@ -130,29 +120,11 @@ internal fun pageActions(time: ProgrammeTime): List<PageAction> = when (time) {
 
 private const val DAY_MS = 24L * 60 * 60 * 1000
 
-/** The guide never runs further ahead than tomorrow on this page. */
-private const val NEWEST_DAY = 1
-
-/**
- * The oldest day the page offers, as an offset from today (0 or less). A catch-up channel goes back as far
- * as its archive does; one without keeps yesterday, which is what its stored guide still shows. The depth
- * is core's [CatchupWindow], which "Watch from start" follows too, so a day listed here is a day the
- * channel can play.
- */
-internal fun oldestDay(channel: ChannelEntity): Int {
-    if (!channel.catchup) return -1
-    val windowSec = CatchupWindow.days(channel.catchupDays) * 24 * 3600
-    return -(CatchupJumps.selectableDays(windowSec) - 1)
-}
+/** The days of the page: today and tomorrow, as offsets from today. What was on before is Watch back's. */
+private val PageDays = listOf(0, 1)
 
 /** Local midnight of the day [offset] days from [today]; the noon step keeps a 23 or 25 hour day from slipping a date. */
 private fun dayStartAt(today: Long, offset: Int): Long = localMidnight(today + offset * DAY_MS + DAY_MS / 2)
-
-/** The time the page's days cover for [channel]: from the start of its oldest day to the end of tomorrow. */
-internal fun archivePageSpan(channel: ChannelEntity, nowMs: Long): LongRange {
-    val today = localMidnight(nowMs)
-    return dayStartAt(today, oldestDay(channel)) until dayStartAt(today, NEWEST_DAY + 1)
-}
 
 /**
  * Tells the page's own key presses from one that began before it opened: the key held to open it is still
@@ -175,9 +147,8 @@ private sealed interface PageLine {
 
 /**
  * Program details as a full page: one channel's day, every programme one line, the one under the cursor
- * opened in place with its facts, categories, whole description and what it can do. The days stand in a
- * panel at the left, tomorrow on top, then today and back as far as the channel's archive goes (see [oldestDay]);
- * today is grouped Earlier · On now · Later.
+ * opened in place with its facts, categories, whole description and what it can do. Today and tomorrow stand in a
+ * panel at the left; today begins with what is on now and is grouped On now · Later. What has been on is Watch back's.
  *
  * The page owns the remote, as the film details page does, and draws its own highlight: ▲▼ programmes,
  * ▶ or OK into the open programme's buttons, ◀▶ between them, OK runs one, ▲▼ or Back leave them; ◀ from
@@ -192,8 +163,6 @@ internal fun ProgrammeDayPage(
     showNumber: Boolean,
     /** Open on this programme (its start time, on the user's clock); null opens on the one on now. */
     focusStartMs: Long?,
-    /** The day to open on when no programme is asked for: 0 today, -1 yesterday. */
-    startDay: Int = 0,
     onWatch: () -> Unit,
     onPlayFromStart: (EpgProgrammeEntity) -> Unit,
     onDismiss: () -> Unit,
@@ -201,56 +170,38 @@ internal fun ProgrammeDayPage(
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
     val today = remember { localMidnight(System.currentTimeMillis()) }
-    val oldest = remember(channel.id) { oldestDay(channel) }
     var day by remember {
         mutableIntStateOf(
-            focusStartMs?.let { daysBetween(today, localMidnight(it)).toInt() }?.coerceIn(oldest, NEWEST_DAY)
-                ?: startDay.coerceIn(oldest, NEWEST_DAY),
+            focusStartMs?.let { daysBetween(today, localMidnight(it)).toInt() }?.coerceIn(PageDays.first(), PageDays.last()) ?: 0,
         )
     }
     var wanted by remember { mutableStateOf(focusStartMs) }
     val dayStart = dayStartAt(today, day)
     // The day ends at the next local midnight, so a 23 or 25 hour day neither loses nor doubles an hour.
     val dayEnd = dayStartAt(today, day + 1)
-    // Bumped when the provider's archive adds past days of this channel, so the shown day is read again.
-    var archiveRevision by remember { mutableIntStateOf(0) }
     var index by remember { mutableIntStateOf(0) }
     var inActions by remember { mutableStateOf(false) }
     var action by remember { mutableIntStateOf(0) }
     // A CH+ / CH− page or a jump to an end scrolls at once: animating a long way janks on low-end TVs.
     var pagingJump by remember { mutableStateOf(false) }
     // The list and the row of the cursor change together, so a key can never act on a row of the list before.
-    val read by produceState<DayList?>(null, dayStart, archiveRevision) {
+    val read by produceState<DayList?>(null, dayStart) {
         val programmes = try {
-            vm.dayProgrammes(channel, dayStart, dayEnd)
+            vm.dayProgrammes(channel, dayStart, dayEnd).filter { it.stopMs > now }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             android.util.Log.w("ProgrammeDayPage", "Day read failed channelId=${channel.id}", e)
             value?.takeIf { it.dayStart == dayStart }?.programmes.orEmpty()
         }
-        // The archive arrived for the day that is open: stay on the programme, with its buttons open.
-        val open = value?.takeIf { it.dayStart == dayStart }?.programmes?.getOrNull(index)
-        if (open != null) {
-            index = indexAfterReload(programmes, open.startMs)
-            if (programmes.getOrNull(index)?.startMs != open.startMs) inActions = false
-            pagingJump = true
-        } else {
-            index = openingIndex(programmes, wanted, now)
-            wanted = null
-            inActions = false
-        }
+        index = openingIndex(programmes, wanted, now)
+        wanted = null
+        inActions = false
         value = DayList(dayStart, programmes)
     }
     // Another day has nothing to show until it is read. The same day keeps its list until the new one is there.
     val loaded = read?.takeIf { it.dayStart == dayStart }?.programmes
     val list = loaded.orEmpty()
-    // The stored guide lacks the provider's past days: ask for them once, as the Guide's rows do.
-    LaunchedEffect(channel.id) {
-        if (channel.catchup) vm.requestArchiveGuide(channel)
-        vm.archiveGuideAdded.collect { id -> if (id == channel.id) archiveRevision++ }
-    }
-
     // Leaving the app closes the categories the PIN opened. A page on a channel of one closes with it.
     val sealedFolders = koinViewModel<LiveViewModel>().sealedFolders
     LaunchedEffect(channel.id) {
@@ -258,9 +209,8 @@ internal fun ProgrammeDayPage(
         onDismiss()
     }
 
-    // The days panel holds the remote when the page opens on a day rather than on a programme.
-    var onDays by remember { mutableStateOf(focusStartMs == null && startDay != 0) }
-    val dayOrder = remember(oldest) { dayPanelOrder(oldest) }
+    var onDays by remember { mutableStateOf(false) }
+    val dayOrder = PageDays
 
     val earlier = stringResource(R.string.content_programmes_earlier)
     val onNow = stringResource(R.string.home_row_on_now)
@@ -364,7 +314,7 @@ internal fun ProgrammeDayPage(
             Column(Modifier.fillMaxSize().padding(start = 120.mpx, end = 120.mpx, top = 56.mpx, bottom = 40.mpx)) {
                 PageHeader(channel, showNumber)
                 Row(Modifier.weight(1f).fillMaxWidth().padding(top = 24.mpx), horizontalArrangement = Arrangement.spacedBy(32.mpx)) {
-                DayPanel(dayOrder, day, today, onDays, Modifier.width(280.mpx).fillMaxHeight())
+                DayPanel(day, onDays, Modifier.width(280.mpx).fillMaxHeight())
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     when {
                         loaded == null -> tv.own.owntv.ui.components.OwnTVSpinner(sizeDp = 28, modifier = Modifier.align(Alignment.Center))
@@ -425,23 +375,13 @@ private fun PageHeader(channel: ChannelEntity, showNumber: Boolean) {
     }
 }
 
-/** The panel's days top to bottom, newest first: tomorrow, today, then back to the oldest the archive holds. */
-internal fun dayPanelOrder(oldest: Int): List<Int> = listOf(NEWEST_DAY) + (0 downTo oldest)
-
-/** The days of the archive, one per line; the chosen one stays in view and lights up while the panel holds the remote. */
+/** The days, one per line; the chosen one lights up while the panel holds the remote. */
 @Composable
-private fun DayPanel(days: List<Int>, day: Int, today: Long, focused: Boolean, modifier: Modifier) {
+private fun DayPanel(day: Int, focused: Boolean, modifier: Modifier) {
     val a = stageAccent
-    val todayLabel = stringResource(R.string.content_epg_today)
-    val yesterdayLabel = stringResource(R.string.content_epg_yesterday)
-    val tomorrowLabel = stringResource(R.string.content_epg_tomorrow)
-    // Weekday and date in the system's own pattern, so an older day needs no translated string.
-    val weekdayDate = rememberBestDateFormatter("EEEd")
-    val state = rememberLazyListState()
-    LaunchedEffect(day, days) { runCatching { state.animateScrollToItem((days.indexOf(day) - 3).coerceAtLeast(0)) } }
-    LazyColumn(state = state, modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.mpx), contentPadding = PaddingValues(bottom = 80.mpx)) {
-        items(days.size, key = { days[it] }) { i ->
-            val d = days[i]
+    val names = listOf(stringResource(R.string.content_epg_today), stringResource(R.string.content_epg_tomorrow))
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.mpx)) {
+        PageDays.forEach { d ->
             val chosen = d == day
             val bg = when {
                 chosen && focused -> a.focus
@@ -454,13 +394,7 @@ private fun DayPanel(days: List<Int>, day: Int, today: Long, focused: Boolean, m
                 else -> StageColors.Muted
             }
             Text(
-                when (d) {
-                    0 -> todayLabel
-                    -1 -> yesterdayLabel
-                    NEWEST_DAY -> tomorrowLabel
-                    else -> weekdayDate(dayStartAt(today, d) + DAY_MS / 2)
-                },
-                style = stageText(26, 600), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                names[d], style = stageText(26, 600), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().background(bg, RoundedCornerShape(StageRadii.Row)).padding(horizontal = 20.mpx, vertical = 12.mpx),
             )
         }

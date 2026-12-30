@@ -410,21 +410,14 @@ class EpgViewModel(
     private fun cachedRowCount(): Int = synchronized(rowCache) { rowCache.size }
 
     /**
-     * Ask for the past days a catch-up [channel]'s guide feed lacks, from its provider's archive. Called
-     * for a row that stays on screen, so the past is there by the time the user scrolls back to it; the
-     * queue, its pacing and the "once every few hours per channel" rule are core's
+     * Ask for the past days a catch-up [channel]'s guide feed lacks, from its provider's archive, for Watch back. Called
+     * for a channel the user stays on; the queue, its pacing and the "once every few hours per channel" rule are core's
      * ([tv.own.owntv.core.epg.ArchiveGuideFiller]).
      */
     fun requestArchiveGuide(channel: ChannelEntity) = archiveGuide.request(channel, custom.value)
 
     /** The id of a channel whose past days just arrived from its provider's archive. */
     val archiveGuideAdded: kotlinx.coroutines.flow.SharedFlow<Long> get() = archiveGuide.added
-
-    /** Drop the cached rows of one channel (every shift), so the next read of that row goes to the DB. */
-    private fun dropRows(channelId: Long) {
-        val prefix = "$channelId|"
-        synchronized(rowCache) { rowCache.keys.removeAll { it.startsWith(prefix) } }
-    }
 
     override fun onCleared() {
         // Rows of a guide nobody is looking at any more are not asked for.
@@ -517,6 +510,13 @@ class EpgViewModel(
     suspend fun dayProgrammes(channel: ChannelEntity, dayStart: Long, dayEnd: Long = dayStart + DAY_MS): List<EpgProgrammeEntity> =
         guideReader.row(channel, custom.value, epgOffset.value, dayStart, dayEnd, withText = true)
 
+    /** What the stored guide has of one channel between two moments, without the synopses. The provider is not asked. */
+    suspend fun storedProgrammes(channel: ChannelEntity, from: Long, to: Long): List<EpgProgrammeEntity> =
+        guideReader.slice(listOf(channel), custom.value, epgOffset.value, from, to)[channel.id].orEmpty()
+
+    /** Whether [channel] has a guide of its own to ask the provider for. */
+    fun hasGuideId(channel: ChannelEntity): Boolean = !(custom.value.epgMatchResolver.epgIdFor(channel) ?: channel.epgChannelId).isNullOrBlank()
+
     /** The whole programme — synopsis and details — for the programme block (the grid load drops both). */
     suspend fun programmeFull(programmeId: Long): EpgProgrammeEntity? =
         runCatching { epgDao.programmeById(programmeId) }.getOrNull()
@@ -577,16 +577,6 @@ class EpgViewModel(
             .launchIn(viewModelScope)
         epgActivity.active
             .onEach { if (it.isNotEmpty()) outdated = true }
-            .launchIn(viewModelScope)
-        // Re-read a row when its channel's past days arrive from the provider's archive (asked for by the
-        // rows on screen, see requestArchiveGuide). They are stored apart from every feed, so the stored
-        // count load() compares does not move: that channel's cached rows are dropped instead, and the
-        // other visible rows answer from the cache.
-        archiveGuide.added
-            .onEach {
-                dropRows(it)
-                _cacheRevision.value++
-            }
             .launchIn(viewModelScope)
         // A category lock closed or opened (the relock on leaving the app, a PIN entry). drop(1): the screen
         // triggers the initial load.
@@ -1092,13 +1082,8 @@ class EpgViewModel(
 
         val now = System.currentTimeMillis()
         val nowAligned = now - (now % HALF_HOUR_MS) // align to the half hour
-        // Always retain two recent hours so the centered "now" marker has programmes on its left.
-        // Catch-up channels can extend the same window farther back to their archive limit.
-        val maxCatchupDays = channelDao.maxCatchupDays(playlistIds)
-        val catchupLookbackMs = if (maxCatchupDays > 0)
-            minOf(maxCatchupDays * DAY_MS, CATCHUP_LOOKBACK_CAP_MS) else 0L
-        val lookbackMs = maxOf(GUIDE_VISIBLE_PAST_MS, catchupLookbackMs)
-        val windowStart = nowAligned - lookbackMs
+        // Two recent hours, so the "now" marker has programmes on its left. What was on before that is Watch back's.
+        val windowStart = nowAligned - GUIDE_VISIBLE_PAST_MS
         // How far the grid can scroll forward is the SAME value that decides how much is stored.
         // Storing a week and only letting the user reach tomorrow would be half a feature — and the
         // 48-hour horizon this replaced is the reason the guide appeared to "run dry" at all.
@@ -1111,7 +1096,8 @@ class EpgViewModel(
         val listed = if (showEmpty) channelDao.channelsForGuide(playlistIds, nameKeyOf(q), MAX_CHANNELS)
             else channelDao.channelsWithGuide(ids, nameKeyOf(q), MAX_CHANNELS)
         val favoriteIds = favoriteDao.observeFavoriteIds(pid, MediaType.LIVE).first().toSet()
-        val sortGuideMode = settings.sortGuide.first()
+        // "Catch-up first" was an order once; those channels have a page of their own now.
+        val sortGuideMode = settings.sortGuide.first().let { if (it == SettingsRepository.GuideSort.CATCHUP) SettingsRepository.GuideSort.PROVIDER else it }
         // Hidden categories keep their channels out of the guide too (parity with Live TV), and a
         // filter pointing at a now-hidden category falls back to "All" instead of an empty grid.
     val isKidsProfile = profileDao.getById(pid)?.isKids == true
@@ -1181,17 +1167,16 @@ class EpgViewModel(
                 .map { ch -> cust.itemNames[CustomizeKeys.channel(ch)]?.let { ch.copy(name = it) } ?: ch }
             val matched = applyEpgMatches(auto, cust, playlistIds, q, shown)
             // The Order menu: Provider (also the old stored LIVE_TV value), A–Z,
-            // Catch-up first, Favourites first. The last two only float those channels to the top.
+            // Favourites first. That one only floats those channels to the top.
             val byAlpha = byNameIgnoringCase(if (alphaSort) matched else emptyList())
             val byProvider = providerOrder(playlistIds)
             val byLiveTv = liveOrder?.let { order -> compareBy<ChannelEntity> { order[it.id] ?: Int.MAX_VALUE }.then(if (alphaSort) byAlpha else byProvider) }
             when (sortGuideMode) {
                 SettingsRepository.GuideSort.ALPHA -> matched.sortedWith(byLiveTv ?: byAlpha)
                 SettingsRepository.GuideSort.PROVIDER -> matched.sortedWith(byLiveTv ?: byProvider)
-                SettingsRepository.GuideSort.CATCHUP -> matched.sortedWith(compareByDescending<ChannelEntity> { it.catchup }.then(byProvider))
                 SettingsRepository.GuideSort.FAVORITES -> matched.sortedWith(compareByDescending<ChannelEntity> { it.id in visit.favourites }.then(byProvider))
-                // LIVE_TV, the old default, is the provider's order too (Channel number was the same thing).
-                SettingsRepository.GuideSort.LIVE_TV -> matched.sortedWith(byLiveTv ?: byProvider)
+                // LIVE_TV, the old default, and CATCHUP, which is gone, are the provider's order too (Channel number was the same thing).
+                SettingsRepository.GuideSort.LIVE_TV, SettingsRepository.GuideSort.CATCHUP -> matched.sortedWith(byLiveTv ?: byProvider)
             }.let { sorted ->
                 when (filter) {
                     null, tv.own.owntv.core.live.LiveKey.All -> sorted
@@ -1257,7 +1242,6 @@ class EpgViewModel(
             "guide_load channels=${channels.size} rawChannels=${rawChannels.size} " +
                 "stored=$stored sources=${ids.size} " +
                 "rebuilt=$windowChanged reason=$rebuildReason cachedRows=${cachedRowCount()} " +
-                "lookbackH=${lookbackMs / 3_600_000} " +
                 "totalMs=${android.os.SystemClock.elapsedRealtime() - loadStartedAt}"
         }
 
@@ -1347,8 +1331,6 @@ class EpgViewModel(
         // measure before making it two screens; do not raise it on a hunch.
         private const val PREFETCH_AHEAD = 10
         private const val DAY_MS = 24L * 60 * 60 * 1000
-        // How far back the Guide may extend for catch-up (must stay within EpgRepository's retention).
-        private const val CATCHUP_LOOKBACK_CAP_MS = 7L * 24 * 60 * 60 * 1000
         // Generous safety bound only (rows load lazily, so this is about the channel list itself).
         private const val MAX_CHANNELS = 20_000
         // How long the Guide may wait for the complete category rail when restoring its remembered

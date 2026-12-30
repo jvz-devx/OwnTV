@@ -163,11 +163,8 @@ fun PlayerHud(
     // computed against the moment the user asked, not the moment the HUD was composed.
     jumpBackOptions: (() -> List<Int>)? = null,
     onJumpBack: ((Int) -> Unit)? = null,
-    // When set, the catch-up button tries the channel's archive page (days and programmes) first; it returns
-    // false when the channel has no guide, and the button then opens the "Go back to…" list.
-    onOpenArchive: (suspend () -> Boolean)? = null,
-    // Whether the catch-up button is labelled and acts as the Archive page.
-    catchupOpensArchive: Boolean = false,
+    // Opens Watch back over the picture. Null for a channel that can't go back.
+    onOpenArchive: (() -> Unit)? = null,
     // Back to the channel watched before this one. Null hides the button (no previous channel yet).
     onPreviousChannel: (() -> Unit)? = null,
     // Archive depth of the current channel, for the exact-time picker's day/HH:MM bounds.
@@ -783,9 +780,7 @@ fun PlayerHud(
                 } else null,
                 channels = onOpenChannelList,
                 rewindLive = onRewindLive, forwardLive = onForwardLive,
-                catchUp = if (onJumpBack != null || onOpenArchive != null) {
-                    { openedFromMore = false; hudScope.launch { if (onOpenArchive?.invoke() != true) dialog = HudDialog.JUMP_BACK } }
-                } else null,
+                catchUp = onOpenArchive,
                 previousChannel = onPreviousChannel,
                 otherChannels = onOtherChannels,
                 hasSources = sources?.inTools == true,
@@ -814,7 +809,7 @@ fun PlayerHud(
             val buttons = hudButtons(
                 player, calls,
                 HudShown(
-                    favorite = favorite, isLive = isLive, timeshifting = timeshifting, catchUpIsArchive = catchupOpensArchive,
+                    favorite = favorite, isLive = isLive, timeshifting = timeshifting,
                     otherChannelsCount = otherChannelsCount, onExo = if (onToggleCompatMode != null) compatMode != true else vodOnExo == true,
                     recording = recordingThis, infoOn = showInfo,
                 ),

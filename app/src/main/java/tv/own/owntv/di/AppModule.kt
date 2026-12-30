@@ -10,6 +10,7 @@ import tv.own.owntv.features.sports.SportsPlayback
 import tv.own.owntv.features.pip.PictureInPicture
 import tv.own.owntv.features.sports.SportsSettingsViewModel
 import tv.own.owntv.features.sports.SportsViewModel
+import tv.own.owntv.features.watchback.WatchbackViewModel
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.module.dsl.singleOf
 import org.koin.core.module.dsl.viewModelOf
@@ -169,6 +170,7 @@ val appModule = module {
         )
     }
     viewModelOf(::SportsViewModel)
+    viewModelOf(::WatchbackViewModel)
     viewModelOf(::SportsSettingsViewModel)
     viewModelOf(::PlayerButtonsSettingsViewModel)
     // 26 constructor parameters — four past the highest arity Koin's `*Of` DSL generates; named

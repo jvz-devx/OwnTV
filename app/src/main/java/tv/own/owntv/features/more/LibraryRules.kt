@@ -1,7 +1,7 @@
 package tv.own.owntv.features.more
 
 import tv.own.owntv.core.model.MediaType
-import tv.own.owntv.core.nav.MainSection
+import tv.own.owntv.features.shell.MainSection
 
 /** The pages of the Library, top to bottom. [DEVELOPER] exists only in local builds (BuildConfig.DEV_TOOLS). */
 enum class LibraryPage { FAVORITES, HISTORY, DOWNLOADS, FILES, CUSTOMIZE, BACKUP, LOCAL_SYNC, ERROR_LOG, ABOUT, DEVELOPER }

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Watch back: playing programs that have been on. The one name for it everywhere in the app. -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Menu item and title of the page. Short: it stands under an icon. -->
+    <string name="nav_watch_back">Watch back</string>
+    <!-- Behind the name of a channel: how far into the past it can play. -->
+    <plurals name="watchback_goes_back">
+        <item quantity="one">goes back <xliff:g id="days" example="1">%1$d</xliff:g> day</item>
+        <item quantity="other">goes back <xliff:g id="days" example="7">%1$d</xliff:g> days</item>
+    </plurals>
+    <!-- Heading above channels whose group says no language. -->
+    <string name="watchback_more_channels">More channels</string>
+    <string name="watchback_empty">None of the channels in your list can go back.</string>
+    <string name="watchback_nothing">Nothing to watch back on this day.</string>
+    <!-- Where the guide has no program: play from this time. -->
+    <string name="watchback_from">From <xliff:g id="time" example="20:00">%1$s</xliff:g></string>
+    <string name="watchback_from_help">The guide does not say what was on. Pick a time, and it plays on from there.</string>
+    <!-- The day the user chose is longer ago than this channel keeps. The second line goes under it. -->
+    <string name="watchback_short"><xliff:g id="channel" example="Channel 1">%1$s</xliff:g> goes back to <xliff:g id="weekday" example="Sunday">%2$s</xliff:g>.</string>
+    <string name="watchback_short_stays"><xliff:g id="weekday" example="Friday">%1$s</xliff:g> stays chosen for the next channel.</string>
+    <string name="watchback_morning">Morning</string>
+    <string name="watchback_afternoon">Afternoon</string>
+    <string name="watchback_evening">Evening</string>
+    <string name="watchback_night">Night</string>
+    <!-- Key hints. -->
+    <string name="watchback_key_channel">Channel</string>
+    <string name="watchback_key_day">Day</string>
+    <string name="watchback_key_days">Days</string>
+    <string name="watchback_key_menu">Menu</string>
+    <string name="watchback_key_more">Record and more</string>
+
+    <!-- The shared library calls it catch-up or archive. Here it has one name. -->
+    <string name="content_catchup">Watch back</string>
+    <string name="player_tool_catchup">Watch back</string>
+    <string name="content_epg_catchup_unavailable">This program can\'t be watched back.</string>
+    <string name="recording_from_archive">Record this program</string>
+    <string name="settings_catchup">Watch back</string>
+    <string name="content_epg_player_choice_description">Set a permanent choice in Settings › Watch back.</string>
+    <string name="settings_catchup_unavailable">No channels in this playlist can go back</string>
+    <plurals name="settings_catchup_supported">
+        <item quantity="one"><xliff:g id="count" example="1">%1$d</xliff:g> channel can go back · time zone and player</item>
+        <item quantity="other"><xliff:g id="count" example="20">%1$d</xliff:g> channels can go back · time zone and player</item>
+    </plurals>
+    <string name="settings_catchup_player">Play past programs in</string>
+    <string name="settings_catchup_timezone_per_playlist">Watch back time zone per playlist</string>
+    <string name="settings_part_guide_catchup">Guide &amp; Watch back</string>
+    <string name="settings_card_sources">Playlists, EPG, reminders, Watch back</string>
+    <plurals name="settings_epg_sources_catchup">
+        <item quantity="one"><xliff:g id="count" example="1">%1$d</xliff:g> channel can go back.</item>
+        <item quantity="other"><xliff:g id="count" example="20">%1$d</xliff:g> channels can go back.</item>
+    </plurals>
+</resources>

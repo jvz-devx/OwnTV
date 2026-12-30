@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -112,9 +111,6 @@ internal object GuideSize {
 
 /** Every part of the channel cell is rounded to whole pixels, so the name can get this much less than [GuideSize.NAME]. */
 private const val NAME_ROUNDING = 4f
-
-/** How long a catch-up row stays on screen before its past days are asked for. */
-private const val ARCHIVE_ROW_VISIBLE_MS = 600L
 
 /** A title gets at least this much room, about five letters. In a shorter cell there is none, instead of a stump. */
 private const val TITLE_ROOM = 78f
@@ -307,11 +303,6 @@ internal fun GuideRow(
         }
     }
     SideEffect { state.loaded(channel.id, programmes) }
-    // A catch-up row that stays on screen asks for its past days. A row that only passes by does not.
-    if (channel.catchup) LaunchedEffect(channel.id) {
-        delay(ARCHIVE_ROW_VISIBLE_MS)
-        vm.requestArchiveGuide(channel)
-    }
     Box(Modifier.fillMaxWidth().height(GuideSize.ROW.mpx)) {
         GuideChannelCell(look, channel, name, dot, favorite, active = selected && focused)
         GuideCells(

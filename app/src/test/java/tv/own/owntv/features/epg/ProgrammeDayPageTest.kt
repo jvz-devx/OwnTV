@@ -2,7 +2,6 @@ package tv.own.owntv.features.epg
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.parser.EpgDetails
 
@@ -40,29 +39,11 @@ class ProgrammeDayPageTest {
     }
 
     @Test
-    fun `a day read again keeps the programme, or the one that runs then`() {
-        assertEquals(2, indexAfterReload(day, startMs = 200))
-        assertEquals(2, indexAfterReload(day, startMs = 250))
-        assertEquals(0, indexAfterReload(day.drop(1), startMs = 50))
-        assertEquals(0, indexAfterReload(emptyList(), startMs = 50))
-    }
-
-    @Test
     fun `another day opens on the next to start, else the first`() {
         val gap = listOf(prog(0, 100), prog(300, 400))
         assertEquals(1, openingIndex(gap, wantedStartMs = null, now = 150))
         assertEquals(0, openingIndex(day, wantedStartMs = null, now = 10_000))
         assertEquals(0, openingIndex(emptyList(), wantedStartMs = null, now = 0))
-    }
-
-    @Test
-    fun `an archive of unknown length opens a week of days, no archive opens none back`() {
-        fun channel(catchup: Boolean, days: Int) = ChannelEntity(
-            id = 1, sourceId = 1, categoryId = 1, name = "C", streamUrl = "http://x/1.ts", remoteId = "1",
-            catchup = catchup, catchupDays = days,
-        )
-        assertEquals(oldestDay(channel(true, 7)), oldestDay(channel(true, 0)))
-        assertEquals(-1, oldestDay(channel(false, 0)))
     }
 
     @Test

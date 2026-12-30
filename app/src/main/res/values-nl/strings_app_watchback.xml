@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="nav_watch_back">Terugkijken</string>
+    <plurals name="watchback_goes_back">
+        <item quantity="one">gaat <xliff:g id="days" example="1">%1$d</xliff:g> dag terug</item>
+        <item quantity="other">gaat <xliff:g id="days" example="7">%1$d</xliff:g> dagen terug</item>
+    </plurals>
+    <string name="watchback_more_channels">Meer zenders</string>
+    <string name="watchback_empty">Geen van je zenders kan terug in de tijd.</string>
+    <string name="watchback_nothing">Op deze dag is er niets om terug te kijken.</string>
+    <string name="watchback_from">Vanaf <xliff:g id="time" example="20:00">%1$s</xliff:g></string>
+    <string name="watchback_from_help">De gids zegt niet wat er was. Kies een tijd, dan speelt het vanaf daar door.</string>
+    <string name="watchback_short"><xliff:g id="channel" example="Zender 1">%1$s</xliff:g> gaat terug tot <xliff:g id="weekday" example="zondag">%2$s</xliff:g>.</string>
+    <string name="watchback_short_stays">Voor de volgende zender blijft <xliff:g id="weekday" example="vrijdag">%1$s</xliff:g> gekozen.</string>
+    <string name="watchback_morning">Ochtend</string>
+    <string name="watchback_afternoon">Middag</string>
+    <string name="watchback_evening">Avond</string>
+    <string name="watchback_night">Nacht</string>
+    <string name="watchback_key_channel">Zender</string>
+    <string name="watchback_key_day">Dag</string>
+    <string name="watchback_key_days">Dagen</string>
+    <string name="watchback_key_menu">Menu</string>
+    <string name="watchback_key_more">Opnemen en meer</string>
+
+    <string name="content_catchup">Terugkijken</string>
+    <string name="player_tool_catchup">Terugkijken</string>
+    <string name="content_epg_catchup_unavailable">Dit programma is niet terug te kijken.</string>
+    <string name="recording_from_archive">Dit programma opnemen</string>
+    <string name="settings_catchup">Terugkijken</string>
+    <string name="settings_catchup_unavailable">Geen zenders in deze playlist kunnen terug in de tijd</string>
+    <plurals name="settings_catchup_supported">
+        <item quantity="one"><xliff:g id="count" example="1">%1$d</xliff:g> zender kan terug · tijdzone en speler</item>
+        <item quantity="other"><xliff:g id="count" example="20">%1$d</xliff:g> zenders kunnen terug · tijdzone en speler</item>
+    </plurals>
+    <string name="settings_catchup_player">Terugkijken in</string>
+    <string name="settings_catchup_timezone_per_playlist">Tijdzone voor terugkijken per playlist</string>
+    <string name="settings_part_guide_catchup">Gids en terugkijken</string>
+    <string name="settings_card_sources">Playlists, EPG, herinneringen, terugkijken</string>
+    <plurals name="settings_epg_sources_catchup">
+        <item quantity="one"><xliff:g id="count" example="1">%1$d</xliff:g> zender kan terug.</item>
+        <item quantity="other"><xliff:g id="count" example="20">%1$d</xliff:g> zenders kunnen terug.</item>
+    </plurals>
+</resources>

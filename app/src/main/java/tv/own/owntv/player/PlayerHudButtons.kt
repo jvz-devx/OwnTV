@@ -57,7 +57,6 @@ internal class HudShown(
     val favorite: Boolean,
     val isLive: Boolean,
     val timeshifting: Boolean,
-    val catchUpIsArchive: Boolean,
     val otherChannelsCount: Int,
     val onExo: Boolean,
     val recording: Boolean,
@@ -137,7 +136,7 @@ internal fun hudButtons(player: PlaybackEngine, calls: HudCalls, shown: HudShown
         value = audioCount.takeIf { it > 1 }?.let { stringResource(R.string.common_number_grouped, it) },
     ) { calls.open(HudDialog.AUDIO) }
     calls.catchUp?.let {
-        buttons += HudButton(HudAction.CATCH_UP, stringResource(if (shown.catchUpIsArchive) R.string.content_channel_archive else R.string.player_tool_catchup), OwnTVIcon.CATCHUP, onClick = it)
+        buttons += HudButton(HudAction.CATCH_UP, stringResource(R.string.nav_watch_back), OwnTVIcon.CATCHUP, onClick = it)
     }
     calls.previousChannel?.let { buttons += HudButton(HudAction.PREVIOUS_CHANNEL, stringResource(R.string.player_previous_channel), OwnTVIcon.HISTORY, onClick = it) }
     calls.otherChannels?.let {

@@ -32,13 +32,12 @@ fun BrowsingListsSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifie
     val itemSeries by vm.rememberLastSeries.collectAsStateWithLifecycle()
     val builtIns by vm.liveBuiltIns.collectAsStateWithLifecycle()
     val showAll = builtIns.showAll
-    val showCatchup = builtIns.showCatchup
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     StageFullPage(
         parents = listOf(stringResource(R.string.settings_group_layout)),
         title = stringResource(R.string.settings_browsing_lists),
-        count = pluralStringResource(R.plurals.settings_setting_count, 9, 9),
+        count = pluralStringResource(R.plurals.settings_setting_count, 8, 8),
         onBack = onBack,
         modifier = modifier,
     ) {
@@ -67,8 +66,7 @@ fun BrowsingListsSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifie
         BrowsingSwitch(OwnTVIcon.SERIES, series, item, itemHelp, itemSeries) { vm.setRememberLastSeries(!itemSeries) }
         val liveCats = stringResource(R.string.settings_browsing_live_categories)
         val liveCatsHelp = stringResource(R.string.settings_browsing_live_categories_description)
-        StageSettingsHeading(liveCats, 2)
-        BrowsingSwitch(OwnTVIcon.CATCHUP, stringResource(R.string.content_catchup), liveCats, liveCatsHelp, showCatchup) { vm.setLiveShowCatchupRail(!showCatchup) }
+        StageSettingsHeading(liveCats, 1)
         BrowsingSwitch(OwnTVIcon.LIVE_TV, stringResource(R.string.content_category_all_channels), liveCats, liveCatsHelp, showAll) { vm.setLiveShowAllRail(!showAll) }
     }
 }

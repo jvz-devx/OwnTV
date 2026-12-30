@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The TV guide. -->
 <resources>
-    <!-- Item of the day menu, above Today: goes back a few hours. -->
-    <string name="guide_earlier_today">Earlier today</string>
     <!-- Key hint for holding OK on a program: the first things its menu offers. -->
     <string name="guide_key_more">Favorite and more</string>
     <!-- Key hint for OK while the small video still shows another channel: OK plays this one there. -->

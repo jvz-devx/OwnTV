@@ -149,6 +149,8 @@ fun EpgScreen(
     /** "Watch from start" on a catch-up programme. Required for the same reason: the shell
      *  follows "Play catch-up in…" the same way wherever the programme was picked. */
     onPlayCatchup: (channel: ChannelEntity, programme: EpgProgrammeEntity) -> Unit,
+    /** Watch back on the channel under the cursor. The guide shows now and later; what was on has its own page. Null without channels that can go back. */
+    onWatchback: ((ChannelEntity?) -> Unit)? = null,
     /** False while the full-screen or mini player owns the video surface. */
     previewEnabled: Boolean = true,
     liveMode: Boolean = false,
@@ -698,15 +700,15 @@ fun EpgScreen(
         )
     }
     if (dayOpen) {
-        val days = remember(state.windowStart, state.windowEnd) {
-            generateSequence(localMidnight(state.windowStart)) { localMidnight(it + 36L * 60 * 60 * 1000) }.takeWhile { it < state.windowEnd }.toList()
+        val days = remember(localMidnight(liveNow), state.windowEnd) {
+            generateSequence(localMidnight(liveNow)) { localMidnight(it + 36L * 60 * 60 * 1000) }.takeWhile { it < state.windowEnd }.toList()
         }
         val today = localMidnight(liveNow)
         GuideDayMenu(
             x = tools.dayX,
             days = days,
             currentDay = localMidnight(grid.cursor),
-            onEarlier = { returnTo = null; grid.showTime(liveNow - EARLIER_MS) },
+            onWatchback = onWatchback?.let { open -> { returnTo = null; grid.channel?.let(vm::noteChannelTuned); open(grid.channel?.takeIf { it.catchup }) } },
             onPick = { day ->
                 returnTo = null
                 if (day == today) grid.showNow(liveNow) else grid.showTime(day + (liveNow - today))
@@ -920,9 +922,6 @@ private const val MATCH_OUT = 8f
 
 /** How wide those lines can be. */
 private const val MATCH_WIDTH = 620f
-
-/** How far "Earlier today" goes back. */
-private const val EARLIER_MS = 3L * 60 * 60 * 1000
 
 /** The keys of the group panel. Apart from the screen, because they change with every row. */
 @Composable

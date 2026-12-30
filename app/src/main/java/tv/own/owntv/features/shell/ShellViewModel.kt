@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -13,15 +14,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import tv.own.owntv.core.categorylock.lockAwareCatchupCount
 import tv.own.owntv.core.customize.CategoryUnlockSession
 import tv.own.owntv.core.customize.CustomizationStore
-import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.core.network.ConnectivityObserver
 import tv.own.owntv.core.weather.WeatherInfo
 import tv.own.owntv.features.profiles.onProfileSwitch
@@ -29,7 +32,9 @@ import tv.own.owntv.features.settings.isServerOnly
 import tv.own.owntv.features.settings.repairAddresses
 import tv.own.owntv.core.weather.WeatherRepository
 import tv.own.owntv.core.database.dao.resolveExistingProfileId
+import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.repository.SourceRepository
+import tv.own.owntv.core.repository.activeProfileSources
 import tv.own.owntv.core.launcher.LauncherIntegrationRepository
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.theme.AccentColor
@@ -58,6 +63,8 @@ class ShellViewModel(
     private val epgSources: tv.own.owntv.core.epg.EpgSourceStore,
     private val epgRepository: tv.own.owntv.core.repository.EpgRepository,
     private val epgSyncScheduler: tv.own.owntv.core.sync.work.EpgSyncScheduler,
+    private val sourceDao: tv.own.owntv.core.database.dao.SourceDao,
+    private val channelDao: tv.own.owntv.core.database.dao.ChannelDao,
 ) : ViewModel() {
 
     companion object {
@@ -267,8 +274,25 @@ class ShellViewModel(
     fun sectionToLeaveLockedSettings(): MainSection =
         sectionAfterLockedSettings(sectionBeforeSettings, visibleSections.value)
 
-    /** The sections the menu has room for: all of them, Sports only while its own page says so. */
-    val visibleSections: StateFlow<Set<MainSection>> = settings.navMenuHidden.map(::menuSections)
+    /** Whether a channel of the playlists in use can go back, not counting what the PIN still locks. */
+    private val canWatchBack = activeProfileSources(settings, sourceDao)
+        .map { it.profileId to it.liveSourceIds }
+        .distinctUntilChanged()
+        .flatMapLatest { (profileId, sources) ->
+            if (profileId < 0 || sources.isEmpty()) flowOf(false)
+            else channelDao.lockAwareCatchupCount(
+                sources,
+                customize.observeVisible(profileId, MediaType.LIVE).map { it.sealedCategoryIds }.flowOn(Dispatchers.Default).distinctUntilChanged(),
+            ).map { it > 0 }
+        }
+        .distinctUntilChanged()
+
+    /** The sections the menu has room for. Watch back stays while it is open: a playlist can be empty for a moment. */
+    val visibleSections: StateFlow<Set<MainSection>> = combine(
+        settings.navMenuHidden,
+        canWatchBack.onStart { emit(false) },
+        _selectedSection.map { it == MainSection.WATCH_BACK }.distinctUntilChanged(),
+    ) { hidden, canWatchBack, isOpen -> menuSections(hidden, canWatchBack || isOpen) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainSection.allBrowse)
 
     init {
@@ -341,8 +365,11 @@ class ShellViewModel(
 }
 
 /**
- * The sections in the menu when the user hid [hidden]. Only Sports can be hidden, on its own page. Older
- * versions could hide more; those choices are ignored, because nothing is left to undo them with.
+ * The sections in the menu when the user hid [hidden], and Watch back only where there is something to watch back.
+ * Only Sports can be hidden, on its own page. Older versions could hide more; those choices are ignored, because
+ * nothing is left to undo them with.
  */
-internal fun menuSections(hidden: Set<String>): Set<MainSection> =
-    if (MainSection.SPORTS.name in hidden) MainSection.allBrowse - MainSection.SPORTS else MainSection.allBrowse
+internal fun menuSections(hidden: Set<String>, watchBack: Boolean = false): Set<MainSection> {
+    val shown = if (MainSection.SPORTS.name in hidden) MainSection.allBrowse - MainSection.SPORTS else MainSection.allBrowse
+    return if (watchBack) shown + MainSection.WATCH_BACK else shown
+}

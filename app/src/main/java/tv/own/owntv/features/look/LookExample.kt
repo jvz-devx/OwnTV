@@ -45,7 +45,6 @@ import androidx.tv.material3.Text
 import tv.own.owntv.R
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
-import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.features.home.ChannelCellFace
 import tv.own.owntv.features.home.ChannelStageFace
 import tv.own.owntv.features.home.ChannelTileFace
@@ -56,6 +55,7 @@ import tv.own.owntv.features.home.StagePlace
 import tv.own.owntv.features.home.homeRowsTop
 import tv.own.owntv.features.live.channelCount
 import tv.own.owntv.features.profiles.ProfilePicture
+import tv.own.owntv.features.shell.MainSection
 import tv.own.owntv.player.HUD_SHEET_HEIGHT
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.format.rememberBestDateFormatter

@@ -86,7 +86,7 @@ Questions, ideas, bug reports — **join the OwnTV Telegram group:**
 ### 📥 Sources & EPG
 - **Xtream**, **M3U** and **Stalker/Ministra** — add any of them from your phone over Wi-Fi (QR + PIN)
 - **TV Guide** (XMLTV) with a live Now marker, multiple guide sources and automatic channel matching
-- **Catch-up TV** up to 7 days, live rewind, and *Go back to…* even for channels with no guide
+- **Watch back**: a page with every channel that can go back, its days and what was on, also for channels with no guide. Plus live rewind
 - Guide time offset, per-source guide logos, per-channel EPG fixes
 - **Protected (DRM) channels** — Widevine and ClearKey, read from the playlist, nothing to configure
 - Custom **DNS** (Google, Cloudflare, Quad9, DoH or your own)

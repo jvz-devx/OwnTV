@@ -9,7 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import tv.own.owntv.core.nav.MainSection
+import tv.own.owntv.features.shell.MainSection
 import tv.own.owntv.features.shell.components.menuPlace
 
 class PageMotionTest {
@@ -266,7 +266,7 @@ class PageMotionTest {
     @Test
     fun `places follow the menu, and the pages of the library share one`() {
         val menu = listOf(
-            MainSection.SEARCH, MainSection.HOME, MainSection.LIVE_TV, MainSection.EPG, MainSection.MOVIES,
+            MainSection.SEARCH, MainSection.HOME, MainSection.LIVE_TV, MainSection.EPG, MainSection.WATCH_BACK, MainSection.MOVIES,
             MainSection.SERIES, MainSection.SPORTS, MainSection.MORE, MainSection.SETTINGS,
         ).map(::menuPlace)
         assertEquals(menu.indices.toList(), menu)

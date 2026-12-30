@@ -2,7 +2,6 @@ package tv.own.owntv.features.shell
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import tv.own.owntv.core.nav.MainSection
 
 class LockedSettingsExitTest {
 

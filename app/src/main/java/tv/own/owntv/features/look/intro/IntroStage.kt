@@ -4,8 +4,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.features.look.FilmPart
+import tv.own.owntv.features.shell.MainSection
 import tv.own.owntv.ui.look.LookScreen
 
 /** Why the introduction is open. */
