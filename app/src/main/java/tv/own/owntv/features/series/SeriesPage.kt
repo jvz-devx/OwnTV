@@ -47,6 +47,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -175,10 +176,13 @@ private const val SEASONS_OVER_POSTER = 4
 private val SceneWidth = 1180.mpx
 private val SceneHeight = 470.mpx
 
+/** The clock lies on the brightest part of it, so the picture is a little darker up there; lighter in the light theme. */
+private val ClockShade = 170.mpx
+
 /** The logo stands on the line of the title, and may be higher than that. */
-private val LogoTop = 26.mpx
-private val LogoHeight = 92.mpx
-private val LogoWidth = 620.mpx
+private val LogoTop = 30.mpx
+private val LogoHeight = 84.mpx
+private val LogoWidth = 460.mpx
 
 /** The header from there on: the facts and the plot, the buttons, the name of the season, the episodes. */
 private val FactsTop = 128.mpx
@@ -187,7 +191,7 @@ private val SeasonTop = 346.mpx
 private val EpisodesTop = 402.mpx
 
 /** The text stays on the part of the picture that has faded into the page. */
-private val PlotWidth = 900.mpx
+private val PlotWidth = 840.mpx
 
 /** The windows of an episode, and the menu for the order of the episodes. */
 private sealed interface EpisodeWindow {
@@ -395,6 +399,11 @@ internal fun SeriesPage(
 
     BoxWithConstraints(modifier.fillMaxSize().onFocusChanged { pageFocused = it.hasFocus; if (it.hasFocus) onChildFocused() }) {
         ScenePicture(info.backdropUrl, Modifier.align(Alignment.TopEnd).size(SceneWidth, SceneHeight), onHue = { hue = it })
+        if (info.backdropUrl != null) {
+            val page = StageColors.Page
+            val shade = remember(page) { Brush.verticalGradient(listOf(page.copy(alpha = 0.6f), page.copy(alpha = 0.4f), page.copy(alpha = 0f))) }
+            Box(Modifier.align(Alignment.TopEnd).size(SceneWidth, ClockShade).background(shade))
+        }
         StageColumn(stringResource(R.string.content_seasons)) {
             val free = this@BoxWithConstraints.maxHeight - StageFrame.BodyTop - StageFrame.HintBottom - ShowPosterHeight - 24.mpx
             val hasPoster = info.posterUrl != null && free >= (SeasonRow + SeasonGap) * minOf(seasons.size, SEASONS_OVER_POSTER)
@@ -425,7 +434,7 @@ internal fun SeriesPage(
             Text(facts.joinToString(" · "), style = stageText(26, 500), color = StageColors.ItemText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             info.plot?.takeIf { it.isNotBlank() }?.let {
                 Text(
-                    it, style = stageText(24, 400).copy(lineHeight = 34.mpxSp), color = StageColors.Muted,
+                    it, style = stageText(24, 400).copy(lineHeight = 34.mpxSp), color = if (info.backdropUrl != null) StageColors.Body else StageColors.Muted,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 8.mpx).then(if (info.backdropUrl != null) Modifier.widthIn(max = PlotWidth) else Modifier),
                 )
