@@ -1,0 +1,37 @@
+package tv.own.owntv.ui.stage
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ScenePictureTest {
+    private fun rgb(r: Int, g: Int, b: Int) = (255 shl 24) or (r shl 16) or (g shl 8) or b
+
+    private fun picture(vararg parts: Pair<Int, Int>) = parts.flatMap { (color, count) -> List(count) { color } }.toIntArray()
+
+    @Test
+    fun `gray, black and white have no hue`() {
+        assertNull(tellingColor(picture(rgb(128, 128, 128) to 300, rgb(0, 0, 0) to 200, rgb(255, 255, 255) to 76)))
+    }
+
+    @Test
+    fun `the color of a part wins from a lot of gray`() {
+        assertEquals(rgb(220, 110, 20), tellingColor(picture(rgb(120, 120, 120) to 500, rgb(220, 110, 20) to 76)))
+    }
+
+    @Test
+    fun `a few colored specks do not count`() {
+        assertNull(tellingColor(picture(rgb(20, 20, 20) to 573, rgb(255, 0, 0) to 3)))
+    }
+
+    @Test
+    fun `a picture keeps less of itself the more it looks like the text on it`() {
+        val white = picture(rgb(250, 250, 250) to 576)
+        val black = picture(rgb(5, 5, 5) to 576)
+        assertEquals(1f, calmUnderText(black, isLight = false), 0.001f)
+        assertEquals(0.5f, calmUnderText(white, isLight = false), 0.001f)
+        assertEquals(0.5f, calmUnderText(black, isLight = true), 0.001f)
+        assertTrue(calmUnderText(picture(rgb(250, 250, 250) to 100, rgb(5, 5, 5) to 476), isLight = false) > 0.5f)
+    }
+}

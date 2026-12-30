@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,8 @@ fun StageTitleArt(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     alignment: Alignment = Alignment.CenterStart,
+    /** The art is on screen now. */
+    onShown: () -> Unit = {},
     onFailed: () -> Unit,
 ) {
     val light = LocalStagePalette.current.isLight
@@ -54,6 +57,7 @@ fun StageTitleArt(
     }
     val shown = inked
     if (shown != null) {
+        LaunchedEffect(shown) { onShown() }
         Image(shown, contentDescription, modifier, alignment = alignment, contentScale = ContentScale.Fit)
         return
     }
@@ -72,8 +76,12 @@ fun StageTitleArt(
                         if (result != null) {
                             LightArt.cache.put(url, result)
                             inked = result
+                        } else {
+                            onShown()
                         }
                     }
+                } else {
+                    onShown()
                 }
                 else -> Unit
             }

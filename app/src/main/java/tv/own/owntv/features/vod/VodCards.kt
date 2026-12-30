@@ -44,11 +44,13 @@ import tv.own.owntv.ui.format.forOneLine
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.PosterLabel
+import tv.own.owntv.ui.stage.PosterSpot
 import tv.own.owntv.ui.stage.StageHeart
 import tv.own.owntv.ui.stage.StagePlaylistMark
 import tv.own.owntv.ui.stage.StagePosterLabel
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageRow
+import tv.own.owntv.ui.stage.posterSpot
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -62,14 +64,19 @@ internal fun vodCount(series: Boolean, count: Int): String =
 /**
  * The artwork of a poster. Without one, or when there is no picture at [url] ([onFailed]), a cover drawn from [title];
  * only what has no title gets the glyph of its section.
+ * [spot] knows what is shown here, for a poster that can fly to the page of its title.
  */
 @Composable
-internal fun VodPosterArt(url: String?, placeholder: OwnTVIcon, title: String? = null, onFailed: () -> Unit = {}) {
+internal fun VodPosterArt(url: String?, placeholder: OwnTVIcon, title: String? = null, spot: PosterSpot? = null, onFailed: () -> Unit = {}) {
     var failed by remember(url) { mutableStateOf(url in FailedPictures.shared) }
     if (failed) LaunchedEffect(url) { onFailed() }
-    Box(Modifier.fillMaxSize().background(StageColors.Raised), contentAlignment = Alignment.Center) {
+    Box((if (spot != null) Modifier.posterSpot(spot) else Modifier).fillMaxSize().background(StageColors.Raised), contentAlignment = Alignment.Center) {
         if (!url.isNullOrBlank() && !failed) {
-            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, onError = { failed = true }, modifier = Modifier.fillMaxSize())
+            AsyncImage(
+                model = url, contentDescription = null, contentScale = ContentScale.Crop,
+                onLoading = { spot?.lost() }, onSuccess = { spot?.loaded(url, it) }, onError = { spot?.lost(); failed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
         } else if (!title.isNullOrBlank()) {
             TitleCover(title)
         } else {
@@ -106,6 +113,8 @@ internal fun vodDetails(info: VodTitleInfo) = MediaDetailsUi(
     genres = info.genres,
     plot = info.plot,
     cast = info.cast,
+    logoUrl = info.logoUrl,
+    asScene = info.backdropUrl != null,
 )
 
 /** The strings of a stored JSON list, such as the genres. Empty when there is none or it cannot be read. */

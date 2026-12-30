@@ -18,12 +18,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.currentCompositionLocalContext
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.util.lerp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.navigationevent.DirectNavigationEventInput
@@ -43,9 +42,10 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import tv.own.owntv.ui.look.LookMotionRest
 import tv.own.owntv.ui.stage.PageMotion
+import tv.own.owntv.ui.stage.PosterFlight
 import tv.own.owntv.ui.stage.drawnAt
-import tv.own.owntv.ui.stage.glide
 import tv.own.owntv.ui.stage.pageMotionMs
+import tv.own.owntv.ui.theme.StageColors
 
 /** [content] as a page on the [layer], for as long as this is composed. [title] is for a screen reader. */
 @Composable
@@ -58,13 +58,14 @@ internal fun PageOnLayer(layer: PageLayer, title: String, onBack: () -> Unit, co
     val goesOutMs = pageMotionMs(PageMotion.OVER_OUT_MS)
     // The picture behind the page would go on moving under it.
     LookMotionRest(true)
-    val page = remember(layer) { OpenPage(layer, context, title, direction, locals, density, content, comesInMs) }
+    val scene = LocalPageScene.current
+    val page = remember(layer) { OpenPage(layer, context, title, direction, locals, density, content, scene, isSoft = comesInMs > 0) }
     SideEffect {
         page.locals = locals
         page.density = density
         page.content = content
         page.onBack = onBack
-        page.goesOutMs = goesOutMs
+        page.leavesSoftly = goesOutMs > 0
     }
     DisposableEffect(page) {
         layer.open(page)
@@ -81,14 +82,16 @@ internal class OpenPage(
     locals: CompositionLocalContext,
     density: Density,
     content: @Composable () -> Unit,
-    private val comesInMs: Int,
+    /** Null for a page that is faded as a whole. */
+    private val ownScene: PageScene?,
+    private val isSoft: Boolean,
 ) {
     // What it was given where it was opened. On its way out it goes on with the last of it.
     var locals by mutableStateOf(locals)
     var density by mutableStateOf(density)
     var content by mutableStateOf(content)
     var onBack: () -> Unit = {}
-    var goesOutMs = 0
+    var leavesSoftly = false
 
     val frame = PageFrame(context, title, ::end).apply {
         layoutDirection = if (direction == LayoutDirection.Rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -98,13 +101,16 @@ internal class OpenPage(
     private var isMade by mutableStateOf(false)
     private val keys = PageKeys()
 
-    /** How much of it there is: 1 in its place. */
-    private var shown by mutableFloatStateOf(if (comesInMs > 0) PageMotion.START else 1f)
+    /** How much of it there is. */
+    private val scene = (ownScene ?: PageScene()).apply { if (isSoft) prepare() }
+    private val flight = scene.poster?.let { PosterFlight(context, it) }
     private var isLeaving by mutableStateOf(false)
 
-    // Not before it has been drawn there. Without animations it has nowhere to come from, and is still not there at once.
-    private var hasArrived = false
-    val isInPlace: Boolean get() = hasArrived && !isLeaving
+    // Not before that has been drawn. Without animations it has nowhere to come from, and is still not there at once.
+    private var isSolid = false
+
+    /** Nothing of the app can be seen through it. */
+    val isCovering: Boolean get() = isSolid && !isLeaving
 
     // A BackHandler on the page is asked before the page itself. Those of the app are not on this list.
     private val back = DirectNavigationEventInput()
@@ -123,6 +129,7 @@ internal class OpenPage(
         frame.setViewTreeSavedStateRegistryOwner(owner)
         val view = ComposeView(frame.context).also { view = it }
         frame.addView(view)
+        flight?.let { frame.addView(it.view, 0, 0) }
         carrier = Composition(NoNodes(), parent).apply {
             setContent {
                 CompositionLocalProvider(locals) {
@@ -152,44 +159,115 @@ internal class OpenPage(
 
     fun leave() {
         frame.isLeaving = true
-        if (goesOutMs > 0 && frame.isAttachedToWindow) isLeaving = true else layer.moved(this)
+        if (leavesSoftly && frame.isAttachedToWindow) isLeaving = true else layer.moved(this)
         // Closed again before it was there.
         if (!frame.isAttachedToWindow) end()
     }
 
+    /** Another page opens while this one is still on its way out. */
+    fun hurry() {
+        flight?.drop()
+    }
+
     private fun end() {
+        flight?.drop()
         view?.disposeComposition()
         view = null
         carrier?.dispose()
         carrier = null
     }
 
-    /** It comes from a little below its place and goes back there, over the app: see [PageMotion]. */
-    @Composable
-    private fun Moving() {
-        LaunchedEffect(isLeaving) {
-            val from = shown
-            val to = if (isLeaving) 0f else 1f
-            glide(if (isLeaving) goesOutMs else comesInMs) { shown = lerp(from, to, it) }
-            // Not in the middle of this frame: the page may be taken away now.
-            frame.post {
-                hasArrived = true
-                layer.moved(this@OpenPage)
+    /**
+     * The background first, then the text from a little below its place. The poster of the card starts in the first frame
+     * after the page has been drawn: before that it would stand still in the air.
+     */
+    private suspend fun comeIn() {
+        if (isSoft) {
+            var up: PosterFlight? = null
+            var isFirst = true
+            var end = PageScene.TEXT_FROM + PageScene.TEXT
+            steadily { ms ->
+                if (isFirst && scene.fliesIn) {
+                    up = flight?.takeIf { it.toPage(scene.place) }
+                    end = maxOf(end, up?.ms ?: 0f)
+                }
+                isFirst = false
+                scene.cover = partOf(ms, 0f, PageScene.COVER)
+                if (scene.cover == 1f && !isSolid) nowSolid()
+                scene.text = PageMotion.Ease.transform(partOf(ms, PageScene.TEXT_FROM, PageScene.TEXT))
+                scene.rise = 1f - scene.text
+                val flying = up
+                if (flying == null) {
+                    scene.art = scene.text
+                } else if (flying.isUp) {
+                    flying.at(PageMotion.Ease.transform(partOf(ms, 0f, flying.ms)))
+                    if (ms >= flying.ms) {
+                        scene.art = 1f
+                        flying.land()
+                    }
+                }
+                ms < end
             }
         }
-        CompositionLocalProvider(LocalDensity provides density, LocalNavigationEventDispatcherOwner provides backOwner) {
-            Box(
+        scene.arrive()
+        if (!isSolid) nowSolid()
+    }
+
+    private fun nowSolid() {
+        isSolid = true
+        // Not in the middle of this frame: it has to be drawn once.
+        frame.post { if (!isLeaving) layer.moved(this) }
+    }
+
+    /** The text first, then the background. With Back the poster goes home, from wherever it is. */
+    private suspend fun goOut() {
+        val cover = scene.cover
+        val text = scene.text
+        val art = scene.art
+        val home = flight?.takeIf { scene.goesBack && it.toCard(scene.place) }
+        if (home == null) flight?.drop()
+        val out = PageScene.COVER_OUT_FROM + PageScene.COVER_OUT
+        val end = maxOf(out, home?.let { it.ms + PageScene.LAND } ?: 0f)
+        steadily { ms ->
+            scene.text = text * (1f - partOf(ms, 0f, PageScene.TEXT_OUT))
+            scene.cover = cover * (1f - partOf(ms, PageScene.COVER_OUT_FROM, PageScene.COVER_OUT))
+            if (home == null) {
+                scene.art = art * (1f - partOf(ms, 0f, PageScene.COVER_OUT))
+            } else {
+                scene.art = 0f
+                if (home.isUp) {
+                    home.at(PageMotion.Ease.transform(partOf(ms, 0f, home.ms)))
+                    home.fade(1f - partOf(ms, home.ms, PageScene.LAND))
+                }
+            }
+            ms < end
+        }
+        // Not in the middle of this frame: the page is taken away now.
+        frame.post { layer.moved(this) }
+    }
+
+    @Composable
+    private fun Moving() {
+        LaunchedEffect(isLeaving) { if (isLeaving) goOut() else comeIn() }
+        CompositionLocalProvider(
+            LocalDensity provides density,
+            LocalNavigationEventDispatcherOwner provides backOwner,
+            // For this page only, not for one it opens itself.
+            LocalPageScene provides null,
+        ) {
+            val page = StageColors.Page
+            // A page with a scene of its own fades its parts itself.
+            val fades = if (ownScene != null) Modifier else {
                 Modifier
-                    .fillMaxSize()
-                    .drawnAt { Offset(0f, (1f - shown) * PageMotion.Shift.toPx()) }
+                    .drawBehind { if (scene.text < 1f) drawRect(page, alpha = scene.cover) }
+                    .drawnAt { Offset(0f, scene.rise * PageMotion.Shift.toPx()) }
                     .graphicsLayer {
-                        alpha = shown
+                        alpha = scene.text
                         // Each part fades by itself, so no picture of the whole page has to be made first.
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                     }
-                    .trapAllFocusExit()
-                    .focusGroup(),
-            ) { content() }
+            }
+            Box(Modifier.fillMaxSize().then(fades).trapAllFocusExit().focusGroup()) { content() }
         }
     }
 }

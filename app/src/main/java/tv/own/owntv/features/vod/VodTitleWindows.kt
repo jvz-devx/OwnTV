@@ -34,6 +34,7 @@ import tv.own.owntv.ui.components.TextInputDialog
 import tv.own.owntv.ui.components.TrailerPlayerScreen
 import tv.own.owntv.ui.components.rememberFavouriteToast
 import tv.own.owntv.ui.components.rememberShownTitles
+import tv.own.owntv.ui.stage.PosterSpot
 
 /** What differs between Movies and Series in [VodBrowse]. */
 internal class VodKind<T : Any>(
@@ -58,7 +59,9 @@ internal class VodKind<T : Any>(
 internal sealed interface VodWindow<out T> {
     data object ListMenu : VodWindow<Nothing>
     data class Menu<T>(val title: T) : VodWindow<T>
-    data class Details<T>(val title: T) : VodWindow<T>
+
+    /** [poster] is that of the card it was opened from. It flies to the page, but only the first time: not after a trailer. */
+    data class Details<T>(val title: T, val poster: PosterSpot? = null, val fliesIn: Boolean = true) : VodWindow<T>
 
     /** [back] is the page the trailer was started from, which comes back after it. */
     data class Trailer<T>(val video: String, val name: String, val back: VodWindow<T>?) : VodWindow<T>
@@ -162,12 +165,16 @@ internal fun <T : Any> VodTitleWindows(
                 sayFavourite(name, !favourite); vm.toggleFavorite(title)
             }
             val trailer = meta?.trailerKey?.takeIf { mode.enrich }?.let { video ->
-                DetailsAction(stringResource(R.string.home_trending_trailer), OwnTVIcon.PLAY_CIRCLE) { onWindow(VodWindow.Trailer(video, name, back = window)) }
+                DetailsAction(stringResource(R.string.home_trending_trailer), OwnTVIcon.PLAY_CIRCLE) { onWindow(VodWindow.Trailer(video, name, back = window.copy(fliesIn = false))) }
             }
+            val details = kind.details(title, meta, mode.tmdbWins)
             MediaDetailsScreen(
-                details = kind.details(title, meta, mode.tmdbWins),
+                // Opened so fast that nothing is known yet: the wide picture can still come.
+                details = if (meta == null && mode.enrich) details.copy(asScene = true) else details,
                 onExit = close,
                 actions = own.take(1) + heart + own.drop(1) + listOfNotNull(trailer),
+                from = window.poster,
+                fliesIn = window.fliesIn,
             )
         }
 
