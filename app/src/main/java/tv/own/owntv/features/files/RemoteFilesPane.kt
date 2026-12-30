@@ -46,8 +46,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.SourceEntity
@@ -253,12 +255,19 @@ internal fun RemoteFilesPane(
     val http = koinInject<okhttp3.OkHttpClient>()
     val jellyfinClient = koinInject<tv.own.owntv.core.jellyfin.JellyfinClient>()
     val media = remember(http, jellyfinClient) { FilesMediaPreview(http) { jellyfinClient.albumArt(it) } }
+    val remoteServerSignature = remember(roots) {
+        roots.mapTo(HashSet(roots.size)) { it.key + '\u0000' + (it.jellyfin?.url ?: it.webdav?.root.orEmpty()) }
+    }
+    LaunchedEffect(kind, remoteServerSignature) {
+        FilesMediaPreviewStore.shared.syncRemoteServers(kind, remoteServerSignature)
+    }
 
     // Where the tab is: a starting point and the folders opened inside it (id, name), or the list of starting points.
     var rootKey by spot::rootKey
     var trail by spot::trail
     val root = spot.rootIn(roots)
     var refresh by remember { mutableIntStateOf(0) }
+    LaunchedEffect(refresh) { if (refresh > 0) media.clearVisitFailures() }
     val (contents, contentsFresh) = rememberLoaded(listOf(root, trail, sort, refresh)) {
         val result = root?.let { at ->
             try {
@@ -289,14 +298,8 @@ internal fun RemoteFilesPane(
         }
     }
     // Leaving a folder focuses it in its parent; a remote folder is known there by its id, not its address.
-    val indexByKey = remember(entries) {
-        HashMap<String, Int>(entries.size * 2).apply {
-            entries.forEachIndexed { index, entry ->
-                putIfAbsent(entry.location, index)
-                putIfAbsent(UP + (RemoteFiles.jellyfinId(entry) ?: entry.name), index)
-            }
-        }
-    }
+    val indexByKey = remember(entries) { remoteEntryIndex(entries) }
+    val sidecarCache = remember(listing?.first) { HashMap<String, Boolean>() }
     var pendingFocus by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf<LocalFile?>(null) }
     var info by remember { mutableStateOf<LocalFile?>(null) }
@@ -421,20 +424,37 @@ internal fun RemoteFilesPane(
             {
                 val file = entries.getOrNull(focusedIndexState.value)
                 if (file != null) {
+                    val currentListing = listing?.first
+                    val cachedSubtitles = if (kind == FilePlaceKind.JELLYFIN) false else sidecarCache[file.location]
                     FilesDetails(
-                        file, media, sidecarSubtitles = listing?.first?.subtitlesFor(file).orEmpty().isNotEmpty(),
+                        file, media,
+                        sidecarSubtitles = cachedSubtitles == true,
                         audioArtwork = selectedArtwork.value?.takeIf { it.first == file }?.second,
                         onOpen = { open(file) },
                         onActions = { menu = file },
                         openFocus = previewOpenFocus,
                         fileFocus = fileFocus,
+                        checkSidecarSubtitles = if (cachedSubtitles != null || currentListing == null || file.kind != LocalFileKind.VIDEO) {
+                            null
+                        } else {
+                            {
+                                withContext(Dispatchers.Default) {
+                                    currentListing.subtitlesFor(file).isNotEmpty()
+                                }.also { sidecarCache[file.location] = it }
+                            }
+                        },
                     )
                 }
             }
         },
     ) {
         when {
-            contents?.result?.isFailure == true -> FilesUnavailable(retryFocus) { park.park(); pendingFocus = ""; refresh++ }
+            contents?.result?.isFailure == true -> FilesUnavailable(retryFocus) {
+                media.clearVisitFailures()
+                park.park()
+                pendingFocus = ""
+                refresh++
+            }
             shownRoot != null && listing != null && entries.isEmpty() ->
                 LibraryNote(if (query.isBlank()) stringResource(R.string.files_empty) else stringResource(R.string.search_nothing_found, query))
             entries.isNotEmpty() -> FilesList(
@@ -492,3 +512,14 @@ internal fun RemoteFilesPane(
         }
     }
 }
+
+/** Maps remote entry locations and folder up-navigation keys to their first list index. */
+internal fun remoteEntryIndex(entries: List<LocalFile>): Map<String, Int> =
+    HashMap<String, Int>(entries.size).apply {
+        entries.forEachIndexed { index, entry ->
+            putIfAbsent(entry.location, index)
+            if (entry.kind == LocalFileKind.FOLDER) {
+                putIfAbsent(UP + (RemoteFiles.jellyfinId(entry) ?: entry.name), index)
+            }
+        }
+    }
