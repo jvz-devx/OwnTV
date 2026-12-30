@@ -145,6 +145,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val isDown = event.action == android.view.KeyEvent.ACTION_DOWN
+        tv.own.owntv.ui.components.HeldKeys.seen(event)
         if (!introKeys.take(event.keyCode, isDown, event.repeatCount)) return giveKey(event)
         if (isDown) get<tv.own.owntv.ui.look.LookMotion>().keyPressed(window)
         return true
