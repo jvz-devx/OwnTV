@@ -56,10 +56,13 @@ import tv.own.owntv.features.settings.lock.SettingsPinViewModel
 import tv.own.owntv.player.PlaybackErrorLog
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.stage.ArrivingPage
+import tv.own.owntv.ui.stage.LocalFocusTrail
 import tv.own.owntv.ui.stage.StageColumn
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageGroupItem
 import tv.own.owntv.ui.stage.StageGroupLabel
+import tv.own.owntv.ui.stage.focusTrail
+import tv.own.owntv.ui.stage.rememberFocusTrail
 import tv.own.owntv.ui.theme.mpx
 
 /**
@@ -208,7 +211,10 @@ fun LibraryScreen(
                 }
                 .focusGroup(),
         ) {
-            Column(Modifier.padding(horizontal = 12.mpx).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.mpx)) {
+            val scroll = rememberScrollState()
+            val trail = rememberFocusTrail { scroll.isScrollInProgress }
+            CompositionLocalProvider(LocalFocusTrail provides trail) {
+            Column(Modifier.padding(horizontal = 12.mpx).fillMaxSize().focusTrail(trail).verticalScroll(scroll).padding(bottom = 24.mpx)) {
                 val item = @Composable { it: LibraryPage, icon: OwnTVIcon, label: String, value: String?, warn: Boolean ->
                     StageGroupItem(
                         text = label, icon = icon, value = value, warn = warn,
@@ -237,6 +243,7 @@ fun LibraryScreen(
                 item(LibraryPage.ABOUT, OwnTVIcon.INFO, stringResource(R.string.settings_about), BuildConfig.VERSION_NAME, false)
                 // Maintainer-only; DEV_TOOLS is a compile-time constant, so R8 removes it from published APKs.
                 if (BuildConfig.DEV_TOOLS) item(LibraryPage.DEVELOPER, OwnTVIcon.GEAR, "Developer", null, false)
+            }
             }
         }
 
