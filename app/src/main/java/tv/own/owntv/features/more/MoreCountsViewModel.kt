@@ -152,6 +152,8 @@ class MoreCountsViewModel(
         activeSources = activeProfileSources(settings, sourceDao),
         observeVisibleSection = customize::observeVisible,
         countItems = ::countItemsFor,
+        // Room invalidates this query on any write to content_order, catching local and synced reorders across all types.
+        observeFavoriteOrder = { pid -> contentOrderDao.observeContextKeys(pid, MediaType.LIVE) },
         loadFavourites = ::loadFavouriteItems,
         loadOnNow = ::loadOnNow,
         loadHistory = ::loadHistory,
@@ -331,7 +333,6 @@ class MoreCountsViewModel(
                 profileId = pid, type = m.type, contextKey = key,
                 rows = m.ids.mapIndexed { i, id -> ContentOrderEntity(profileId = pid, mediaType = m.type, contextKey = key, itemId = id, position = i) },
             )
-            feeds.requestReload()
         }
     }
 

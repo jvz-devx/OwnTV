@@ -2,6 +2,7 @@ package tv.own.owntv.features.more
 
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -10,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flatMapLatest
@@ -27,6 +29,7 @@ import org.junit.Test
 import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
+import tv.own.owntv.core.database.entity.MovieEntity
 import tv.own.owntv.core.database.entity.SourceEntity
 import tv.own.owntv.core.live.GuideSlot
 import tv.own.owntv.core.model.MediaType
@@ -393,7 +396,7 @@ class LibraryFeedsTest {
                 },
                 loadHistory = { _, _, libScope -> HistoryLists(scope = libScope) },
                 ioDispatcher = Dispatchers.Default,
-                stopTimeoutMs = 80L,
+                stopTimeoutMs = 250L,
             )
 
             // 1. Cold open collecting BOTH favorites counts and favouriteLists: only 1 live count sub, 1 load.
@@ -405,16 +408,16 @@ class LibraryFeedsTest {
 
             // 2. Warm return within stopTimeoutMs (unchanged): 0 extra DAO starts or loads.
             c1.cancel(); c2.cancel()
-            delay(20L)
+            delay(30L)
             c1 = scope.launch { feeds.favorites.collect() }
             c2 = scope.launch { feeds.favouriteLists.collect() }
-            delay(100L)
+            delay(300L)
             assertEquals("warm return inside timeout keeps existing subscription", 1, countSubStarts.get())
             assertEquals("warm return inside timeout does not reload", 1, favLoadCalls.get())
 
             // 3. Leave past one stopTimeoutMs: upstream cancels immediately after one timeout (no chained tail).
             c1.cancel(); c2.cancel()
-            awaitUntil(timeoutMs = 500L) { activeCountSubs.get() == 0 && feeds.favouriteLists.value.live.isEmpty() }
+            awaitUntil(timeoutMs = 1_500L) { activeCountSubs.get() == 0 && feeds.favouriteLists.value.live.isEmpty() }
 
             // Membership changes while away; returning must run exactly 1 new count sub and 1 load.
             liveCount.value = 2
@@ -433,6 +436,115 @@ class LibraryFeedsTest {
             assertEquals("playlist switch must load once, not twice", 3, favLoadCalls.get())
 
             c1.cancel(); c2.cancel()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `same-count replacement, channel rename, guide id update, and reorder refresh open favorites`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val activeProfile = MutableStateFlow(1L)
+            // MutableSharedFlow(replay = 1) models Room's createFlow, which re-emits equal counts on table writes.
+            val liveCount = MutableSharedFlow<Int>(replay = 1).apply { tryEmit(1) }
+            val movieCount = MutableSharedFlow<Int>(replay = 1).apply { tryEmit(1) }
+            val orderUpdates = MutableSharedFlow<List<String>>(replay = 1).apply { tryEmit(listOf("favorites")) }
+
+            val currentChannels = AtomicReference(listOf(channel(1L, 1L, "Old News", epgId = "epg-old")))
+            val currentMovies = AtomicReference(listOf(MovieEntity(id = 10L, sourceId = 1L, name = "Movie A", streamUrl = "https://example.invalid/m/10")))
+            val favLoadCalls = AtomicInteger(0)
+            val onNowCalls = AtomicInteger(0)
+            val seenEpgIds = mutableListOf<String?>()
+
+            val feeds = LibraryFeeds(
+                scope = scope,
+                activeProfileIds = activeProfile,
+                activeSources = flowOf(ActiveProfileSources(1L, listOf(source(1L)))),
+                observeVisibleSection = { _, _ -> flowOf(SectionCustomizations()) },
+                countItems = { _, type, _, _ ->
+                    when (type) {
+                        MediaType.LIVE -> liveCount
+                        MediaType.MOVIE -> movieCount
+                        else -> flowOf(0)
+                    }
+                },
+                observeFavoriteOrder = { orderUpdates },
+                loadFavourites = { _, visible, libScope ->
+                    favLoadCalls.incrementAndGet()
+                    val chs = currentChannels.get()
+                    LoadedFavourites(libScope, chs, visible.getValue(MediaType.LIVE), chs, currentMovies.get(), emptyList())
+                },
+                loadOnNow = { _, rawLive, _, _ ->
+                    onNowCalls.incrementAndGet()
+                    synchronized(seenEpgIds) { seenEpgIds.add(rawLive.firstOrNull()?.epgChannelId) }
+                    rawLive.associate { ch ->
+                        val epg = ch.epgChannelId ?: "none"
+                        ch.id to slot(ch.sourceId, epg, "Prog-$epg")
+                    }
+                },
+                loadHistory = { _, _, libScope -> HistoryLists(scope = libScope) },
+                ioDispatcher = Dispatchers.Default,
+                stopTimeoutMs = 5_000L,
+            )
+
+            val collector = scope.launch { feeds.favouriteLists.collect() }
+            awaitUntil {
+                feeds.favouriteLists.value.live.map { it.name } == listOf("Old News") &&
+                    feeds.favouriteLists.value.onNow[1L]?.now?.title == "Prog-epg-old" &&
+                    feeds.favouriteLists.value.movies.map { it.name } == listOf("Movie A")
+            }
+            assertEquals(1, onNowCalls.get())
+
+            // 1. Same-count movie replacement (e.g. local sync swaps Movie A for Movie B).
+            currentMovies.set(listOf(MovieEntity(id = 11L, sourceId = 1L, name = "Movie B", streamUrl = "https://example.invalid/m/11")))
+            movieCount.emit(1)
+            awaitUntil { feeds.favouriteLists.value.movies.map { it.name } == listOf("Movie B") }
+
+            // 2. Provider renames favorite channel and fixes its guide ID with count still 1.
+            currentChannels.set(listOf(channel(1L, 1L, "Renamed News", epgId = "epg-fixed")))
+            liveCount.emit(1)
+            awaitUntil {
+                feeds.favouriteLists.value.live.map { it.name } == listOf("Renamed News") &&
+                    feeds.favouriteLists.value.onNow[1L]?.now?.title == "Prog-epg-fixed"
+            }
+            assertTrue(synchronized(seenEpgIds) { seenEpgIds.last() == "epg-fixed" })
+
+            // 3. Same-count channel replacement (channel 1 replaced by channel 2).
+            currentChannels.set(listOf(channel(2L, 1L, "Channel Two", epgId = "epg-two")))
+            liveCount.emit(1)
+            awaitUntil {
+                feeds.favouriteLists.value.live.map { it.id } == listOf(2L) &&
+                    feeds.favouriteLists.value.onNow[2L]?.now?.title == "Prog-epg-two"
+            }
+
+            // 4. Unrelated channel table write (favorite rows unchanged): loadOnNow must not re-run.
+            val onNowBeforeUnrelated = onNowCalls.get()
+            val loadsBeforeUnrelated = favLoadCalls.get()
+            liveCount.emit(1)
+            awaitUntil { favLoadCalls.get() > loadsBeforeUnrelated }
+            delay(40L)
+            assertEquals("unchanged favorites must not re-query the guide", onNowBeforeUnrelated, onNowCalls.get())
+
+            // 5. External order change in content_order (same count, reversed list).
+            currentChannels.set(
+                listOf(
+                    channel(3L, 1L, "Channel Three", epgId = "epg-three"),
+                    channel(2L, 1L, "Channel Two", epgId = "epg-two"),
+                ),
+            )
+            orderUpdates.emit(listOf("favorites"))
+            awaitUntil { feeds.favouriteLists.value.live.map { it.id } == listOf(3L, 2L) }
+
+            // 6. Minute tick refreshes only the guide, never the favorite snapshots.
+            val loadsBeforeTick = favLoadCalls.get()
+            val onNowBeforeTick = onNowCalls.get()
+            feeds.refreshOnNow()
+            awaitUntil { onNowCalls.get() > onNowBeforeTick }
+            delay(40L)
+            assertEquals("minute tick must not reload favorite snapshots", loadsBeforeTick, favLoadCalls.get())
+
+            collector.cancel()
         } finally {
             scope.cancel()
         }

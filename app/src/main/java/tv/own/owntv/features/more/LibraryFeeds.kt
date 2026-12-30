@@ -95,6 +95,7 @@ internal class LibraryFeeds(
     activeSources: Flow<ActiveProfileSources>,
     private val observeVisibleSection: (profileId: Long, type: MediaType) -> Flow<SectionCustomizations>,
     private val countItems: (ctx: ActiveProfileSources, type: MediaType, favorites: Boolean, sealedIds: Set<Long>) -> Flow<Int>,
+    private val observeFavoriteOrder: (profileId: Long) -> Flow<Any?> = { flowOf(Unit) },
     private val loadFavourites: suspend (ctx: ActiveProfileSources, visible: Map<MediaType, SectionCustomizations>, libScope: LibraryScope) -> LoadedFavourites,
     private val loadOnNow: suspend (profileId: Long, rawLive: List<ChannelEntity>, liveCust: SectionCustomizations, atMs: Long) -> Map<Long, GuideSlot>,
     private val loadHistory: suspend (ctx: ActiveProfileSources, visible: Map<MediaType, SectionCustomizations>, libScope: LibraryScope) -> HistoryLists,
@@ -122,7 +123,6 @@ internal class LibraryFeeds(
     private val _activeScope = MutableStateFlow(LibraryScope())
     val activeScope: StateFlow<LibraryScope> = _activeScope.asStateFlow()
 
-    private val reload = MutableStateFlow(0)
     private val onNowTick = MutableStateFlow(0)
 
     private val _favorites = MutableStateFlow(TypeCounts())
@@ -225,7 +225,7 @@ internal class LibraryFeeds(
         bindScoped(
             state = _favouriteLists,
             empty = FavouriteLists(),
-            upstream = combine(favoriteCountsFeed, reload) { scoped, _ -> scoped }
+            upstream = favoriteCountsFeed
                 .flatMapLatest { scoped ->
                     if (scoped == null) {
                         flowOf<LoadedFavourites?>(null)
@@ -280,10 +280,6 @@ internal class LibraryFeeds(
         )
     }
 
-    fun requestReload() {
-        reload.value++
-    }
-
     fun refreshOnNow() {
         onNowTick.value++
     }
@@ -320,18 +316,32 @@ internal class LibraryFeeds(
                 var rev = 0L
                 val c = sv.ctx
                 val v = sv.visible
-                combine(
-                    countItems(c, MediaType.LIVE, favorites, v.getValue(MediaType.LIVE).sealedCategoryIds),
-                    countItems(c, MediaType.MOVIE, favorites, v.getValue(MediaType.MOVIE).sealedCategoryIds),
-                    countItems(c, MediaType.SERIES, favorites, v.getValue(MediaType.SERIES).sealedCategoryIds),
-                ) { live, movies, series ->
-                    ScopedCounts(
-                        ctx = c,
-                        visible = v,
-                        counts = TypeCounts(live, movies, series, scope = sv.scope),
-                        revision = ++rev,
-                    )
-                }.onStart { emit(null) }
+                val live = countItems(c, MediaType.LIVE, favorites, v.getValue(MediaType.LIVE).sealedCategoryIds)
+                val movies = countItems(c, MediaType.MOVIE, favorites, v.getValue(MediaType.MOVIE).sealedCategoryIds)
+                val series = countItems(c, MediaType.SERIES, favorites, v.getValue(MediaType.SERIES).sealedCategoryIds)
+                // Room's count flows re-emit on every write to favorites/watch_history and their catalog tables,
+                // even when the total is unchanged. Including revision keeps same-count replacements and catalog
+                // field updates from being suppressed, while Favorites also watches content_order for reorders.
+                val combined: Flow<ScopedCounts?> = if (favorites) {
+                    combine(live, movies, series, observeFavoriteOrder(c.profileId)) { l, m, s, _ ->
+                        ScopedCounts(
+                            ctx = c,
+                            visible = v,
+                            counts = TypeCounts(l, m, s, scope = sv.scope),
+                            revision = ++rev,
+                        )
+                    }
+                } else {
+                    combine(live, movies, series) { l, m, s ->
+                        ScopedCounts(
+                            ctx = c,
+                            visible = v,
+                            counts = TypeCounts(l, m, s, scope = sv.scope),
+                            revision = ++rev,
+                        )
+                    }
+                }
+                combined.onStart { emit(null) }
             }
         }
         .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 0L, replayExpirationMillis = 0L), replay = 1)
