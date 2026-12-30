@@ -156,6 +156,7 @@ internal class LookLightRenderer(
         val passes = light.step(0f)
         if (!passes.mapNotNull { it.style }.all(drawing::has)) return light.used.forEach(::make)
         first { draw(passes, isFast = false) }
+        LookChip.check("first")
         isShown = true
         passes.mapNotNull { it.style }.plus(light.used).distinctBy { it.cut }.forEach(::rehearse)
         handler.postDelayed({ if (!isEnded && isShown) main.post(onShown) }, SHOWN_MS)
@@ -189,6 +190,7 @@ internal class LookLightRenderer(
         if (isRunning) {
             isRunning = false
             stride.decide()
+            LookChip.check("light")
             main.post(onArrived)
             while (waiting.isNotEmpty()) waiting.removeFirst()()
             makeNext()
@@ -204,8 +206,8 @@ internal class LookLightRenderer(
     }
 
     private fun draw(passes: List<LookPass>, isFast: Boolean) {
-        val ms = present(isFast) { drawing.draw(passes, tempo, if (light.isRtl) -1f else 1f, width, height) } ?: return
-        if (isFast) stride.took(ms)
+        val ms = present { drawing.draw(passes, tempo, if (light.isRtl) -1f else 1f, width, height) }
+        if (isFast && !ms.isNaN()) stride.took(ms)
     }
 
     override fun rest() {

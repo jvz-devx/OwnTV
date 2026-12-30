@@ -39,7 +39,7 @@ internal class LookLightDrawing(context: Context) {
         // Now and not in the first picture: the driver only makes a program when it is needed.
         shapes[style.cut]?.let { shape -> for (hasFront in listOf(false, true)) shape.program(hasFront).use() }
         flat.use()
-        chip.check("light")
+        LookChip.check("light")
     }
 
     /** Lets go of everything that is not in [styles]. */

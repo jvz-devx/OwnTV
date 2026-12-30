@@ -147,7 +147,7 @@ internal class LookRenderer(
             egl.open()
             drop { it.style != new.style || it.spot === fit.spot }
             scenes += DrawnScene(chip, scene, fit)
-            chip.check("scene")
+            LookChip.check("scene")
         }
     }
 
@@ -240,6 +240,7 @@ internal class LookRenderer(
         pictureMs = 0f
         chip.tint.stand()
         first { draw() }
+        LookChip.check("first")
         isShown = true
         handler.postDelayed({ if (!isEnded && isShown && this.show === show) main.post { onShown(show) } }, SHOWN_MS)
     }
@@ -267,6 +268,7 @@ internal class LookRenderer(
             return
         }
         if (wasGliding) {
+            LookChip.check("change")
             spot?.let { main.post { onGlided(it) } }
             if (stride.decide()) kit?.let { preferences.keepSpeed(it.style.choice.pattern.name, device, stride.ms) }
         }
@@ -279,13 +281,14 @@ internal class LookRenderer(
         val still = if (glides) null else scenes.find { it.spot === spot && it.style == style }
         chip.wear(style)
         val frame = LookFrame(show!!.claim.style, tempo, if (isRtl) -1f else 1f, width, height)
-        val ms = present(isFast = glides) {
+        val ms = present {
             when {
                 still != null -> still.draw(frame, spot!!.columnShare)
                 kit != null && kit.indexOf(spot) >= 0 -> kit.draw(frame, shares)
                 else -> throw LookGraphicsException("nothing to draw", 0)
             }
-        } ?: return
+        }
+        if (ms.isNaN()) return
         if (glides) stride.took(ms) else pictureMs = if (pictureMs == 0f) ms else pictureMs + (ms - pictureMs) * 0.1f
     }
 
@@ -556,13 +559,14 @@ internal class LookChip(private val context: Context) {
         repeat(8) { if (GLES30.glGetError() == GLES30.GL_NO_ERROR) return }
     }
 
-    fun check(what: String) {
-        val error = GLES30.glGetError()
-        if (error != GLES30.GL_NO_ERROR) throw LookGraphicsException(what, error)
-    }
-
     companion object {
         const val WAVES = 3
+
+        /** What has gone wrong since the last time. */
+        fun check(what: String) {
+            val error = GLES30.glGetError()
+            if (error != GLES30.GL_NO_ERROR) throw LookGraphicsException(what, error)
+        }
 
         /** So many bytes go to the graphics chip at a time. The longest row of a pattern is 16 KB. */
         const val STRIP = 256 * 1024
@@ -717,7 +721,7 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
     init {
         try {
             upload(kit)
-            chip.check("kit")
+            LookChip.check("kit")
         } catch (e: Throwable) {
             release()
             throw e

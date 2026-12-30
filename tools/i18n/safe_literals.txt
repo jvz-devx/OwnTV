@@ -1474,7 +1474,8 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	toPatterns
 1	empty	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	$whole and
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	light
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	first
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	light
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	look light
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	not here
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	nothing to draw
@@ -1554,9 +1555,11 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	a change: $ms ms a picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	across
 2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	area
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	change
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	colors
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	column
 2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	edge
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	first
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	frame
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	from
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	gleam
