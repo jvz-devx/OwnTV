@@ -40,6 +40,14 @@ class HomeStageTest {
     }
 
     @Test
+    fun aYearInBracketsHasItsOwnPlace() {
+        assertEquals("1917", "1917 (2019)".withoutYear())
+        assertEquals("Blade Runner 2049", "Blade Runner 2049 [2017] ".trim().withoutYear())
+        assertEquals("(2012)", "(2012)".withoutYear())
+        assertEquals("Blade Runner 2049", "Blade Runner 2049".withoutYear())
+    }
+
+    @Test
     fun whatThePlaylistSaysIsThereWithoutAsking() {
         val movie = MovieEntity(id = 1, sourceId = 1, name = "Film", streamUrl = "", backdropUrl = "http://example.invalid/b.jpg", year = 2014, plot = "A plot.")
         val item = HomeSection.Movies(listOf(movie)).stageItem(0) as StageItem.Title

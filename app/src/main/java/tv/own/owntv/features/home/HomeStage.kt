@@ -61,6 +61,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -225,8 +226,8 @@ internal fun rememberHomeStage(vm: HomeViewModel, enabled: Boolean, plays: () ->
 
         // False while the picture and the rest of an item are still on their way.
         var isSettled = false
-        snapshotFlow { wanted() }.distinctUntilChanged().collectLatest { next ->
-            if (next == null) return@collectLatest
+        // Without the null: a window that opens must not stop the text halfway.
+        snapshotFlow { wanted() }.filterNotNull().distinctUntilChanged().collectLatest { next ->
             while (HeldKeys.isHeld && HeldKeys.quietMs < HELD_MS) delay((HELD_MS - HeldKeys.quietMs).coerceAtLeast(1))
             val isFirst = stage.item == null
             if (stage.item?.key == next.key) {
@@ -333,7 +334,7 @@ internal fun BoxScope.HomeScene(stage: HomeStage) {
     val width = if (window <= 0) SCENE_WIDTH.mpx else with(LocalDensity.current) { min(SCENE_WIDTH.mpx, window.toDp() * (SCENE_WIDTH / 1920f)) }
     val height = width * (9f / 16f)
     // The picture is wider than this place. What goes under the column is cut off, or it would lie on the panel.
-    Box(Modifier.align(Alignment.TopEnd).padding(start = StageFrame.Column).fillMaxWidth().height(height).clipToBounds()) {
+    Box(Modifier.align(Alignment.TopEnd).padding(start = StageFrame.Column).fillMaxWidth().height(height * SCENE_SEEN).clipToBounds()) {
         val scene = Modifier.wrapContentSize(Alignment.TopEnd, unbounded = true).size(width, height)
         ScenePicture(stage.picture, scene, fadeMs)
         if (stage.hasVideo) PreviewTexture(
@@ -359,6 +360,9 @@ private const val HIDDEN = 0.01f
 /** The picture on the 1920 of the design, as wide as in the drawing of it. */
 private const val SCENE_WIDTH = 1640f
 private const val SHADE_HEIGHT = 170f
+
+/** Under this the edges cover everything. Cut off, or the last line of the video shines through under the rows. */
+private const val SCENE_SEEN = 0.97f
 
 /** A TextureView and not a SurfaceView: only over a TextureView the edges can be drawn, and only that can fade. */
 @Composable
@@ -448,18 +452,23 @@ private const val ABOVE_ROWS = 50f
 private const val ART_WIDTH = 420f
 private const val ART_HEIGHT = 168f
 
+/** "Dune: Part Two (2024)" without the year, which has its own place on the stage. */
+internal fun String.withoutYear(): String = YearAtEnd.find(this)?.let { take(it.range.first) }?.ifBlank { null } ?: this
+
+private val YearAtEnd = Regex("""\s*[(\[](?:19|20)\d{2}[)\]]\s*$""")
+
 /** A film or show: its name, what is known of it and the start of its plot. The place of each is kept until it is there. */
 @Composable
 private fun TitleStageFace(item: StageItem.Title, stage: HomeStage) {
     val info = stage.info
-    val name = rememberShownTitles().headline(item.name)
+    val name = rememberShownTitles().headline(item.name).withoutYear()
     val going = item.item
     val left = if (going != null && going.durationMs > 0 && going.positionMs > 0) {
         timeLeftText(((going.durationMs - going.positionMs).coerceAtLeast(0L) + 59_999L) / 60_000L)
     } else null
     val number = if (item.season != null && item.episode != null) stringResource(R.string.content_season_episode, item.season, item.episode) else null
     val facts = listOfNotNull(number) + (info?.let { factParts(it.year, it.runtimeSecs, it.rating) } ?: emptyList())
-    val more = listOfNotNull(left) + info?.genres.orEmpty().take(2)
+    val more = listOfNotNull(left) + info?.genres.orEmpty().take(if (left == null) 2 else 1)
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
             val logo = stage.logo

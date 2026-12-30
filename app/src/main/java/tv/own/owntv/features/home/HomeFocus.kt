@@ -68,6 +68,10 @@ internal class HomeFocus(
     private var top = 0
     private var moving: Job? = null
 
+    /** The focus is on its way to an item, and not there yet. */
+    var isArriving by mutableStateOf(false)
+        private set
+
     fun line(section: String): HomeLine = lines.getOrPut(section) { HomeLine() }
 
     /** Takes over the sections as they are now. Called before they are laid out. */
@@ -158,6 +162,7 @@ internal class HomeFocus(
         val to = snapTop(top, section, room) { i -> shapes[i].let { heights[it.id] ?: (it.height * unit).roundToInt() } }
         top = to
         moving?.cancel()
+        isArriving = true
         moving = scope.launch {
             val drawn = visible.any { it.key == shape.id }
             if (!drawn) {
@@ -171,6 +176,7 @@ internal class HomeFocus(
                 if (runCatching { requester.requestFocus() }.getOrDefault(false)) break
                 withFrameNanos { }
             }
+            isArriving = false
             if (drawn) list.animateScrollToItem(to)
         }
     }

@@ -247,7 +247,7 @@ fun HomeScreen(
             !hasStage -> null
             focus.inContent && spot != null -> sections.firstOrNull { it.id == spot.section }?.let { it.stageItem(it.keys.indexOf(spot.key)) }
             // The focus comes back to where it was.
-            covered || restore -> null
+            covered || restore || focus.isArriving -> null
             else -> sections.first().stageItem(0)
         }
     }
