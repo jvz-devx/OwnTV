@@ -226,7 +226,7 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
                 if (ambient) {
                     AudioAmbient(
                         title, tags?.artist, artwork, accent, lyrics, currentLine,
-                        positionMs, duration, playing, Modifier.focusRequester(ambientFocus).focusable(),
+                        positionMs, duration, Modifier.focusRequester(ambientFocus).focusable(),
                     )
                 } else {
                     val controlAlpha by animateFloatAsState(if (quiet) 0.62f else 1f, tween(400))
@@ -623,14 +623,10 @@ private fun AudioDetail(label: String, value: String) {
 }
 
 @Composable
-private fun AudioEqualizer(accent: Color, playing: Boolean, clock: LongState? = null, periodMs: Int = 1000) {
-    val elapsed = when {
-        !playing || !animationsOn -> null
-        clock != null -> clock
-        else -> rememberSteppedMillis(DANCE_STEP_MS)
-    }
+private fun AudioEqualizer(accent: Color, playing: Boolean) {
+    val elapsed = if (playing && animationsOn) rememberSteppedMillis(DANCE_STEP_MS) else null
     Canvas(Modifier.size(21.dp, 16.dp)) {
-        val phase = elapsed?.let { 2f * FastOutSlowInEasing.transform(loop(it.longValue, periodMs)) }
+        val phase = elapsed?.let { 2f * FastOutSlowInEasing.transform(loop(it.longValue, 1000)) }
         for (index in 0..3) {
             val height = size.height * (phase?.let { 0.58f + 0.38f * sin((it + index * 0.28) * PI).toFloat() } ?: 0.18f)
             drawRoundRect(accent, Offset(index * 6.dp.toPx(), size.height - height),
@@ -640,13 +636,11 @@ private fun AudioEqualizer(accent: Color, playing: Boolean, clock: LongState? = 
 }
 
 private const val DRIFT_STEP_MS = 500L
-/** Slower cycle matching the 500 ms drift clock so each resting step moves through a distinct bar pose. */
-private const val AMBIENT_EQUALIZER_PERIOD_MS = 2500
 
 @Composable
 private fun AudioAmbient(
     title: String, artist: String?, artwork: Bitmap?, accent: Color, lyrics: AudioLyrics?, line: () -> Int,
-    positionMs: () -> Long, duration: Long, playing: Boolean, modifier: Modifier,
+    positionMs: () -> Long, duration: Long, modifier: Modifier,
 ) {
     // The text and cover wander about a pixel a second, so two steps a second look the same. They keep doing so
     // with Animations off: this page stays up for hours, and it must not burn into the screen.
@@ -670,7 +664,7 @@ private fun AudioAmbient(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val label = listOfNotNull(title, artist).joinToString(stringResource(R.string.content_epg_bits_separator))
                     HudLabel(label, if (lyrics != null) 16 else 30, color = HudBody, modifier = Modifier.weight(1f, fill = false), maxLines = 2)
-                    AudioEqualizer(accent, playing, clock = elapsed, periodMs = AMBIENT_EQUALIZER_PERIOD_MS)
+                    AudioEqualizer(accent, true)
                 }
                 AmbientLyrics(lyrics, line)
             }
