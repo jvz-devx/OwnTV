@@ -19,6 +19,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -201,13 +202,16 @@ val LocalMenuHints = compositionLocalOf<State<List<Pair<String, String>>?>?> { n
 fun BoxScope.StageHintLine(hints: List<Pair<String, String>>, modifier: Modifier = Modifier) {
     if (LocalHintLineHidden.current) return
     val taken = with(LocalDensity.current) { LocalHintLineTaken.current.intValue.toDp() }
+    val shown = LocalMenuHints.current?.value ?: hints
+    // Keep the old List instance while the words are equal so StageKeyHints skips under strong skipping.
+    val kept = remember(shown) { shown }
     Box(
         modifier
             .align(Alignment.BottomStart)
             .padding(bottom = StageFrame.HintBottom, end = StageFrame.End + if (taken > 0.dp) taken + 34.mpx else 0.dp)
             .height(StageFrame.HintHeight),
         contentAlignment = Alignment.CenterStart,
-    ) { StageKeyHints(LocalMenuHints.current?.value ?: hints, Modifier.clearOfRibs(), maxLines = 1) }
+    ) { StageKeyHints(kept, Modifier.clearOfRibs(), maxLines = 1) }
 }
 
 /**

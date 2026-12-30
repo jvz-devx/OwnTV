@@ -18,6 +18,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -171,8 +172,10 @@ fun HomeScreen(
     }
     val groupChannels by vm.groupChannels.collectAsStateWithLifecycle()
 
+    val keptSections = remember { arrayOf(emptyList<HomeSection>()) }
     val sections = remember(state, favourites, groupChannels, matches, hidden) {
-        if (state.isLoading) emptyList() else homeSections(state, favourites, groupChannels, matches, hidden)
+        val built = if (state.isLoading) emptyList() else homeSections(state, favourites, groupChannels, matches, hidden)
+        reuseEqualSections(keptSections[0], built).also { keptSections[0] = it }
     }
     val channels = remember(sections) {
         // Also those of a row without programmes: the stage says what is on.
@@ -418,10 +421,12 @@ private fun BoxScope.HomeHints(column: GroupColumnState, focus: HomeFocus, secti
     val hold = stringResource(R.string.content_key_hold_ok)
     val right = HorizontalDirection.END.arrow(direction)
     val groups = stringResource(R.string.content_live_groups)
+    // Derived so Left/Right within one row does not recompose the hint line.
+    val focusedSection by remember(focus) { derivedStateOf { focus.spot?.section } }
     val hints = when {
         column.hasFocus -> groupColumnHints(column).let { it.dropLast(1) + (right to stringResource(R.string.home_key_back)) + it.last() }
         focus.inContent -> {
-            val section = sections.firstOrNull { it.id == focus.spot?.section }
+            val section = sections.firstOrNull { it.id == focusedSection }
             val press = when (section) {
                 is HomeSection.Channels, is HomeSection.Group -> R.string.content_key_watch
                 is HomeSection.Welcome -> R.string.home_key_choose

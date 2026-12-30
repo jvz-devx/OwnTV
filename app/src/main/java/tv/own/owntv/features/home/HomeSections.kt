@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -65,46 +67,55 @@ internal sealed class HomeSection(val id: String) {
     /** In place of the favourites, while there are none. */
     class Welcome : HomeSection(HomeRow.FAVORITE_CHANNELS.name) {
         override val keys = listOf("choose")
+        override fun equals(other: Any?): Boolean = other is Welcome
+        override fun hashCode(): Int = id.hashCode()
     }
 
-    class Channels(val row: HomeRow, val channels: List<ChannelEntity>, val withProgramme: Boolean) : HomeSection(row.name) {
+    data class Channels(val row: HomeRow, val channels: List<ChannelEntity>, val withProgramme: Boolean) : HomeSection(row.name) {
         override val keys = channels.map { it.id.toString() }
     }
 
-    class Group(val shown: HomeGroupChannels, val channels: List<ChannelEntity>) : HomeSection("GROUP") {
+    data class Group(val shown: HomeGroupChannels, val channels: List<ChannelEntity>) : HomeSection("GROUP") {
         override val keys = channels.map { it.id.toString() }
     }
 
-    class KeepWatching(val items: List<HeroItem>) : HomeSection(HomeRow.HERO.name) {
+    data class KeepWatching(val items: List<HeroItem>) : HomeSection(HomeRow.HERO.name) {
         override val keys = items.map { it.homeKey }
     }
 
     /** Series the user follows that have a new episode. Not a row of core, so it has a name of its own. */
-    class NewEpisodes(val items: List<SeriesNews>) : HomeSection("NEW_EPISODES") {
+    data class NewEpisodes(val items: List<SeriesNews>) : HomeSection("NEW_EPISODES") {
         override val keys = items.map { it.series.id.toString() }
     }
 
-    class Sports(val matches: List<Match>) : HomeSection(HomeRow.LIVE_SPORTS.name) {
+    data class Sports(val matches: List<Match>) : HomeSection(HomeRow.LIVE_SPORTS.name) {
         override val keys = matches.map { it.key }
     }
 
-    class Continue(val row: HomeRow, val items: List<LauncherContinuationItem>) : HomeSection(row.name) {
+    data class Continue(val row: HomeRow, val items: List<LauncherContinuationItem>) : HomeSection(row.name) {
         override val keys = items.map { it.stableKey }
     }
 
-    class Movies(val items: List<MovieEntity>) : HomeSection(HomeRow.FAVORITE_MOVIES.name) {
+    data class Movies(val items: List<MovieEntity>) : HomeSection(HomeRow.FAVORITE_MOVIES.name) {
         override val keys = items.map { it.id.toString() }
     }
 
     /** [fresh]: how many new episodes a series has. */
-    class Series(val items: List<SeriesEntity>, val fresh: Map<Long, Int>) : HomeSection(HomeRow.FAVORITE_SERIES.name) {
+    data class Series(val items: List<SeriesEntity>, val fresh: Map<Long, Int>) : HomeSection(HomeRow.FAVORITE_SERIES.name) {
         override val keys = items.map { it.id.toString() }
     }
 
     /** Trending and the other lists of TMDB. */
-    class Titles(val row: HomeRow, val items: List<TrendingHomeItem>) : HomeSection(row.name) {
+    data class Titles(val row: HomeRow, val items: List<TrendingHomeItem>) : HomeSection(row.name) {
         override val keys = items.map { it.stableKey }
     }
+}
+
+/** Keeps the previous section instance where the newly built one is equal, so unchanged rows skip recomposing. */
+internal fun reuseEqualSections(previous: List<HomeSection>, next: List<HomeSection>): List<HomeSection> {
+    if (previous.isEmpty() || next.isEmpty()) return next
+    val byId = previous.associateBy { it.id }
+    return next.map { section -> byId[section.id]?.takeIf { it == section } ?: section }
 }
 
 /**
@@ -277,9 +288,13 @@ internal fun HomeSectionView(
 ) {
     val line = focus.line(section.id)
     @Composable
-    fun item(index: Int): Modifier = Modifier
-        .homeItem(focus, section.id, section.keys[index])
-        .then(if (first != null && index == line.last) Modifier.focusRequester(first) else Modifier)
+    fun item(index: Int): Modifier {
+        val base = Modifier.homeItem(focus, section.id, section.keys[index])
+        if (first == null) return base
+        // Derived per tile so stepping left or right in the first row recomposes only the two tiles that changed.
+        val isLast by remember(line, index) { derivedStateOf { index == line.last } }
+        return if (isLast) base.focusRequester(first) else base
+    }
 
     val titles = rememberShownTitles()
     Column(Modifier.fillMaxWidth().padding(bottom = HomeSize.SECTION_GAP.mpx)) {
@@ -463,8 +478,15 @@ private fun HomePoster(
 }
 
 /** The Menu key opens the same menu as holding OK. */
-private fun Modifier.menuKey(open: () -> Unit): Modifier = onPreviewKeyEvent { e ->
-    (e.key == Key.Menu && e.type == KeyEventType.KeyDown).also { if (it && e.nativeKeyEvent.repeatCount == 0) open() }
+@Composable
+private fun Modifier.menuKey(open: () -> Unit): Modifier {
+    val latest by rememberUpdatedState(open)
+    val onKey = remember {
+        { e: KeyEvent ->
+            (e.key == Key.Menu && e.type == KeyEventType.KeyDown).also { if (it && e.nativeKeyEvent.repeatCount == 0) latest() }
+        }
+    }
+    return onPreviewKeyEvent(onKey)
 }
 
 internal val TrendingHomeItem.name: String

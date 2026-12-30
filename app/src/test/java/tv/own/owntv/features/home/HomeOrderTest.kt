@@ -170,4 +170,15 @@ class HomeOrderTest {
         assertEquals(listOf(2L), left.all.map { it.id })
         assertEquals(shown, shown.without(setOf(8)))
     }
+
+    @Test
+    fun unchangedHomeSectionsKeepTheirPreviousInstance() {
+        val fav = HomeSection.Channels(HomeRow.FAVORITE_CHANNELS, listOf(channel(1), channel(2)), withProgramme = true)
+        val recentOld = HomeSection.Channels(HomeRow.RECENT_CHANNELS, listOf(channel(3)), withProgramme = true)
+        val favNew = HomeSection.Channels(HomeRow.FAVORITE_CHANNELS, listOf(channel(1), channel(2)), withProgramme = true)
+        val recentNew = HomeSection.Channels(HomeRow.RECENT_CHANNELS, listOf(channel(3), channel(4)), withProgramme = true)
+        val kept = reuseEqualSections(listOf(fav, recentOld), listOf(favNew, recentNew))
+        assertTrue(kept[0] === fav)
+        assertTrue(kept[1] === recentNew)
+    }
 }
