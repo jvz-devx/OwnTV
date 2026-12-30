@@ -70,7 +70,7 @@ internal class LookGlides(private val motion: LookMotion) {
         // Nothing to do on nearly every page.
         if (hue == null && !isTinted) return
         val other = hue?.let { style.choice.tinted(it, style.tokens) }?.let { style.copy(choice = it) }
-        val own = prepared { paintOf(context, style).colors } ?: return
+        val own = prepared { paintOf(context, style) } ?: return
         val colors = other?.let { wanted -> tinted?.takeIf { it.first == wanted }?.second ?: prepared { LookPaint.colorsOf(wanted.choice, wanted.tokens) } ?: return }
         if (other != null && colors != null) tinted = other to colors
         isTinted = colors != null

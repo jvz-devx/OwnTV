@@ -31,10 +31,10 @@ internal class LookLightDrawing(context: Context) {
     /** What came from the files. Each of the two once per look; the rest is there. */
     fun put(kit: LookKit?, style: LookStyle, paint: LookPaint) {
         if (kit != null && style.cut !in shapes) shapes[style.cut] = DrawnShape(chip, kit)
-        if (style !in colors) colors[style] = DrawnColors(paint)
+        if (style !in colors) colors[style] = DrawnColors(chip, paint)
         paint.noise?.takeIf { noise[0] == 0 }?.let {
             GLES30.glGenTextures(1, noise, 0)
-            LookChip.noise(noise[0], NOISE, it)
+            chip.noise(noise[0], NOISE, it)
         }
         // Now and not in the first picture: the driver only makes a program when it is needed.
         shapes[style.cut]?.let { shape -> for (hasFront in listOf(false, true)) shape.program(hasFront).use() }
@@ -250,7 +250,7 @@ internal class LookLightDrawing(context: Context) {
 }
 
 /** The colors of one look on the graphics chip. */
-private class DrawnColors(paint: LookPaint) {
+private class DrawnColors(chip: LookChip, paint: LookPaint) {
     val tables = paint.tables
     val columnPage = paint.columnPage
     private val name = IntArray(1)
@@ -259,7 +259,8 @@ private class DrawnColors(paint: LookPaint) {
     init {
         GLES30.glGenTextures(1, name, 0)
         LookChip.select(texture, 0, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
-        LookChip.tenBits(paint.colors, LookScene.COLOR_WIDTH, 256 * tables)
+        chip.tenBits(LookScene.COLOR_WIDTH, 256 * tables)
+        chip.fill(paint.colors, LookScene.COLOR_WIDTH, 256 * tables)
     }
 
     fun release() = GLES30.glDeleteTextures(1, name, 0)
@@ -286,10 +287,11 @@ private class DrawnShape(private val chip: LookChip, kit: LookKit) {
         GLES30.glGenTextures(textures.size, textures, 0)
         kit.textures.forEachIndexed { i, texture ->
             LookChip.select(textures[i], 0, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
-            LookChip.tenBits(texture.values, texture.width, texture.height)
+            chip.tenBits(texture.width, texture.height)
+            chip.fill(texture.values, texture.width, texture.height)
         }
         GLES30.glGenBuffers(corners.size, corners, 0)
-        if (!isRibbed) places.forEachIndexed { i, place -> LookChip.corners(corners[i], place.corners) }
+        if (!isRibbed) places.forEachIndexed { i, place -> chip.corners(corners[i], place.corners) }
     }
 
     fun program(hasFront: Boolean) = when {
@@ -337,7 +339,7 @@ private class DrawnShape(private val chip: LookChip, kit: LookKit) {
         places(program, listOf(places[menu], places[whole]))
         return meshes.getOrPut(0) {
             val (points, triangles) = wholeScreen(columnFrom, places[menu].spot.picture)
-            LookChip.corners(corners[0], points)
+            chip.corners(corners[0], points)
             mesh(triangles, 0, IntArray(0)) { GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, 0) }
         }
     }
@@ -369,7 +371,7 @@ private class DrawnShape(private val chip: LookChip, kit: LookKit) {
             GLES30.glEnableVertexAttribArray(0)
         }
         bind()
-        LookChip.triangles(names[1], triangles)
+        chip.triangles(names[1], triangles)
         GLES30.glBindVertexArray(0)
         return Mesh(names[0], names[1], triangles.size, used, slots)
     }
