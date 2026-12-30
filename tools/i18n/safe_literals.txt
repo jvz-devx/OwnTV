@@ -241,6 +241,7 @@
 1	technical	app/src/main/java/tv/own/owntv/features/home/HomeSections.kt	NEW_EPISODES
 1	technical	app/src/main/java/tv/own/owntv/features/home/HomeSections.kt	choose
 1	technical	app/src/main/java/tv/own/owntv/features/home/HomeStage.kt	$about:$season:$episode
+1	regex	app/src/main/java/tv/own/owntv/features/home/HomeStage.kt	\\s*[(\\[](?:19|20)\\d{2}[)\\]]\\s*$
 1	technical	app/src/main/java/tv/own/owntv/features/home/HomeStage.kt	channel:${channel.id}
 1	technical	app/src/main/java/tv/own/owntv/features/home/HomeStage.kt	match:${match.key}
 1	technical	app/src/main/java/tv/own/owntv/features/home/HomeStage.kt	movie:$id

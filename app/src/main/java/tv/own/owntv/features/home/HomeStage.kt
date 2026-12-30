@@ -452,11 +452,16 @@ private const val ABOVE_ROWS = 50f
 private const val ART_WIDTH = 420f
 private const val ART_HEIGHT = 168f
 
+/** "Dune: Part Two (2024)" without the year, which has its own place on the stage. */
+internal fun String.withoutYear(): String = YearAtEnd.find(this)?.let { take(it.range.first) }?.ifBlank { null } ?: this
+
+private val YearAtEnd = Regex("""\s*[(\[](?:19|20)\d{2}[)\]]\s*$""")
+
 /** A film or show: its name, what is known of it and the start of its plot. The place of each is kept until it is there. */
 @Composable
 private fun TitleStageFace(item: StageItem.Title, stage: HomeStage) {
     val info = stage.info
-    val name = rememberShownTitles().headline(item.name)
+    val name = rememberShownTitles().headline(item.name).withoutYear()
     val going = item.item
     val left = if (going != null && going.durationMs > 0 && going.positionMs > 0) {
         timeLeftText(((going.durationMs - going.positionMs).coerceAtLeast(0L) + 59_999L) / 60_000L)
