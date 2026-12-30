@@ -71,6 +71,7 @@ import tv.own.owntv.core.database.dao.SeriesDao
 import tv.own.owntv.core.database.dao.SeriesSortOrderDao
 import tv.own.owntv.core.database.dao.SourceDao
 import tv.own.owntv.core.database.dao.resolveExistingProfileId
+import tv.own.owntv.core.database.entity.CategoryEntity
 import tv.own.owntv.core.database.entity.DownloadEntity
 import tv.own.owntv.core.database.entity.EpisodeEntity
 import tv.own.owntv.core.database.entity.FavoriteEntity
@@ -182,9 +183,19 @@ class SeriesViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, Ctx(-1L, emptyList(), emptyMap()))
 
-    /** The groups of these playlists. The query also looks at the playlists' own rows, so each sync that only notes when
-     *  it ran gives the same groups again, and all that is built from them would be built again. */
-    private fun observeGroups(sourceIds: List<Long>) = categoryDao.observe(sourceIds, MediaType.SERIES).distinctUntilChanged()
+    /** The groups of these playlists, shared by folderContextKeys, rulesRead and railBuild so Room runs one query. */
+    private val groupsRead: StateFlow<Pair<List<Long>, List<CategoryEntity>>?> = ctx
+        .map { if (it.profileId < 0) null else it.sourceIds }
+        .distinctUntilChanged()
+        .flatMapLatest { ids ->
+            if (ids == null) flowOf(null)
+            else categoryDao.observe(ids, MediaType.SERIES).distinctUntilChanged().map { ids to it }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The groups of [sourceIds] from the shared query, never those of the playlists before a switch. */
+    private fun observeGroups(sourceIds: List<Long>): Flow<List<CategoryEntity>> =
+        groupsRead.mapNotNull { read -> read?.takeIf { it.first == sourceIds }?.second }.distinctUntilChanged()
 
     private val folderContextKeys: StateFlow<Map<Long, String>> = ctx
         .flatMapLatest { c ->
@@ -626,7 +637,12 @@ class SeriesViewModel(
     }
 
     override val titles: Flow<PagingData<SeriesEntity>> = combine(
-        _selected, ctx, _search.map { it.trim() }.debounce(300).distinctUntilChanged(), sortMode, _listRefresh,
+        _selected,
+        ctx,
+        // The wait is for typing. Opening the section or clearing a search starts the list at once.
+        _search.map { it.trim() }.debounce { if (it.isEmpty()) 0L else 300L }.distinctUntilChanged(),
+        sortMode,
+        _listRefresh,
     ) { key, c, query, sort, _ -> Args(key, c, query, sort) }
         // After a switch the list waits for its own rules: with those of before, it could show what is hidden or locked.
         .combine(rulesRead) { args, read -> read?.takeIf { it.first == args.ctx }?.second?.let { args to it } }
@@ -644,20 +660,31 @@ class SeriesViewModel(
             pages.map { paging ->
                 val cust = cs.cust
                 val movedFrom = cust.movedFromOrigin
-                if (cust.hiddenItems.isEmpty() && cust.itemNames.isEmpty() && cs.hiddenCats.isEmpty() && movedFrom.isEmpty() && cust.sealedCategories.isEmpty()) paging
-                else paging.filter { s ->
-                    CustomizeKeys.series(s) !in cust.hiddenItems && !cust.seals(args.key) && !cust.sealsItemIn(s.categoryId) &&
-                        (s.categoryId == null || s.categoryId !in cs.hiddenCats || cust.follows(args.key, s.categoryId)) &&
+                val originFolder = (args.key as? LiveKey.Folder)?.let { folderContextKeys.value[it.id] }
+                val sealedKey = cust.seals(args.key)
+                val needsFilter = sealedKey || cust.hiddenItems.isNotEmpty() || cs.hiddenCats.isNotEmpty() ||
+                    cust.sealedCategories.isNotEmpty() || (originFolder != null && movedFrom.isNotEmpty())
+                val needsRename = cust.itemNames.isNotEmpty()
+                var out = paging
+                if (needsFilter) {
+                    val checkKey = cust.hiddenItems.isNotEmpty() || (originFolder != null && movedFrom.isNotEmpty())
+                    out = out.filter { s ->
+                        if (sealedKey || cust.sealsItemIn(s.categoryId)) return@filter false
+                        if (s.categoryId != null && s.categoryId in cs.hiddenCats && !cust.follows(args.key, s.categoryId)) return@filter false
+                        if (!checkKey) return@filter true
+                        val key = CustomizeKeys.series(s)
                         // Moved-out items leave ONLY their origin folder (they stay in All/search).
-                        (movedFrom[CustomizeKeys.series(s)]?.let { origin ->
-                            args.key !is LiveKey.Folder || origin != folderContextKeys.value[args.key.id]
-                        } ?: true)
-                }.map { s ->
-                    // Bulk-renamed titles (Customize items screen) show here like Live TV does.
-                    cust.itemNames[CustomizeKeys.series(s)]?.let { s.copy(name = it) } ?: s
+                        key !in cust.hiddenItems && (originFolder == null || movedFrom[key] != originFolder)
+                    }
                 }
+                if (needsRename) {
+                    // Bulk-renamed titles (Customize items screen) show here like Live TV does.
+                    out = out.map { s -> cust.itemNames[CustomizeKeys.series(s)]?.let { s.copy(name = it) } ?: s }
+                }
+                out
             }
         }
+        .flowOn(Dispatchers.Default)
         .cachedIn(viewModelScope)
 
     private data class Args(val key: LiveKey, val ctx: Ctx, val query: String, val sort: SettingsRepository.SortMode)
@@ -666,14 +693,37 @@ class SeriesViewModel(
         .flatMapLatest { it.throttleLatest() } // Cap live COUNT re-runs during bulk sync
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    /** The count beside every category (Stage sheet / column): one grouped query for the folders. */
-    override val railCounts: StateFlow<Map<LiveKey, Int>> = combine(ctx, hiddenCategoryIds, railItems, sealedCategoryIds, linkedFolderIds) { c, hidden, items, sealed, linked ->
-            val single = items.filter { it.key !is LiveKey.Folder }.map { item -> countFlow(item.key, c, hidden, sealed, linked).map { mapOf(item.key to it) } }
-            val folders = seriesDao.observeCountsByCategory(c.sourceIds.ifEmpty { listOf(-1L) })
+    /** Folder counts depend only on active playlists, so rail renames/sorts never restart the grouped query. */
+    private val folderCounts: Flow<Map<LiveKey, Int>> = ctx
+        .map { it.sourceIds.ifEmpty { listOf(-1L) } }
+        .distinctUntilChanged()
+        .flatMapLatest { ids ->
+            seriesDao.observeCountsByCategory(ids)
+                .throttleLatest()
                 .map { rows -> rows.associate { LiveKey.Folder(it.categoryId) as LiveKey to it.itemCount } }
-            combine(single + folders) { parts -> buildMap { parts.forEach(::putAll) } }.throttleLatest()
         }
-        .flatMapLatest { it }
+
+    /** The count beside every category (Stage sheet / column): one grouped query for the folders. */
+    override val railCounts: StateFlow<Map<LiveKey, Int>> = combine(
+        folderCounts,
+        combine(
+            ctx,
+            hiddenCategoryIds,
+            railItems.map { items -> items.mapNotNull { it.key.takeIf { k -> k !is LiveKey.Folder } } }.distinctUntilChanged(),
+            sealedCategoryIds,
+            linkedFolderIds,
+        ) { c, hidden, keys, sealed, linked ->
+            if (keys.isEmpty()) flowOf(emptyMap())
+            else combine(keys.map { key -> countFlow(key, c, hidden, sealed, linked).map { key to it } }) { pairs ->
+                pairs.toMap()
+            }.throttleLatest()
+        }.flatMapLatest { it },
+    ) { folders, singles ->
+        HashMap<LiveKey, Int>(folders.size + singles.size).apply {
+            putAll(folders)
+            putAll(singles)
+        }
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
