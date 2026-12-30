@@ -203,11 +203,13 @@ internal class LookKit(
                 sums[y * (texture.width + 1) + x + 1] = sums[y * (texture.width + 1) + x] + if (isEmpty) 0 else 1
             }
             return BooleanArray((columns - 1) * (rows - 1)) { cell ->
-                val at = cell / (columns - 1) * columns + cell % (columns - 1)
-                val four = intArrayOf(at, at + 1, at + columns, at + columns + 1)
+                val at = (cell / (columns - 1) * columns + cell % (columns - 1)) * 4
                 fun place(axis: Int, most: Boolean, reach: Float, size: Int): Int {
-                    val values = four.map { corners[it * 4 + axis] }
-                    val screen = if (most) values.max() + reach + FAR_STEP else values.min() - reach - FAR_STEP
+                    val one = corners[at + axis]
+                    val two = corners[at + 4 + axis]
+                    val three = corners[at + columns * 4 + axis]
+                    val four = corners[at + columns * 4 + 4 + axis]
+                    val screen = if (most) maxOf(maxOf(one, two), maxOf(three, four)) + reach + FAR_STEP else minOf(minOf(one, two), minOf(three, four)) - reach - FAR_STEP
                     return floor((screen * toPattern[axis] + toPattern[axis + 2]) * size).toInt().coerceIn(0, size - 1)
                 }
                 val left = place(0, false, pattern.reachX, texture.width)

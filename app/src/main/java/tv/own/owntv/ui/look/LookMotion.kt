@@ -85,9 +85,6 @@ internal class LookClaim(val request: LookRequest, val fit: LookFit, val stays: 
     /** The still picture is on the screen, whole. Nothing may lie behind it before that. */
     var isReady by mutableStateOf(false)
 
-    /** The scene on the surface, once it is this screen's. */
-    var scene: LookScene? = null
-
     /** 0: the screen draws its still picture. 1: it leaves its place empty and the surface shows through. */
     var open by mutableFloatStateOf(0f)
 
@@ -95,10 +92,7 @@ internal class LookClaim(val request: LookRequest, val fit: LookFit, val stays: 
         start = Snapshot.withoutReadObservation { motion.glides.startOf(this) }
         // The surface just goes on, with the same picture or on its way to this one.
         Snapshot.withoutReadObservation {
-            if (motion.glides.takesOver(this)) {
-                scene = motion.claim?.takeIf { it.isLike(this) }?.scene
-                open = 1f
-            }
+            if (motion.glides.takesOver(this)) open = 1f
         }
     }
 
@@ -224,7 +218,6 @@ internal class LookMotion(private val preferences: LookPreferences) {
     fun shown(show: LookShow) {
         if (this.show !== show || show.claim !== claim) return
         hasMoved = false
-        show.claim.scene = show.scene
         show.claim.open = 1f
         // The surface began with the panel already in it.
         if (show.from != null) glides.go(show.claim, panel = 0f)

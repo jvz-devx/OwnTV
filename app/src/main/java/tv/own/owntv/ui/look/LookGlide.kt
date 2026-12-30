@@ -20,10 +20,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 
 /**
- * Something that has to come on the surface for a screen: its [scene], or without one the picture at [from], where the
- * way to this screen begins.
+ * Something that has to come on the surface for a screen: the picture of [claim], or the one at [from], where the way to
+ * this screen begins.
  */
-internal class LookShow(val scene: LookScene?, val claim: LookClaim, val isSmall: Boolean, val from: LookSpot? = null) {
+internal class LookShow(val claim: LookClaim, val isSmall: Boolean, val from: LookSpot? = null) {
     /** The panel color that lies over the picture at [from] until the surface is there. */
     val panel: Float get() = if (from != null) claim.panel else 0f
 }
@@ -131,7 +131,7 @@ internal class LookGlides(private val motion: LookMotion) {
     suspend fun begin(context: Context, claim: LookClaim, from: LookSpot?): Boolean {
         if (claim.open == 1f) return true
         if (from == null || from === claim.fit.spot || !can(claim.style, from, claim.fit.spot)) return false
-        val show = LookShow(scene = null, claim, isSmallDevice(context), from)
+        val show = LookShow(claim, isSmallDevice(context), from)
         motion.show = show
         try {
             withTimeoutOrNull(OPEN_MS) { snapshotFlow { claim.open }.first { it == 1f } }
@@ -156,13 +156,16 @@ internal class LookGlides(private val motion: LookMotion) {
             delay(SETTLE_MS)
             motion.awaitQuiet()
         }
-        if (claim.stays && (claim.open < 1f || claim.scene == null)) {
-            val scene = motion.show?.takeIf { it.claim.isLike(claim) }?.scene ?: prepared { check ->
-                LookScene.make(claim.request, isSmallDevice(context), { lookFile(context, it) }, paintOf(context, claim.style), check)
-            } ?: return
-            motion.awaitQuiet()
-            if (claim.open == 1f) claim.scene = scene
-            motion.show = LookShow(scene, claim, isSmallDevice(context))
+        val hasScene = engine?.hasScene(claim) == true
+        if (claim.stays && (claim.open < 1f || !hasScene)) {
+            if (!hasScene) {
+                val scene = prepared { check ->
+                    LookScene.make(claim.request, isSmallDevice(context), { lookFile(context, it) }, paintOf(context, claim.style), check)
+                } ?: return
+                motion.awaitQuiet()
+                engine(context).keep(scene, claim.fit)
+            }
+            motion.show = LookShow(claim, isSmallDevice(context))
             snapshotFlow { claim.open }.first { it == 1f }
         }
         if (loaded == claim.style || damaged == claim.style) return
