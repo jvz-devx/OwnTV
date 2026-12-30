@@ -86,9 +86,11 @@ import tv.own.owntv.ui.format.providerName
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.look.clearOfRibs
 import tv.own.owntv.ui.stage.LocalPageColumn
+import tv.own.owntv.ui.stage.RowsAreComing
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeader
 import tv.own.owntv.ui.stage.StageHintLine
+import tv.own.owntv.ui.stage.rememberPageArrived
 import tv.own.owntv.ui.stage.shownColor
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
@@ -577,7 +579,9 @@ fun EpgScreen(
                     GuideNothingView(nothing, focused = gridFocused)
                 }
             } else if (state.channels.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OwnTVSpinner(sizeDp = 44) }
+                RowsAreComing()
+                // Mostly they are there before the page is, and a sign that comes and goes with it only flickers.
+                if (rememberPageArrived()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OwnTVSpinner(sizeDp = 44) }
             } else {
                 val cacheRevision by vm.cacheRevision.collectAsStateWithLifecycle()
                 GuideRows(grid) { index, ch, selected, look ->
