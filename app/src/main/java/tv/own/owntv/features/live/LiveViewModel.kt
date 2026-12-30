@@ -377,14 +377,27 @@ class LiveViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    /** The groups of these playlists. The query also looks at the playlists' own rows, so each sync that only notes when
-     *  it ran gives the same groups again, and all that is built from them would be built again. */
-    private fun observeGroups(sourceIds: List<Long>) = categoryDao.observe(sourceIds, MediaType.LIVE).distinctUntilChanged()
+    /**
+     * The groups of [ctx]'s playlists, read once and shared by folderContextKeys, rulesRead, railSnapshot
+     * and watchbackChannels so Live TV does not run four identical Room queries on start or sync.
+     */
+    private val groupsRead: StateFlow<Pair<Ctx, List<tv.own.owntv.core.database.entity.CategoryEntity>>?> = ctx
+        .flatMapLatest { c ->
+            if (c.profileId < 0) flowOf(c to emptyList())
+            else categoryDao.observe(c.sourceIds, MediaType.LIVE)
+                .distinctUntilChanged()
+                .map { c to it }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The groups of [c] itself, never those of the playlists before a switch. */
+    private fun groupsOf(c: Ctx): Flow<List<tv.own.owntv.core.database.entity.CategoryEntity>> =
+        groupsRead.mapNotNull { read -> read?.takeIf { it.first == c }?.second }
 
     private val folderContextKeys: StateFlow<Map<Long, String>> = ctx
         .flatMapLatest { c ->
             if (c.profileId < 0) flowOf(emptyMap())
-            else observeGroups(c.sourceIds).map { cats ->
+            else groupsOf(c).map { cats ->
                 cats.associateBy({ it.id }, { CustomizeKeys.category(it) })
             }
         }
@@ -675,7 +688,7 @@ class LiveViewModel(
         .flatMapLatest { c ->
             val rules = if (c.profileId < 0) flowOf(ListRules(SectionCustomizations(), emptySet()))
             else listRules(
-                observeGroups(c.sourceIds), customOf(c),
+                groupsOf(c), customOf(c),
                 profileDao.observeById(c.profileId).map { it?.isKids == true }.distinctUntilChanged(),
             )
             rules.map { c to it }
@@ -730,7 +743,7 @@ class LiveViewModel(
         .flatMapLatest { c ->
             if (c.profileId < 0) flowOf(RailBuild(null, LiveBuiltIns(), defaultRail))
             else combine(
-                observeGroups(c.sourceIds),
+                groupsOf(c),
                 customOf(c),
                 combine(
                     sortMode,
@@ -779,10 +792,10 @@ class LiveViewModel(
             else combine(
                 rulesRead.mapNotNull { read -> read?.takeIf { it.first == c }?.second },
                 railSnapshot.filter { it.ctx == c },
-                observeGroups(c.sourceIds),
+                groupsOf(c),
                 sortMode,
-                // Not only when the number changes: a sync can replace channels one for one.
-                combine(favoriteIds, channelDao.observeCatchupCount(c.sourceIds.ifEmpty { listOf(-1L) }).throttleLatest(WATCHBACK_READ_MS)) { hearts, count -> hearts to count },
+                // Not only when the answer changes: a sync can replace channels one for one.
+                combine(favoriteIds, channelDao.hasCatchup(c.sourceIds.ifEmpty { listOf(-1L) }).throttleLatest(WATCHBACK_READ_MS)) { hearts, has -> hearts to has },
             ) { rules, rail, groups, sort, _ -> WatchbackRead(rules, rail.items, groups.associate { it.id to it.name }, sort == SettingsRepository.SortMode.ALPHA) }
                 .mapLatest<WatchbackRead, tv.own.owntv.features.watchback.WatchbackList?> { readWatchback(c, it) }
                 .flowOn(Dispatchers.Default)
