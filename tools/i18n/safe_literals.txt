@@ -895,6 +895,7 @@
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/StageStatus.kt	tnum
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/StageStatus.kt	·
 1	empty	app/src/main/java/tv/own/owntv/features/shell/components/StartupSettingsDialogs.kt	\0
+1	technical	app/src/main/java/tv/own/owntv/features/shell/components/SyncStatusPill.kt	tnum
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/VodStage.kt	%.1f
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/VodStage.kt	1080p
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/VodStage.kt	4K

@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -16,11 +17,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.compose.koinInject
 import androidx.tv.material3.Text
+import java.text.NumberFormat
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import tv.own.owntv.core.download.DownloadActivityTracker
 import tv.own.owntv.core.recording.RecordingActivityTracker
 import tv.own.owntv.core.sync.EpgActivityTracker
 import tv.own.owntv.core.sync.SyncActivityTracker
 import tv.own.owntv.core.sync.TrendingActivityTracker
+import tv.own.owntv.core.util.throttleLatest
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,11 +72,31 @@ fun SyncStatusPill(modifier: Modifier = Modifier) {
     val downloadTracker: DownloadActivityTracker = koinInject()
     val recordingTracker: RecordingActivityTracker = koinInject()
     val connectivity: ConnectivityObserver = koinInject()
-    val activeCatalog by catalogTracker.active.collectAsStateWithLifecycle()
-    val activeEpg by epgTracker.active.collectAsStateWithLifecycle()
-    val activeTrending by trendingTracker.active.collectAsStateWithLifecycle()
-    val activeDownload by downloadTracker.active.collectAsStateWithLifecycle()
-    val activeRecordings by recordingTracker.active.collectAsStateWithLifecycle()
+    val activeFlow = remember(catalogTracker, epgTracker, trendingTracker, downloadTracker, recordingTracker) {
+        combine(
+            catalogTracker.active,
+            epgTracker.active,
+            trendingTracker.active,
+            downloadTracker.active,
+            recordingTracker.active,
+            ::ActivePillSnapshot,
+        ).pacePill()
+    }
+    val initialActive = remember(catalogTracker, epgTracker, trendingTracker, downloadTracker, recordingTracker) {
+        ActivePillSnapshot(
+            catalogTracker.active.value,
+            epgTracker.active.value,
+            trendingTracker.active.value,
+            downloadTracker.active.value,
+            recordingTracker.active.value,
+        )
+    }
+    val active by activeFlow.collectAsStateWithLifecycle(initialValue = initialActive)
+    val activeCatalog = active.catalog
+    val activeEpg = active.epg
+    val activeTrending = active.trending
+    val activeDownload = active.download
+    val activeRecordings = active.recordings
     val lastCompleted by catalogTracker.lastCompleted.collectAsStateWithLifecycle()
     val lastTrendingCompleted by trendingTracker.lastCompleted.collectAsStateWithLifecycle()
     val sportsTracker: tv.own.owntv.core.sports.SportsActivityTracker = koinInject()
@@ -159,12 +186,16 @@ fun SyncStatusPill(modifier: Modifier = Modifier) {
     val shown = rows.take(MAX_ROWS)
     val hidden = rows.size - shown.size
     val step = rememberSpinnerStep()
+    val baseLineStyle = stageText(24, 500)
+    // Tabular figures keep the pill width steady as counters tick.
+    val lineStyle = remember(baseLineStyle) { baseLineStyle.copy(fontFeatureSettings = "tnum") }
+    val sizeFormat = rememberRecordingSizeFormat()
 
     Column(
         modifier = modifier
             .padding(end = tv.own.owntv.ui.stage.StageFrame.End, bottom = 28.mpx)
-            // The start of this line is for the key hints.
-            .onSizeChanged { taken.intValue = it.width }
+            // The start of this line is for the key hints; step the width so ticking counters do not relayout them.
+            .onSizeChanged { taken.intValue = roundPillWidth(it.width) }
             .widthIn(max = 760.mpx)
             .stageGlass(tv.own.owntv.ui.theme.StageRadii.Button, overContent = true)
             .padding(horizontal = 24.mpx, vertical = 12.mpx),
@@ -177,8 +208,8 @@ fun SyncStatusPill(modifier: Modifier = Modifier) {
             ) {
                 OwnTVSpinner(sizeDp = 16, step = step)
                 Text(
-                    line.text(),
-                    style = stageText(24, 500),
+                    line.text(sizeFormat),
+                    style = lineStyle,
                     color = StageColors.ItemText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -258,7 +289,7 @@ private sealed interface SyncLine {
 }
 
 @Composable
-private fun SyncLine.text(): String = when (this) {
+private fun SyncLine.text(sizeFormat: NumberFormat): String = when (this) {
     SyncLine.Sports -> stringResource(R.string.sports_rebuilding)
     is SyncLine.Catalog -> {
         val stage = sync.stage
@@ -293,7 +324,7 @@ private fun SyncLine.text(): String = when (this) {
     is SyncLine.Recording -> listOfNotNull(
         if (named) stringResource(R.string.recording_pill_line, recording.title) else stringResource(R.string.recording_pill_line_locked),
         recording.bytes.takeIf { it > 0 }
-            ?.let { stringResource(R.string.common_size_mb, recordingSizeMb(it)) },
+            ?.let { stringResource(R.string.common_size_mb, sizeFormat.format(it / 1_048_576.0)) },
     ).joinToString(stringResource(R.string.content_epg_bits_separator))
     is SyncLine.Download -> {
         val percent = download.progress?.let { (it * 100).toInt() }
@@ -414,12 +445,38 @@ private fun trendingCompletedDetailLine(completed: TrendingActivityTracker.Compl
 )
 
 
+private data class ActivePillSnapshot(
+    val catalog: Map<Long, SyncActivityTracker.ActiveSync> = emptyMap(),
+    val epg: Map<Long, EpgActivityTracker.ActiveEpgSync> = emptyMap(),
+    val trending: Map<Long, TrendingActivityTracker.ActiveBuild> = emptyMap(),
+    val download: DownloadActivityTracker.ActiveDownload? = null,
+    val recordings: Map<Long, tv.own.owntv.core.recording.RecordingProgress> = emptyMap(),
+)
+
+/** At most four pill updates a second while keeping the first and last value. */
+private const val PILL_UPDATE_MS = 250L
+
+/** Step in pixels for the width reported to the hint line. */
+private const val PILL_WIDTH_STEP_PX = 40
+
 /** Beyond this many concurrent syncs the pill summarises the rest, rather than covering the screen. */
 private const val MAX_ROWS = 4
 
-/** Megabytes to one decimal, formatted for the locale. */
-private fun recordingSizeMb(bytes: Long): String =
-    java.text.NumberFormat.getNumberInstance().apply {
-        minimumFractionDigits = 1
-        maximumFractionDigits = 1
-    }.format(bytes / 1_048_576.0)
+/** Emits the first value at once and then at most once per [windowMs], keeping the latest value through the end. */
+internal fun <T> Flow<T>.pacePill(windowMs: Long = PILL_UPDATE_MS): Flow<T> =
+    distinctUntilChanged().conflate().throttleLatest(windowMs).distinctUntilChanged()
+
+/** Rounds the pill's reported width up to [PILL_WIDTH_STEP_PX] so small number changes do not relayout the hint line. */
+internal fun roundPillWidth(width: Int): Int =
+    if (width <= 0) 0 else ((width + PILL_WIDTH_STEP_PX - 1) / PILL_WIDTH_STEP_PX) * PILL_WIDTH_STEP_PX
+
+@Composable
+private fun rememberRecordingSizeFormat(): NumberFormat {
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(locale) {
+        NumberFormat.getNumberInstance(locale).apply {
+            minimumFractionDigits = 1
+            maximumFractionDigits = 1
+        }
+    }
+}
