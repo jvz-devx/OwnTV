@@ -45,7 +45,8 @@ class WatchbackDaysTest {
             at("2026-12-29 06:00"), at("2026-12-30 06:00"), since = 0, nowMs = at("2026-12-30 22:00"),
         )
         val evening = at("2026-12-29 20:00")
-        assertEquals(2, openingEntry(entries, false, null, evening))
+        assertEquals("on since half past seven", 1, openingEntry(entries, false, null, evening))
+        assertEquals(2, openingEntry(entries, false, null, at("2026-12-29 20:15")))
         assertEquals(0, openingEntry(entries, false, at("2026-12-29 12:00"), evening))
         assertEquals(0, openingEntry(entries, false, at("2026-12-29 05:00"), evening))
         assertEquals(1, openingEntry(entries.take(2), false, null, evening))

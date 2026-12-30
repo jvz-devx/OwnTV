@@ -91,10 +91,11 @@ internal fun hudButtons(player: PlaybackEngine, calls: HudCalls, shown: HudShown
         val add = stringResource(R.string.content_epg_add_favourite)
         buttons += HudButton(
             HudAction.FAVOURITE,
-            label = if (shown.favorite) stringResource(R.string.player_tool_favorite) else add,
+            // One word, in every language: the heart says the rest, and the room is for the next button.
+            label = stringResource(R.string.player_tool_favorite),
             icon = OwnTVIcon.FAVORITE,
             hint = if (shown.favorite) stringResource(R.string.content_epg_remove_favourite) else add,
-            active = shown.favorite, longestLabel = add, onClick = toggle,
+            active = shown.favorite, onClick = toggle,
         )
     }
     calls.goLive?.let { buttons += HudButton(HudAction.GO_LIVE, stringResource(R.string.player_go_live), OwnTVIcon.LIVE_DOT, onClick = it) }

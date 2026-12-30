@@ -106,7 +106,8 @@ internal fun openingEntry(entries: List<WatchbackEntry>, isToday: Boolean, at: L
     if (entries.isEmpty()) return 0
     if (at != null) return entries.indexOfLast { it.startMs <= at }.coerceAtLeast(0)
     if (isToday) return entries.lastIndex
-    return entries.indexOfFirst { it.startMs >= evening }.takeIf { it >= 0 } ?: entries.lastIndex
+    // What was on at that moment, also when it had begun before it.
+    return entries.indexOfFirst { it.stopMs > evening }.takeIf { it >= 0 } ?: entries.lastIndex
 }
 
 /** Eight in the evening of the day of television that starts at [dayStart]. */
