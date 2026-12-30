@@ -870,8 +870,13 @@ While a large playlist is still loading after setup, Home says **Loading your li
 number of titles stored so far, and that Now Trending appears as the library fills in.
 
 ### ▶️ Keep watching
-Partly-watched films, episodes and recent channels, newest first, as wide pictures with progress and
-"S1 · E2 · 31 min left". Rest on a card for 3 seconds and it plays a preview inside the card.
+Partly-watched films, episodes and the channel you watched last, newest first, as wide pictures with their
+progress. It is the first row, unless you put the rows in an order of your own.
+
+### 🎞️ The large picture
+The upper half of Home shows whatever has the focus: a film or series with its own picture, title art, facts and
+plot, a channel with what is on now and how long that lasts. Rest on a channel for a second and it plays there
+without sound; a film you are watching after three. **Settings → Layout → Home screen** has the switch for that.
 
 ### ⭐ Favourite movies · Favourite series
 Your favourited films and shows as poster rows, in your Favorites order. **OK** on a film opens it in
