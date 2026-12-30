@@ -41,6 +41,7 @@ import tv.own.owntv.R
 import tv.own.owntv.core.live.EpgNowNext
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.TitleCover
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.look.LookScreen
@@ -187,7 +188,7 @@ private fun HudWho(
     Column(Modifier.padding(start = WHO_START, top = 36.mpx).width(WHO_WIDTH)) {
         Box(Modifier.height(150.mpx), contentAlignment = Alignment.CenterStart) {
             when {
-                isChannel -> LivePlate(meta.logoUrl, 240.mpx, 150.mpx, StageRadii.Button)
+                isChannel -> LivePlate(meta.logoUrl, 240.mpx, 150.mpx, StageRadii.Button, meta.title)
                 showArt -> StageTitleArt(
                     url = art, contentDescription = if (episode) show else meta.shownTitle(titles = titles),
                     onFailed = { artFailed = true }, modifier = Modifier.fillMaxSize(),
@@ -196,7 +197,9 @@ private fun HudWho(
                     Modifier.size(240.mpx, 150.mpx).clip(RoundedCornerShape(StageRadii.Button)).background(StageColors.Raised),
                     contentAlignment = Alignment.Center,
                 ) {
-                    OwnTVIcon(if (episode) OwnTVIcon.SERIES else OwnTVIcon.MOVIES, StageColors.Dim, Modifier.size(64.mpx))
+                    val title = if (episode) show else meta.shownTitle(titles = titles)
+                    if (meta.logoUrl.isNullOrBlank() && !title.isNullOrBlank()) TitleCover(title)
+                    else OwnTVIcon(if (episode) OwnTVIcon.SERIES else OwnTVIcon.MOVIES, StageColors.Dim, Modifier.size(64.mpx))
                     if (!meta.logoUrl.isNullOrBlank()) AsyncImage(model = meta.logoUrl, contentDescription = null, modifier = Modifier.fillMaxSize())
                 }
             }

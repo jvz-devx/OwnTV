@@ -377,6 +377,7 @@ fun SearchScreen(
                                             stringResource(R.string.content_live_time_range_plain, formatTime(p.startMs), formatTime(p.stopMs)),
                                         now = programmeOnNow(p.startMs, p.stopMs, nowMs),
                                         logoUrl = ch.displayLogoUrl,
+                                        channelName = ch.name,
                                         mark = marks[ch.sourceId],
                                         onClick = { goTo(item) },
                                         modifier = Modifier

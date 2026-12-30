@@ -42,6 +42,7 @@ import tv.own.owntv.core.live.EpgNowNext
 import tv.own.owntv.core.parser.EpgDetails
 import tv.own.owntv.core.parser.XtEpgEntry
 import tv.own.owntv.ui.components.ChannelLogoTile
+import tv.own.owntv.ui.components.ChannelNamePlate
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
@@ -63,7 +64,7 @@ private val Tabular = "tnum"
 /**
  * `.plate`: the logo, radius 12 (the guide's 10). Transparent logos keep their transparency; only one
  * that would be unreadable on the dark UI gets a plate ([ChannelLogoTile]). A white plate under every
- * logo made white-ink logos (Sky) vanish.
+ * logo made white-ink logos (Sky) vanish. Without a logo the plate says the [name] ([ChannelNamePlate]).
  */
 @Composable
 internal fun LivePlate(
@@ -71,13 +72,21 @@ internal fun LivePlate(
     width: androidx.compose.ui.unit.Dp,
     height: androidx.compose.ui.unit.Dp,
     radius: androidx.compose.ui.unit.Dp = StageRadii.Plate,
+    name: String? = null,
 ) {
-    Box(Modifier.size(width, height).clip(RoundedCornerShape(radius))) {
+    val plate = Modifier.size(width, height).clip(RoundedCornerShape(radius))
+    // A list without logos has only these: one canvas each, and nothing that could load.
+    if (logoUrl.isNullOrBlank() && !name.isNullOrBlank()) return ChannelNamePlate(name, plate)
+    Box(plate) {
         ChannelLogoTile(logoUrl = logoUrl, modifier = Modifier.fillMaxSize(), fill = StageColors.ControlFill) {
-            OwnTVIcon(OwnTVIcon.LIVE_TV, tint = StageColors.Dim, modifier = Modifier.align(Alignment.Center).size(height * 0.5f))
+            if (!name.isNullOrBlank()) ChannelNamePlate(name, Modifier.fillMaxSize())
+            else OwnTVIcon(OwnTVIcon.LIVE_TV, tint = StageColors.Dim, modifier = Modifier.align(Alignment.Center).size(height * 0.5f))
         }
     }
 }
+
+/** The plate of a channel in the middle of its picture, while that is still black. */
+internal val PicturePlate: Modifier = Modifier.size(224.mpx, 140.mpx).clip(RoundedCornerShape(StageRadii.Button))
 
 internal fun minutesLeft(p: XtEpgEntry, nowMs: Long = System.currentTimeMillis()): Long =
     ((p.stopMs - nowMs).coerceAtLeast(0) + 59_999) / 60_000
@@ -224,7 +233,7 @@ private fun LivePicture(
                 logoUrl = channel.displayLogoUrl,
                 modifier = Modifier.fillMaxWidth(0.66f).fillMaxHeight(0.73f),
                 fill = Color.Transparent,
-            ) { OwnTVIcon(OwnTVIcon.LIVE_TV, tint = StageColors.Dim, modifier = Modifier.size(56.mpx)) }
+            ) { ChannelNamePlate(channel.name, PicturePlate) }
         }
         tv.own.owntv.player.PaneVideo(engine = previewEngine, playing = playing, modifier = Modifier.fillMaxSize())
         if (loading) OwnTVSpinner(sizeDp = 28)

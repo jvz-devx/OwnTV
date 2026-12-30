@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +36,7 @@ import tv.own.owntv.core.live.EpgNowNext
 import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.features.home.timeLeftText
 import tv.own.owntv.features.live.minutesLeft
+import tv.own.owntv.features.live.PicturePlate
 import tv.own.owntv.features.live.progressOf
 import tv.own.owntv.features.settings.dotSeparator
 import tv.own.owntv.features.shell.components.VodTitleInfo
@@ -41,8 +45,10 @@ import tv.own.owntv.features.shell.components.vodRuntime
 import tv.own.owntv.player.ExoPreviewSurface
 import tv.own.owntv.player.LivePreviewEngine
 import tv.own.owntv.ui.components.ChannelLogoTile
-import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.ChannelNamePlate
+import tv.own.owntv.ui.components.FailedPictures
 import tv.own.owntv.ui.components.OwnTVSpinner
+import tv.own.owntv.ui.components.TitleCover
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
@@ -78,8 +84,8 @@ internal fun SearchChannelDetails(
     val sep = dotSeparator()
     Column(modifier) {
         Box(DetailsPicture, contentAlignment = Alignment.Center) {
-            ChannelLogoTile(logoUrl = channel.displayLogoUrl, modifier = Modifier.size(170.mpx), fill = Color.Transparent) {
-                OwnTVIcon(OwnTVIcon.LIVE_TV, tint = StageColors.Dim, modifier = Modifier.size(64.mpx))
+            ChannelLogoTile(logoUrl = channel.displayLogoUrl, modifier = Modifier.size(224.mpx, 170.mpx), fill = Color.Transparent) {
+                ChannelNamePlate(channel.name, PicturePlate)
             }
             if (playing) ExoPreviewSurface(engine = engine, modifier = Modifier.fillMaxSize())
             if (showVideo && state == LivePreviewEngine.State.LOADING) OwnTVSpinner(sizeDp = 28)
@@ -129,9 +135,10 @@ internal fun SearchTitleDetails(info: VodTitleInfo, category: String?, mark: Pla
         val backdrop = info.backdropUrl?.takeIf { it.isNotBlank() }
         val picture = backdrop ?: info.posterUrl?.takeIf { it.isNotBlank() }
         Box(DetailsPicture, contentAlignment = Alignment.Center) {
-            if (picture == null) OwnTVIcon(if (series) OwnTVIcon.SERIES else OwnTVIcon.MOVIES, StageColors.Dim, Modifier.size(64.mpx))
+            var failed by remember(picture) { mutableStateOf(picture in FailedPictures.shared) }
+            if (picture == null || failed) TitleCover(rememberShownTitles().headline(info.title))
             else AsyncImage(
-                model = picture, contentDescription = null, modifier = Modifier.fillMaxSize(),
+                model = picture, contentDescription = null, modifier = Modifier.fillMaxSize(), onError = { failed = true },
                 // A poster is taller than this place: show all of it rather than a strip from its middle.
                 contentScale = if (backdrop != null) ContentScale.Crop else ContentScale.Fit,
             )

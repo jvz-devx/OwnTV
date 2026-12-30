@@ -61,6 +61,7 @@ import tv.own.owntv.features.subtitles.FolderSubtitleViewModel
 import tv.own.owntv.features.subtitles.OnlineSubtitlesClient
 import tv.own.owntv.features.subtitles.SubtitleSearchViewModel
 import tv.own.owntv.features.update.AppUpdater
+import tv.own.owntv.features.vod.FoundPosters
 
 /**
  * Root Koin module. Each feature will contribute its own bindings as the app grows;
@@ -94,6 +95,8 @@ val appModule = module {
     singleOf(::VodVersions)
     singleOf(::FilmSources)
     singleOf(::HomeSuggestions)
+    // Posters for titles without one, for every page but Movies and Series.
+    singleOf(::FoundPosters)
     // New episodes of the series someone follows: finding them, remembering what is known, and what is shown.
     singleOf(::NewEpisodesStore)
     singleOf(::SeriesRules)

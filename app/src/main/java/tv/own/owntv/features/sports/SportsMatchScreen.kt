@@ -61,12 +61,15 @@ import tv.own.owntv.core.sports.model.MatchState
 import tv.own.owntv.core.sports.model.MatchSummary
 import tv.own.owntv.core.sports.model.Sport
 import tv.own.owntv.core.sports.model.StandingsTable
+import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.features.live.LiveViewModel
+import tv.own.owntv.features.live.PicturePlate
 import tv.own.owntv.features.more.LibraryFrame
 import tv.own.owntv.features.shell.LocalShowChannelNumbers
 import tv.own.owntv.player.ExoPreviewSurface
 import tv.own.owntv.player.LivePreviewEngine
 import tv.own.owntv.ui.components.ChannelLogoTile
+import tv.own.owntv.ui.components.ChannelNamePlate
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.trapVerticalFocusExit
 import tv.own.owntv.ui.stage.StageButton
@@ -77,7 +80,6 @@ import tv.own.owntv.ui.stage.StageRow
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.StageTab
 import tv.own.owntv.ui.stage.StageTag
-import tv.own.owntv.ui.stage.stageStillBack
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -663,11 +665,7 @@ internal fun qualityTag(rank: Int): String? = when (rank) {
 @Composable
 internal fun ChannelRow(o: WatchOption, m: Match, onClick: () -> Unit, onHold: (() -> Unit)?, modifier: Modifier = Modifier, playing: Boolean = false) {
     StageRow(onClick = onClick, onLongClick = onHold, height = LibraryFrame.RowHeight, modifier = modifier.fillMaxWidth(), horizontalPadding = 18.mpx) { _ ->
-        ChannelLogoTile(
-            logoUrl = o.channel.logoUrl,
-            modifier = Modifier.size(80.mpx, 50.mpx).background(stageStillBack, RoundedCornerShape(StageRadii.Plate)),
-            fill = Color.Transparent,
-        ) {}
+        LivePlate(o.channel.logoUrl, 80.mpx, 50.mpx, name = o.channel.name)
         Column(Modifier.weight(1f)) {
             Row(horizontalArrangement = Arrangement.spacedBy(9.mpx), verticalAlignment = Alignment.CenterVertically) {
                 Text(o.facets.name, style = stageText(26, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -761,8 +759,8 @@ private fun MatchVideo(channel: ChannelEntity?, line: String?, engine: LivePrevi
         contentAlignment = Alignment.Center,
     ) {
         if (channel != null) {
-            ChannelLogoTile(logoUrl = channel.displayLogoUrl, modifier = Modifier.size(200.mpx), fill = Color.Transparent) {
-                OwnTVIcon(OwnTVIcon.LIVE_TV, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(48.mpx))
+            ChannelLogoTile(logoUrl = channel.displayLogoUrl, modifier = Modifier.size(224.mpx, 200.mpx), fill = Color.Transparent) {
+                ChannelNamePlate(channel.name, PicturePlate)
             }
         }
         if (playing) ExoPreviewSurface(engine = engine, modifier = Modifier.fillMaxSize())

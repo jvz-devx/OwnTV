@@ -38,6 +38,7 @@ import tv.own.owntv.features.shell.components.vodRating
 import tv.own.owntv.features.shell.components.vodRuntime
 import tv.own.owntv.ui.components.FailedPictures
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.TitleCover
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.forOneLine
 import tv.own.owntv.ui.format.localizedInteger
@@ -58,14 +59,19 @@ import tv.own.owntv.ui.theme.stageText
 internal fun vodCount(series: Boolean, count: Int): String =
     pluralStringResource(if (series) R.plurals.content_vod_series_count else R.plurals.content_vod_title_count, count, count)
 
-/** The artwork of a poster, or the glyph of the section on a quiet plate. [onFailed] when there is no picture at [url]. */
+/**
+ * The artwork of a poster. Without one, or when there is no picture at [url] ([onFailed]), a cover drawn from [title];
+ * only what has no title gets the glyph of its section.
+ */
 @Composable
-internal fun VodPosterArt(url: String?, placeholder: OwnTVIcon, onFailed: () -> Unit = {}) {
+internal fun VodPosterArt(url: String?, placeholder: OwnTVIcon, title: String? = null, onFailed: () -> Unit = {}) {
     var failed by remember(url) { mutableStateOf(url in FailedPictures.shared) }
     if (failed) LaunchedEffect(url) { onFailed() }
     Box(Modifier.fillMaxSize().background(StageColors.Raised), contentAlignment = Alignment.Center) {
         if (!url.isNullOrBlank() && !failed) {
             AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, onError = { failed = true }, modifier = Modifier.fillMaxSize())
+        } else if (!title.isNullOrBlank()) {
+            TitleCover(title)
         } else {
             OwnTVIcon(placeholder, StageColors.Dim, Modifier.size(56.mpx))
         }
@@ -149,7 +155,7 @@ internal fun VodListRow(
     label: PosterLabel? = null,
 ) {
     StageRow(onClick = onClick, onLongClick = onLongClick, height = VodRowHeight, horizontalPadding = 12.mpx, gap = 20.mpx, modifier = modifier.fillMaxWidth()) {
-        Box(Modifier.size(66.mpx, 94.mpx).clip(RoundedCornerShape(StageRadii.Plate))) { VodPosterArt(posterUrl, placeholder, onPosterFailed) }
+        Box(Modifier.size(66.mpx, 94.mpx).clip(RoundedCornerShape(StageRadii.Plate))) { VodPosterArt(posterUrl, placeholder, title = name, onFailed = onPosterFailed) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.mpx)) {
             Text(name, style = stageText(28, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val line = factParts(card.year, card.runtimeSecs, card.rating).joinToString(" · ")

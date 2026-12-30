@@ -1272,7 +1272,7 @@ private fun ChannelContextMenu(
                     title = listOfNotNull(channel.number?.takeIf { showNumber }?.toString(), ProviderTags.parse(channel.name).name).joinToString(" · "),
                     subtitle = subtitle,
                     leading = {
-                        LivePlate(channel.displayLogoUrl, 70.mpx, 50.mpx)
+                        LivePlate(channel.displayLogoUrl, 70.mpx, 50.mpx, name = channel.name)
                     },
                 )
                 val menu = arranged(ContentMenu.LIVE, actions).favouriteFirst()

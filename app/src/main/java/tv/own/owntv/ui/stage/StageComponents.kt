@@ -777,7 +777,7 @@ private fun PictureHeart(modifier: Modifier) {
 }
 
 /**
- * A poster card: the artwork, the rating chip in its corner, and the title below it on two lines, so
+ * A poster card: the artwork, with the focus the rating chip in its corner, and the title below it on two lines, so
  * "The Lord of the Rings: The Two Towers" can be told from the next one. [width] and [height] are the
  * artwork's; the focus fill reaches [PictureCardOutset] further.
  */
@@ -808,7 +808,8 @@ fun StagePoster(
     PictureCard(onClick, onLongClick, width, modifier) {
         Box(Modifier.size(width, height).clip(RoundedCornerShape(StageRadii.Poster))) {
             artwork()
-            if (rating != null) StageRatingChip(rating, Modifier.padding(8.mpx), small = compact)
+            // Only on the one in focus: on all of them the numbers are louder than the pictures.
+            if (rating != null && LocalStagePalette.current.focused) StageRatingChip(rating, Modifier.padding(8.mpx), small = compact)
             if (watched) PictureWatched(accent, Modifier.align(Alignment.TopEnd).padding(8.mpx))
             if (favorite) PictureHeart(Modifier.align(Alignment.BottomEnd).padding(start = 8.mpx, top = 8.mpx, end = 8.mpx, bottom = 14.mpx))
             // It leaves the heart its corner, also with large text.

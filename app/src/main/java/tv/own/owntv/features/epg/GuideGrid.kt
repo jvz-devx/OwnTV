@@ -354,7 +354,7 @@ private fun GuideChannelCell(look: GuideLook, channel: ChannelEntity, name: Stri
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        Box(Modifier.padding(start = GuideSize.DOT_ROOM.mpx)) { LivePlate(channel.displayLogoUrl, GuideSize.LOGO.mpx, 44.mpx, radius = 7.mpx) }
+        Box(Modifier.padding(start = GuideSize.DOT_ROOM.mpx)) { LivePlate(channel.displayLogoUrl, GuideSize.LOGO.mpx, 44.mpx, radius = 7.mpx, name = name) }
     }
 }
 

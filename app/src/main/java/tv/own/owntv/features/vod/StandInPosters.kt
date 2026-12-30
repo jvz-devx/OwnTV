@@ -2,6 +2,7 @@ package tv.own.owntv.features.vod
 
 import java.util.Collections
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -48,8 +49,9 @@ internal suspend fun MetadataRepository.lookUp(series: SeriesEntity): MetadataCa
 }
 
 /**
- * Finds a poster for titles whose playlist gives an address where there is no picture (any more). The film database
- * may know the title already, and is asked when it does not: one title at a time, the last one that failed first.
+ * Finds a poster for titles whose playlist gives none ([visible]), or an address where there is no picture any more
+ * ([failed]). The film database may know the title already, and is asked when it does not: one title at a time, the
+ * ones on screen first.
  * All calls come on the thread of [scope].
  */
 internal class StandInPosters<T : Any>(
@@ -60,10 +62,12 @@ internal class StandInPosters<T : Any>(
     private val lookUp: suspend (T) -> String?,
     private val onFound: (Map<Long, String>) -> Unit,
 ) {
-    // The last one that failed is at the end.
+    // The one to ask for first is at the end.
     private val waiting = LinkedHashMap<Long, T>()
     private val asked = HashSet<Long>()
     private val news = Channel<Unit>(1, BufferOverflow.DROP_OLDEST)
+    private val onScreen = HashSet<Long>()
+    private var settling: Job? = null
 
     init {
         scope.launch { for (new in news) work() }
@@ -75,6 +79,30 @@ internal class StandInPosters<T : Any>(
         // The first ones are off the screen by now.
         if (waiting.size > MOST_WAITING) waiting.remove(waiting.keys.first())
         news.trySend(Unit)
+    }
+
+    /**
+     * [titles] without an address are what is on screen now, from the top. Those that left the screen are not asked for
+     * any more, and while the list still scrolls nobody is.
+     */
+    fun visible(titles: List<T>) {
+        settling?.cancel()
+        waiting.keys.removeAll(onScreen)
+        onScreen.clear()
+        val new = titles.filter { id(it) !in asked }
+        if (new.isEmpty()) return
+        settling = scope.launch {
+            delay(SETTLED_MS)
+            for (title in new.asReversed()) {
+                val key = id(title)
+                if (key in asked) continue
+                onScreen += key
+                // Put in again, or it would keep its old place behind the others.
+                waiting.remove(key)
+                waiting[key] = title
+            }
+            news.trySend(Unit)
+        }
     }
 
     /** [key] may be asked for again. */
@@ -102,6 +130,7 @@ internal class StandInPosters<T : Any>(
 
     private companion object {
         const val TOGETHER_MS = 250L
+        const val SETTLED_MS = 500L
         const val MOST_WAITING = 20
         const val MOST_ASKED = 2_000
     }

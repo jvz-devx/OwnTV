@@ -3,16 +3,13 @@ package tv.own.owntv.features.search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
@@ -31,11 +28,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
 import tv.own.owntv.R
 import tv.own.owntv.core.content.SearchKind
 import tv.own.owntv.core.database.entity.ChannelEntity
@@ -44,7 +39,7 @@ import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.features.home.timeLeftText
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.features.shell.components.vodRating
-import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.features.vod.FoundPosterArt
 import tv.own.owntv.ui.components.formatCount
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.PlaylistMark
@@ -105,7 +100,7 @@ internal fun SearchChannelRow(
     var heartFocused by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(ROW_HEIGHT.mpx), horizontalArrangement = Arrangement.spacedBy(8.mpx)) {
         SearchLine(
-            title = name.name, line = line, now = now, logoUrl = channel.displayLogoUrl, onClick = onClick,
+            title = name.name, line = line, now = now, logoUrl = channel.displayLogoUrl, channelName = channel.name, onClick = onClick,
             tags = name.tags, mark = mark,
             number = if (showNumber) channel.number?.let { formatChannelNumber(it) }.orEmpty() else null,
             held = heartFocused,
@@ -135,6 +130,8 @@ internal fun SearchLine(
     line: String?,
     now: OnNow?,
     logoUrl: String?,
+    /** Whose logo that is, for when there is none. */
+    channelName: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tags: List<String> = emptyList(),
@@ -158,7 +155,7 @@ internal fun SearchLine(
                 color = if (focused) StageColors.Muted else StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(56.mpx),
             )
         }
-        LivePlate(logoUrl, 96.mpx, 60.mpx)
+        LivePlate(logoUrl, 96.mpx, 60.mpx, name = channelName)
         Column(Modifier.weight(1f)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -214,8 +211,8 @@ internal fun SearchPosters(
     ) {
         items(entry.items, key = { it.key }) { item ->
             val poster = when (item) {
-                is SearchItem.Movie -> PosterArt(titles.of(item.movie.name), item.movie.posterUrl, item.movie.rating, OwnTVIcon.MOVIES)
-                is SearchItem.Series -> PosterArt(titles.of(item.series.name), item.series.posterUrl, item.series.rating, OwnTVIcon.SERIES)
+                is SearchItem.Movie -> PosterArt(titles.of(item.movie.name), item.movie.posterUrl, item.movie.rating, item.movie.id, isSeries = false)
+                is SearchItem.Series -> PosterArt(titles.of(item.series.name), item.series.posterUrl, item.series.rating, item.series.id, isSeries = true)
                 else -> return@items
             }
             StagePoster(
@@ -229,17 +226,12 @@ internal fun SearchPosters(
                 modifier = Modifier
                     .focusRequester(requesterFor(item.key))
                     .onFocusChanged { if (it.isFocused) { last = item.key; onFocus(item) } },
-            ) {
-                Box(Modifier.fillMaxSize().background(StageColors.Raised), contentAlignment = Alignment.Center) {
-                    if (poster.url.isNullOrBlank()) OwnTVIcon(poster.placeholder, StageColors.Dim, Modifier.size(56.mpx))
-                    else AsyncImage(model = poster.url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                }
-            }
+            ) { FoundPosterArt(poster.id, poster.isSeries, poster.url, poster.title) }
         }
     }
 }
 
-private class PosterArt(val title: String, val url: String?, val rating: Double?, val placeholder: OwnTVIcon)
+private class PosterArt(val title: String, val url: String?, val rating: Double?, val id: Long, val isSeries: Boolean)
 
 private fun formatChannelNumber(number: Int): String = String.format(java.util.Locale.getDefault(), "%d", number)
 
