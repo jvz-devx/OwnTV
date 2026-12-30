@@ -575,19 +575,40 @@ private fun ColumnScope.LyricsPanel(lyrics: AudioLyrics?, currentLine: () -> Int
     HudLabel(stringResource(lyrics.source.labelRes), 13, color = HudDim, modifier = Modifier.padding(top = 10.dp))
 }
 
-private const val QUEUE_COVER_PX = 200
+private const val QUEUE_COVER_MIN_PX = 200
+
+/**
+ * Target decode limit for queue thumbnails. Because [AudioDetails] halves by powers of two on the
+ * long edge, requesting at least twice the rendered square keeps square covers sharp, while
+ * [needsLargerQueueCover] detects rectangular artwork whose cropped short edge came out smaller
+ * than the square and falls back to the full cover limit.
+ */
+internal fun queueCoverRequestPx(targetPx: Int): Int =
+    (targetPx * 2).coerceIn(QUEUE_COVER_MIN_PX, AudioDetails.COVER_PX)
+
+internal fun needsLargerQueueCover(width: Int, height: Int, targetPx: Int, requestedPx: Int): Boolean =
+    requestedPx < AudioDetails.COVER_PX && minOf(width, height) < targetPx
 
 @Composable
 private fun AudioQueuePanel(queue: AudioQueue, artwork: Bitmap?, accent: Color, playing: Boolean, onPlay: (Int) -> Unit) {
     val context = LocalContext.current
+    val targetPx = with(LocalDensity.current) { 30.dp.roundToPx() }
+    val requestPx = queueCoverRequestPx(targetPx)
     val scroll = rememberLazyListState()
     LaunchedEffect(queue.index, queue.items) {
         if (queue.items.isNotEmpty()) scroll.scrollToItem((queue.index - 2).coerceAtLeast(0))
     }
     LazyColumn(state = scroll) {
         itemsIndexed(queue.items) { index, item ->
-            val details by produceState<AudioTags?>(null, item.localFile) {
-                value = item.localFile?.let { AudioDetails.tags(context, it, coverPx = QUEUE_COVER_PX) }
+            val details by produceState<AudioTags?>(null, item.localFile, targetPx) {
+                val file = item.localFile ?: return@produceState
+                val initial = AudioDetails.tags(context, file, coverPx = requestPx)
+                val art = initial.artwork
+                value = if (art != null && needsLargerQueueCover(art.width, art.height, targetPx, requestPx)) {
+                    AudioDetails.tags(context, file)
+                } else {
+                    initial
+                }
             }
             val thumbnail = details?.artwork ?: artwork
             val thumbImage = remember(thumbnail) { thumbnail?.asImageBitmap() }
