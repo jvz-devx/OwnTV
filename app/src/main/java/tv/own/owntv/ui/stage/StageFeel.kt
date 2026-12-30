@@ -33,9 +33,11 @@ import androidx.compose.ui.node.requireDensity
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.util.lerp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import tv.own.owntv.ui.components.HeldKeys
 import tv.own.owntv.ui.theme.LocalAnimationLevel
 import tv.own.owntv.ui.theme.mpx
@@ -69,6 +71,7 @@ internal class FocusFillNode(private var look: FocusFillElement) :
     /** How far the fill is pressed in, from 0 to 1. */
     private var give = 0f
     private var press: Job? = null
+    private var up: CompletableDeferred<Unit>? = null
 
     fun become(look: FocusFillElement) {
         val before = this.look
@@ -93,33 +96,36 @@ internal class FocusFillNode(private var look: FocusFillElement) :
 
     override fun onPreKeyEvent(event: KeyEvent): Boolean {
         if (look.gives && hasFocus && (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter)) {
-            if (event.type == KeyEventType.KeyDown) { if (event.nativeKeyEvent.repeatCount == 0) press(true) } else press(false)
+            if (event.type == KeyEventType.KeyDown) { if (event.nativeKeyEvent.repeatCount == 0) press() } else up?.complete(Unit)
         }
         return false
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean = false
 
-    private fun press(down: Boolean) {
-        val before = press
-        if (!down && before == null) return
-        val ms = if (ValueAnimator.areAnimatorsEnabled()) currentValueOf(LocalAnimationLevel).scale(if (down) PRESS_MS else RELEASE_MS) else 0
-        if (ms == 0) return release()
+    private fun press() {
+        release()
+        if (!ValueAnimator.areAnimatorsEnabled()) return
+        val level = currentValueOf(LocalAnimationLevel)
+        if (level.scale(PRESS_MS) == 0) return
+        val up = CompletableDeferred<Unit>().also { up = it }
         press = coroutineScope.launch {
-            // A short press goes all the way in first, or it would not be seen.
-            if (down) before?.cancel() else before?.join()
-            val from = give
-            glide(ms) { give = lerp(from, if (down) 1f else 0f, it); invalidateDraw() }
+            // A short press goes all the way in first, or it would not be seen. When OK opened something, the release of
+            // the key goes there and is never heard of here, so the fill comes back by itself then.
+            glide(level.scale(PRESS_MS)) { give = it; invalidateDraw() }
+            withTimeoutOrNull(LONGEST_MS) { up.await() }
+            glide(level.scale(RELEASE_MS)) { give = 1f - it; invalidateDraw() }
         }
     }
 
     private fun release() {
         press?.cancel()
         press = null
+        up = null
         if (give != 0f) { give = 0f; if (isAttached) invalidateDraw() }
     }
 
-    override fun onDetach() { press = null; give = 0f; hasFocus = false }
+    override fun onDetach() { press = null; up = null; give = 0f; hasFocus = false }
 
     override fun ContentDrawScope.draw() {
         if (look.shown) {
@@ -136,6 +142,7 @@ internal class FocusFillNode(private var look: FocusFillElement) :
         val GIVE = 4.mpx
         const val PRESS_MS = 60
         const val RELEASE_MS = 130
+        const val LONGEST_MS = 500L
     }
 }
 
