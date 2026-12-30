@@ -1,5 +1,8 @@
 package tv.own.owntv.ui.stage
 
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.Build
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -12,18 +15,20 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -56,8 +61,13 @@ class FocusTrail internal constructor(private val scope: CoroutineScope) {
 
     /** From 0, all of the block still there, to 1, only the new item. */
     private var done by mutableFloatStateOf(1f)
-    private val path = Path()
-    private val inner = Path()
+    // Kept per trail to avoid per-frame allocations; paths are only allocated below API 29.
+    private val path by lazy { Path() }
+    private val inner by lazy { Path() }
+    private val outerRect = RectF()
+    private val innerRect = RectF()
+    private val outerBounds = FloatArray(4)
+    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     internal fun arrived(at: LayoutCoordinates, radius: Float, color: Color) {
         val now = SystemClock.uptimeMillis()
@@ -72,6 +82,7 @@ class FocusTrail internal constructor(private val scope: CoroutineScope) {
         from = trailFrom(boundsOf(before) ?: return, boundsOf(at) ?: return, reach) ?: return
         this.radius = radius
         this.color = color
+        trailPaint.color = color.toArgb()
         done = 0f
         job = scope.launch {
             withFrameNanos { }
@@ -95,14 +106,28 @@ class FocusTrail internal constructor(private val scope: CoroutineScope) {
         val at = done
         if (at >= 1f) return
         val new = item?.let(::boundsOf) ?: return
-        val whole = lerp(around(from, new), new, at)
-        if (whole.width - new.width < 1f && whole.height - new.height < 1f) return
-        path.rewind()
-        path.addRoundRect(RoundRect(whole, CornerRadius(radius)))
-        inner.rewind()
-        inner.addRoundRect(RoundRect(new, CornerRadius(radius)))
-        path.op(path, inner, PathOperation.Difference)
-        clipRect { drawPath(path, color) }
+        writeTrailOuter(from, new, at, outerBounds)
+        val left = outerBounds[0]
+        val top = outerBounds[1]
+        val right = outerBounds[2]
+        val bottom = outerBounds[3]
+        if ((right - left) - new.width < 1f && (bottom - top) - new.height < 1f) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            outerRect.set(left, top, right, bottom)
+            innerRect.set(new.left, new.top, new.right, new.bottom)
+            clipRect {
+                drawIntoCanvas { canvas ->
+                    canvas.nativeCanvas.drawDoubleRoundRect(outerRect, radius, radius, innerRect, radius, radius, trailPaint)
+                }
+            }
+        } else {
+            path.rewind()
+            path.addRoundRect(RoundRect(left, top, right, bottom, radius, radius))
+            inner.rewind()
+            inner.addRoundRect(RoundRect(new.left, new.top, new.right, new.bottom, radius, radius))
+            path.op(path, inner, PathOperation.Difference)
+            clipRect { drawPath(path, color) }
+        }
     }
 
     internal companion object {
@@ -117,7 +142,16 @@ class FocusTrail internal constructor(private val scope: CoroutineScope) {
     }
 }
 
-private fun around(a: Rect, b: Rect) = Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom))
+/**
+ * Writes the outer bounds of the gliding block at [at] (0..1) into [out] as [left, top, right, bottom].
+ * Clamped so the outer rect always contains [new] even under float rounding, as drawDoubleRoundRect requires.
+ */
+internal fun writeTrailOuter(from: Rect, new: Rect, at: Float, out: FloatArray) {
+    out[0] = if (from.left < new.left) minOf(lerp(from.left, new.left, at), new.left) else new.left
+    out[1] = if (from.top < new.top) minOf(lerp(from.top, new.top, at), new.top) else new.top
+    out[2] = if (from.right > new.right) maxOf(lerp(from.right, new.right, at), new.right) else new.right
+    out[3] = if (from.bottom > new.bottom) maxOf(lerp(from.bottom, new.bottom, at), new.bottom) else new.bottom
+}
 
 /**
  * What of the [old] item the block still covers as it goes to the [new] one: at most [reach] of it, and never more than

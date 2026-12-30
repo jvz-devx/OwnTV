@@ -3,6 +3,7 @@ package tv.own.owntv.ui.stage
 import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FocusTrailTest {
@@ -31,5 +32,27 @@ class FocusTrailTest {
     fun `it does not fly over the screen`() {
         assertNull(trailFrom(row(0), row(3), 1f))
         assertNull(trailFrom(row(0), Rect(700f, 200f, 900f, 284f), 1f))
+    }
+
+    @Test
+    fun `outer bounds always contain the new item at every step`() {
+        val out = FloatArray(4)
+        val target = Rect(12.3f, 90.7f, 612.9f, 174.1f)
+        val from = Rect(12.3f, 42.1f, 612.9f, 84.5f)
+        for (step in 0..10) {
+            writeTrailOuter(from, target, step / 10f, out)
+            assertTrue(out[0] <= target.left)
+            assertTrue(out[1] <= target.top)
+            assertTrue(out[2] >= target.right)
+            assertTrue(out[3] >= target.bottom)
+        }
+        writeTrailOuter(from, target, 0f, out)
+        assertEquals(from.top, out[1], 0.0001f)
+        assertEquals(target.bottom, out[3], 0.0001f)
+        writeTrailOuter(from, target, 1f, out)
+        assertEquals(target.left, out[0], 0.0001f)
+        assertEquals(target.top, out[1], 0.0001f)
+        assertEquals(target.right, out[2], 0.0001f)
+        assertEquals(target.bottom, out[3], 0.0001f)
     }
 }
