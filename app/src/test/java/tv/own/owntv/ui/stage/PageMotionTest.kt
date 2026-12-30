@@ -139,6 +139,18 @@ class PageMotionTest {
     }
 
     @Test
+    fun `a held key puts a page that still waits for its rows in its place`() {
+        val page = PageArrival(null)
+        page.begin(direction = 1, leaves = true)
+        assertEquals(1f, page.oldAlpha, 0f)
+        page.settle()
+        assertTrue(page.isStill)
+        assertEquals(1f, page.alpha, 0f)
+        assertEquals(0f, page.shift, 0f)
+        assertEquals(0f, page.oldAlpha, 0f)
+    }
+
+    @Test
     fun `a page inside another one waits for both`() {
         val outer = PageArrival(null)
         val inner = PageArrival(outer)
