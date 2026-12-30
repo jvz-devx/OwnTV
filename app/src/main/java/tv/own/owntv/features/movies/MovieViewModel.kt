@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import tv.own.owntv.core.content.AdultCategoryClassifier
 import tv.own.owntv.core.content.allItemKeys
 import tv.own.owntv.core.content.findMovies
 import tv.own.owntv.core.content.listMovies
@@ -51,7 +53,6 @@ import tv.own.owntv.core.content.movieCountFlow
 import tv.own.owntv.core.categorylock.clearWhenSealed
 import tv.own.owntv.core.categorylock.lockAwareCountsByContexts
 import tv.own.owntv.core.customize.seals
-import tv.own.owntv.core.customize.sealsItemIn
 import tv.own.owntv.core.customize.CategoryMove
 import tv.own.owntv.features.groups.ArrangedRail
 import tv.own.owntv.features.groups.GroupPreferencesStore
@@ -91,7 +92,6 @@ import tv.own.owntv.features.sources.SourceMessage
 import tv.own.owntv.features.sources.SourceReach
 import tv.own.owntv.features.sources.SwitchReason
 import tv.own.owntv.player.PlaybackFailure
-import tv.own.owntv.features.live.listRules
 import tv.own.owntv.features.live.visibleOffMain
 import tv.own.owntv.features.vod.FavouriteTitles
 import tv.own.owntv.features.vod.StandInPosters
@@ -102,6 +102,8 @@ import tv.own.owntv.features.vod.VodCard
 import tv.own.owntv.features.vod.VodMoveState
 import tv.own.owntv.features.vod.VodPlace
 import tv.own.owntv.features.vod.VodProgress
+import tv.own.owntv.features.vod.isVodItemVisible
+import tv.own.owntv.features.vod.mergeRailCounts
 import tv.own.owntv.core.download.DownloadManager
 import tv.own.owntv.core.storage.StorageAccess
 import tv.own.owntv.core.storage.MediaFolders
@@ -182,27 +184,30 @@ class MovieViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, Ctx(-1L, emptyList(), emptyMap()))
 
+    private data class GroupsSnapshot(
+        val sourceIds: List<Long>,
+        val categories: List<CategoryEntity>,
+        val contextKeys: Map<Long, String>,
+    )
+
     /** The groups of these playlists, shared by folderContextKeys, rulesRead and railBuild so Room runs one query. */
-    private val groupsRead: StateFlow<Pair<List<Long>, List<CategoryEntity>>?> = ctx
+    private val groupsRead: StateFlow<GroupsSnapshot?> = ctx
         .map { if (it.profileId < 0) null else it.sourceIds }
         .distinctUntilChanged()
         .flatMapLatest { ids ->
             if (ids == null) flowOf(null)
-            else categoryDao.observe(ids, MediaType.MOVIE).distinctUntilChanged().map { ids to it }
+            else categoryDao.observe(ids, MediaType.MOVIE).distinctUntilChanged().map { cats ->
+                GroupsSnapshot(ids, cats, cats.associateBy({ it.id }, { CustomizeKeys.category(it) }))
+            }
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** The groups of [sourceIds] from the shared query, never those of the playlists before a switch. */
     private fun observeGroups(sourceIds: List<Long>): Flow<List<CategoryEntity>> =
-        groupsRead.mapNotNull { read -> read?.takeIf { it.first == sourceIds }?.second }.distinctUntilChanged()
+        groupsRead.mapNotNull { read -> read?.takeIf { it.sourceIds == sourceIds }?.categories }.distinctUntilChanged()
 
-    private val folderContextKeys: StateFlow<Map<Long, String>> = ctx
-        .flatMapLatest { c ->
-            if (c.profileId < 0) flowOf(emptyMap())
-            else observeGroups(c.sourceIds).map { cats ->
-                cats.associateBy({ it.id }, { CustomizeKeys.category(it) })
-            }
-        }
+    private val folderContextKeys: StateFlow<Map<Long, String>> = groupsRead
+        .map { it?.contextKeys ?: emptyMap() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     /** Contexts that actually have manual-order rows: only those folders pay the
@@ -292,15 +297,28 @@ class MovieViewModel(
         }
     }
 
-    /** The customizations and the ids of the groups they hide, with the [ctx] they are for. Null until read. */
-    private val rulesRead: StateFlow<Pair<Ctx, ListRules?>?> = ctx
+    private data class RulesSnapshot(val ctx: Ctx, val rules: ListRules?, val folderKeys: Map<Long, String>)
+
+    /** The customizations, hidden group ids, and folder context keys from the same category snapshot. Null until read. */
+    private val rulesRead: StateFlow<RulesSnapshot?> = ctx
         .flatMapLatest { c ->
-            val rules = if (c.profileId < 0) flowOf(ListRules(SectionCustomizations(), emptySet()))
-            else listRules(
-                observeGroups(c.sourceIds), customOf(c),
-                profileDao.observeById(c.profileId).map { it?.isKids == true }.distinctUntilChanged(),
-            )
-            rules.map { c to it }
+            if (c.profileId < 0) flowOf(RulesSnapshot(c, ListRules(SectionCustomizations(), emptySet()), emptyMap()))
+            else flow {
+                emit(RulesSnapshot(c, null, emptyMap()))
+                emitAll(
+                    combine(
+                        groupsRead.mapNotNull { read -> read?.takeIf { it.sourceIds == c.sourceIds } }.distinctUntilChanged(),
+                        customOf(c),
+                        profileDao.observeById(c.profileId).map { it?.isKids == true }.distinctUntilChanged(),
+                    ) { snap, cust, isKids ->
+                        RulesSnapshot(
+                            c,
+                            ListRules(cust, AdultCategoryClassifier.hiddenCategoryIds(snap.categories, cust.hiddenCategories, isKids)),
+                            snap.contextKeys,
+                        )
+                    }.flowOn(Dispatchers.Default),
+                )
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -308,7 +326,7 @@ class MovieViewModel(
      * Category DB ids of this profile's hidden Movie categories — so hiding a category hides its
      * movies everywhere (All, search, Home rails), not just the rail folder (mirrors Live TV).
      */
-    private val hiddenCategoryIds: Flow<Set<Long>> = rulesRead.mapNotNull { it?.second?.hiddenCats }.distinctUntilChanged()
+    private val hiddenCategoryIds: Flow<Set<Long>> = rulesRead.mapNotNull { it?.rules?.hiddenCats }.distinctUntilChanged()
 
     /** List ordering for this section (Provider order vs A–Z), persisted in DataStore. */
     override val sortMode: StateFlow<SettingsRepository.SortMode> = settings.sortMovies
@@ -570,37 +588,31 @@ class MovieViewModel(
         sortMode,
         _listRefresh,
     ) { key, c, query, sort, _ -> Args(key, c, query, sort) }
-        // After a switch the list waits for its own rules: with those of before, it could show what is hidden or locked.
-        .combine(rulesRead) { args, read -> read?.takeIf { it.first == args.ctx }?.second?.let { args to it } }
+        // After a switch the list waits for its own rules and folder keys from the same category snapshot.
+        .combine(rulesRead) { args, read -> read?.takeIf { it.ctx == args.ctx && it.rules != null }?.let { args to it } }
         .filterNotNull()
         // Rebuild the pager when a folder gains/loses manual order: the fast-path plain
         // PagingSource doesn't observe content_order, so the switch must recreate it.
         .combine(orderedContexts) { p, _ -> p }
-        .flatMapLatest { (args, cs) ->
+        .flatMapLatest { (args, snap) ->
+            val cs = snap.rules!!
+            val folderKeys = snap.folderKeys
             // Hidden items/categories are filtered on each fresh PagingData inside the pager chain —
             // a customization change re-creates the pager (same pattern as Live TV).
             val pages = if (args.key == LiveKey.Favorites) favouriteTitles(args.ctx, args.query)
             else Pager(PagingConfig(pageSize = 60, prefetchDistance = 30, initialLoadSize = 90, maxSize = 300)) {
-                pagingSource(args.key, args.ctx, args.query, args.sort, cs.cust)
+                pagingSource(args.key, args.ctx, args.query, args.sort, cs.cust, folderKeys)
             }.flow
             pages.map { paging ->
                 val cust = cs.cust
-                val movedFrom = cust.movedFromOrigin
-                val originFolder = (args.key as? LiveKey.Folder)?.let { folderContextKeys.value[it.id] }
-                val sealedKey = cust.seals(args.key)
-                val needsFilter = sealedKey || cust.hiddenItems.isNotEmpty() || cs.hiddenCats.isNotEmpty() ||
-                    cust.sealedCategories.isNotEmpty() || (originFolder != null && movedFrom.isNotEmpty())
+                val originFolder = (args.key as? LiveKey.Folder)?.let { folderKeys[it.id] }
+                val needsFilter = cust.seals(args.key) || cust.hiddenItems.isNotEmpty() || cs.hiddenCats.isNotEmpty() ||
+                    cust.sealedCategories.isNotEmpty() || (originFolder != null && cust.movedFromOrigin.isNotEmpty())
                 val needsRename = cust.itemNames.isNotEmpty()
                 var out = paging
                 if (needsFilter) {
-                    val checkKey = cust.hiddenItems.isNotEmpty() || (originFolder != null && movedFrom.isNotEmpty())
                     out = out.filter { m ->
-                        if (sealedKey || cust.sealsItemIn(m.categoryId)) return@filter false
-                        if (m.categoryId != null && m.categoryId in cs.hiddenCats && !cust.follows(args.key, m.categoryId)) return@filter false
-                        if (!checkKey) return@filter true
-                        val key = CustomizeKeys.movie(m)
-                        // Moved-out items leave ONLY their origin folder (they stay in All/search).
-                        key !in cust.hiddenItems && (originFolder == null || movedFrom[key] != originFolder)
+                        isVodItemVisible(args.key, m.categoryId, { CustomizeKeys.movie(m) }, cust, cs.hiddenCats, folderKeys)
                     }
                 }
                 if (needsRename) {
@@ -610,7 +622,6 @@ class MovieViewModel(
                 out
             }
         }
-        .flowOn(Dispatchers.Default)
         .cachedIn(viewModelScope)
 
     private data class Args(val key: LiveKey, val ctx: Ctx, val query: String, val sort: SettingsRepository.SortMode)
@@ -619,37 +630,58 @@ class MovieViewModel(
         .flatMapLatest { it.throttleLatest() } // Cap live COUNT re-runs during bulk sync
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    /** Folder counts depend only on active playlists, so rail renames/sorts never restart the grouped query. */
-    private val folderCounts: Flow<Map<LiveKey, Int>> = ctx
-        .map { it.sourceIds.ifEmpty { listOf(-1L) } }
+    /** Folder counts depend only on active playlists, tagged with sourceIds so switches never mix generations. */
+    private val folderCounts: Flow<Pair<List<Long>, Map<LiveKey, Int>>> = ctx
+        .map { it.sourceIds }
         .distinctUntilChanged()
         .flatMapLatest { ids ->
-            movieDao.observeCountsByCategory(ids)
+            movieDao.observeCountsByCategory(ids.ifEmpty { listOf(-1L) })
                 .throttleLatest()
-                .map { rows -> rows.associate { LiveKey.Folder(it.categoryId) as LiveKey to it.itemCount } }
+                .map { rows -> ids to rows.associate { LiveKey.Folder(it.categoryId) as LiveKey to it.itemCount } }
+        }
+
+    /** Profile-scoped non-folder counts, paired with matching rules and rail keys so switches never mix contexts. */
+    private val singleCounts: Flow<Pair<Ctx, Map<LiveKey, Int>>> = combine(
+        rulesRead.mapNotNull { snap -> snap?.rules?.let { snap.ctx to it } }.distinctUntilChanged(),
+        railBuild.map { rail ->
+            if (rail == null) Triple(-1L, emptyList<Long>(), defaultRail.map { it.key })
+            else Triple(rail.profileId, rail.sourceIds, rail.items.mapNotNull { it.key.takeIf { k -> k !is LiveKey.Folder } })
+        }.distinctUntilChanged(),
+    ) { (c, rules), (railProfile, railSources, keys) ->
+        when {
+            c.profileId < 0 -> Triple(c, rules, emptyList())
+            railProfile != c.profileId || railSources != c.sourceIds -> null
+            else -> Triple(c, rules, keys)
+        }
+    }
+        .filterNotNull()
+        .flatMapLatest { (c, rules, keys) ->
+            if (keys.isEmpty()) flowOf(c to emptyMap())
+            else combine(
+                keys.map { key ->
+                    countFlow(key, c, rules.hiddenCats, rules.cust.sealedCategoryIds, rules.cust.linkedFolderIds)
+                        .map { key to it }
+                },
+            ) { pairs -> c to pairs.toMap() }.throttleLatest()
         }
 
     /** The count beside every category (Stage sheet / column): one grouped query for the folders. */
     override val railCounts: StateFlow<Map<LiveKey, Int>> = combine(
+        ctx,
         folderCounts,
-        combine(
-            ctx,
-            hiddenCategoryIds,
-            railItems.map { items -> items.mapNotNull { it.key.takeIf { k -> k !is LiveKey.Folder } } }.distinctUntilChanged(),
-            sealedCategoryIds,
-            linkedFolderIds,
-        ) { c, hidden, keys, sealed, linked ->
-            if (keys.isEmpty()) flowOf(emptyMap())
-            else combine(keys.map { key -> countFlow(key, c, hidden, sealed, linked).map { key to it } }) { pairs ->
-                pairs.toMap()
-            }.throttleLatest()
-        }.flatMapLatest { it },
-    ) { folders, singles ->
-        HashMap<LiveKey, Int>(folders.size + singles.size).apply {
-            putAll(folders)
-            putAll(singles)
-        }
+        singleCounts,
+    ) { current, (folderSourceIds, folders), (singleCtx, singles) ->
+        mergeRailCounts(
+            currentProfileId = current.profileId,
+            currentSourceIds = current.sourceIds,
+            folderSourceIds = folderSourceIds,
+            folders = folders,
+            singleProfileId = singleCtx.profileId,
+            singleSourceIds = singleCtx.sourceIds,
+            singles = singles,
+        )
     }
+        .filterNotNull()
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
@@ -707,6 +739,7 @@ class MovieViewModel(
     override val selectedTitle: StateFlow<MovieEntity?> get() = selectedMovie
     override fun onTitleFocused(title: MovieEntity) { _selectedMovie.value = title }
     override fun customizeKey(title: MovieEntity): String = CustomizeKeys.movie(title)
+    override fun idOf(movie: MovieEntity): Long = movie.id
     override fun hasPoster(movie: MovieEntity): Boolean = !movie.posterUrl.isNullOrBlank()
     override fun card(title: MovieEntity) = VodCard(
         id = title.id, name = title.name, sourceId = title.sourceId, categoryId = title.categoryId, posterUrl = title.posterUrl,
@@ -1315,7 +1348,14 @@ class MovieViewModel(
         }
     }
 
-    private fun pagingSource(key: LiveKey, c: Ctx, query: String, sort: SettingsRepository.SortMode, cust: SectionCustomizations = custom.value): PagingSource<Int, MovieEntity> {
+    private fun pagingSource(
+        key: LiveKey,
+        c: Ctx,
+        query: String,
+        sort: SettingsRepository.SortMode,
+        cust: SectionCustomizations = custom.value,
+        folderKeys: Map<Long, String> = folderContextKeys.value,
+    ): PagingSource<Int, MovieEntity> {
         val ids = c.sourceIds.ifEmpty { listOf(-1L) }
         val playlist = sort == SettingsRepository.SortMode.PLAYLIST
         val rating = sort == SettingsRepository.SortMode.RATING
@@ -1333,7 +1373,7 @@ class MovieViewModel(
             LiveKey.History -> movieDao.pagingHistory(c.profileId, ids)
             is LiveKey.Custom -> customCategoryDao.pageMovies(c.profileId, key.id, ids, cust.foldersOf(key.id), sort)
             is LiveKey.Folder -> {
-                val ctxKey = folderContextKeys.value[key.id] ?: ""
+                val ctxKey = folderKeys[key.id] ?: ""
                 when {
                     rating -> movieDao.pagingByCategoryRating(key.id)
                     dateAdded -> movieDao.pagingByCategoryDateAdded(key.id)
