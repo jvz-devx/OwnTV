@@ -209,7 +209,7 @@ internal fun TrendingHomeItem.toDetailsUi(meta: MetadataCacheEntity?, tmdbWins: 
         plot = if (tmdbWins) tmdbPlot ?: providerPlot else providerPlot ?: tmdbPlot,
         cast = MetadataCast.parse(meta?.castJson),
         logoUrl = MetadataImages.logo(meta?.logoPath),
-        asScene = backdrop != null,
+        asScene = true,
     )
 }
 

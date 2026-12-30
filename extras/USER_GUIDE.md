@@ -711,9 +711,9 @@ in your order. **OK** opens the match page.
 ## 🎬 Movies & Series
 
 ### 🖼️ Grid or list
-**Where:** the tool row above the posters (Separate panels layout)
+**Where:** the tool row above the posters
 Swaps the poster wall for a compact list. The sort button beside it orders the titles. **Left** opens
-the categories (a sheet in Cinematic, a column in Separate panels).
+the categories.
 
 ### 📺 A series page
 **Where:** OK on a series

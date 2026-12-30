@@ -167,10 +167,8 @@ internal fun <T : Any> VodTitleWindows(
             val trailer = meta?.trailerKey?.takeIf { mode.enrich }?.let { video ->
                 DetailsAction(stringResource(R.string.home_trending_trailer), OwnTVIcon.PLAY_CIRCLE) { onWindow(VodWindow.Trailer(video, name, back = window.copy(fliesIn = false))) }
             }
-            val details = kind.details(title, meta, mode.tmdbWins)
             MediaDetailsScreen(
-                // Opened so fast that nothing is known yet: the wide picture can still come.
-                details = if (meta == null && mode.enrich) details.copy(asScene = true) else details,
+                details = kind.details(title, meta, mode.tmdbWins),
                 onExit = close,
                 actions = own.take(1) + heart + own.drop(1) + listOfNotNull(trailer),
                 from = window.poster,

@@ -102,9 +102,8 @@ data class MediaDetailsUi(
     val plot: String? = null,
     val cast: List<tv.own.owntv.core.metadata.CastMember> = emptyList(),
     val logoUrl: String? = null,        // the title in the film's own lettering
-    /** A film or a show that has a wide picture, or gets one in a moment: the page is a scene with that behind it. */
+    /** A film or a show, not an episode: the page is a scene with the wide picture behind it, also while that is not known. */
     val asScene: Boolean = false,
-    val isEpisode: Boolean = false,
 )
 
 /** A button of the details page. */
@@ -124,8 +123,8 @@ class DetailsAction(
  * on the buttons and starts on the first. Up and Down scroll the text, Back closes the page. Without [actions] the page is
  * there to read.
  *
- * With a wide picture it is a scene: that picture behind everything, and the title in the film's own lettering. Without one,
- * and for an episode, it is in the frame of the other screens. Which of the two is decided when it opens.
+ * A film or a show is a scene: its wide picture behind everything, and the title in its own lettering, as far as there are any.
+ * An episode is in the frame of the other screens.
  *
  * [from] is the card it was opened from. Its poster flies to the page, unless [fliesIn] is off, and home again with Back.
  */
@@ -180,7 +179,7 @@ fun MediaDetailsScreen(
                     }
                 }
                 // An episode has no cover of its own: its still comes a moment later, or the place stays empty.
-                if (!details.isEpisode || !details.backdropUrl.isNullOrBlank()) DetailsArt(poster ?: details.backdropUrl.takeIf { !isScene }, details.title, from?.picture, scene, isScene)
+                if (isScene || !details.backdropUrl.isNullOrBlank()) DetailsArt(poster ?: details.backdropUrl.takeIf { !isScene }, details.title, from?.picture, scene, isScene)
                 val textStart = if (isScene) SceneText else StageFrame.Nav + StageFrame.Main
                 Box(Modifier.fillMaxSize().drawnAt { Offset(0f, scene.rise * 24.mpx.toPx()) }.appears { scene.text }) {
                     Column(Modifier.padding(start = textStart, end = StageFrame.End, top = StageFrame.HeadTop, bottom = StageFrame.BodyBottom).fillMaxSize()) {
@@ -259,7 +258,10 @@ private fun SceneHead(details: MediaDetailsUi) {
     val isText by remember(fade) { derivedStateOf { fade.value == 0f } }
     Box(Modifier.padding(top = 68.mpx).heightIn(min = 190.mpx).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
         if (isText) {
-            Text(details.title, style = stageText(60, 700, (-1.2).mpxSp).copy(lineHeight = 68.mpxSp), color = StageColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 940.mpx))
+            // Some playlists have half a sentence as the title.
+            val isLong = details.title.length > 56
+            val type = if (isLong) stageText(46, 700, (-0.9).mpxSp).copy(lineHeight = 56.mpxSp) else stageText(60, 700, (-1.2).mpxSp).copy(lineHeight = 68.mpxSp)
+            Text(details.title, style = type, color = StageColors.Text, maxLines = if (isLong) 3 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 940.mpx))
         }
         if (details.logoUrl != null && !failed) {
             StageTitleArt(
