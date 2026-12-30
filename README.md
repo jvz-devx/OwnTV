@@ -80,8 +80,8 @@ Questions, ideas, bug reports — **join the OwnTV Telegram group:**
 - **Multiple playlists** at once, in your own order, with provider labels everywhere they could be confused
 - Rename, hide, reorder and combine categories, or let one of your own follow whole provider folders; bulk rename rules
 - **TMDB** posters, plots, cast and trailers in 40 languages — scales to ~50k channels / ~168k movies
-- **Two layouts for Movies & Series** — the classic three panels, or **Cinematic**: the focused title's artwork full-bleed behind the whole screen, with its details and cast above a wide poster grid
-- Adjustable panel widths per section, including hiding the preview pane entirely
+- **Movies & Series** as a wall of posters or a compact list, with the facts of the focused title above it. **OK** on a film opens its page: the poster flies there, over the film's own wide picture, title art, plot and cast
+- A **series page** with the show's picture and lettering, its seasons and every episode with progress
 
 ### 📥 Sources & EPG
 - **Xtream**, **M3U** and **Stalker/Ministra** — add any of them from your phone over Wi-Fi (QR + PIN)

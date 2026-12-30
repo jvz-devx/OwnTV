@@ -64,6 +64,7 @@ import tv.own.owntv.ui.components.LocalPageScene
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVPopup
 import tv.own.owntv.ui.components.PageScene
+import tv.own.owntv.ui.components.TitleCover
 import tv.own.owntv.ui.components.focusWhenThere
 import tv.own.owntv.ui.components.trapAllFocusExit
 import tv.own.owntv.ui.look.LocalLook
@@ -103,6 +104,7 @@ data class MediaDetailsUi(
     val logoUrl: String? = null,        // the title in the film's own lettering
     /** A film or a show that has a wide picture, or gets one in a moment: the page is a scene with that behind it. */
     val asScene: Boolean = false,
+    val isEpisode: Boolean = false,
 )
 
 /** A button of the details page. */
@@ -138,7 +140,6 @@ fun MediaDetailsScreen(
 ) {
     val scene = remember { PageScene(from, fliesIn = from != null && fliesIn) }
     val isScene = remember { details.asScene }
-    val hasPoster = remember { !details.posterUrl.isNullOrBlank() || from?.picture != null }
     // The poster of the page is the one that was pressed: another one would jump when it lands.
     val poster = remember(details.posterUrl) { from?.url ?: details.posterUrl?.takeIf { it.isNotBlank() } }
     val goBack = {
@@ -178,10 +179,9 @@ fun MediaDetailsScreen(
                         ScenePicture(details.backdropUrl, Modifier.align(Alignment.TopEnd).appears { scene.cover }.size(1640.mpx, 922.mpx), fadeMs = 480, onHue = { hue = it })
                     }
                 }
-                if (hasPoster || !isScene) {
-                    DetailsArt(poster ?: details.backdropUrl, from?.picture, scene, isScene)
-                }
-                val textStart = if (!isScene) StageFrame.Nav + StageFrame.Main else if (hasPoster) SceneText else SceneStart
+                // An episode has no cover of its own: its still comes a moment later, or the place stays empty.
+                if (!details.isEpisode || !details.backdropUrl.isNullOrBlank()) DetailsArt(poster ?: details.backdropUrl.takeIf { !isScene }, details.title, from?.picture, scene, isScene)
+                val textStart = if (isScene) SceneText else StageFrame.Nav + StageFrame.Main
                 Box(Modifier.fillMaxSize().drawnAt { Offset(0f, scene.rise * 24.mpx.toPx()) }.appears { scene.text }) {
                     Column(Modifier.padding(start = textStart, end = StageFrame.End, top = StageFrame.HeadTop, bottom = StageFrame.BodyBottom).fillMaxSize()) {
                         if (isScene) SceneHead(details) else PlainHead(details)
@@ -280,11 +280,10 @@ private fun SceneHead(details: MediaDetailsUi) {
 
 /**
  * The poster of the page. A still of an episode or a backdrop is wide and keeps that shape. [known] is the picture of the
- * card: it is there from the first frame, and the sharper one takes its place.
+ * card: it is there from the first frame, and the sharper one takes its place. Without any, a cover is drawn from the [title].
  */
 @Composable
-private fun DetailsArt(url: String?, known: Bitmap?, scene: PageScene, isScene: Boolean) {
-    if (url.isNullOrBlank() && known == null) return
+private fun DetailsArt(url: String?, title: String, known: Bitmap?, scene: PageScene, isScene: Boolean) {
     var wide by remember(url) { mutableStateOf(false) }
     var failed by remember(url) { mutableStateOf(false) }
     val place = if (isScene) Modifier.padding(start = SceneStart, top = 192.mpx).width(380.mpx) else Modifier.padding(start = StageFrame.Nav + 28.mpx, top = StageFrame.HeadTop).width(392.mpx)
@@ -298,8 +297,8 @@ private fun DetailsArt(url: String?, known: Bitmap?, scene: PageScene, isScene: 
     ) {
         if (known != null) {
             Image(remember(known) { known.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        } else if (isScene && failed) {
-            OwnTVIcon(OwnTVIcon.MOVIES, StageColors.Dim, Modifier.size(72.mpx))
+        } else if (url.isNullOrBlank() || failed) {
+            TitleCover(title)
         }
         if (!url.isNullOrBlank()) {
             AsyncImage(

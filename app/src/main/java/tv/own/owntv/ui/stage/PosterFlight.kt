@@ -92,6 +92,9 @@ internal class PosterFlight(context: Context, private val spot: PosterSpot) {
     private val now = RectF()
     private var target: LayoutCoordinates? = null
 
+    /** The poster is not on the card because of this flight. The same card can be opened again before this page is gone. */
+    private var holdsCard = false
+
     /** It is on its way. */
     var isUp = false
         private set
@@ -126,6 +129,7 @@ internal class PosterFlight(context: Context, private val spot: PosterSpot) {
         from.set(start)
         to.set(end)
         spot.isAway = true
+        holdsCard = true
         isUp = true
         view.take(picture, from, to)
         at(0f)
@@ -148,6 +152,7 @@ internal class PosterFlight(context: Context, private val spot: PosterSpot) {
 
     /** [ms] after the start from the page: the card is there again when the poster lands on it. */
     fun meetCard(ms: Float, before: Float) {
+        if (!holdsCard) return
         spot.card = max(before, ((ms - this.ms + CARD_BACK) / CARD_BACK).coerceIn(0f, 1f))
     }
 
@@ -156,7 +161,7 @@ internal class PosterFlight(context: Context, private val spot: PosterSpot) {
 
     /** Over the card, which has its picture again from the moment this is less than 1. */
     fun fade(alpha: Float) {
-        if (alpha < 1f) spot.isAway = false
+        if (alpha < 1f && holdsCard) spot.isAway = false
         view.alpha = alpha
     }
 
@@ -170,8 +175,11 @@ internal class PosterFlight(context: Context, private val spot: PosterSpot) {
     /** Over at once, with the picture on the card again. */
     fun drop() {
         isUp = false
-        spot.isAway = false
-        spot.card = 1f
+        if (holdsCard) {
+            holdsCard = false
+            spot.isAway = false
+            spot.card = 1f
+        }
         view.visibility = View.INVISIBLE
     }
 
