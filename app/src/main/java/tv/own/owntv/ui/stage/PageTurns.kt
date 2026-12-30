@@ -45,6 +45,9 @@ import kotlinx.coroutines.flow.collectLatest
 /** What the rows that come in later may take of a frame, so that a movement on screen goes on smoothly. */
 private const val TURN_NANOS = 5_000_000L
 
+/** The same while the page before this one still stands there: nothing of the page moves then. */
+private const val UNSEEN_NANOS = 12_000_000L
+
 /** A list is there after so many frames, whatever happens. */
 private const val MOST_STEPS = 60
 
@@ -61,6 +64,8 @@ class PageTurns internal constructor(internal val owner: Any?) {
     /** True while [finish] runs: what is composed by that has to be complete as well. */
     internal var isFinishing = false
         private set
+
+    private var isUnseen = false
 
     internal fun add(part: TurnPart) { parts.add(part) }
 
@@ -80,7 +85,26 @@ class PageTurns internal constructor(internal val owner: Any?) {
     }
 
     internal suspend fun run() = snapshotFlow { next() != null }.collectLatest { isWaiting ->
-        if (isWaiting) while (next() != null) withFrameNanos { give() }
+        if (isWaiting) while (next() != null) withFrameNanos { give(if (isUnseen) UNSEEN_NANOS else TURN_NANOS) }
+    }
+
+    /**
+     * Until everything on the page is there, also what still reads its rows ([RowsAreComing]), and at most [nanos]. What
+     * is ready by then comes in one go, so that nobody sees the rows come one by one.
+     */
+    internal suspend fun awaitRows(nanos: Long) {
+        isUnseen = true
+        try {
+            var start = 0L
+            while (parts.any { !it.isDone }) {
+                val now = withFrameNanos { it }
+                if (start == 0L) start = now
+                if (now - start >= nanos) break
+            }
+        } finally {
+            isUnseen = false
+        }
+        finish()
     }
 
     /** Everything there is, now. */
@@ -215,6 +239,24 @@ internal class WholeTurnPart(isDone: Boolean) : TurnPart(isDone) {
             isDone = true
         }
         return nanos
+    }
+}
+
+/** Rows that are still being read, and have no list yet. */
+private class ComingRows : TurnPart(isDone = false) {
+    override fun isReady() = false
+    override fun showAll() = Unit
+    override fun give(nanos: Long, isFirst: Boolean) = 0L
+}
+
+/** Put this where a list will be while its rows are being read: the page before this one waits for them a moment longer. */
+@Composable
+fun RowsAreComing() {
+    val turns = LocalPageTurns.current?.takeIf { it.owner === LocalView.current } ?: return
+    DisposableEffect(turns) {
+        val rows = ComingRows()
+        turns.add(rows)
+        onDispose { turns.remove(rows) }
     }
 }
 

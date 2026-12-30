@@ -2,7 +2,6 @@ package tv.own.owntv.features.multiview
 
 import androidx.compose.foundation.layout.width
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +18,7 @@ import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.longPressMenuGuard
 import tv.own.owntv.ui.components.trapAllFocusExit
+import tv.own.owntv.ui.stage.stageWash
 
 /**
  * MENU on a tile: what can be done with that one tile without disturbing the others.
@@ -47,7 +47,7 @@ fun MultiviewTileMenu(
     // The long-press menu look, as the channel and settings-row menus draw it.
     tv.own.owntv.ui.components.OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true) {
       androidx.compose.foundation.layout.Box(
-        Modifier.fillMaxSize().background(tv.own.owntv.ui.theme.StageColors.Scrim).longPressMenuGuard(),
+        Modifier.fillMaxSize().stageWash().longPressMenuGuard(),
         contentAlignment = Alignment.Center,
       ) {
       tv.own.owntv.ui.stage.StageMenu(Modifier.width(560.mpx).trapAllFocusExit().focusGroup()) {

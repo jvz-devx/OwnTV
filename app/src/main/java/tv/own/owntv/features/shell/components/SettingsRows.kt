@@ -1,7 +1,6 @@
 package tv.own.owntv.features.shell.components
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,6 +55,7 @@ import tv.own.owntv.features.settings.videoQuickBinding
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.longPressMenuGuard
 import tv.own.owntv.ui.components.trapAllFocusExit
+import tv.own.owntv.ui.stage.stageWash
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.labelRes
@@ -692,7 +692,7 @@ internal fun SettingsRowMenu(
     LaunchedEffect(Unit) { withFrameNanos { }; runCatching { first.requestFocus() } }
     tv.own.owntv.ui.components.OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true) {
         Box(
-            Modifier.fillMaxSize().background(tv.own.owntv.ui.theme.StageColors.Scrim).longPressMenuGuard(),
+            Modifier.fillMaxSize().stageWash().longPressMenuGuard(),
             contentAlignment = Alignment.Center,
         ) {
             tv.own.owntv.ui.stage.StageMenu(Modifier.width(520.mpx).trapAllFocusExit().focusGroup()) {

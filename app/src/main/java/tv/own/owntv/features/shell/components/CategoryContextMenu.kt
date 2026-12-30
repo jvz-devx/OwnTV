@@ -32,6 +32,7 @@ import tv.own.owntv.ui.components.longPressMenuGuard
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVPopup
 import tv.own.owntv.ui.components.trapAllFocusExit
+import tv.own.owntv.ui.stage.stageWash
 
 /**
  * Long-press quick actions for a category (favourite / move / hide / add to a custom one / lock / restore). Lock with PIN or Remove lock
@@ -69,7 +70,7 @@ fun CategoryContextMenu(
     // The long-press menu look, as the channel and settings-row menus draw it.
     tv.own.owntv.ui.components.OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true) {
         androidx.compose.foundation.layout.Box(
-            Modifier.fillMaxSize().background(tv.own.owntv.ui.theme.StageColors.Scrim).longPressMenuGuard(),
+            Modifier.fillMaxSize().stageWash().longPressMenuGuard(),
             contentAlignment = Alignment.Center,
         ) {
             tv.own.owntv.ui.stage.StageMenu(Modifier.width(520.mpx).trapAllFocusExit().focusGroup()) {
@@ -157,7 +158,7 @@ private fun RestoreConfirmPopup(
     androidx.activity.compose.BackHandler { onDismiss() }
     tv.own.owntv.ui.components.OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true) {
         androidx.compose.foundation.layout.Box(
-            Modifier.fillMaxSize().background(tv.own.owntv.ui.theme.StageColors.Scrim).longPressMenuGuard(),
+            Modifier.fillMaxSize().stageWash().longPressMenuGuard(),
             contentAlignment = Alignment.Center,
         ) {
             tv.own.owntv.ui.stage.StageMenu(Modifier.width(520.mpx).trapAllFocusExit().focusGroup()) {

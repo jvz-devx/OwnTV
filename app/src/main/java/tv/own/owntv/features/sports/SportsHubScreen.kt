@@ -80,6 +80,7 @@ import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.StageTab
 import tv.own.owntv.ui.stage.StageTag
 import tv.own.owntv.ui.stage.stageStillBack
+import tv.own.owntv.ui.stage.stageWash
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -638,7 +639,7 @@ internal fun MatchMenu(
     val over = match.state == MatchState.POST || match.off
     val remind = match.state == MatchState.PRE && match.startMs > now && channels.isNotEmpty()
     OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true) {
-        Box(Modifier.fillMaxSize().background(StageColors.Scrim).longPressMenuGuard(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().stageWash().longPressMenuGuard(), contentAlignment = Alignment.Center) {
             StageMenu(Modifier.width(560.mpx).trapAllFocusExit().focusGroup()) {
                 StageMenuHeader(MatchNotifications.pair(LocalContext.current, match), leagueName(match))
                 if (remind) {

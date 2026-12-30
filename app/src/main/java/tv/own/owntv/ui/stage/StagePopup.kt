@@ -1,5 +1,6 @@
 package tv.own.owntv.ui.stage
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -19,13 +20,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -48,6 +58,44 @@ import tv.own.owntv.ui.theme.stageText
  * "SETTINGS · PLAYER", so every popup opened from it is labelled with its path.
  */
 val LocalPopupEyebrow = staticCompositionLocalOf<String?> { null }
+
+/** The washes on screen now, and when the last one went. */
+private object Washes {
+    private const val SAME_MS = 100L
+    private var count = 0
+    private var goneAt = 0L
+
+    fun came() { count++ }
+    fun went() { count--; goneAt = SystemClock.uptimeMillis() }
+
+    /** A question that follows a menu finds the wash of that still there, and must not take it away for a moment. */
+    val isThere: Boolean get() = count > 0 || SystemClock.uptimeMillis() - goneAt < SAME_MS
+}
+
+private const val WASH_MS = 120
+
+/**
+ * For the whole screen under a menu or a question: the wash comes up, and what is on it comes a little way up with it.
+ * Only drawn, so the focus and the keys are there from the first frame.
+ */
+@Composable
+fun Modifier.stageWash(): Modifier {
+    val ms = pageMotionMs(WASH_MS)
+    val isFollowUp = remember { Washes.isThere }
+    var come by remember { mutableFloatStateOf(if (ms > 0) 0f else 1f) }
+    LaunchedEffect(Unit) { if (come < 1f) glide(ms) { come = it } }
+    DisposableEffect(Unit) {
+        Washes.came()
+        onDispose { Washes.went() }
+    }
+    val wash = StageColors.Scrim
+    return drawBehind { drawRect(wash, alpha = if (isFollowUp) 1f else come) }
+        .drawnAt { Offset(0f, (1f - come) * PageMotion.Shift.toPx()) }
+        .graphicsLayer {
+            alpha = come
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }
+}
 
 /**
  * The Stage popup: the wash over the screen, one opaque panel with a small line above the title, the title
@@ -76,7 +124,7 @@ fun StagePopup(
         val ime = LocalTvImeMetrics.current
         val density = LocalDensity.current
         BoxWithConstraints(
-            Modifier.fillMaxSize().background(StageColors.Scrim).trapAllFocusExit().focusGroup(),
+            Modifier.fillMaxSize().stageWash().trapAllFocusExit().focusGroup(),
             contentAlignment = if (ime.visible) Alignment.TopCenter else Alignment.Center,
         ) {
             val edge = 40.mpx

@@ -30,6 +30,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.settings.SubtitleStyle
+import tv.own.owntv.ui.stage.holeInPage
 import tv.own.owntv.ui.theme.asAndroidTypeface
 
 private const val SURFACE_LAYOUT_NUDGES = 30
@@ -126,6 +127,7 @@ internal fun PaneVideo(engine: LivePreviewEngine, playing: Boolean, modifier: Mo
     BoxWithConstraints(
         modifier
             .onGloballyPositioned { place.rect = androidx.compose.ui.unit.IntRect(it.positionInRoot().round(), it.size) }
+            .holeInPage()
             .background(Color.Black).clipToBounds(),
         contentAlignment = Alignment.Center,
     ) {
@@ -359,7 +361,7 @@ fun ExoPreviewSurface(
     val previewEnds = LocalPreviewEnds.current
     LaunchedEffect(engine, autoFrameRate) { engine.setAutoFrameRateEnabled(autoFrameRate) }
     AutoFrameRateEffect(fps, autoFrameRate)
-    BoxWithConstraints(modifier.background(Color.Black).clipToBounds(), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.holeInPage().background(Color.Black).clipToBounds(), contentAlignment = Alignment.Center) {
         val aspect by engine.videoAspect.collectAsStateWithLifecycle()
         val videoSize by engine.videoSize.collectAsStateWithLifecycle()
         val zoom by engine.zoomMode.collectAsStateWithLifecycle()

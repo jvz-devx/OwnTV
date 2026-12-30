@@ -2,7 +2,6 @@ package tv.own.owntv.features.live
 
 import tv.own.owntv.core.epg.displayLogoUrl
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -107,13 +106,16 @@ import tv.own.owntv.features.groups.groupColumnHints
 import tv.own.owntv.features.groups.groupColumnPaging
 import tv.own.owntv.features.groups.rememberGroupColumnState
 import tv.own.owntv.features.groups.rememberShownKey
+import tv.own.owntv.ui.stage.ChangingList
 import tv.own.owntv.ui.stage.InTurn
 import tv.own.owntv.ui.stage.LocalPageTurns
+import tv.own.owntv.ui.stage.RowsAreComing
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHintLine
 import tv.own.owntv.ui.stage.inTurns
 import androidx.compose.foundation.layout.BoxScope
 import tv.own.owntv.features.look.intro.LocalFocusHeld
+import tv.own.owntv.ui.stage.stageWash
 
 /** Live TV: the group column, the channels of the open group with their hearts, and what is on beside them. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -729,9 +731,11 @@ fun LiveScreen(
                 modifier = Modifier.padding(start = StageFrame.RowInset),
             )
             val listModifier = Modifier.padding(top = StageFrame.BodyTop, bottom = StageFrame.BodyBottom).width(listWidth).fillMaxHeight()
+            // The channels of the group before go softly, and those of the open one come.
+            ChangingList(listKey) {
             if (channels.itemCount == 0 || sealed) {
                 // Not before the list is read: a group that is being opened is not empty.
-                if (nothingHere) Box(listModifier.padding(start = StageFrame.RowInset, top = 24.mpx)) {
+                if (!nothingHere) RowsAreComing() else Box(listModifier.padding(start = StageFrame.RowInset, top = 24.mpx)) {
                     if (selectedKey == LiveKey.Favorites && searchQuery.isBlank() && !sealed) NoFavorites()
                     else tv.own.owntv.features.categorylock.CategoryEmptyState(
                         if (sealed) stringResource(R.string.content_category_locked_placeholder) else if (searchQuery.isNotBlank()) stringResource(R.string.content_no_channels_found, searchQuery.trim()) else stringResource(R.string.content_no_channels_here),
@@ -838,6 +842,7 @@ fun LiveScreen(
                     }
                 }
                 }
+            }
             }
         }
 
@@ -1257,7 +1262,7 @@ private fun ChannelContextMenu(
     ).map { it.uppercase(androidx.compose.ui.text.intl.Locale.current.platformLocale) }
     tv.own.owntv.ui.components.OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true) {
         BoxWithConstraints(
-            Modifier.fillMaxSize().background(tv.own.owntv.ui.theme.StageColors.Scrim).longPressMenuGuard(),
+            Modifier.fillMaxSize().stageWash().longPressMenuGuard(),
         ) {
             val w = maxWidth
             tv.own.owntv.ui.stage.StageMenu(
@@ -1450,7 +1455,7 @@ internal fun EpgMatchDialog(
     // The Stage picker: a menu panel over the scrim, focus trapped inside, the list capped so Close stays reachable.
     tv.own.owntv.ui.components.OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true) {
         androidx.compose.foundation.layout.Box(
-            Modifier.fillMaxSize().background(tv.own.owntv.ui.theme.StageColors.Scrim),
+            Modifier.fillMaxSize().stageWash(),
             contentAlignment = Alignment.Center,
         ) {
             tv.own.owntv.ui.stage.StageMenu(Modifier.width(640.mpx).trapAllFocusExit().focusGroup()) {

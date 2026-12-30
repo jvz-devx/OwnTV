@@ -60,6 +60,7 @@ import tv.own.owntv.ui.stage.StageFocus
 import tv.own.owntv.ui.stage.StageTag
 import tv.own.owntv.ui.stage.drawOuterRing
 import tv.own.owntv.ui.stage.stageGlass
+import tv.own.owntv.ui.stage.stageWash
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.labelRes
 import tv.own.owntv.ui.theme.mpx
@@ -161,7 +162,7 @@ fun StageColorPopup(
     OwnTVPopup(onDismissRequest = cancel, stageLayout = true) {
         BackHandler { cancel() }
         Box(
-            Modifier.fillMaxSize().background(StageColors.Scrim).trapAllFocusExit().focusGroup(),
+            Modifier.fillMaxSize().stageWash().trapAllFocusExit().focusGroup(),
             contentAlignment = Alignment.TopCenter,
         ) {
             Row(
