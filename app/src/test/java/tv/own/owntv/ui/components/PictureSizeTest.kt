@@ -3,221 +3,324 @@ package tv.own.owntv.ui.components
 import android.content.ContextWrapper
 import android.graphics.Canvas
 import coil3.Image
-import coil3.decode.DataSource
-import coil3.intercept.Interceptor
-import coil3.network.HttpException
+import coil3.ImageLoader
+import coil3.decode.DecodeResult
+import coil3.decode.Decoder
+import coil3.disk.DiskCache
+import coil3.network.ConnectivityChecker
+import coil3.network.NetworkRequest
 import coil3.network.NetworkResponse
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.CachePolicy
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
-import coil3.request.ImageResult
+import coil3.request.Options
 import coil3.request.SuccessResult
 import coil3.size.Dimension
+import coil3.size.Scale
 import coil3.size.Size
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okio.Path.Companion.toOkioPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PictureSizeTest {
 
+    private fun px(w: Int, h: Int) = Size(Dimension(w), Dimension(h))
+
     @Test
-    fun `tmdb posters, stills, w600_and_h900 and original shrink to the smallest width times 1_05`() {
-        // 223 * 1.05 = 234.15 -> w300
+    fun `scale fill keeps nonstandard artwork crisp at both 1x and 2x densities`() {
+        val jfPrimary = "http://192.168.1.5:8096/Items/abc123/Images/Primary?tag=deadbeef"
+
+        // Series poster 248x372 at 1x: max(248, 372 * 2.4) * 1.05 = 937.4 -> maxWidth=960.
+        // A 1:1 square source returns 960x960 (>= 372 rows); a 16:9 source returns 960x540 (>= 372 rows).
         assertEquals(
-            "https://image.tmdb.org/t/p/w300/abc.jpg",
-            sizedPictureUrl("https://image.tmdb.org/t/p/w500/abc.jpg", 223),
+            "$jfPrimary&maxWidth=960",
+            sizedPictureUrl(jfPrimary, px(248, 372), Scale.FILL),
         )
-        // 285 * 1.05 = 299.25 -> w300; 286 * 1.05 = 300.3 -> w342
+        // Same poster at 2x (496x744): max(496, 744 * 2.4) * 1.05 = 1874.9 -> maxWidth=1920.
+        // A 1:1 square source returns 1920x1920 (>= 744 rows); 16:9 returns 1920x1080 (>= 744 rows).
         assertEquals(
-            "https://image.tmdb.org/t/p/w300/still.jpg",
-            sizedPictureUrl("https://image.tmdb.org/t/p/w780/still.jpg", 285),
+            "$jfPrimary&maxWidth=1920",
+            sizedPictureUrl(jfPrimary, px(496, 744), Scale.FILL),
         )
+
+        // Small list row 66x99 at 1x: max(66, 99 * 2.4) * 1.05 = 249.5 -> w300 / maxWidth=256.
         assertEquals(
-            "https://image.tmdb.org/t/p/w342/still.jpg",
-            sizedPictureUrl("https://image.tmdb.org/t/p/w780/still.jpg", 286),
-        )
-        // Small list row: 66 * 1.05 = 69.3 -> w92
-        assertEquals(
-            "https://image.tmdb.org/t/p/w92/row.jpg",
-            sizedPictureUrl("https://image.tmdb.org/t/p/w500/row.jpg", 66),
-        )
-        // w600_and_h900 and w600_and_h900_bestv2
-        assertEquals(
-            "https://image.tmdb.org/t/p/w300/feed.jpg",
-            sizedPictureUrl("https://image.tmdb.org/t/p/w600_and_h900_bestv2/feed.jpg", 223),
+            "https://image.tmdb.org/t/p/w300/row.jpg",
+            sizedPictureUrl("https://image.tmdb.org/t/p/w500/row.jpg", px(66, 99), Scale.FILL),
         )
         assertEquals(
-            "https://image.tmdb.org/t/p/w500/feed.jpg",
-            sizedPictureUrl("https://image.tmdb.org/t/p/w600_and_h900/feed.jpg", 380),
+            "$jfPrimary&maxWidth=256",
+            sizedPictureUrl(jfPrimary, px(66, 99), Scale.FILL),
         )
-        // original shrinks when <= 1280, stays original when wider
+
+        // Episode still 285x160 at 1x: max(285, 160 * 2.4) * 1.05 = 403.2 -> w500 / maxWidth=448.
         assertEquals(
-            "https://image.tmdb.org/t/p/w500/orig.jpg",
-            sizedPictureUrl("https://image.tmdb.org/t/p/original/orig.jpg", 380),
+            "https://image.tmdb.org/t/p/w500/still.jpg",
+            sizedPictureUrl("https://image.tmdb.org/t/p/w780/still.jpg", px(285, 160), Scale.FILL),
+        )
+
+        // Full 1280x720 backdrop in Scale.FILL keeps TMDB original untouched so a 2.39:1 source stays crisp.
+        val origBackdrop = "https://image.tmdb.org/t/p/original/bg.jpg"
+        assertSame(origBackdrop, sizedPictureUrl(origBackdrop, px(1280, 720), Scale.FILL))
+
+        // Series scene 1180x470 at 1x: max(1180, 470 * 2.4) * 1.05 = 1239 -> w1280 (covers 2.39:1 at 535 rows >= 470).
+        assertEquals(
+            "https://image.tmdb.org/t/p/w1280/bg.jpg",
+            sizedPictureUrl(origBackdrop, px(1180, 470), Scale.FILL),
+        )
+
+        // Undefined height on Scale.FILL cannot guarantee coverage -> keep original untouched.
+        val poster = "https://image.tmdb.org/t/p/w500/poster.jpg"
+        assertSame(poster, sizedPictureUrl(poster, Size(Dimension(200), Dimension.Undefined), Scale.FILL))
+    }
+
+    @Test
+    fun `scale fit sizes by drawn bounds for logos and posters without softness`() {
+        // Logo 560x176 in Scale.FIT: 560 * 1.05 = 588 -> w780, Jellyfin maxWidth=640&maxHeight=192.
+        assertEquals(
+            "https://image.tmdb.org/t/p/w780/logo.png",
+            sizedPictureUrl("https://image.tmdb.org/t/p/original/logo.png", px(560, 176), Scale.FIT),
         )
         assertEquals(
-            "https://image.tmdb.org/t/p/w1280/orig.jpg",
-            sizedPictureUrl("https://image.tmdb.org/t/p/original/orig.jpg", 960),
+            "https://jf.example/Items/item1/Images/Logo?tag=abc&maxWidth=640&maxHeight=192",
+            sizedPictureUrl("https://jf.example/Items/item1/Images/Logo?tag=abc", px(560, 176), Scale.FIT),
         )
-        val orig = "https://image.tmdb.org/t/p/original/orig.jpg"
-        assertSame(orig, sizedPictureUrl(orig, 1280))
-        // media.themoviedb.org uses the same path scheme
+        // Logo with undefined height still safely fits within width.
         assertEquals(
-            "https://media.themoviedb.org/t/p/w300/web.jpg",
-            sizedPictureUrl("https://media.themoviedb.org/t/p/w600_and_h900_bestv2/web.jpg", 223),
+            "https://jf.example/Items/item1/Images/Logo?tag=abc&maxWidth=512",
+            sizedPictureUrl("https://jf.example/Items/item1/Images/Logo?tag=abc", Size(Dimension(460), Dimension.Undefined), Scale.FIT),
+        )
+        // Banner stays untouched in Scale.FILL (5.4:1 aspect), but can safely resize in Scale.FIT.
+        val banner = "https://jf.example/Items/item1/Images/Banner?tag=abc"
+        assertSame(banner, sizedPictureUrl(banner, px(400, 120), Scale.FILL))
+        assertEquals(
+            "$banner&maxWidth=448&maxHeight=128",
+            sizedPictureUrl(banner, px(400, 120), Scale.FIT),
         )
     }
 
     @Test
-    fun `tmdb addresses are never upscaled or rewritten when already small enough`() {
-        val w500 = "https://image.tmdb.org/t/p/w500/abc.jpg"
-        assertSame(w500, sizedPictureUrl(w500, 380)) // 380 * 1.05 = 399 -> w500
-        assertSame(w500, sizedPictureUrl(w500, 760)) // never upscale w500
-        val w1280 = "https://image.tmdb.org/t/p/w1280/bg.jpg"
-        assertSame(w1280, sizedPictureUrl(w1280, 1280)) // never upscale w1280 to original
-        val h632 = "https://image.tmdb.org/t/p/h632/profile.jpg"
-        assertSame(h632, sizedPictureUrl(h632, 200))
-    }
-
-    @Test
-    fun `jellyfin image addresses get maxWidth unless already sized`() {
-        assertEquals(
-            "http://192.168.1.5:8096/Items/abc123/Images/Primary?tag=deadbeef&maxWidth=256",
-            sizedPictureUrl("http://192.168.1.5:8096/Items/abc123/Images/Primary?tag=deadbeef", 223),
-        )
-        assertEquals(
-            "https://tv.home.example/jellyfin/Items/9f8e7d/Images/Backdrop/0?tag=1234&maxWidth=1344",
-            sizedPictureUrl("https://tv.home.example/jellyfin/Items/9f8e7d/Images/Backdrop/0?tag=1234", 1280),
-        )
-        assertEquals(
-            "https://jf.example/Items/item1/Images/Primary?maxWidth=448",
-            sizedPictureUrl("https://jf.example/Items/item1/Images/Primary", 380),
-        )
-        // Already has a width parameter: untouched.
-        val already = "https://jf.example/Items/item1/Images/Primary?tag=abc&maxWidth=480"
-        assertSame(already, sizedPictureUrl(already, 223))
-        val byHeight = "https://jf.example/Items/item1/Images/Primary?tag=abc&maxHeight=300"
-        assertSame(byHeight, sizedPictureUrl(byHeight, 223))
-    }
-
-    @Test
-    fun `unknown hosts and non-http addresses stay untouched`() {
+    fun `tmdb crops, signed urls, query slashes, and unknown proxy urls stay untouched`() {
         listOf(
+            // Server-cropped TMDB variants must keep their crop instruction.
+            "https://image.tmdb.org/t/p/w600_and_h900_bestv2/feed.jpg",
+            "https://image.tmdb.org/t/p/w600_and_h900/feed.jpg",
+            "https://image.tmdb.org/t/p/w600_and_h900_face/feed.jpg",
+            "https://media.themoviedb.org/t/p/w600_and_h900_bestv2/web.jpg",
+            "https://image.tmdb.org/t/p/h632/profile.jpg",
+            // Signed or parameterized TMDB / proxy paths.
+            "https://image.tmdb.org/t/p/w500/abc.jpg?sig=deadbeef",
+            "https://image.tmdb.org/t/p/w500/sig123/abc.jpg",
+            // Slash inside query before any path separator.
+            "https://image.tmdb.org?next=/t/p/w500/abc.jpg",
+            "https://proxy.example?next=/Items/42/Images/Primary?tag=1",
+            // Signed Jellyfin proxy URLs or Jellyfin URLs without a tag or with existing size/crop params.
+            "https://proxy.example/Items/42/Images/Primary?expires=1&sig=abc",
+            "https://proxy.example/Items/42/Images/Primary?tag=1&sig=abc",
+            "https://jf.example/Items/item1/Images/Primary",
+            "https://jf.example/Items/item1/Images/Primary?tag=abc&maxWidth=480",
+            "https://jf.example/Items/item1/Images/Primary?tag=abc&maxHeight=300",
+            "https://jf.example/Items/item1/Images/Primary?tag=abc&fillWidth=200",
+            // Other hosts and local paths.
             "http://panel.example:8080/logos/channel1.png",
             "https://cdn.example.net/t/p/w500/not-tmdb.jpg",
-            "https://example.com/posters/movie.jpg?size=large",
-            "https://example.com/Items/123/Images/UnknownKind?tag=1",
             "/storage/emulated/0/poster.jpg",
             "content://media/external/images/1",
         ).forEach { url ->
-            assertSame(url, sizedPictureUrl(url, 223))
+            assertSame("Expected untouched: $url", url, sizedPictureUrl(url, px(66, 99), Scale.FIT))
+            assertSame("Expected untouched: $url", url, sizedPictureUrl(url, px(66, 99), Scale.FILL))
+            assertFalse("Expected non-resizable: $url", isResizablePictureUrl(url))
         }
-        val tmdb = "https://image.tmdb.org/t/p/w500/abc.jpg"
-        assertSame(tmdb, sizedPictureUrl(tmdb, 0))
+
+        // Eligible plain TMDB and tagged Jellyfin URLs are recognized as resizable.
+        assertTrue(isResizablePictureUrl("https://image.tmdb.org/t/p/w500/abc.jpg"))
+        assertTrue(isResizablePictureUrl("https://media.themoviedb.org/t/p/original/abc.jpg"))
+        assertTrue(isResizablePictureUrl("http://192.168.1.5:8096/Items/abc123/Images/Primary?tag=deadbeef"))
     }
 
     private object DummyImage : Image {
-        override val size: Long = 0L
-        override val width: Int = 1
-        override val height: Int = 1
+        override val size: Long = 16L
+        override val width: Int = 4
+        override val height: Int = 4
         override val shareable: Boolean = true
         override fun draw(canvas: Canvas) = Unit
     }
 
-    private class FakeChain(
-        override val request: ImageRequest,
-        override val size: Size,
-        private val asked: MutableList<String>,
-        private val answer: (String, ImageRequest) -> ImageResult,
-    ) : Interceptor.Chain {
-        override fun withRequest(request: ImageRequest) = FakeChain(request, size, asked, answer)
-        override fun withSize(size: Size) = FakeChain(request, size, asked, answer)
-        override suspend fun proceed(): ImageResult {
-            val url = request.data.toString()
-            asked += url
-            return answer(url, request)
-        }
-    }
-
     @Test
-    fun `interceptor falls back to original on failure and notes failures per address really asked`() = runBlocking {
-        val failed = FailedPictures { 1_000L }
-        val interceptor = PictureSizeInterceptor(failed) { true }
-        val original = "https://image.tmdb.org/t/p/w500/poster.jpg"
-        val sized = "https://image.tmdb.org/t/p/w300/poster.jpg"
-        val asked = mutableListOf<String>()
-        val request = ImageRequest.Builder(ContextWrapper(null)).data(original).build()
-        val size = Size(Dimension(223), Dimension(317))
+    fun `real Coil loader keeps working small variant after original 404 and recovers after 404 expiry or clear`() = runBlocking {
+        val requests = CopyOnWriteArrayList<String>()
+        val smallStatus = AtomicInteger(200)
+        val origStatus = AtomicInteger(404)
+        val payload = byteArrayOf(1, 2, 3, 4)
 
-        // First try: sized returns 404, original succeeds -> sized is noted, original is not.
-        val first = interceptor.intercept(
-            FakeChain(request, size, asked) { url, req ->
-                if (url == sized) ErrorResult(null, req, HttpException(NetworkResponse(code = 404)))
-                else SuccessResult(DummyImage, req, DataSource.NETWORK)
-            },
-        )
-        assertTrue(first is SuccessResult)
-        assertEquals(listOf(sized, original), asked)
-        assertTrue(sized in failed)
-        assertFalse(original in failed)
-
-        // Second try: sized is already known failed, so original is asked straight away.
-        asked.clear()
-        val second = interceptor.intercept(
-            FakeChain(request, size, asked) { _, req -> SuccessResult(DummyImage, req, DataSource.NETWORK) },
-        )
-        assertTrue(second is SuccessResult)
-        assertEquals(listOf(original), asked)
-    }
-
-    @Test
-    fun `interceptor leaves original size requests untouched`() = runBlocking {
-        val interceptor = PictureSizeInterceptor(FailedPictures { 1_000L }) { true }
-        val original = "https://image.tmdb.org/t/p/w500/poster.jpg"
-        val asked = mutableListOf<String>()
-        val request = ImageRequest.Builder(ContextWrapper(null)).data(original).build()
-
-        val result = interceptor.intercept(
-            FakeChain(request, Size.ORIGINAL, asked) { _, req -> SuccessResult(DummyImage, req, DataSource.NETWORK) },
-        )
-        assertTrue(result is SuccessResult)
-        assertEquals(listOf(original), asked)
-    }
-
-    @Test
-    fun `chained after FailedPicturesInterceptor both sized and original 404s are remembered`() = runBlocking {
-        val failed = FailedPictures { 1_000L }
-        val failedInterceptor = FailedPicturesInterceptor(failed) { true }
-        val sizeInterceptor = PictureSizeInterceptor(failed) { true }
-        val original = "https://image.tmdb.org/t/p/w500/dead.jpg"
-        val sized = "https://image.tmdb.org/t/p/w300/dead.jpg"
-        val asked = mutableListOf<String>()
-        val request = ImageRequest.Builder(ContextWrapper(null)).data(original).build()
-        val size = Size(Dimension(223), Dimension(317))
-
-        fun runThroughPipeline(answer: (String, ImageRequest) -> ImageResult): ImageResult = runBlocking {
-            val inner = FakeChain(request, size, asked, answer)
-            val outer = object : Interceptor.Chain {
-                override val request = inner.request
-                override val size = inner.size
-                override fun withRequest(request: ImageRequest) = inner.withRequest(request)
-                override fun withSize(size: Size) = inner.withSize(size)
-                override suspend fun proceed() = sizeInterceptor.intercept(inner)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val rawQuery = exchange.requestURI.rawQuery.orEmpty()
+            val fullPath = exchange.requestURI.rawPath + if (rawQuery.isEmpty()) "" else "?$rawQuery"
+            requests += fullPath
+            val status = if ("maxWidth=" in rawQuery) smallStatus.get() else origStatus.get()
+            // Advertise long cacheability on both 200 and 404/410 to prove PictureCacheStrategy
+            // caches 200s while keeping negative responses out of the persistent disk cache.
+            exchange.responseHeaders.add("Cache-Control", "public, max-age=86400")
+            if (status in 200..299) {
+                exchange.sendResponseHeaders(status, payload.size.toLong())
+                exchange.responseBody.use { it.write(payload) }
+            } else {
+                exchange.sendResponseHeaders(status, -1)
+                exchange.close()
             }
-            failedInterceptor.intercept(outer)
         }
+        server.start()
 
-        val first = runThroughPipeline { _, req -> ErrorResult(null, req, HttpException(NetworkResponse(code = 404))) }
-        assertTrue(first is ErrorResult)
-        assertEquals(listOf(sized, original), asked)
-        assertTrue(sized in failed)
-        assertTrue(original in failed)
+        val cacheDir = Files.createTempDirectory("owntv-picture-cache").toFile()
+        var now = 1_000L
+        val failed = FailedPictures { now }
+        val context = ContextWrapper(null)
+        val http = OkHttpClient()
+        val diskCache = DiskCache.Builder()
+            .directory(cacheDir.toOkioPath())
+            .maxSizeBytes(2L * 1024 * 1024)
+            .build()
+        val loader = ImageLoader.Builder(context)
+            .mainCoroutineContext(Dispatchers.Unconfined)
+            .memoryCache(null)
+            .diskCache(diskCache)
+            .components {
+                add(PictureSizeInterceptor())
+                add(FailedPicturesInterceptor(failed) { true })
+                add(
+                    OkHttpNetworkFetcherFactory(
+                        callFactory = { http },
+                        cacheStrategy = { PictureCacheStrategy },
+                        connectivityChecker = { ConnectivityChecker.ONLINE },
+                    ),
+                )
+                add(Decoder.Factory { _, _, _ -> Decoder { DecodeResult(DummyImage, isSampled = false) } })
+            }
+            .build()
 
-        asked.clear()
-        val second = runThroughPipeline { _, req -> SuccessResult(DummyImage, req, DataSource.NETWORK) }
-        assertTrue(second is ErrorResult)
-        assertTrue(asked.isEmpty())
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            val item1 = "$base/Items/item1/Images/Primary?tag=abc"
+            val item1Small = "$item1&maxWidth=256"
+
+            // 1. Small variant succeeds and is persisted to disk; large original then 404s.
+            val firstSmall = loader.execute(
+                ImageRequest.Builder(context).data(item1).size(66, 99).scale(Scale.FILL).build(),
+            )
+            assertTrue("Expected first small load to succeed: $firstSmall", firstSmall is SuccessResult)
+            assertEquals(listOf("/Items/item1/Images/Primary?tag=abc&maxWidth=256"), requests)
+
+            val large404 = loader.execute(
+                ImageRequest.Builder(context).data(item1).size(Size.ORIGINAL).build(),
+            )
+            assertTrue(large404 is ErrorResult)
+            assertTrue(item1 in failed)
+            assertFalse(item1Small in failed)
+
+            // Even if the server now 404s everything, the next small card still serves the cached small variant.
+            smallStatus.set(404)
+            requests.clear()
+            val secondSmall = loader.execute(
+                ImageRequest.Builder(context).data(item1).size(66, 99).scale(Scale.FILL).memoryCachePolicy(CachePolicy.DISABLED).build(),
+            )
+            assertTrue("Working small cache must not be suppressed by failed original: $secondSmall", secondSmall is SuccessResult)
+            assertTrue("Expected disk cache hit with 0 network calls, saw $requests", requests.isEmpty())
+
+            // 2. Sized 404 falls back to original 200; next small skips failed sized and serves cached original.
+            val item2 = "$base/Items/item2/Images/Primary?tag=def"
+            val item2Small = "$item2&maxWidth=256"
+            smallStatus.set(404)
+            origStatus.set(200)
+            requests.clear()
+            val fallbackFirst = loader.execute(
+                ImageRequest.Builder(context).data(item2).size(66, 99).scale(Scale.FILL).build(),
+            )
+            assertTrue(fallbackFirst is SuccessResult)
+            assertEquals(
+                listOf("/Items/item2/Images/Primary?tag=def&maxWidth=256", "/Items/item2/Images/Primary?tag=def"),
+                requests,
+            )
+            assertTrue(item2Small in failed)
+            assertFalse(item2 in failed)
+
+            requests.clear()
+            val fallbackSecond = loader.execute(
+                ImageRequest.Builder(context).data(item2).size(66, 99).scale(Scale.FILL).memoryCachePolicy(CachePolicy.DISABLED).build(),
+            )
+            assertTrue(fallbackSecond is SuccessResult)
+            assertTrue("Expected failed small skip + original disk hit, saw $requests", requests.isEmpty())
+
+            // 3. Both 404: retry is blocked during FailedPictures window, then succeeds after 10-min expiry.
+            val item3 = "$base/Items/item3/Images/Primary?tag=ghi"
+            smallStatus.set(404)
+            origStatus.set(404)
+            requests.clear()
+            val deadFirst = loader.execute(
+                ImageRequest.Builder(context).data(item3).size(66, 99).scale(Scale.FILL).build(),
+            )
+            assertTrue(deadFirst is ErrorResult)
+            assertEquals(2, requests.size)
+
+            requests.clear()
+            val deadCached = loader.execute(
+                ImageRequest.Builder(context).data(item3).size(66, 99).scale(Scale.FILL).build(),
+            )
+            assertTrue(deadCached is ErrorResult)
+            assertTrue("Expected FailedPictures short-circuit, saw $requests", requests.isEmpty())
+
+            // Server recovers and 10 minutes pass: disk cache did NOT retain the 404, so reload succeeds.
+            smallStatus.set(200)
+            now += 10 * 60_000L
+            val recoveredAfterExpiry = loader.execute(
+                ImageRequest.Builder(context).data(item3).size(66, 99).scale(Scale.FILL).build(),
+            )
+            assertTrue("Expected recovery after expiry without stale cached 404: $recoveredAfterExpiry", recoveredAfterExpiry is SuccessResult)
+            assertEquals(listOf("/Items/item3/Images/Primary?tag=ghi&maxWidth=256"), requests)
+
+            // 4. 410 Gone recovers immediately after reconnect clear().
+            val item4 = "$base/Items/item4/Images/Primary?tag=jkl"
+            smallStatus.set(410)
+            origStatus.set(410)
+            assertTrue(loader.execute(ImageRequest.Builder(context).data(item4).size(66, 99).scale(Scale.FILL).build()) is ErrorResult)
+
+            smallStatus.set(200)
+            failed.clear()
+            val recoveredAfterReconnect = loader.execute(
+                ImageRequest.Builder(context).data(item4).size(66, 99).scale(Scale.FILL).build(),
+            )
+            assertTrue("Expected recovery after reconnect clear: $recoveredAfterReconnect", recoveredAfterReconnect is SuccessResult)
+
+            // 5. Even a pre-existing poisoned 404 entry on disk is ignored by PictureCacheStrategy.read().
+            val netReq = NetworkRequest(url = item4)
+            val readResult = PictureCacheStrategy.read(
+                cacheResponse = NetworkResponse(code = 404),
+                networkRequest = netReq,
+                options = Options(context),
+            )
+            assertNotNull(readResult.request)
+            assertNull(readResult.response)
+        } finally {
+            loader.shutdown()
+            diskCache.shutdown()
+            server.stop(0)
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+            cacheDir.deleteRecursively()
+        }
     }
 }

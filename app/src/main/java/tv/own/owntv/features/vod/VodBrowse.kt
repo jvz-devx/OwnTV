@@ -45,6 +45,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -54,6 +55,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
@@ -94,6 +96,10 @@ import tv.own.owntv.features.groups.rememberShownKey
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.displayLabel
 import tv.own.owntv.features.live.rowOf
+import tv.own.owntv.features.series.SeriesLogoHeight
+import tv.own.owntv.features.series.SeriesLogoWidth
+import tv.own.owntv.features.series.SeriesSceneHeight
+import tv.own.owntv.features.series.SeriesSceneWidth
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.shell.components.RailCategoryMenu
 import tv.own.owntv.features.shell.components.vodRating
@@ -726,16 +732,22 @@ private fun <T : Any> VodSelectedLine(vm: VodBrowseModel<T>, kind: VodKind<T>, m
     }
     val context = LocalContext.current
     val density = LocalDensity.current
-    val logoW = (if (kind.series) 460 else 560).mpx
-    val logoH = (if (kind.series) 84 else 176).mpx
-    val sceneW = (if (kind.series) 1180 else 1640).mpx
-    val sceneH = (if (kind.series) 470 else 922).mpx
+    val screen = LocalConfiguration.current
+    val screenW = screen.screenWidthDp.dp
+    val screenH = screen.screenHeightDp.dp
+    val maxSceneW = if (kind.series) (screenW - StageFrame.Nav).coerceAtLeast(1.dp) else screenW
+    val maxLogoW = if (kind.series) (screenW - StageFrame.Nav - StageFrame.Main).coerceAtLeast(1.dp)
+        else (screenW - 612.mpx - StageFrame.End).coerceAtLeast(1.dp)
+    val logoW = (if (kind.series) SeriesLogoWidth else 560.mpx).coerceAtMost(maxLogoW)
+    val logoH = (if (kind.series) SeriesLogoHeight else 176.mpx).coerceAtMost(screenH)
+    val sceneW = (if (kind.series) SeriesSceneWidth else 1640.mpx).coerceAtMost(maxSceneW)
+    val sceneH = (if (kind.series) SeriesSceneHeight else 922.mpx).coerceAtMost(screenH)
     val logoWidth = with(density) { logoW.roundToPx() }
     val logoHeight = with(density) { logoH.roundToPx() }
     val sceneWidth = with(density) { sceneW.roundToPx() }
     val sceneHeight = with(density) { sceneH.roundToPx() }
     // Who looks at a title for a moment may open its page: what is large there is then no longer far away.
-    LaunchedEffect(shown?.logoUrl, shown?.backdropUrl) {
+    LaunchedEffect(shown?.logoUrl, shown?.backdropUrl, logoWidth, logoHeight, sceneWidth, sceneHeight) {
         delay(REST_MS)
         fetchAhead(context, shown?.logoUrl, logoWidth, logoHeight)
         fetchAheadScene(context, shown?.backdropUrl, sceneWidth, sceneHeight)

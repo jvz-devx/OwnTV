@@ -50,6 +50,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import tv.own.owntv.ui.components.DiskPrefetchExtra
 import tv.own.owntv.ui.components.pictureThreads
 import tv.own.owntv.ui.look.isSmallDevice
 import tv.own.owntv.ui.theme.LocalStagePalette
@@ -99,24 +100,34 @@ fun ScenePicture(url: String?, modifier: Modifier = Modifier, fadeMs: Int = 400,
 }
 
 /** Puts the picture at [url] on the disk at [width]x[height] without decoding it or placing it in memory. */
-internal fun fetchAhead(context: Context, url: String?, width: Int, height: Int) {
+internal fun fetchAhead(context: Context, url: String?, width: Int, height: Int, scale: Scale = Scale.FIT) {
     if (url.isNullOrBlank() || width <= 0 || height <= 0) return
-    SingletonImageLoader.get(context).enqueue(fetchAheadRequest(context.applicationContext, url, width, height))
+    SingletonImageLoader.get(context).enqueue(fetchAheadRequest(context.applicationContext, url, width, height, scale))
 }
 
-/** Puts a scene backdrop on the disk at the exact size [ScenePicture] will request for [roomWidth]x[roomHeight]. */
+/** Puts a scene backdrop on the disk at the exact size and scale [ScenePicture] will request for [roomWidth]x[roomHeight]. */
 internal fun fetchAheadScene(context: Context, url: String?, roomWidth: Int, roomHeight: Int) {
     if (url.isNullOrBlank() || roomWidth <= 0 || roomHeight <= 0) return
     val size = sceneSize(context.applicationContext, roomWidth, roomHeight)
-    SingletonImageLoader.get(context).enqueue(fetchAheadRequest(context.applicationContext, url, size.width, size.height))
+    SingletonImageLoader.get(context).enqueue(
+        fetchAheadRequest(context.applicationContext, url, size.width, size.height, Scale.FILL),
+    )
 }
 
-internal fun fetchAheadRequest(context: Context, url: String, width: Int, height: Int): ImageRequest =
+internal fun fetchAheadRequest(
+    context: Context,
+    url: String,
+    width: Int,
+    height: Int,
+    scale: Scale = Scale.FIT,
+): ImageRequest =
     ImageRequest.Builder(context)
         .data(url)
         .size(width, height)
+        .scale(scale)
         .memoryCachePolicy(CachePolicy.DISABLED)
         .decoderFactory(BlackholeDecoder.Factory())
+        .apply { extras.set(DiskPrefetchExtra, true) }
         .build()
 
 /** Lets go of the pictures that are not on screen, for when the system is short of memory. */
