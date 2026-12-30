@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.Text
 import java.lang.ref.WeakReference
 import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.epg.displayLogoUrl
@@ -254,23 +256,33 @@ internal suspend fun Flow<PictureSign>.awaitPicture(
 internal var mpvView = WeakReference<SurfaceView>(null)
 
 /** Looks at [mpvView] a few times a second until there is something in it. Protected video cannot be looked at. */
-private suspend fun awaitSeen() {
+private suspend fun awaitSeen() = withContext(Dispatchers.IO) {
+    // Run off the main thread: before Android 14 PixelCopy.request copies on the calling thread while
+    // the opening page animates. One Handler is reused across polls.
     val small = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888)
     val pixels = IntArray(16 * 9)
+    val handler = Handler(Looper.getMainLooper())
     while (true) {
         val view = mpvView.get()
-        if (view != null && view.holder.surface?.isValid == true && copy(view, small)) {
+        if (view != null && view.holder.surface?.isValid == true && copy(view, small, handler)) {
             small.getPixels(pixels, 0, 16, 0, 0, 16, 9)
             // Before the first picture it can be black.
-            if (pixels.any { (it shr 16 and 255) > DARK || (it shr 8 and 255) > DARK || (it and 255) > DARK }) return
+            if (hasLitPixel(pixels)) return@withContext
         }
         delay(LOOK_AGAIN_MS)
     }
 }
 
-private suspend fun copy(view: SurfaceView, to: Bitmap): Boolean = suspendCancellableCoroutine { next ->
+internal fun hasLitPixel(pixels: IntArray): Boolean {
+    for (p in pixels) {
+        if ((p shr 16 and 255) > DARK || (p shr 8 and 255) > DARK || (p and 255) > DARK) return true
+    }
+    return false
+}
+
+private suspend fun copy(view: SurfaceView, to: Bitmap, handler: Handler): Boolean = suspendCancellableCoroutine { next ->
     runCatching {
-        PixelCopy.request(view, to, { if (next.isActive) next.resume(it == PixelCopy.SUCCESS) }, Handler(Looper.getMainLooper()))
+        PixelCopy.request(view, to, { if (next.isActive) next.resume(it == PixelCopy.SUCCESS) }, handler)
     }.onFailure { if (next.isActive) next.resume(false) }
 }
 

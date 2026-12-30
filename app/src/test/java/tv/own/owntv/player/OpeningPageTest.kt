@@ -6,8 +6,10 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** When the page over a video that opens goes away. */
@@ -41,5 +43,13 @@ class OpeningPageTest {
     fun `waits while there is nothing yet, and gives way to an error`() {
         assertNull(goes(MutableStateFlow(PictureSign.NONE), 100, lateMs = 1, failedMs = 1))
         assertNotNull(goes(signs(PictureSign.NONE, PictureSign.FAILED), 2_000, failedMs = 20))
+    }
+
+    @Test
+    fun `detects lit pixels above the dark threshold`() {
+        assertFalse(hasLitPixel(intArrayOf(0xFF000000.toInt(), 0xFF141414.toInt())))
+        assertTrue(hasLitPixel(intArrayOf(0xFF000000.toInt(), 0xFF150000.toInt())))
+        assertTrue(hasLitPixel(intArrayOf(0xFF000000.toInt(), 0xFF001500.toInt())))
+        assertTrue(hasLitPixel(intArrayOf(0xFF000000.toInt(), 0xFF000015.toInt())))
     }
 }
