@@ -1,0 +1,236 @@
+package tv.own.owntv.player
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.tv.material3.Text
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.withTimeoutOrNull
+import tv.own.owntv.core.database.entity.ChannelEntity
+import tv.own.owntv.core.epg.displayLogoUrl
+import tv.own.owntv.features.live.LivePlate
+import tv.own.owntv.ui.stage.ScenePicture
+import tv.own.owntv.ui.stage.StageTitleArt
+import tv.own.owntv.ui.stage.forgetScenes
+import tv.own.owntv.ui.stage.glide
+import tv.own.owntv.ui.stage.pageMotionMs
+import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
+import tv.own.owntv.ui.theme.mpx
+import tv.own.owntv.ui.theme.stageText
+
+/**
+ * What the player shows instead of a black screen while something [opens]: a calm page that says what is coming. With
+ * the first picture of the video ([sign]) it fades and is then really gone: a television can only show a video in its
+ * fastest way when nothing at all lies over it.
+ *
+ * TalkBack skips it, because the controls of the player say the same.
+ */
+@Composable
+internal fun OpeningPage(opens: MutableState<Boolean>, sign: Flow<PictureSign>, content: @Composable BoxScope.() -> Unit) {
+    val ms by rememberUpdatedState(pageMotionMs(GOES_MS))
+    var strength by remember { mutableFloatStateOf(if (opens.value) 1f else 0f) }
+    val isThere by remember { derivedStateOf { strength > 0f } }
+    if (opens.value) LaunchedEffect(sign) {
+        sign.awaitPicture()
+        opens.value = false
+    }
+    LaunchedEffect(opens.value) {
+        if (opens.value) {
+            strength = 1f
+        } else if (strength > 0f) {
+            val from = strength
+            glide(ms) { strength = from * (1f - it) }
+        }
+    }
+    if (!isThere) return
+    Box(
+        Modifier.fillMaxSize().clearAndSetSemantics { }.graphicsLayer {
+            alpha = strength
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }.background(StageColors.Page),
+        content = content,
+    )
+}
+
+/** The channel that opens: its logo, its name and what is on now. */
+@Composable
+internal fun BoxScope.OpeningChannel(channel: ChannelEntity, programme: String?) {
+    OverTheRing {
+        val name = shownChannelName(channel.name)
+        LivePlate(channel.displayLogoUrl, 288.mpx, 180.mpx, StageRadii.Button, name)
+        Text(
+            name, style = stageText(48, 700), color = StageColors.Text, textAlign = TextAlign.Center,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 26.mpx),
+        )
+        OpeningLine(programme.orEmpty())
+    }
+}
+
+/** What [OpeningTitle] shows of a film or a show: its wide picture and its name as art. */
+internal class OpeningArt(val pictureUrl: String?, val logoUrl: String?)
+
+/**
+ * The film or the show that opens: its [title], with its wide picture where the page of the title has it, so coming from
+ * there the picture just stays. [about] says which title it is, and [art] looks up what is known of it.
+ */
+@Composable
+internal fun BoxScope.OpeningTitle(title: String, line: String?, about: Any?, art: suspend () -> OpeningArt?) {
+    var picture by remember(about) { mutableStateOf<String?>(null) }
+    var logo by remember(about) { mutableStateOf<String?>(null) }
+    var isNamed by remember(about) { mutableStateOf(about == null) }
+    if (about != null) LaunchedEffect(about) {
+        val found = async { runCatching { art() }.getOrNull() }
+        // The name does not change into art halfway: what is not known by now stays text.
+        logo = withTimeoutOrNull(NAME_WAITS_MS) { found.await() }?.logoUrl
+        isNamed = true
+        picture = found.await()?.pictureUrl
+    }
+    // From here on the memory is for the video.
+    DisposableEffect(Unit) { onDispose { forgetScenes() } }
+    ScenePicture(
+        picture,
+        Modifier.align(Alignment.TopEnd).size(1640.mpx, 922.mpx).graphicsLayer {
+            alpha = DIMMED
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        },
+        fadeMs = PICTURE_MS,
+    )
+    OverTheRing {
+        val shownLogo = logo
+        when {
+            !isNamed -> Unit
+            shownLogo != null -> StageTitleArt(
+                url = shownLogo, contentDescription = null, onFailed = { logo = null },
+                modifier = Modifier.size(720.mpx, 220.mpx), alignment = Alignment.BottomCenter,
+            )
+            else -> Text(
+                title, style = stageText(64, 700), color = StageColors.Text, textAlign = TextAlign.Center,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        OpeningLine(line.orEmpty())
+    }
+}
+
+/** The second line, which keeps its room when it is still empty: it may come later, and then nothing jumps. */
+@Composable
+private fun OpeningLine(text: String) {
+    Text(
+        text, style = stageText(30, 500), color = StageColors.Muted, textAlign = TextAlign.Center,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.mpx),
+    )
+}
+
+/** The loading ring of the player is in the middle of the screen. This stands on it. */
+@Composable
+private fun BoxScope.OverTheRing(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.align(Alignment.TopCenter).fillMaxWidth().height(452.mpx).padding(horizontal = 240.mpx),
+        verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally, content = content,
+    )
+}
+
+/** What a player says about its picture. */
+internal enum class PictureSign {
+    NONE,
+
+    /** It plays, but does not say that there is a picture. */
+    MAYBE,
+    FAILED,
+
+    /** There is a picture, or there will be none because this is only sound. */
+    THERE,
+}
+
+internal fun LivePreviewEngine.pictureSign(): Flow<PictureSign> = combine(state, videoSize, audioOnlyMedia, error) { now, size, isSound, failed ->
+    val plays = now == LivePreviewEngine.State.PLAYING
+    when {
+        failed != null -> PictureSign.FAILED
+        isSound || (plays && size != null) -> PictureSign.THERE
+        plays -> PictureSign.MAYBE
+        else -> PictureSign.NONE
+    }
+}
+
+/** Whether there is a picture now, so that the video can go on in another place. */
+internal val LivePreviewEngine.hasPicture: Boolean get() = state.value == LivePreviewEngine.State.PLAYING && videoSize.value != null
+
+internal fun OwnTVPlayer.pictureSign(): Flow<PictureSign> {
+    // Only mpv says that it started. ExoPlayer has its first picture when nothing is left to load.
+    val shows = combine(playbackStarted, exoActiveState, videoSize, buffering) { started, onExo, size, loads ->
+        size != null && if (onExo) !loads else started
+    }
+    return combine(shows, isPlaying, buffering, audioOnlyMedia, error) { isShown, plays, loads, isSound, failed ->
+        when {
+            failed != null -> PictureSign.FAILED
+            isShown || isSound -> PictureSign.THERE
+            plays && !loads -> PictureSign.MAYBE
+            else -> PictureSign.NONE
+        }
+    }
+}
+
+/**
+ * Waits for the first picture of what is being opened. A player may still tell about what it played before, so a picture
+ * only counts at once when there was none first. [lateMs] is the longest wait for a player that seems to play: a page
+ * must never stay over a video. An error gets [failedMs], because another engine often takes over.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal suspend fun Flow<PictureSign>.awaitPicture(lateMs: Long = LATE_MS, failedMs: Long = FAILED_MS) {
+    var isNew = false
+    distinctUntilChanged().transformLatest { sign ->
+        when (sign) {
+            PictureSign.NONE -> {
+                isNew = true
+                return@transformLatest
+            }
+            PictureSign.THERE -> if (!isNew) delay(lateMs)
+            PictureSign.MAYBE -> delay(lateMs)
+            PictureSign.FAILED -> delay(failedMs)
+        }
+        emit(Unit)
+    }.first()
+}
+
+private const val LATE_MS = 2_500L
+private const val FAILED_MS = 600L
+private const val GOES_MS = 180
+private const val PICTURE_MS = 240
+private const val NAME_WAITS_MS = 400L
+
+/** The picture is only behind the name and the loading ring here. */
+private const val DIMMED = 0.6f

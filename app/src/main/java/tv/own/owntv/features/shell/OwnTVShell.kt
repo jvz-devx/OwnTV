@@ -104,7 +104,14 @@ import tv.own.owntv.features.shell.components.IncompleteRestoreDialog
 import tv.own.owntv.features.shell.components.SettingsScreen
 import androidx.compose.ui.res.stringResource
 import tv.own.owntv.player.alignment
+import tv.own.owntv.player.OpeningArt
+import tv.own.owntv.player.OpeningChannel
+import tv.own.owntv.player.OpeningTitle
+import tv.own.owntv.player.hasPicture
+import tv.own.owntv.player.pictureSign
 import tv.own.owntv.player.shownChannelName
+import tv.own.owntv.player.shownTitle
+import tv.own.owntv.features.vod.lookUp
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.look.LocalLook
 import tv.own.owntv.ui.look.LocalLookScreen
@@ -231,6 +238,11 @@ fun OwnTVShell(
     // what it shows: then no window of it is open, and going back to it is the same as opening it again.
     var pagesStay by remember { mutableStateOf(false) }
     val liveVideoPlace = remember { tv.own.owntv.player.LiveVideoPlace() }
+    val pageFade = remember { PageFade() }
+    val pageGoesMs = tv.own.owntv.ui.stage.pageMotionMs(PageFade.GOES_MS)
+    val pageComesMs = tv.own.owntv.ui.stage.pageMotionMs(PageFade.COMES_MS)
+    // Something was asked for and the player has no picture of it yet. Read only where that is drawn.
+    val playerOpens = remember { mutableStateOf(false) }
     var pagesCurrent by remember { mutableStateOf(true) }
     val restoreNow by remember { derivedStateOf { restoreFocus && pagesCurrent } }
     var searchReturn by remember { mutableStateOf<MainSection?>(null) }
@@ -566,6 +578,7 @@ fun OwnTVShell(
                     // There is no caller-owned browse rail here. Let LiveViewModel build the channel's
                     // provider context instead of permanently arming a one-item list that disables CH+/CH-.
                     liveVm.watchFullscreen(ch, emptyList())
+                    playerOpens.value = true
                     if (liveVm.playsInApp(ch)) playerMode = PlayerMode.FULLSCREEN
                 }
             }
@@ -636,6 +649,7 @@ fun OwnTVShell(
                 if (channel != null && liveVm.isVisibleToActiveProfile(channel) && playerMode == PlayerMode.NONE) {
                     zapSource = MainSection.LIVE_TV
                     liveVm.watchFullscreen(channel, emptyList())
+                    playerOpens.value = true
                     playerMode = PlayerMode.FULLSCREEN
                 } else {
                     onSelectSection(MainSection.HOME)
@@ -699,6 +713,13 @@ fun OwnTVShell(
         // `vid=no` and the new item would play with no picture.
         player.exitAudioOnly(); runCatching { liveVm.previewEngine.exitAudioOnly() }
         pagesStay = fromPage && playerMode == PlayerMode.NONE
+        if (playerMode == PlayerMode.NONE) {
+            // The preview of this very channel just goes on, larger. Anything else has to open first.
+            val goesOn = source == MainSection.LIVE_TV && liveVm.liveOnExo.value && liveVideoPlace.isWanted && liveVm.previewEngine.hasPicture
+            playerOpens.value = !goesOn
+            // Over the films there was the page of the film, and that fades by itself.
+            if (pagesStay && pageGoesMs > 0 && selectedSection != MainSection.MOVIES) pageFade.start(goes = true, hole = liveVideoPlace.rect.takeIf { goesOn })
+        }
         if (playerMode != PlayerMode.MINI) playerMode = PlayerMode.FULLSCREEN
     }
     OnSection(section, multiview != null) { pagesStay = false }
@@ -746,7 +767,14 @@ fun OwnTVShell(
     // Every other mode change (the mini player opening, the player closing) reaches Live TV here.
     LaunchedEffect(playerMode) {
         liveVm.onPlayerMode(mini = playerMode == PlayerMode.MINI, open = playerMode != PlayerMode.NONE)
-        if (playerMode != PlayerMode.FULLSCREEN) pagesStay = false
+        if (playerMode != PlayerMode.FULLSCREEN) {
+            pagesStay = false
+            playerOpens.value = false
+        }
+    }
+    LaunchedEffect(pageFade.turns, playerMode) {
+        // Anything else than the way to the player or back from it is there at once, such as the mini player.
+        if (pageFade.goes == (playerMode == PlayerMode.FULLSCREEN) && playerMode in fadingModes) pageFade.play(pageGoesMs, pageComesMs) else pageFade.stop()
     }
     // The view of a film that was closed, kept as a few pixels until mpv has stopped (see exitPlayer).
     var closingFilms by remember { mutableStateOf(0) }
@@ -760,6 +788,9 @@ fun OwnTVShell(
         resumeVideo() // restore mpv `vid=auto` before stop so the next played item isn't left video-less
         // Only a channel that filled the screen: a film or a song closed over the guide has no row there.
         val liveWasFull = playerMode == PlayerMode.FULLSCREEN && zapSource == MainSection.LIVE_TV
+        // The channel goes on in the pane of the page, so that comes back over the video.
+        val staysInPane = liveWasFull && pagesStay && liveOnExo && selectedSection == MainSection.LIVE_TV && liveVm.previewEngine.hasPicture
+        if (staysInPane && pageComesMs > 0) liveVideoPlace.rect?.let { pageFade.start(goes = false, hole = it) }
         val closesFilm = (playerMode == PlayerMode.FULLSCREEN || playerMode == PlayerMode.MINI) && !liveOnExo && !player.isLiveContent
         playerMode = PlayerMode.NONE
         showChannelList = false
@@ -1213,11 +1244,13 @@ fun OwnTVShell(
     }
     val playerFillsScreen = playerMode == PlayerMode.FULLSCREEN || playerMode == PlayerMode.AUDIO_HUD
     val lookChooser = openedLookChooser.takeIf { inSettings && !playerFillsScreen }
+    val pageGoes = pageFade.goes == true && playerMode == PlayerMode.FULLSCREEN && pagesStay && !inPip
+    val pageComes = pageFade.goes == false && playerMode == PlayerMode.NONE && !inPip
 
     // Nothing but the flat page under a video or the music player that fills the screen, and under the example of one.
     val look = LocalLook.current
     fun lookScreen(): LookScreen? = when {
-        playerFillsScreen -> null
+        playerFillsScreen || pageComes -> null
         lookChooser != null -> lookChooser.example.screen.takeIf { it != LookScreen.PLAYER }
         else -> selectedSection.lookScreen
     }
@@ -1356,7 +1389,7 @@ fun OwnTVShell(
 
       // Browse UI — hidden while the player is fullscreen (stays visible behind the docked mini-player).
       val pagesShown = !playerFillsScreen && lookChooser == null
-      if (pagesShown || (playerFillsScreen && pagesStay)) PagesUnderPlayer(isCovered = !pagesShown, onMemoryShort = { pagesStay = false }, onCurrent = { pagesCurrent = it }) {
+      if (pagesShown || (playerFillsScreen && pagesStay)) PagesUnderPlayer(isCovered = !pagesShown, pageFade, isFading = pageGoes || pageComes, onMemoryShort = { pagesStay = false }, onCurrent = { pagesCurrent = it }) {
         Column(
             modifier = Modifier.fillMaxSize()
                 // One group with a restorer: leaving for the mini player and coming back lands on the
@@ -1427,7 +1460,10 @@ fun OwnTVShell(
                     homeVm.stopPreview()
                     // Live TV set to play externally → the channel went to another app;
                     // don't mount the fullscreen player over it.
-                    if (playerMode != PlayerMode.MINI && liveVm.playsInApp(ch)) playerMode = PlayerMode.FULLSCREEN
+                    if (playerMode != PlayerMode.MINI && liveVm.playsInApp(ch)) {
+                        playerOpens.value = playerMode == PlayerMode.NONE
+                        playerMode = PlayerMode.FULLSCREEN
+                    }
                 }
                 // The pages of the Library are one screen; Live TV as a list and as a guide are two.
                 val menuPlace = tv.own.owntv.features.shell.components.menuPlace(selectedSection)
@@ -1860,19 +1896,27 @@ fun OwnTVShell(
       val videoEnds = remember(section) { { playerMode == PlayerMode.NONE && section.value != MainSection.LIVE_TV && section.value != MainSection.EPG } }
       // A film that closes has this place first.
       val inPane = !playerShown && closingFilms == 0 && (liveVideoPlace.isWanted || (videoWaits && liveVideoPlace.rect != null))
-      if (multiview == null && (playerShown || closingFilms > 0 || inPane)) {
+      if (multiview == null && (playerShown || closingFilms > 0 || inPane || pageComes)) {
         val isFull = playerMode == PlayerMode.FULLSCREEN
         val playsOnExo = liveOnExo && playerShown
         // The video first and the controls a frame later: each is enough work for one frame.
         val controlsDue = rememberNextFrame(isFull && !inPip)
+        // Another refresh rate makes the screen black for a moment. That waits until the page has gone or come.
+        val rate = remember { booleanArrayOf(false) }
+        if (!pageGoes && !pageComes) rate[0] = isFull && !inPip
+        val matchesRate = rate[0]
         Box(
-            modifier = (if (inPane) {
+            modifier = (if (pageComes) {
+                // In its full size, until the page over it is back.
+                Modifier.zIndex(-1f).fillMaxSize().background(Color.Black)
+            } else if (inPane) {
                 // Under the page, which has a hole there.
                 Modifier.zIndex(-1f).fillMaxSize().atPane(liveVideoPlace)
             } else if (!playerShown) {
                 Modifier.align(Alignment.BottomEnd).size(CLOSING_FILM_DP.dp)
             } else if (isFull || inPip) {
-                Modifier.fillMaxSize().background(Color.Black)
+                // The controls come under the page as well while that goes.
+                Modifier.zIndex(if (pageGoes) -1f else 0f).fillMaxSize().background(Color.Black)
             } else {
                 // Dynamic docked size/position: a screen-width fraction at the chosen corner/edge, so it
                 // scales with the panel + UI zoom (never a fixed-size box).
@@ -1884,16 +1928,16 @@ fun OwnTVShell(
             // "Promote Preview": a Live channel playing on ExoPlayer renders the ExoPlayer surface — in BOTH
             // full-screen AND the docked mini-player (same call site = the surface persists across dock/
             // expand, so playback never blips). Everything else (mpv) renders mpv's surface.
-            if (playsOnExo || inPane) {
+            if (playsOnExo || inPane || pageComes) {
                 CompositionLocalProvider(tv.own.owntv.player.LocalPreviewEnds provides videoEnds) { tv.own.owntv.player.ExoPreviewSurface(
                     engine = liveVm.previewEngine, modifier = Modifier.fillMaxSize(), place = liveVideoPlace,
-                    keepAwake = playsOnExo, autoFrameRate = isFull && !inPip && autoFrameRateLive,
+                    keepAwake = playsOnExo, autoFrameRate = matchesRate && autoFrameRateLive,
                 ) }
             } else {
                 MpvVideoSurface(
                     player = player, modifier = Modifier.fillMaxSize(),
-                    autoFrameRateFilms = isFull && !inPip && autoFrameRateFilms,
-                    autoFrameRateLive = isFull && !inPip && autoFrameRateLive,
+                    autoFrameRateFilms = matchesRate && autoFrameRateFilms,
+                    autoFrameRateLive = matchesRate && autoFrameRateLive,
                     afrMatchResolution = afrMatchResolution, afrHoldSecs = afrPauseSecs,
                 )
             }
@@ -1949,6 +1993,12 @@ fun OwnTVShell(
                     },
                     onDismiss = { scope.launch { settingsRepo.setAutoFrameRatePrompted() } },
                 )
+            }
+            if (isFull && !inPip) {
+                val sign = remember(liveOnExo) { if (liveOnExo) liveVm.previewEngine.pictureSign() else player.pictureSign() }
+                tv.own.owntv.player.OpeningPage(playerOpens, sign) {
+                    WhatOpens(zapSource, { previewChannel }, liveVm, movieVm, { playingSeries }, player)
+                }
             }
             if (controlsDue) {
                 // Engine state still distinguishes the live edge from catch-up/archive playback for
@@ -2500,6 +2550,43 @@ fun OwnTVShell(
     }
     }
 }
+
+/** What the page of the player that opens says: the channel, or the film or show with its picture. */
+@Composable
+private fun BoxScope.WhatOpens(
+    source: MainSection?,
+    channel: () -> ChannelEntity?,
+    liveVm: LiveViewModel,
+    movieVm: tv.own.owntv.features.movies.MovieViewModel,
+    series: () -> tv.own.owntv.core.database.entity.SeriesEntity?,
+    player: OwnTVPlayer,
+) {
+    if (source == MainSection.LIVE_TV) {
+        val guide by liveVm.zapGuide.collectAsStateWithLifecycle()
+        val isArchive by liveVm.catchupActive.collectAsStateWithLifecycle()
+        channel()?.let { OpeningChannel(it, guide?.now?.title?.takeUnless { isArchive }) }
+        return
+    }
+    val titles = rememberShownTitles()
+    val meta by player.currentMeta.collectAsStateWithLifecycle()
+    val asked by movieVm.askedMovie.collectAsStateWithLifecycle()
+    val metadata = koinInject<tv.own.owntv.core.metadata.MetadataRepository>()
+    val movie = asked.takeIf { source == MainSection.MOVIES }
+    val show = series().takeIf { source == MainSection.SERIES }
+    when {
+        movie != null -> OpeningTitle(titles.headline(movie.name), null, movie.id) {
+            tv.own.owntv.features.movies.movieTitleInfo(movie, metadata.lookUp(movie), false).let { OpeningArt(it.backdropUrl, it.logoUrl) }
+        }
+        // The player may still know the item before this one.
+        show != null -> OpeningTitle(titles.headline(show.name), meta.title?.takeIf { meta.subtitle == show.name }?.let { titles.episode(it, show.name) }, show.id) {
+            tv.own.owntv.features.series.seriesTitleInfo(show, metadata.lookUp(show), false).let { OpeningArt(it.backdropUrl, it.logoUrl) }
+        }
+        else -> OpeningTitle(meta.shownTitle(titles = titles).orEmpty(), null, about = null) { null }
+    }
+}
+
+/** The page fades only between these two. */
+private val fadingModes = setOf(PlayerMode.FULLSCREEN, PlayerMode.NONE)
 
 /** What [content] reads composes only [content] again when it changes, and not all of the shell. */
 @Composable
