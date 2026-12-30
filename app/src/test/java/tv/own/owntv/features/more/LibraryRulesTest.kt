@@ -119,4 +119,19 @@ class LibraryRulesTest {
         assertSame(rows.modifier("a"), rows.modifier("a"))
         assertSame(rows.cellModifier("a"), rows.cellModifier("a"))
     }
+
+    @Test
+    fun `history key index follows entry order even when maps compare equal`() {
+        val a = HistoryEntry(MediaType.MOVIE, 1L, "Alpha", null, null, 2020, null, 100L, 0L, 0L)
+        val b = HistoryEntry(MediaType.MOVIE, 2L, "Beta", null, null, 2021, null, 100L, 0L, 0L)
+        val ab = historyKeyIndex(listOf(a, b))
+        val ba = historyKeyIndex(listOf(b, a))
+
+        assertEquals(ab.byKey, ba.byKey)
+        assertEquals(listOf(rowKey(a), rowKey(b)), ab.keys)
+        assertEquals(listOf(rowKey(b), rowKey(a)), ba.keys)
+        assertFalse(ab == ba)
+        assertEquals(a, ba.byKey[rowKey(a)])
+        assertEquals(b, ba.byKey[rowKey(b)])
+    }
 }

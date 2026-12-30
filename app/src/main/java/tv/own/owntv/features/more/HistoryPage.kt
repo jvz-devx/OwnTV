@@ -84,8 +84,10 @@ internal fun HistoryPage(
     val scope = rememberCoroutineScope()
     val list = rememberListState(place)
     val rows = rememberRowFocus(place, list)
-    val byKey = remember(entries) { entries.associateBy(::rowKey) }
-    val keys = remember(byKey) { byKey.keys.toList() }
+    // Key both the ordered key list and lookup map on entries so order-only updates keep focus indices aligned.
+    val index = remember(entries) { historyKeyIndex(entries) }
+    val keys = index.keys
+    val byKey = index.byKey
     // Read only inside the hint line so stepping between rows or to the remove cell never recomposes the page.
     val spot = remember(rows, byKey) {
         derivedStateOf {
@@ -184,7 +186,23 @@ internal fun HistoryPage(
     }
 }
 
-private fun rowKey(e: HistoryEntry): String = e.type.name + e.id
+internal fun rowKey(e: HistoryEntry): String = e.type.name + e.id
+
+internal data class HistoryKeyIndex(
+    val keys: List<String>,
+    val byKey: Map<String, HistoryEntry>,
+)
+
+internal fun historyKeyIndex(entries: List<HistoryEntry>): HistoryKeyIndex {
+    val keys = ArrayList<String>(entries.size)
+    val byKey = HashMap<String, HistoryEntry>(entries.size)
+    for (entry in entries) {
+        val key = rowKey(entry)
+        keys.add(key)
+        byKey[key] = entry
+    }
+    return HistoryKeyIndex(keys, byKey)
+}
 
 @Composable
 private fun HistoryArt(e: HistoryEntry, titles: ShownTitles) {
