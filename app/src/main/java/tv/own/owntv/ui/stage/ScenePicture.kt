@@ -190,7 +190,7 @@ private fun bake(source: Bitmap, width: Int, height: Int, wish: SceneWish): Scen
         }
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), edge)
     }
-    fade(ACROSS, FloatArray(ACROSS.size) { ACROSS_SHARE[it] * lerp(calm, 1f, ((ACROSS[it] - 0.45f) / 0.4f).coerceIn(0f, 1f)) }, down = false)
+    fade(ACROSS, FloatArray(ACROSS.size) { ACROSS_SHARE[it] * lerp(calm, 1f, ((ACROSS[it] - 0.6f) / 0.35f).coerceIn(0f, 1f)) }, down = false)
     fade(DOWN, DOWN_SHARE, down = true)
     val hard = soft.copy(Bitmap.Config.HARDWARE, false)
     if (hard != null) soft.recycle()
@@ -216,7 +216,7 @@ internal fun calmUnderText(pixels: IntArray, isLight: Boolean): Float {
     val light = pixels.map(::lightOf)
     // The lighter half says more than the average: text can lie on any of it.
     val likeText = light.map { if (isLight) 1f - it else it }.sortedDescending().take(max(1, pixels.size / 3)).average().toFloat()
-    return lerp(1f, 0.5f, ((likeText - 0.4f) / 0.45f).coerceIn(0f, 1f))
+    return lerp(1f, 0.5f, ((likeText - 0.3f) / 0.45f).coerceIn(0f, 1f))
 }
 
 /**

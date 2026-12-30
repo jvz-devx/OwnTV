@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -172,7 +173,8 @@ fun MediaDetailsScreen(
                 Box(Modifier.fillMaxSize().appears { scene.cover }.lookBackdrop(LookScreen.DETAILS)) {
                     if (!inPicture) Box(Modifier.width(StageFrame.Nav + StageFrame.Column).fillMaxHeight().background(StageColors.Panel))
                     if (isScene) {
-                        ScenePicture(details.backdropUrl, Modifier.align(Alignment.TopEnd).size(1640.mpx, 922.mpx), fadeMs = 480, onHue = { hue = it })
+                        // On top of the fade of the background: a bright sky goes first, and does not lie over the list as a mist.
+                        ScenePicture(details.backdropUrl, Modifier.align(Alignment.TopEnd).appears { scene.cover }.size(1640.mpx, 922.mpx), fadeMs = 480, onHue = { hue = it })
                     }
                 }
                 if (hasPoster || !isScene) {
@@ -198,7 +200,7 @@ fun MediaDetailsScreen(
                                 Text(
                                     details.plot, style = stageText(28, 400).copy(lineHeight = 42.mpxSp), color = StageColors.Body,
                                     // Short lines, so that they end where the picture is still faint.
-                                    modifier = if (isScene) Modifier.widthIn(max = 880.mpx) else Modifier,
+                                    modifier = if (isScene) Modifier.widthIn(max = 940.mpx) else Modifier,
                                 )
                             }
                             if (details.cast.isNotEmpty()) LateCast(details.cast, scene)
@@ -251,12 +253,14 @@ private fun PlainHead(details: MediaDetailsUi) {
 private fun SceneHead(details: MediaDetailsUi) {
     var hasArt by remember(details.logoUrl) { mutableStateOf(false) }
     var failed by remember(details.logoUrl) { mutableStateOf(false) }
-    Box(Modifier.padding(top = 96.mpx).heightIn(min = 190.mpx).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
-        if (!hasArt) {
+    val fade = animateFloatAsState(if (hasArt) 1f else 0f, ownTvTween(180), label = "title art")
+    // Until there is something of the lettering: without animations there would be a frame without a title.
+    val isText by remember(fade) { derivedStateOf { fade.value == 0f } }
+    Box(Modifier.padding(top = 76.mpx).heightIn(min = 190.mpx).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+        if (isText) {
             Text(details.title, style = stageText(60, 700, (-1.2).mpxSp).copy(lineHeight = 68.mpxSp), color = StageColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 940.mpx))
         }
         if (details.logoUrl != null && !failed) {
-            val fade = animateFloatAsState(if (hasArt) 1f else 0f, ownTvTween(180), label = "title art")
             StageTitleArt(
                 url = details.logoUrl, contentDescription = details.title, alignment = Alignment.BottomStart,
                 modifier = Modifier.size(560.mpx, 176.mpx).graphicsLayer { alpha = fade.value },
@@ -337,7 +341,7 @@ private fun DetailsLabel(text: String) {
  */
 @Composable
 private fun CastGrid(cast: List<tv.own.owntv.core.metadata.CastMember>) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(28.mpx), verticalArrangement = Arrangement.spacedBy(24.mpx)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(28.mpx), verticalArrangement = Arrangement.spacedBy(36.mpx)) {
         cast.forEach { member ->
             Column(Modifier.width(150.mpx), horizontalAlignment = Alignment.CenterHorizontally) {
                 val photo = tv.own.owntv.core.metadata.MetadataImages.profile(member.profilePath)

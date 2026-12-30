@@ -123,6 +123,7 @@ import tv.own.owntv.ui.stage.focusTrail
 import tv.own.owntv.ui.stage.glide
 import tv.own.owntv.ui.stage.leaveRoom
 import tv.own.owntv.ui.stage.pageMotionMs
+import tv.own.owntv.ui.stage.posterCard
 import tv.own.owntv.ui.stage.rememberFocusTrail
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
@@ -828,7 +829,7 @@ private fun <T : Any> VodTitles(
                         rating = card.rating?.takeIf { it > 0 }?.let(::vodRating),
                         width = posters.width.mpx, height = posters.height.mpx,
                         progress = seen?.fraction, watched = seen?.finished == true, favorite = favourite, label = label,
-                        onClick = { onOpen(title, spot) }, onLongClick = { onMenu(title) }, modifier = item,
+                        onClick = { onOpen(title, spot) }, onLongClick = { onMenu(title) }, modifier = if (spot != null) item.posterCard(spot) else item,
                     ) {
                         VodPosterArt(poster, kind.icon, title = name, spot = spot) { vm.onPosterFailed(title) }
                         if (inFavourites && !favourite) RemovedHeart()

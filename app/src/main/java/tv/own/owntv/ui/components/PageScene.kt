@@ -67,8 +67,8 @@ internal class PageScene(
         const val TEXT = 220f
 
         /** The way out. */
-        const val TEXT_OUT = 80f
-        const val COVER_OUT_FROM = 50f
+        const val TEXT_OUT = 70f
+        const val COVER_OUT_FROM = 70f
         const val COVER_OUT = 150f
 
         /** The poster on the card has its marks on it. They come up while the one that flew fades away. */
