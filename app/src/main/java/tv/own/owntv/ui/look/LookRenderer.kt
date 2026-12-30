@@ -51,6 +51,9 @@ internal class LookRenderer(
     // From here on only used by the thread.
     private val chip by lazy { LookChip(app) }
     private var kit: DrawnKit? = null
+
+    /** The one that is on its way to the chip. */
+    private var coming: DrawnKit? = null
     private val scenes = ArrayList<DrawnScene>()
     private var show: LookShow? = null
     private val shares = LookShares()
@@ -84,22 +87,33 @@ internal class LookRenderer(
             egl.open()
             this.kit?.release()
             this.kit = null
-            val drawn = try {
-                DrawnKit(chip, kit)
-            } catch (e: Exception) {
-                refused(e)
-            } catch (e: OutOfMemoryError) {
-                refused(e)
-            }
-            this.kit = drawn
-            stride = drawn?.let(::measure) ?: LookStride()
-            // What is on the screen stays; from now on it can go somewhere.
-            if (kit.style == style) drawn?.indexOf(spot)?.takeIf { it >= 0 }?.let { shares.stand(it, kit.places[it].spot.columnShare) }
-            val ways = drawn?.let { kit.style to kit.places.map(LookPlace::spot) }
-            main.post {
-                glides = ways
-                onLoaded(ways != null)
-            }
+            coming?.release()
+            val new = DrawnKit(chip, kit)
+            coming = new
+            // One part at a time: what the screen needs in between, such as letting go of a surface, does not wait for all of it.
+            repeat(new.parts) { part -> post { if (coming === new) put(new, kit, part, onLoaded) } }
+        }
+    }
+
+    private fun put(new: DrawnKit, kit: LookKit, part: Int, onLoaded: (Boolean) -> Unit) {
+        try {
+            new.put(kit, part)
+        } catch (e: Exception) {
+            refused(e)
+        } catch (e: OutOfMemoryError) {
+            refused(e)
+        }
+        if (coming != null && part < new.parts - 1) return
+        val drawn = coming
+        coming = null
+        this.kit = drawn
+        stride = drawn?.let(::measure) ?: LookStride()
+        // What is on the screen stays; from now on it can go somewhere.
+        if (kit.style == style) drawn?.indexOf(spot)?.takeIf { it >= 0 }?.let { shares.stand(it, kit.places[it].spot.columnShare) }
+        val ways = drawn?.let { kit.style to kit.places.map(LookPlace::spot) }
+        main.post {
+            glides = ways
+            onLoaded(ways != null)
         }
     }
 
@@ -122,10 +136,11 @@ internal class LookRenderer(
         null
     }
 
-    private fun refused(e: Throwable): DrawnKit? {
+    private fun refused(e: Throwable) {
         Log.w(LOOK_TAG, "no change with the screen", e)
+        coming?.release()
+        coming = null
         chip.forgetErrors()
-        return null
     }
 
     fun canGlide(style: LookStyle, from: LookSpot, to: LookSpot) = glides?.let { it.first == style && from in it.second && to in it.second } == true
@@ -692,10 +707,7 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
     private val pattern = style.choice.pattern
     private val isRibbed = pattern == LookPattern.RIBBED
     private val isGlow = pattern == LookPattern.GLOW
-    private val program = when {
-        isRibbed -> chip.program(R.raw.look_glide_ribs, R.raw.look_glide_ribbed)
-        else -> chip.program(R.raw.look_glide, if (isGlow) R.raw.look_glide_glow else R.raw.look_glide_silk)
-    }
+    private lateinit var program: LookProgram
     private val textures = IntArray(kit.textures.size)
 
     /** The corners of every place. */
@@ -715,23 +727,29 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
     private val ribbedPage = places.indexOfFirst { it.spot.picture.pieces.size > 1 }
     private val page = (if (isGlow) 0 else LookTable.pageAt(style.tokens.isLight) * 4) / 1023f
 
-    init {
-        try {
-            upload(kit)
-            LookChip.check("kit")
-        } catch (e: Throwable) {
-            release()
-            throw e
+    /** So many times [put]: once for the program, once for each pattern and once for the rest. */
+    val parts = textures.size + 2
+
+    fun put(kit: LookKit, part: Int) {
+        when (part) {
+            0 -> program = when {
+                isRibbed -> chip.program(R.raw.look_glide_ribs, R.raw.look_glide_ribbed)
+                else -> chip.program(R.raw.look_glide, if (isGlow) R.raw.look_glide_glow else R.raw.look_glide_silk)
+            }
+            parts - 1 -> meshes()
+            else -> texture(part - 1, kit.textures[part - 1])
         }
+        LookChip.check("kit")
     }
 
-    private fun upload(kit: LookKit) {
-        GLES30.glGenTextures(textures.size, textures, 0)
-        kit.textures.forEachIndexed { i, texture ->
-            LookChip.select(textures[i], 0, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
-            chip.tenBits(texture.width, texture.height)
-            chip.fill(texture.values, texture.width, texture.height)
-        }
+    private fun texture(i: Int, texture: LookTexture) {
+        GLES30.glGenTextures(1, textures, i)
+        LookChip.select(textures[i], 0, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
+        chip.tenBits(texture.width, texture.height)
+        chip.fill(texture.values, texture.width, texture.height)
+    }
+
+    private fun meshes() {
         GLES30.glGenBuffers(corners.size, corners, 0)
         if (isRibbed) {
             val (points, triangles) = wholeScreen(style.columnFrom, places[ribbedPage].spot.picture)
