@@ -20,8 +20,8 @@ class HomeSettingsRowsTest {
     @Test
     fun theFirstMoveStartsFromWhatIsOnTheScreen() {
         val before = homeSettingsRows(HomeConfig())
-        val after = homeSettingsRows(moveHomeRow(HomeConfig(), HomeRow.HERO, up = true))
-        assertEquals(listOf(HomeRow.HERO, HomeRow.FAVORITE_CHANNELS), after.take(2))
+        val after = homeSettingsRows(moveHomeRow(HomeConfig(), HomeRow.FAVORITE_CHANNELS, up = true))
+        assertEquals(listOf(HomeRow.FAVORITE_CHANNELS, HomeRow.HERO), after.take(2))
         assertEquals(before.drop(2), after.drop(2))
     }
 
@@ -41,7 +41,7 @@ class HomeSettingsRowsTest {
     @Test
     fun theEndsAndTrendingStayPut() {
         val config = HomeConfig()
-        assertSame(config, moveHomeRow(config, HomeRow.FAVORITE_CHANNELS, up = true))
+        assertSame(config, moveHomeRow(config, HomeRow.HERO, up = true))
         assertSame(config, moveHomeRow(config, HomeRow.TMDB_NEW, up = false))
         assertSame(config, moveHomeRow(config, HomeRow.TRENDING, up = true))
     }

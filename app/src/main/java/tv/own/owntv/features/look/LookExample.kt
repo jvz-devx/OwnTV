@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,9 +47,13 @@ import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.features.home.ChannelCellFace
+import tv.own.owntv.features.home.ChannelStageFace
+import tv.own.owntv.features.home.ChannelTileFace
 import tv.own.owntv.features.home.HomeHeading
 import tv.own.owntv.features.home.HomeSize
 import tv.own.owntv.features.home.HomeTileFace
+import tv.own.owntv.features.home.StagePlace
+import tv.own.owntv.features.home.homeRowsTop
 import tv.own.owntv.features.live.channelCount
 import tv.own.owntv.features.profiles.ProfilePicture
 import tv.own.owntv.player.HUD_SHEET_HEIGHT
@@ -75,6 +80,7 @@ import tv.own.owntv.ui.stage.StageHeart
 import tv.own.owntv.ui.stage.StageHintLine
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageSpecChip
+import tv.own.owntv.ui.stage.stageStillBack
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -200,90 +206,79 @@ private fun BoxScope.Home(focus: Boolean, keys: Boolean, art: LookExampleArt, ar
     Box(Modifier.padding(start = StageFrame.Nav + StageFrame.Main).fillMaxSize().then(layers.row(0)).arrives(ExamplePart.CONTENT, arrive)) {
         StageHeader(rememberBestDateFormatter("EEEEdMMMM")(remember { exampleMoment(20, 41) }))
         ExampleClock()
+        // A channel and not a film: the picture of a film would lie over what is chosen here, the one behind the page.
+        val channel = CHANNELS[0]
+        StagePlace {
+            ChannelStageFace(channel.name, channel.programme, timeLeft(channel.left)) { ExamplePicture(art, channel.logo, it.clip(RoundedCornerShape(StageRadii.Plate))) }
+        }
         if (keys) StageHintLine(
             listOf(
-                stringResource(R.string.common_ok) to stringResource(R.string.content_key_watch),
-                stringResource(R.string.content_key_hold_ok) to stringResource(R.string.home_key_more),
+                stringResource(R.string.common_ok) to stringResource(R.string.home_row_keep_watching),
                 towards(HorizontalDirection.START) to stringResource(R.string.content_live_groups),
             ),
         )
     }
+    val top = homeRowsTop()
     // The rows begin left of the headings, by the room the focus fill takes, and go on past the edge of the screen. What
     // does not fit above the keys is cut off, as in a list.
     Column(
-        Modifier.padding(start = StageFrame.Nav + StageFrame.Main - StageFrame.RowInset, top = HOME_TOP.mpx, bottom = StageFrame.BodyBottom)
+        Modifier.padding(start = StageFrame.Nav + StageFrame.Main - StageFrame.RowInset, top = top, bottom = StageFrame.BodyBottom)
             .fillMaxSize().arrives(ExamplePart.CONTENT, arrive).clipToBounds()
             .wrapContentSize(Alignment.TopStart, unbounded = true),
     ) {
-        if (layers.hasFavorites) Column(layers.row(1)) {
-            HomeHeading(stringResource(R.string.home_favorites_on_now))
+        val heading = 36f * LocalDensity.current.fontScale + 2f
+        val seenBottom = top / 1.mpx + heading + HomeSize.TILE_HEIGHT
+        Column(layers.row(1).givesWay(cut, seenBottom)) {
+            HomeHeading(stringResource(R.string.home_row_keep_watching))
             Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.TILE_GAP.mpx)) {
-                FAVORITES.forEachIndexed { i, channel ->
-                    val isFirst = i == 0
-                    Tile(isFirst && (focus || layers.isFirstOn), channel.name, channel.programme, channel.at, modifier = if (isFirst) layers.first else Modifier, hasFill = focus) {
-                        ExamplePicture(art, channel.logo, Modifier.align(Alignment.Center).size(118.mpx, 74.mpx).clip(RoundedCornerShape(StageRadii.Tag)))
+                val last = CHANNELS[0]
+                SeenTile(focus || layers.isFirstOn, last.name, null, layers.first, hasFill = focus) {
+                    Box(Modifier.fillMaxSize().background(stageStillBack), contentAlignment = Alignment.Center) {
+                        ExamplePicture(art, last.logo, Modifier.size(176.mpx, 110.mpx).clip(RoundedCornerShape(StageRadii.Plate)))
                     }
                 }
+                @Composable fun seen(picture: ExampleDrawing, name: String, at: Float) = SeenTile(false, name, at) { ExamplePicture(art, picture, Modifier.fillMaxSize()) }
+                seen(ExampleDrawings.haven, "De Haven", 0.56f)
+                seen(ExampleDrawings.polder, "De Laatste Polder", FILM_AT)
+                seen(ExampleDrawings.koken, "Koken met Sanne", 0.38f)
+                seen(ExampleDrawings.natuur, "Natuur in Beeld", 0.42f)
+                seen(ExampleDrawings.quiz, "Quiz van de Week", 0.82f)
             }
             Spacer(Modifier.height(HomeSize.SECTION_GAP.mpx))
         }
-        val next = if (layers.hasFavorites) 2 else 1
-        Column(layers.row(next)) {
-            HomeHeading(stringResource(R.string.home_group_on_now, EXAMPLE_GROUP))
-            Column(verticalArrangement = Arrangement.spacedBy(HomeSize.CELL_LINE_GAP.mpx)) {
-                CHANNELS.filter { !it.isFavorite }.chunked(3).forEachIndexed { i, line ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.CELL_GAP.mpx)) {
-                        line.forEachIndexed { j, channel ->
-                            val isFirst = !layers.hasFavorites && i + j == 0
-                            ExampleItem(
-                                isFirst && layers.isFirstOn, 14.mpx, Modifier.size(HomeSize.CELL.mpx, HomeSize.CELL_HEIGHT.mpx).then(if (isFirst) layers.first else Modifier),
-                                alignment = Alignment.TopStart, hasFill = false,
-                            ) {
-                                ChannelCellFace(channel.name, channel.programme, favorite = null) {
-                                    ExamplePicture(art, channel.logo, it.clip(RoundedCornerShape(StageRadii.Plate)))
-                                }
+        Column(layers.row(2).givesWay(cut, seenBottom + HomeSize.SECTION_GAP + heading + HomeSize.CHANNEL_HEIGHT)) {
+            if (layers.hasFavorites) {
+                HomeHeading(stringResource(R.string.home_favorites_on_now))
+                Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.TILE_GAP.mpx)) {
+                    FAVORITES.forEach { channel ->
+                        Box(Modifier.width(HomeSize.TILE.mpx)) {
+                            ChannelTileFace(channel.name, channel.programme, channel.at, favorite = null) {
+                                ExamplePicture(art, channel.logo, it.clip(RoundedCornerShape(StageRadii.Plate)))
+                            }
+                        }
+                    }
+                }
+            } else {
+                HomeHeading(stringResource(R.string.home_group_on_now, EXAMPLE_GROUP))
+                Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.CELL_GAP.mpx)) {
+                    CHANNELS.filter { !it.isFavorite }.take(4).forEach { channel ->
+                        Box(Modifier.size(HomeSize.CELL.mpx, HomeSize.CELL_HEIGHT.mpx)) {
+                            ChannelCellFace(channel.name, channel.programme, favorite = null) {
+                                ExamplePicture(art, channel.logo, it.clip(RoundedCornerShape(StageRadii.Plate)))
                             }
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(HomeSize.SECTION_GAP.mpx))
-        }
-        val fontScale = LocalDensity.current.fontScale
-        Column(layers.row(next + 1).givesWay(cut, seenBottom(fontScale, wholeTile = false))) {
-            HomeHeading(stringResource(R.string.home_row_keep_watching))
-            val line = Modifier.givesWay(cut, seenBottom(fontScale, wholeTile = true))
-            Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.TILE_GAP.mpx)) {
-                @Composable fun seen(picture: ExampleDrawing, name: String, left: Int, at: Float) =
-                    Tile(false, name, timeLeft(left), at, line) { ExamplePicture(art, picture, Modifier.fillMaxSize()) }
-                seen(ExampleDrawings.haven, "De Haven", 48, 0.56f)
-                seen(ExampleDrawings.polder, "De Laatste Polder", 74, FILM_AT)
-                seen(ExampleDrawings.koken, "Koken met Sanne", 20, 0.38f)
-                seen(ExampleDrawings.natuur, "Natuur in Beeld", 31, 0.42f)
-                seen(ExampleDrawings.quiz, "Quiz van de Week", 9, 0.82f)
-            }
         }
     }
-}
-
-/** Where the sections of Home begin. */
-private const val HOME_TOP = 135f
-
-/** How low the tiles that are half seen come on the screen, in pixels of the design: with their last line, or up to it. */
-private fun seenBottom(fontScale: Float, wholeTile: Boolean): Float {
-    val heading = 36f * fontScale + 2f
-    val tiles = HOME_TOP + 3 * heading + HomeSize.TILE_HEIGHT + 2 * HomeSize.SECTION_GAP + 2 * HomeSize.CELL_HEIGHT + HomeSize.CELL_LINE_GAP
-    return tiles + if (wholeTile) HomeSize.TILE_HEIGHT else HomeSize.TILE_TO_NAME + 36f * fontScale
 }
 
 @Composable
-private fun Tile(
-    on: Boolean, name: String, line: String, at: Float, lineModifier: Modifier = Modifier, modifier: Modifier = Modifier, hasFill: Boolean = true,
-    picture: @Composable BoxScope.() -> Unit,
-) {
-    ExampleItem(on, 16.mpx, Modifier.size(HomeSize.TILE.mpx, HomeSize.TILE_HEIGHT.mpx).then(modifier), alignment = Alignment.TopStart, hasFill = hasFill) {
-        HomeTileFace(name, line, at, favorite = null, lineModifier, picture)
-    }
+private fun SeenTile(on: Boolean, name: String, at: Float?, modifier: Modifier = Modifier, hasFill: Boolean = true, picture: @Composable BoxScope.() -> Unit) {
+    ExampleItem(
+        on, 16.mpx, Modifier.width(HomeSize.TILE.mpx).heightIn(min = HomeSize.TILE_HEIGHT.mpx).then(modifier), alignment = Alignment.TopStart, hasFill = hasFill,
+    ) { HomeTileFace(name, at, picture = picture) }
 }
 
 @Composable

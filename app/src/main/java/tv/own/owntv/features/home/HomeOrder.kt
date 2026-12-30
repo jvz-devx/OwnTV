@@ -8,10 +8,10 @@ import tv.own.owntv.core.parser.XtEpgEntry
 import tv.own.owntv.features.groups.GroupSection
 import tv.own.owntv.features.live.LiveRailItem
 
-/** Home for someone who never moved a row: what is on now, what they were watching, then films and series. */
+/** Home for someone who never moved a row: what they were watching, what is on now, then films and series. */
 private val DefaultOrder = listOf(
-    HomeRow.FAVORITE_CHANNELS,
     HomeRow.HERO,
+    HomeRow.FAVORITE_CHANNELS,
     HomeRow.LIVE_SPORTS,
     HomeRow.RECENT_CHANNELS,
     HomeRow.CONTINUE_MOVIES,

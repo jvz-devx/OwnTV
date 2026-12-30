@@ -1,0 +1,51 @@
+package tv.own.owntv.features.home
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import tv.own.owntv.core.database.entity.ChannelEntity
+import tv.own.owntv.core.database.entity.MovieEntity
+import tv.own.owntv.core.database.entity.SeriesEntity
+import tv.own.owntv.core.home.HeroItem
+import tv.own.owntv.core.model.HomeRow
+import tv.own.owntv.features.episodes.SeriesNews
+
+class HomeStageTest {
+
+    private fun channel(id: Long) = ChannelEntity(id = id, sourceId = 1, name = "Channel $id", streamUrl = "")
+    private val series = SeriesEntity(id = 7, sourceId = 1, name = "Series")
+
+    @Test
+    fun aChannelIsTheSameItemInEveryRow() {
+        val favourite = HomeSection.Channels(HomeRow.FAVORITE_CHANNELS, listOf(channel(1), channel(2)), withProgramme = true).stageItem(1)
+        val kept = HomeSection.KeepWatching(listOf(HeroItem.LiveHero(channel(2), watchedAt = 9))).stageItem(0)
+        assertEquals(favourite, kept)
+        assertEquals("live:2", (kept?.hero as HeroItem.LiveHero).let { "live:${it.channel.id}" })
+    }
+
+    @Test
+    fun theWelcomeCardAndAPlaceThatIsGoneShowNothing() {
+        assertNull(HomeSection.Welcome().stageItem(0))
+        assertNull(HomeSection.Movies(emptyList()).stageItem(0))
+        assertNull(HomeSection.Series(listOf(series), emptyMap()).stageItem(-1))
+    }
+
+    @Test
+    fun anEpisodeIsAnotherItemButAboutTheSameShow() {
+        val show = HomeSection.Series(listOf(series), emptyMap()).stageItem(0) as StageItem.Title
+        val news = HomeSection.NewEpisodes(listOf(SeriesNews(series, count = 1, season = 2, number = 3, episodeId = 4))).stageItem(0) as StageItem.Title
+        assertEquals(show.about, news.about)
+        assertNotEquals(show.key, news.key)
+    }
+
+    @Test
+    fun whatThePlaylistSaysIsThereWithoutAsking() {
+        val movie = MovieEntity(id = 1, sourceId = 1, name = "Film", streamUrl = "", backdropUrl = "http://example.invalid/b.jpg", year = 2014, plot = "A plot.")
+        val item = HomeSection.Movies(listOf(movie)).stageItem(0) as StageItem.Title
+        val info = item.info(null, tmdbWins = false)
+        assertEquals("http://example.invalid/b.jpg", info?.backdropUrl)
+        assertEquals(2014, info?.year)
+        assertEquals("A plot.", info?.plot)
+    }
+}
