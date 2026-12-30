@@ -50,6 +50,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import tv.own.owntv.ui.components.pictureThreads
+import tv.own.owntv.ui.look.isSmallDevice
 import tv.own.owntv.ui.theme.LocalStagePalette
 
 /**
@@ -145,8 +146,19 @@ private val sceneThread by lazy { pictureThreads("scene-picture", 1) }
 /** TMDB's wide picture is not larger, and more could not be seen behind a page. */
 private const val WIDEST = 1280
 
+/** For a device with little memory: about two MB instead of four. It is soft at its edges, and behind text. */
+private const val WIDEST_SMALL = 960
+private var isSmall: Boolean? = null
+
+/** Asked once: the answer never changes, and the question goes to the system. */
+private fun isSmall(context: Context): Boolean = isSmall ?: isSmallDevice(context).also {
+    isSmall = it
+    // What is on screen stays there; only the one before it is made again when the user goes back.
+    if (it) SceneCache.resize(1)
+}
+
 private suspend fun makeScene(context: Context, wish: SceneWish): Scene? {
-    val width = min(wish.room.width, WIDEST)
+    val width = min(wish.room.width, if (isSmall(context)) WIDEST_SMALL else WIDEST)
     val height = max(1, width * wish.room.height / wish.room.width)
     val request = ImageRequest.Builder(context)
         .data(wish.url)
@@ -180,6 +192,8 @@ private fun bake(source: Bitmap, width: Int, height: Int, wish: SceneWish): Scen
         postTranslate((width - source.width * zoom) / 2, (height - source.height * zoom) / 4)
     }
     canvas.drawBitmap(source, fit, Paint(Paint.FILTER_BITMAP_FLAG))
+    // Nobody else has it, and with the copy for the graphics chip there would be three of this size at once.
+    source.recycle()
     val edge = Paint(Paint.DITHER_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
     fun fade(places: FloatArray, shares: FloatArray, down: Boolean) {
         val colors = IntArray(shares.size) { (shares[it] * 255).roundToInt() shl 24 }

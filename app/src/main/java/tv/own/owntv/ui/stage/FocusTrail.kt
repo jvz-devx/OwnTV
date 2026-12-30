@@ -150,8 +150,12 @@ internal fun rememberFocusTrail(reach: Float = 1f, scrolls: () -> Boolean = { fa
     return trail
 }
 
-/** Draws [trail] over the list, which is a layer: only that one picture is drawn again in each step. */
+/**
+ * Draws [trail] over the list. Both are layers: a step draws only the block again, and neither the list under it nor the
+ * page around it.
+ */
 internal fun Modifier.focusTrail(trail: FocusTrail): Modifier = onPlaced { trail.list = it }
+    .graphicsLayer { }
     .drawWithContent {
         drawContent()
         with(trail) { drawTrail() }

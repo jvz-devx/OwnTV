@@ -77,6 +77,8 @@ internal fun OpeningPage(opens: MutableState<Boolean>, sign: Flow<PictureSign>, 
         }
     }
     if (!isThere) return
+    // From here on the memory is for the video.
+    DisposableEffect(Unit) { onDispose { forgetScenes() } }
     Box(
         Modifier.fillMaxSize().clearAndSetSemantics { }.graphicsLayer {
             alpha = strength
@@ -119,8 +121,6 @@ internal fun BoxScope.OpeningTitle(title: String, line: String?, about: Any?, ar
         isNamed = true
         picture = found.await()?.pictureUrl
     }
-    // From here on the memory is for the video.
-    DisposableEffect(Unit) { onDispose { forgetScenes() } }
     ScenePicture(
         picture,
         Modifier.align(Alignment.TopEnd).size(1640.mpx, 922.mpx).graphicsLayer {
