@@ -45,7 +45,19 @@ class LookPreferences(context: Context) {
         if (movement != choice.value.movement) set(choice.value.copy(movement = movement))
     }
 
+    /**
+     * How long a picture of [what] takes on [device], in ms; 0 when that was never measured. The device is the graphics chip,
+     * the version of the app and the size of the picture: with another one of those it says nothing.
+     */
+    internal fun speedOf(what: String, device: String): Float {
+        val (ms, of) = runCatching { prefs.getString(SPEED + what, null) }.getOrNull()?.split(' ', limit = 2)?.takeIf { it.size == 2 } ?: return 0f
+        return if (of == device) ms.toFloatOrNull() ?: 0f else 0f
+    }
+
+    internal fun keepSpeed(what: String, device: String, ms: Float) = prefs.edit { putString(SPEED + what, "$ms $device") }
+
     private companion object {
+        const val SPEED = "speed_"
         const val ANSWERED = "answered_for"
         const val INTRODUCTION = "introduction_seen"
     }

@@ -196,42 +196,15 @@ internal class LookLightDrawing(context: Context) {
     }
 
     /** How long [passes] take on a surface of this size, in ms: the best of a few, because a chip has to get going. */
-    fun time(passes: List<LookPass>, tempo: LookTempo, width: Int, height: Int): Float = unseen(width, height) {
-        GLES30.glFinish()
-        (0 until TIMES).minOf {
-            val start = System.nanoTime()
-            draw(passes, tempo, 1f, width, height)
-            GLES30.glFinish()
-            (System.nanoTime() - start) / 1_000_000f
-        }
-    }
+    fun time(passes: List<LookPass>, tempo: LookTempo, width: Int, height: Int): Float =
+        chip.time(width, height, TIMES, hasMask = true) { draw(passes, tempo, 1f, width, height) }
+
+    fun deviceOf(width: Int, height: Int) = chip.deviceOf(width, height)
 
     /** Draws all of [pictures] small and where nobody sees it. */
-    fun rehearse(pictures: List<List<LookPass>>, tempo: LookTempo) = unseen(SMALL_WIDTH, SMALL_HEIGHT) {
+    fun rehearse(pictures: List<List<LookPass>>, tempo: LookTempo) = chip.unseen(SMALL_WIDTH, SMALL_HEIGHT, hasMask = true) {
         pictures.forEach { draw(it, tempo, 1f, SMALL_WIDTH, SMALL_HEIGHT) }
         GLES30.glFinish()
-    }
-
-    private inline fun <T> unseen(width: Int, height: Int, work: () -> T): T {
-        val frame = IntArray(1)
-        val parts = IntArray(2)
-        GLES30.glGenFramebuffers(1, frame, 0)
-        GLES30.glGenRenderbuffers(2, parts, 0)
-        try {
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, frame[0])
-            for ((i, part) in listOf(GLES30.GL_RGBA8 to GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_DEPTH24_STENCIL8 to GLES30.GL_DEPTH_STENCIL_ATTACHMENT).withIndex()) {
-                GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, parts[i])
-                GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, part.first, width, height)
-                GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER, part.second, GLES30.GL_RENDERBUFFER, parts[i])
-            }
-            if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) throw LookGraphicsException("frame", 0)
-            return work()
-        } finally {
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-            GLES30.glDeleteFramebuffers(1, frame, 0)
-            GLES30.glDeleteRenderbuffers(2, parts, 0)
-            chip.check("time")
-        }
     }
 
     private companion object {

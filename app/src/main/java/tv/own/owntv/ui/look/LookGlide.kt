@@ -58,7 +58,7 @@ internal class LookGlides(private val motion: LookMotion) {
 
     fun engine(context: Context): LookRenderer {
         isParked = false
-        return engine ?: LookRenderer(context, motion::shown, ::arrived, motion::failed).also { engine = it }
+        return engine ?: LookRenderer(context, motion.preferences, motion::shown, ::arrived, motion::failed).also { engine = it }
     }
 
     /** No screen has a moving picture any more. */

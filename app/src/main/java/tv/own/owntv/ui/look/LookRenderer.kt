@@ -8,6 +8,7 @@ import android.view.Choreographer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
+import tv.own.owntv.BuildConfig
 import tv.own.owntv.R
 
 /**
@@ -25,6 +26,7 @@ import tv.own.owntv.R
  */
 internal class LookRenderer(
     context: Context,
+    private val preferences: LookPreferences,
     private val onShown: (LookShow) -> Unit,
     private val onGlided: (LookSpot) -> Unit,
     onFailed: () -> Unit,
@@ -59,7 +61,10 @@ internal class LookRenderer(
     private var tempo = LookTempo()
     private var go = false
     private var lastMs = 0L
-    private var glideMs = 0f
+    private var stride = LookStride()
+
+    /** What [stride] is about, for [LookPreferences.speedOf]. */
+    private var device = ""
     private val next = Runnable { guarded { move(SystemClock.uptimeMillis()) } }
 
     // A change goes with the pictures of the screen itself, or it would stutter.
@@ -67,8 +72,7 @@ internal class LookRenderer(
     private var isSkipped = false
     private val nextOfScreen = object : Choreographer.FrameCallback {
         override fun doFrame(nanos: Long) {
-            // A chip that cannot keep up gets half as many, evenly, and leaves the rest of its time to the page that opens.
-            isSkipped = glideMs > SLOW_MS && !isSkipped
+            isSkipped = stride.isHalf && !isSkipped
             if (isSkipped) screen.postFrameCallback(this) else guarded { move(nanos / 1_000_000) }
         }
     }
@@ -91,6 +95,7 @@ internal class LookRenderer(
                 refused(e)
             }
             this.kit = drawn
+            stride = drawn?.let(::measure) ?: LookStride()
             // What is on the screen stays; from now on it can go somewhere.
             if (kit.style == style) drawn?.indexOf(spot)?.takeIf { it >= 0 }?.let { shares.stand(it, kit.places[it].spot.columnShare) }
             val ways = drawn?.let { kit.style to kit.places.map(LookPlace::spot) }
@@ -99,6 +104,25 @@ internal class LookRenderer(
                 onLoaded(ways != null)
             }
         }
+    }
+
+    /** How fast this device is with it has to be known before the first change, not halfway. That is measured once. */
+    private fun measure(kit: DrawnKit): LookStride? = try {
+        val pattern = kit.style.choice.pattern
+        val isSmall = isSmallDevice(app)
+        val width = pattern.bufferWidth(isSmall)
+        val height = pattern.bufferHeight(isSmall)
+        device = chip.deviceOf(width, height)
+        val known = preferences.speedOf(pattern.name, device)
+        // Also when it is known: a driver does some of its work only when it draws a thing for the first time.
+        val ms = if (known > 0f) known.also { kit.time(width / 8, height / 8, times = 1) } else kit.time(width, height, times = 4)
+        if (known == 0f) preferences.keepSpeed(pattern.name, device, ms)
+        Log.i(LOOK_TAG, "a change: $ms ms a picture")
+        LookStride(ms)
+    } catch (e: LookGraphicsException) {
+        Log.w(LOOK_TAG, "no measurement", e)
+        chip.forgetErrors()
+        null
     }
 
     private fun refused(e: Throwable): DrawnKit? {
@@ -183,7 +207,7 @@ internal class LookRenderer(
         if (wasGliding) return@post
         handler.removeCallbacks(next)
         lastMs = SystemClock.uptimeMillis()
-        glideMs = 0f
+        isSkipped = false
         screen.postFrameCallback(nextOfScreen)
     }
 
@@ -242,7 +266,10 @@ internal class LookRenderer(
             screen.postFrameCallback(nextOfScreen)
             return
         }
-        if (wasGliding) spot?.let { main.post { onGlided(it) } }
+        if (wasGliding) {
+            spot?.let { main.post { onGlided(it) } }
+            if (stride.decide()) kit?.let { preferences.keepSpeed(it.style.choice.pattern.name, device, stride.ms) }
+        }
         if (tempo.isMoving(go) || chip.tint.isMoving) handler.postAtTime(next, maxOf(now + PICTURE_MS, SystemClock.uptimeMillis() + REST_MS))
     }
 
@@ -259,8 +286,7 @@ internal class LookRenderer(
                 else -> throw LookGraphicsException("nothing to draw", 0)
             }
         } ?: return
-        if (glides) glideMs = if (glideMs == 0f) ms else glideMs + (ms - glideMs) * 0.3f
-        else pictureMs = if (pictureMs == 0f) ms else pictureMs + (ms - pictureMs) * 0.1f
+        if (glides) stride.took(ms) else pictureMs = if (pictureMs == 0f) ms else pictureMs + (ms - pictureMs) * 0.1f
     }
 
     override fun left() {
@@ -484,6 +510,46 @@ internal class LookChip(private val context: Context) {
         shorts.put(values)
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, buffer)
         GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, values.size * 2, strip, GLES30.GL_STATIC_DRAW)
+    }
+
+    /** The chip, this version and a size: with these three together a picture always takes as long. */
+    fun deviceOf(width: Int, height: Int) = "${GLES30.glGetString(GLES30.GL_RENDERER)} ${BuildConfig.VERSION_CODE} ${width}x$height"
+
+    /** How long [draw] takes on a surface of this size, in ms: the best of a few, because a chip has to get going. */
+    inline fun time(width: Int, height: Int, times: Int, hasMask: Boolean = false, draw: () -> Unit): Float = unseen(width, height, hasMask) {
+        GLES30.glFinish()
+        var best = Float.MAX_VALUE
+        repeat(times) {
+            val start = System.nanoTime()
+            draw()
+            GLES30.glFinish()
+            best = minOf(best, (System.nanoTime() - start) / 1_000_000f)
+        }
+        best
+    }
+
+    /** Does [work] where nobody sees what it draws. */
+    inline fun <T> unseen(width: Int, height: Int, hasMask: Boolean, work: () -> T): T {
+        val frame = IntArray(1)
+        val parts = IntArray(2)
+        GLES30.glGenFramebuffers(1, frame, 0)
+        GLES30.glGenRenderbuffers(2, parts, 0)
+        try {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, frame[0])
+            for (i in 0..if (hasMask) 1 else 0) {
+                GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, parts[i])
+                GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, if (i == 0) GLES30.GL_RGBA8 else GLES30.GL_DEPTH24_STENCIL8, width, height)
+                val part = if (i == 0) GLES30.GL_COLOR_ATTACHMENT0 else GLES30.GL_DEPTH_STENCIL_ATTACHMENT
+                GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER, part, GLES30.GL_RENDERBUFFER, parts[i])
+            }
+            if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) throw LookGraphicsException("frame", 0)
+            return work()
+        } finally {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glDeleteFramebuffers(1, frame, 0)
+            GLES30.glDeleteRenderbuffers(2, parts, 0)
+            check("time")
+        }
     }
 
     fun forgetErrors() {
@@ -747,6 +813,33 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.count, GLES30.GL_UNSIGNED_SHORT, 0)
         }
         GLES30.glBindVertexArray(0)
+    }
+
+    /**
+     * How long the heaviest picture of a change takes, see [LookChip.time]: halfway between the two that fill the most, with
+     * a column in it.
+     */
+    fun time(width: Int, height: Int, times: Int): Float {
+        val shares = LookShares()
+        var from = 0
+        var to = places.lastIndex
+        if (!isRibbed) {
+            var most = 0
+            for (one in places.indices) for (two in one + 1 until places.size) {
+                val count = meshes[(1 shl one) or (1 shl two)]?.count ?: 0
+                if (count <= most) continue
+                most = count
+                from = one
+                to = two
+            }
+        }
+        shares.stand(from, 0f)
+        shares.go(to, 1f)
+        repeat(3) { shares.step(LookShares.LONGEST_STEP_MS) }
+        choose(shares)
+        val frame = LookFrame(style, LookTempo(), 1f, width, height)
+        chip.wear(style)
+        return chip.time(width, height, times) { draw(frame, shares) }
     }
 
     private fun glides(shares: LookShares) {

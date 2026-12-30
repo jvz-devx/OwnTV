@@ -59,6 +59,17 @@ class LookPreferencesTest {
         assertEquals(1, open().introductionSeen)
     }
 
+    @Test
+    fun aSpeedOnlyCountsForTheDeviceItWasMeasuredOn() {
+        assertEquals(0f, open().speedOf("GLOW", "Chip 1 1920x1080"), 0f)
+        open().keepSpeed("GLOW", "Chip 1 1920x1080", 4.25f)
+        assertEquals(4.25f, open().speedOf("GLOW", "Chip 1 1920x1080"), 0f)
+        assertEquals("another pattern", 0f, open().speedOf("SILK", "Chip 1 1920x1080"), 0f)
+        assertEquals("another version of the app", 0f, open().speedOf("GLOW", "Chip 2 1920x1080"), 0f)
+        open().keepSpeed("GLOW", "Chip 2 1920x1080", 5f)
+        assertEquals("only the last one is kept", 0f, open().speedOf("GLOW", "Chip 1 1920x1080"), 0f)
+    }
+
     private class Stored(private val all: HashMap<String, Any?>) : SharedPreferences, SharedPreferences.Editor {
         override fun getString(key: String, defValue: String?) = all[key] as String? ?: defValue
         override fun getBoolean(key: String, defValue: Boolean) = all[key] as Boolean? ?: defValue

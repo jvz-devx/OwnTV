@@ -108,7 +108,7 @@ internal class LookClaim(val request: LookRequest, val fit: LookFit, val stays: 
 }
 
 /** Everything about the movement that outlives a screen. For the main thread. */
-internal class LookMotion(private val preferences: LookPreferences) {
+internal class LookMotion(val preferences: LookPreferences) {
     private val main = Handler(Looper.getMainLooper())
     private val claims = mutableStateListOf<LookClaim>()
     val glides = LookGlides(this)

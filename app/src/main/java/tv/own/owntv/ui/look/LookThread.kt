@@ -161,9 +161,6 @@ internal abstract class LookThread(name: String, hasMask: Boolean, private val o
         /** Fifteen pictures a second. The waves move about one pixel in that time. */
         const val PICTURE_MS = 1000L / 15
 
-        /** From here on a picture of a change takes too long to make one for every picture of the screen. */
-        const val SLOW_MS = 11f
-
         /** Free time after a picture, also when it took too long. */
         const val REST_MS = 15L
 
