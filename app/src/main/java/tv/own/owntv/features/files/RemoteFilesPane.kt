@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -162,9 +163,9 @@ private val folderScroll = object : LinkedHashMap<String, Pair<Int, Int>>(16, 0.
  * left, a new one at [start]. A new state per folder means the first frame of a folder is already in place.
  */
 @Composable
-internal fun rememberFolderScroll(key: String, start: Int): Pair<LazyListState, LazyGridState> {
-    val list = remember(key) { folderScroll["$key|list"].let { LazyListState(it?.first ?: start, it?.second ?: 0) } }
-    val grid = remember(key) { folderScroll["$key|grid"].let { LazyGridState(it?.first ?: start, it?.second ?: 0) } }
+internal fun rememberFolderScroll(key: String, start: () -> Int): Pair<LazyListState, LazyGridState> {
+    val list = remember(key) { folderScroll["$key|list"].let { LazyListState(it?.first ?: start(), it?.second ?: 0) } }
+    val grid = remember(key) { folderScroll["$key|grid"].let { LazyGridState(it?.first ?: start(), it?.second ?: 0) } }
     DisposableEffect(list, grid) {
         onDispose {
             folderScroll["$key|list"] = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
@@ -251,7 +252,7 @@ internal fun RemoteFilesPane(
     val progress by progressFlow.collectAsStateWithLifecycle(emptyMap())
     val http = koinInject<okhttp3.OkHttpClient>()
     val jellyfinClient = koinInject<tv.own.owntv.core.jellyfin.JellyfinClient>()
-    val media = remember { FilesMediaPreview(http) { jellyfinClient.albumArt(it) } }
+    val media = remember(http, jellyfinClient) { FilesMediaPreview(http) { jellyfinClient.albumArt(it) } }
 
     // Where the tab is: a starting point and the folders opened inside it (id, name), or the list of starting points.
     var rootKey by spot::rootKey
@@ -278,9 +279,24 @@ internal fun RemoteFilesPane(
     val shownTrail = if (contentsFresh || contents == null) trail else contents.trail
     val listing = contents?.result?.getOrNull()
     var query by rememberSaveable(rootKey, trail.size) { mutableStateOf("") }
-    val entries = if (shownRoot == null) roots.map { LocalFile(ROOT + it.key, it.name, LocalFileKind.FOLDER) }.distinctBy { it.location }
-        else listing?.second.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) }
-    var focusedPath by spot::focusedPath
+    val entries = remember(shownRoot, roots, listing, query) {
+        if (shownRoot == null) {
+            roots.map { LocalFile(ROOT + it.key, it.name, LocalFileKind.FOLDER) }.distinctBy { it.location }
+        } else {
+            val all = listing?.second.orEmpty()
+            val q = query.trim()
+            if (q.isEmpty()) all else all.filter { it.name.contains(q, ignoreCase = true) }
+        }
+    }
+    // Leaving a folder focuses it in its parent; a remote folder is known there by its id, not its address.
+    val indexByKey = remember(entries) {
+        HashMap<String, Int>(entries.size * 2).apply {
+            entries.forEachIndexed { index, entry ->
+                putIfAbsent(entry.location, index)
+                putIfAbsent(UP + (RemoteFiles.jellyfinId(entry) ?: entry.name), index)
+            }
+        }
+    }
     var pendingFocus by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf<LocalFile?>(null) }
     var info by remember { mutableStateOf<LocalFile?>(null) }
@@ -290,17 +306,17 @@ internal fun RemoteFilesPane(
     val previewOpenFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
     val park = remember { FocusPark() }
-    // A folder being opened is focused only once its own list is on screen.
-    val wanted = pendingFocus?.takeIf { contentsFresh } ?: focusedPath
-    // Leaving a folder focuses it in its parent; a remote folder is known there by its id, not its address.
-    val focusedIndex = entries.indexOfFirst { it.location == wanted || "$UP${RemoteFiles.jellyfinId(it) ?: it.name}" == wanted }
-        .takeIf { it >= 0 } ?: if (entries.isEmpty()) -1 else 0
-    val selected = entries.getOrNull(focusedIndex)
-    var selectedArtwork by remember(selected) { mutableStateOf<Bitmap?>(null) }
+    // Derived so moving focus only recomposes the affected rows and details panel, not the whole pane.
+    val focusedIndexState = remember(entries, indexByKey, pendingFocus, contentsFresh, spot) {
+        derivedStateOf {
+            val wanted = pendingFocus?.takeIf { contentsFresh } ?: spot.focusedPath
+            (if (wanted != null) indexByKey[wanted] else null) ?: if (entries.isEmpty()) -1 else 0
+        }
+    }
+    val selectedArtwork = remember { mutableStateOf<Pair<LocalFile, Bitmap>?>(null) }
     val (listState, gridState) = rememberFolderScroll(
         "${kind.name}:${shownRoot?.key}:${shownTrail.joinToString("/") { it.first }}",
-        (focusedIndex - 2).coerceAtLeast(0),
-    )
+    ) { (focusedIndexState.value - 2).coerceAtLeast(0) }
 
     fun goUp() {
         park.park()
@@ -344,7 +360,7 @@ internal fun RemoteFilesPane(
     }
     val entryFocus = when {
         contents?.result?.isFailure == true -> retryFocus
-        focusedIndex >= 0 -> fileFocus
+        entries.isNotEmpty() -> fileFocus
         else -> headerFocus
     }
     val currentEntryFocus by rememberUpdatedState(entryFocus)
@@ -362,7 +378,7 @@ internal fun RemoteFilesPane(
         if (!active || !contentsFresh) return@LaunchedEffect
         if (!restoreFocus && pendingFocus == null) return@LaunchedEffect
         withFrameNanos { }
-        revealFile(focusedIndex, view == FileViewMode.GRID, listState, gridState)
+        revealFile(focusedIndexState.value, view == FileViewMode.GRID, listState, gridState)
         if (runCatching { entryFocus.requestFocus() }.getOrDefault(false)) {
             park.release()
             pendingFocus = null
@@ -370,13 +386,16 @@ internal fun RemoteFilesPane(
         }
     }
 
+    val path = remember(shownRoot, shownTrail) {
+        if (shownRoot == null) emptyList() else listOf(shownRoot.name) + shownTrail.map { it.second }
+    }
     FilesFrame(
         title = when {
             shownRoot == null -> stringResource(R.string.files_title)
             shownTrail.isEmpty() -> shownRoot.name
             else -> shownTrail.last().second
         },
-        path = if (shownRoot == null) emptyList() else listOf(shownRoot.name) + shownTrail.map { it.second },
+        path = path,
         park = park,
         contentStart = contentStart,
         modifier = modifier.then(pageFocus.modifier),
@@ -398,16 +417,19 @@ internal fun RemoteFilesPane(
                     fieldModifier = Modifier.widthIn(max = 260.mpx).focusRequester(headerFocus))
             }
         },
-        panel = selected?.let { file ->
+        panel = if (entries.isEmpty()) null else {
             {
-                FilesDetails(
-                    file, media, sidecarSubtitles = listing?.first?.subtitlesFor(file).orEmpty().isNotEmpty(),
-                    audioArtwork = selectedArtwork,
-                    onOpen = { open(file) },
-                    onActions = { menu = file },
-                    openFocus = previewOpenFocus,
-                    fileFocus = fileFocus,
-                )
+                val file = entries.getOrNull(focusedIndexState.value)
+                if (file != null) {
+                    FilesDetails(
+                        file, media, sidecarSubtitles = listing?.first?.subtitlesFor(file).orEmpty().isNotEmpty(),
+                        audioArtwork = selectedArtwork.value?.takeIf { it.first == file }?.second,
+                        onOpen = { open(file) },
+                        onActions = { menu = file },
+                        openFocus = previewOpenFocus,
+                        fileFocus = fileFocus,
+                    )
+                }
             }
         },
     ) {
@@ -416,15 +438,15 @@ internal fun RemoteFilesPane(
             shownRoot != null && listing != null && entries.isEmpty() ->
                 LibraryNote(if (query.isBlank()) stringResource(R.string.files_empty) else stringResource(R.string.search_nothing_found, query))
             entries.isNotEmpty() -> FilesList(
-                entries, view == FileViewMode.GRID, listState, gridState, focusedIndex, fileFocus, previewOpenFocus,
-                onFocused = { focusedPath = it.location },
-            ) { index, file, focus ->
+                entries, view == FileViewMode.GRID, listState, gridState, { focusedIndexState.value }, fileFocus, previewOpenFocus,
+                onFocused = { spot.focusedPath = it.location },
+            ) { _, file, selected, focus ->
                 val resumes = file.kind != LocalFileKind.FOLDER && (file.resumeMs ?: progressStore.resumePosition(progress, file)) != null
                 FilesCard(
-                    file, media, view == FileViewMode.GRID, selected = index == focusedIndex,
+                    file, media, view == FileViewMode.GRID, selected = selected,
                     badge = if (resumes) stringResource(R.string.common_resume) else null,
                     folderCover = null, onlineCovers = false,
-                    onSelectedArtwork = { selectedArtwork = it },
+                    onSelectedArtwork = { selectedArtwork.value = file to it },
                     onClick = { open(file) },
                     onLongClick = if (file.kind == LocalFileKind.FOLDER) null else { { menu = file } },
                     modifier = focus,

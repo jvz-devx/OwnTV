@@ -1,5 +1,12 @@
 package tv.own.owntv.ui.stage
 
+import android.content.ContextWrapper
+import androidx.compose.ui.unit.IntSize
+import coil3.decode.BlackholeDecoder
+import coil3.request.CachePolicy
+import coil3.size.Dimension
+import coil3.size.Size
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -33,5 +40,21 @@ class ScenePictureTest {
         assertEquals(0.5f, calmUnderText(white, isLight = false), 0.001f)
         assertEquals(0.5f, calmUnderText(black, isLight = true), 0.001f)
         assertTrue(calmUnderText(picture(rgb(250, 250, 250) to 100, rgb(5, 5, 5) to 476), isLight = false) > 0.5f)
+    }
+
+    @Test
+    fun `fetchAhead requests the page size with BlackholeDecoder and no memory cache`() = runBlocking {
+        val req = fetchAheadRequest(ContextWrapper(null), "https://image.tmdb.org/t/p/w1280/bg.jpg", 1280, 720)
+        assertEquals(Size(Dimension(1280), Dimension(720)), req.sizeResolver.size())
+        assertEquals(CachePolicy.DISABLED, req.memoryCachePolicy)
+        assertTrue(req.decoderFactory is BlackholeDecoder.Factory)
+    }
+
+    @Test
+    fun `sceneSize caps width to 1280 normally and 960 on small devices`() {
+        assertEquals(IntSize(1280, 719), sceneSize(1640, 922, smallDevice = false))
+        assertEquals(IntSize(960, 539), sceneSize(1640, 922, smallDevice = true))
+        assertEquals(IntSize(1180, 470), sceneSize(1180, 470, smallDevice = false))
+        assertEquals(IntSize(960, 382), sceneSize(1180, 470, smallDevice = true))
     }
 }

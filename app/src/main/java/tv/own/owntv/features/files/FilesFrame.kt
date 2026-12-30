@@ -15,6 +15,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -72,16 +75,17 @@ internal fun FilesList(
     grid: Boolean,
     listState: LazyListState,
     gridState: LazyGridState,
-    focusedIndex: Int,
+    focusedIndex: () -> Int,
     fileFocus: FocusRequester,
     panelFocus: FocusRequester,
     onFocused: (LocalFile) -> Unit,
-    card: @Composable (Int, LocalFile, Modifier) -> Unit,
+    card: @Composable (Int, LocalFile, Boolean, Modifier) -> Unit,
 ) {
     val entry: @Composable (Int, LocalFile) -> Unit = { index, file ->
+        val selected by remember(index, focusedIndex) { derivedStateOf { focusedIndex() == index } }
         card(
-            index, file,
-            (if (index == focusedIndex) Modifier.focusRequester(fileFocus) else Modifier)
+            index, file, selected,
+            (if (selected) Modifier.focusRequester(fileFocus) else Modifier)
                 .focusProperties { if (!grid || index % GRID_COLUMNS == GRID_COLUMNS - 1 || index == entries.lastIndex) end = panelFocus }
                 .onFocusChanged { if (it.isFocused) onFocused(file) },
         )

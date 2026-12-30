@@ -62,6 +62,8 @@ interface VodBrowseModel<T : Any> {
     /** How many new episodes a title has. Only a series can have any. */
     val newEpisodes: StateFlow<Map<Long, Int>> get() = NothingNew
     fun card(title: T): VodCard
+    /** Avoids building a [VodCard] when scrolling only needs to know if a title has a poster URL. */
+    fun hasPoster(title: T): Boolean = !card(title).posterUrl.isNullOrBlank()
     fun setSearchQuery(query: String)
     fun setSort(mode: SettingsRepository.SortMode)
     fun toggleViewMode()

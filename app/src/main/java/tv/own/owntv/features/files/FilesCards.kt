@@ -21,6 +21,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,7 +70,7 @@ internal fun FilesCard(
     val bitmap = key(file, folderCover, onlineCovers) {
         produceState<Bitmap?>(null) {
             value = if (file.kind == LocalFileKind.AUDIO) {
-                val tags = AudioDetails.tags(context, file)
+                val tags = AudioDetails.tags(context, file, coverPx = ROW_COVER_PX)
                 media.audioArtwork(context, tags, folderCover, onlineCovers)
                     ?: media.thumbnail(file)
             } else {
@@ -139,7 +140,8 @@ internal fun FilesDetails(
     val tags by produceState<AudioTags?>(null, file) {
         if (audio) {
             delay(150)
-            value = AudioDetails.tags(context, file)
+            // The details panel receives artwork from the selected card and only reads text tags here.
+            value = AudioDetails.tags(context, file, coverPx = 0)
         }
     }
     val resolution = details?.let {
@@ -228,7 +230,8 @@ private fun FilesArtwork(
     }
     Box(modifier.clip(RoundedCornerShape(StageRadii.Plate)).background(stageStillBack), contentAlignment = Alignment.Center) {
         if (bitmap != null) {
-            Image(bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.matchParentSize(),
+            val image = remember(bitmap) { bitmap.asImageBitmap() }
+            Image(image, contentDescription = null, modifier = Modifier.matchParentSize(),
                 contentScale = if (file.kind == LocalFileKind.AUDIO) ContentScale.Fit else ContentScale.Crop)
         } else {
             OwnTVIcon(icon, StageColors.Muted, Modifier.size(if (compact) 32.mpx else 56.mpx))
@@ -244,3 +247,6 @@ private fun FilesArtwork(
         }
     }
 }
+
+/** Row/tile cover bound: sharp at row (96x60) and panel (140x140) sizes without keeping 720 px bitmaps. */
+private const val ROW_COVER_PX = 200
