@@ -42,6 +42,10 @@ internal object SameFilm {
         return a.voice == null && b.voice == null && sameGroup
     }
 
+    /** The same title, in any language or cut. A remake says another year. */
+    fun possible(a: FilmLabel, b: FilmLabel): Boolean =
+        a.signature.isNotBlank() && a.signature == b.signature && (a.year == null || b.year == null || a.year == b.year)
+
     /** A film has one English and one German version, whatever the country. Spanish and Portuguese have two. */
     fun spoken(voice: String): String = if (voice.startsWith("en-") || voice.startsWith("de-")) voice.substringBefore('-') else voice
 

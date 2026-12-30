@@ -1975,6 +1975,7 @@ fun OwnTVShell(
                 val sourceVisit by liveVm.sourceVisit.collectAsStateWithLifecycle()
                 val lookingForSource by liveVm.lookingForSource.collectAsStateWithLifecycle()
                 val lookingForFilm by movieVm.lookingForSource.collectAsStateWithLifecycle()
+                val filmChoice by movieVm.filmChoice.collectAsStateWithLifecycle()
                 val matchSession = sportsSession?.takeIf { s -> isTunedLive && s.options.any { it.channel.id == previewChannel?.id } }
                 var showOtherChannels by remember { mutableStateOf(false) }
                 // Names the catch-up button; the press asks again.
@@ -2112,11 +2113,21 @@ fun OwnTVShell(
                     onOtherChannels = matchSession?.takeIf { it.options.size > 1 }?.let { { showOtherChannels = true } },
                     otherChannelsCount = (matchSession?.options?.size ?: 1) - 1,
                     onToastOk = goalToast?.let { a -> { switchToMatch(a.match) } },
-                    // The channel's other versions, read when the button is pressed; a pick is an
-                    // ordinary tune, the same as picking it in the channel list.
-                    sources = previewChannel?.takeIf { isTunedLive }?.let { ch ->
+                    // The other versions, read when the button is pressed. A channel picked there is an ordinary
+                    // tune, the same as picking it in the channel list. A film has the button on its error page only.
+                    sources = if (!isTunedLive) filmChoice?.let { film ->
                         tv.own.owntv.player.HudSources(
-                            load = { channelVersions.of(ch) }, onPick = liveVm::pickSource,
+                            load = { movieVm.filmVersions(film) }, onPick = { movieVm.pickVersion(film, it) },
+                            playingId = film.playingId, onErrorPage = true, inTools = false,
+                        )
+                    } else previewChannel?.let { ch ->
+                        var versions = emptyList<tv.own.owntv.core.live.ChannelVersion>()
+                        tv.own.owntv.player.HudSources(
+                            load = {
+                                versions = channelVersions.of(ch)
+                                versions.map { tv.own.owntv.player.HudSource(it.channel.id, it.name, it.categoryName, it.playlistName, it.tags) }
+                            },
+                            onPick = { id -> versions.firstOrNull { it.channel.id == id }?.let { liveVm.pickSource(it.channel) } },
                             playingId = sourceVisit?.takeIf { it.chosen.id == ch.id }?.playing?.id ?: ch.id,
                             onErrorPage = sourceVisit?.offersSources == true,
                         )

@@ -809,15 +809,19 @@ class MovieViewModel(
 
     /**
      * Plays [movie]. When it does not open, another version of the same film in the same language takes its place, at
-     * the same position ([FilmSources]). Each version gets one turn. Ends once the film plays or is out of versions.
+     * the same position ([FilmSources]). Each version gets one turn. When it is out of versions, and also when the film
+     * stops later on, the error page offers the user the whole list. [pick] is the user's choice from that list: it goes
+     * first, and those in [failed] get no second turn.
      */
-    private fun openWithSources(movie: MovieEntity, startPositionMs: Long, pid: Long?) {
+    private fun openWithSources(movie: MovieEntity, startPositionMs: Long, pid: Long?, pick: MovieEntity? = null, failed: Set<Long> = emptySet()) {
         openingJob?.cancel()
+        _filmChoice.value = null
         openingJob = viewModelScope.launch {
             val jellyfin = tv.own.owntv.core.jellyfin.isJellyfinCatalogItem(movie.streamUrl)
             val gate = filmSources.gate
-            val tried = mutableSetOf(movie.id)
-            var stream = movie
+            var stream = pick ?: movie
+            val tried = (failed + movie.id + stream.id).toMutableSet()
+            var plays = false
             var instead: FilmSources.Next? = null
             // What the player was given last. Once it holds something else, or nothing, the user has gone on.
             var given: Pair<String?, MovieEntity>? = null
@@ -836,6 +840,7 @@ class MovieViewModel(
                     val failure = openingFailure(key, stream)
                     if (failure == null) {
                         if (playerHolds(key, stream)) instead?.let { _sourceSwitched.tryEmit(SourceMessage(movie.name, SwitchReason.DID_NOT_OPEN, it.quality, it.from)) }
+                        plays = true
                         break
                     }
                     reach = SourceChoice.reach(failure, player.errorInfo.value?.raw)
@@ -851,13 +856,52 @@ class MovieViewModel(
                 stream = next.movie
                 instead = next
             }
+            // The versions are read before the error shows, so the page opens with its button on it.
+            if (!plays) offerChoice(FilmChoice(movie, stream.id, startPositionMs, tried), jellyfin, ::left)
             _lookingForSource.value = false
+            while (plays && !left()) {
+                val stopped = player.error.first { it != null }
+                delay(SETTLE_MS)
+                if (player.error.value != stopped || stopped == null) continue
+                val at = player.position.value.takeIf { it > 0 } ?: maxOf(startPositionMs, savedPositionMs(movie))
+                offerChoice(FilmChoice(movie, stream.id, at, tried), jellyfin, ::left)
+                player.error.first { it == null }
+                _filmChoice.value = null
+            }
+        }
+    }
+
+    /** A film that does not play and has other versions. [failed] had their turn, [playingId] was the last of them. */
+    data class FilmChoice(val movie: MovieEntity, val playingId: Long, val positionMs: Long, val failed: Set<Long>)
+
+    private val _filmChoice = MutableStateFlow<FilmChoice?>(null)
+
+    /** Set while the error page has other versions of the film to offer. */
+    val filmChoice: StateFlow<FilmChoice?> = _filmChoice.asStateFlow()
+
+    // Also when this device cannot decode the version: a lighter one from the list may play.
+    private suspend fun offerChoice(choice: FilmChoice, jellyfin: Boolean, left: () -> Boolean) {
+        if (jellyfin || !filmSources.gate.online()) return
+        val others = kotlinx.coroutines.withTimeoutOrNull(LOOK_MS) { filmSources.choices(choice.movie) }.orEmpty()
+        if (others.isNotEmpty() && !left()) _filmChoice.value = choice
+    }
+
+    suspend fun filmVersions(choice: FilmChoice): List<tv.own.owntv.player.HudSource> = filmSources.choices(choice.movie)
+
+    /** The user picked version [id] from the list on the error page. The film goes on where it was. */
+    fun pickVersion(choice: FilmChoice, id: Long) {
+        viewModelScope.launch {
+            val version = filmSources.byId(id) ?: return@launch
+            // Retry can have played it for a while since the list was offered.
+            val at = player.position.value.takeIf { it > 0 && playingRef?.movie?.id == choice.movie.id } ?: choice.positionMs
+            openWithSources(choice.movie, at, currentProfileId(), pick = version, failed = choice.failed)
         }
     }
 
     /** The player is closed: a version still being looked for must not start behind it. */
     fun stopOpening() {
         openingJob?.cancel()
+        _filmChoice.value = null
         _lookingForSource.value = false
     }
 

@@ -90,17 +90,20 @@ private const val RECONNECT_NOTICE_AFTER_MS = 10_000L
 
 internal enum class HudDialog { NONE, AUDIO, SUBS, SPEED, ZOOM, QUALITY, VOLUME, JUMP_BACK, SLEEP_TIMER, SOURCES, MORE }
 
+/** One version of a channel or film in "Sources"; [onPick] in [HudSources] gets its [id]. */
+class HudSource(val id: Long, val name: String, val group: String?, val playlist: String?, val tags: List<String>)
+
 /**
- * "Sources": the other versions of the live channel playing ([tv.own.owntv.core.live.ChannelVersions]).
- * [load] is read as the list opens, never on a zap; [playingId] marks the one on screen; [onPick]
- * tunes the pick through Live TV's normal tune. [onErrorPage] puts the button on the error page too, when the
- * channel does not work and the app could not choose for itself.
+ * "Sources": the other versions of the live channel or film playing. [load] is read as the list opens, never on a
+ * zap; [playingId] marks the one on screen; [onPick] plays the pick. [onErrorPage] puts the button on the error page
+ * too, when the app could not choose for itself. [inTools] is false when the error page is its only place.
  */
 class HudSources(
-    val load: suspend () -> List<tv.own.owntv.core.live.ChannelVersion>,
+    val load: suspend () -> List<HudSource>,
     val playingId: Long,
-    val onPick: (tv.own.owntv.core.database.entity.ChannelEntity) -> Unit,
+    val onPick: (Long) -> Unit,
     val onErrorPage: Boolean = false,
+    val inTools: Boolean = true,
 )
 
 /** The guide's answer for "Go back to…"'s first row; held in a box so "answered: no row" differs from "not answered yet". */
@@ -785,7 +788,7 @@ fun PlayerHud(
                 } else null,
                 previousChannel = onPreviousChannel,
                 otherChannels = onOtherChannels,
-                hasSources = sources != null,
+                hasSources = sources?.inTools == true,
                 engine = toggleCompat ?: toggleVod,
                 pip = onPip, audioOnly = onAudioMode, multiview = onMultiview, record = onRecordThis,
                 info = { showInfo = !showInfo },

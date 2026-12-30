@@ -34,6 +34,15 @@ class SameFilmTest {
     }
 
     @Test
+    fun `the user may pick another language, but not another film`() {
+        assertTrue(SameFilm.possible(film("NL| The Quiet Harbor"), film("AR| The Quiet Harbor", category = 20)))
+        assertTrue(SameFilm.possible(film("NL| The Quiet Harbor"), film("The Quiet Harbor Extended", year = null, source = 2)))
+        assertFalse(SameFilm.possible(film("NL| The Quiet Harbor"), film("NL| The Quiet Harbor", year = 2020)))
+        assertFalse(SameFilm.possible(film("NL| The Quiet Harbor"), film("NL| The Quiet Harbor 2", signature = "the quiet harbor 2")))
+        assertFalse(SameFilm.possible(film("NL| The Quiet Harbor", signature = ""), film("NL| The Quiet Harbor", signature = "")))
+    }
+
+    @Test
     fun `a word in a title is no language`() {
         val job = film("The Italian Harbor", "Movies")
         assertTrue(job.voice == null)
