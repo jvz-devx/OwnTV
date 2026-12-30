@@ -34,6 +34,10 @@ class OpeningPageTest {
     }
 
     @Test
+    fun `a picture that is seen goes before what the player says`() =
+        assertNotNull(runBlocking { withTimeoutOrNull(2_000) { signs(PictureSign.NONE, PictureSign.SOON).awaitPicture(60_000, 60_000, 60_000) { } } })
+
+    @Test
     fun `waits while there is nothing yet, and gives way to an error`() {
         assertNull(goes(MutableStateFlow(PictureSign.NONE), 100, lateMs = 1, failedMs = 1))
         assertNotNull(goes(signs(PictureSign.NONE, PictureSign.FAILED), 2_000, failedMs = 20))
