@@ -31,7 +31,6 @@ import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireDensity
 import androidx.compose.ui.node.requireLayoutCoordinates
-import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.Job
@@ -61,7 +60,6 @@ internal data class FocusFillElement(
 ) : ModifierNodeElement<FocusFillNode>() {
     override fun create() = FocusFillNode(this)
     override fun update(node: FocusFillNode) = node.become(this)
-    override fun InspectorInfo.inspectableProperties() { name = "focusFill" }
 }
 
 internal class FocusFillNode(private var look: FocusFillElement) :
