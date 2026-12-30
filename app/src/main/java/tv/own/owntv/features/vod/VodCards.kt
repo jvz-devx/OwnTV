@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,14 +71,19 @@ internal fun vodCount(series: Boolean, count: Int): String =
 internal fun VodPosterArt(url: String?, placeholder: OwnTVIcon, title: String? = null, spot: PosterSpot? = null, onFailed: () -> Unit = {}) {
     var failed by remember(url) { mutableStateOf(url in FailedPictures.shared) }
     if (failed) LaunchedEffect(url) { onFailed() }
+    // The cover stays under a picture that is found later, until that is there.
+    var hadCover by remember { mutableStateOf(false) }
+    var isLoaded by remember(url) { mutableStateOf(false) }
     Box((if (spot != null) Modifier.posterSpot(spot) else Modifier).fillMaxSize().background(StageColors.Raised), contentAlignment = Alignment.Center) {
         if (!url.isNullOrBlank() && !failed) {
+            if (hadCover && !isLoaded && !title.isNullOrBlank()) TitleCover(title)
             AsyncImage(
                 model = url, contentDescription = null, contentScale = ContentScale.Crop,
-                onLoading = { spot?.lost() }, onSuccess = { spot?.loaded(url, it) }, onError = { spot?.lost(); failed = true },
+                onLoading = { spot?.lost() }, onSuccess = { spot?.loaded(url, it); isLoaded = true }, onError = { spot?.lost(); failed = true },
                 modifier = Modifier.fillMaxSize(),
             )
         } else if (!title.isNullOrBlank()) {
+            SideEffect { hadCover = true }
             TitleCover(title)
         } else {
             OwnTVIcon(placeholder, StageColors.Dim, Modifier.size(56.mpx))
