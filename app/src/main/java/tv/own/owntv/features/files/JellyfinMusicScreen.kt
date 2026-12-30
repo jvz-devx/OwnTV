@@ -406,7 +406,7 @@ private fun MusicLibrary(
                         columns = GridCells.Fixed(5),
                         state = gridState,
                         modifier = cards.fillMaxSize(),
-                        contentPadding = PaddingValues(start = StageFrame.RowInset, end = StageFrame.RowInset, top = 12.mpx, bottom = 24.mpx),
+                        contentPadding = PaddingValues(start = StageFrame.RowInset, end = StageFrame.RowInset, top = 20.mpx, bottom = 24.mpx),
                         horizontalArrangement = Arrangement.spacedBy(24.mpx),
                         verticalArrangement = Arrangement.spacedBy(28.mpx),
                     ) {

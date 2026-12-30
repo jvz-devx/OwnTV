@@ -283,3 +283,12 @@ internal val edgeScrollSpec = object : androidx.compose.foundation.gestures.Brin
         }
     }
 }
+
+/** [edgeScrollSpec], silent while the screen glides to the next row itself: two scrolls would stop each other. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+internal class StepScrollSpec : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    var isGliding = false
+
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        if (isGliding) 0f else edgeScrollSpec.calculateScrollDistance(offset, size, containerSize)
+}

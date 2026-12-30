@@ -96,9 +96,12 @@ import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.restoreAfterDialogClose
 import tv.own.owntv.ui.stage.ArrivingPage
 import tv.own.owntv.ui.stage.InTurn
+import tv.own.owntv.ui.stage.LocalFocusTrail
 import tv.own.owntv.ui.stage.StageColumn
 import tv.own.owntv.ui.stage.StageGroupItem
 import tv.own.owntv.ui.stage.StageSearchField
+import tv.own.owntv.ui.stage.focusTrail
+import tv.own.owntv.ui.stage.rememberFocusTrail
 import tv.own.owntv.ui.theme.mpx
 
 /**
@@ -278,8 +281,11 @@ private fun SettingsColumn(ui: SettingsUi, panel: SettingsPanelState, typeAtOnce
                         .onPreviewKeyEvent { e -> e.key == Key.DirectionDown && ui.searching && (e.type != KeyEventType.KeyDown || toRows()) },
                 )
             }
+            val scroll = rememberScrollState()
+            val trail = rememberFocusTrail { scroll.isScrollInProgress }
+            CompositionLocalProvider(LocalFocusTrail provides trail) {
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 40.mpx),
+                Modifier.weight(1f).focusTrail(trail).verticalScroll(scroll).padding(bottom = 40.mpx),
                 verticalArrangement = Arrangement.spacedBy(2.mpx),
             ) {
                 SettingsGroup.entries.forEach { group ->
@@ -300,6 +306,7 @@ private fun SettingsColumn(ui: SettingsUi, panel: SettingsPanelState, typeAtOnce
                     )
                     if (group == SettingsGroup.QUICK) LanguagesItem(ui)
                 }
+            }
             }
         }
     }
