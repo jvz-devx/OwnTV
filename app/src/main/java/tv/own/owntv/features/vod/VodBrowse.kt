@@ -104,6 +104,7 @@ import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.holdFocus
 import tv.own.owntv.ui.components.onDpadLeft
 import tv.own.owntv.ui.components.rememberShownTitles
+import tv.own.owntv.features.shell.components.VodTitleInfo
 import tv.own.owntv.ui.stage.ChangingList
 import tv.own.owntv.ui.stage.FocusTrail
 import tv.own.owntv.ui.stage.LocalFocusTrail

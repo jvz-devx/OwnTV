@@ -416,7 +416,7 @@ class HomeViewModel(
     internal fun knownInfo(title: StageItem.Title): VodTitleInfo? = title.info(metas[title.about], tmdbWins)
 
     /** Whether TMDB was asked about [title] already. */
-    internal fun isKnown(title: StageItem.Title): Boolean = title.about in metas
+    internal fun isKnown(title: StageItem.Title): Boolean = metas.containsKey(title.about)
 
     /** The same with what TMDB knows of it. Null when the film or show is gone. */
     internal suspend fun findInfo(title: StageItem.Title): VodTitleInfo? {
