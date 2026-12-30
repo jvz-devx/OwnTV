@@ -38,6 +38,10 @@ internal class LookGlides(private val motion: LookMotion) {
     /** What cannot be loaded is not tried again on every page. */
     private var damaged: LookStyle? = null
 
+    /** The colors for the hue of a title, the last ones that were made: somebody may look into the same film twice. */
+    private var tinted: Pair<LookStyle, IntArray>? = null
+    private var isTinted = false
+
     /** Animations are on, somebody is watching and no video fills the screen. */
     var isAllowed = false
 
@@ -56,7 +60,21 @@ internal class LookGlides(private val motion: LookMotion) {
         engine = null
         paint = null
         loaded = null
+        tinted = null
+        isTinted = false
         isGliding = false
+    }
+
+    /** Gives the moving picture of [style] the [hue] of a title, or its own colors back. */
+    suspend fun tint(context: Context, style: LookStyle, hue: LookHue?) {
+        // Nothing to do on nearly every page.
+        if (hue == null && !isTinted) return
+        val other = hue?.let { style.choice.tinted(it, style.tokens) }?.let { style.copy(choice = it) }
+        val own = prepared { paintOf(context, style).colors } ?: return
+        val colors = other?.let { wanted -> tinted?.takeIf { it.first == wanted }?.second ?: prepared { LookPaint.colorsOf(wanted.choice, wanted.tokens) } ?: return }
+        if (other != null && colors != null) tinted = other to colors
+        isTinted = colors != null
+        engine(context).tint(style, own, colors)
     }
 
     private fun can(style: LookStyle, from: LookSpot, to: LookSpot) = isAllowed && engine?.canGlide(style, from, to) == true

@@ -45,6 +45,7 @@ internal class LookRenderer(
     private var scene: DrawnScene? = null
     private var show: LookShow? = null
     private val shares = LookShares()
+    private val tint = LookTintMix()
     private var spot: LookSpot? = null
     private var style: LookStyle? = null
     private var isRtl = false
@@ -161,6 +162,16 @@ internal class LookRenderer(
         if (!shares.isGliding) plan()
     }
 
+    /**
+     * Goes slowly to [colors], which are those of [style] in another hue, or back to its [own]. This needs no movement and
+     * waits for no key: a table is mixed a few times, and after that everything costs what it did.
+     */
+    fun tint(style: LookStyle, own: IntArray, colors: IntArray?) = post {
+        tint.go(style, own, colors)
+        // A new surface begins in the hue the still picture has by then.
+        if (!isShown) tint.stand() else if (!shares.isGliding) plan()
+    }
+
     override fun begin() {
         val show = show ?: return
         val pattern = show.claim.style.choice.pattern
@@ -170,6 +181,7 @@ internal class LookRenderer(
         tempo = LookTempo()
         go = false
         pictureMs = 0f
+        if (tint.isMoving) tint.stand()
         first { draw() }
         isShown = true
         handler.postDelayed({ if (!isEnded && isShown && this.show === show) main.post { onShown(show) } }, SHOWN_MS)
@@ -177,7 +189,7 @@ internal class LookRenderer(
 
     private fun plan() {
         handler.removeCallbacks(next)
-        if (!tempo.isMoving(go) || !isShown) return
+        if (!isShown || !tempo.isMoving(go) && !tint.isMoving) return
         lastMs = SystemClock.uptimeMillis()
         handler.postDelayed(next, PICTURE_MS)
     }
@@ -189,6 +201,8 @@ internal class LookRenderer(
         // The waves run on during a change: they are the same for every picture of a look.
         if (tempo.isMoving(go)) tempo.step(passed.coerceAtMost(2 * PICTURE_MS) / 1000f, go)
         val wasGliding = shares.isGliding
+        // Mixing a table is too much for a picture of a change: the hue comes after it.
+        if (!wasGliding) tint.step(passed.coerceAtMost(2 * PICTURE_MS).toFloat())
         shares.step(passed.toFloat())
         draw()
         if (shares.isGliding) {
@@ -196,13 +210,14 @@ internal class LookRenderer(
             return
         }
         if (wasGliding) spot?.let { main.post { onGlided(it) } }
-        if (tempo.isMoving(go)) handler.postAtTime(next, maxOf(now + PICTURE_MS, SystemClock.uptimeMillis() + REST_MS))
+        if (tempo.isMoving(go) || tint.isMoving) handler.postAtTime(next, maxOf(now + PICTURE_MS, SystemClock.uptimeMillis() + REST_MS))
     }
 
     private fun draw() {
         val glides = shares.isGliding
         val kit = kit?.takeIf { it.style == style }
         val still = scene?.takeIf { !glides && it.style == style && it.spot === spot }
+        chip.wear(tint.takeIf { it.style == style })
         val frame = LookFrame(show!!.claim.style, tempo, if (isRtl) -1f else 1f, width, height)
         val ms = present(isFast = glides) {
             when {
@@ -264,6 +279,8 @@ internal class LookFrame(val style: LookStyle, val tempo: LookTempo, val side: F
 internal class LookChip(private val context: Context) {
     private val programs = HashMap<List<Any>, LookProgram>()
     private var paint: LookPaint? = null
+    private var tint: LookTintMix? = null
+    private var worn = 0
     private val shared = IntArray(2)
     private val waveValues = FloatArray(WAVES * 3)
     private val reachValues = FloatArray(WAVES * 2)
@@ -272,14 +289,22 @@ internal class LookChip(private val context: Context) {
     fun program(vertex: Int, fragment: Int, hasFront: Boolean = false) =
         programs.getOrPut(listOf(vertex, fragment, hasFront)) { LookProgram(context, vertex, fragment, hasFront) }
 
+    /** From now on the colors come from [tint], as long as it has any. */
+    fun wear(tint: LookTintMix?) {
+        this.tint = tint?.takeIf { it.now != null }
+    }
+
     /** The colors of [paint] at unit [unit] and the noise at the next. */
     fun colors(program: LookProgram, paint: LookPaint, unit: Int) {
-        if (this.paint !== paint) {
+        val isOther = this.paint !== paint
+        val version = tint?.version ?: 0
+        if (isOther || worn != version) {
             if (shared[0] == 0) GLES30.glGenTextures(2, shared, 0)
             this.paint = paint
+            worn = version
             select(shared[0], unit, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
-            tenBits(paint.colors, LookScene.COLOR_WIDTH, 256 * paint.tables)
-            paint.noise?.let {
+            tenBits(tint?.now?.takeIf { it.size == paint.colors.size } ?: paint.colors, LookScene.COLOR_WIDTH, 256 * paint.tables)
+            if (isOther) paint.noise?.let {
                 noise(shared[1], unit + 1, it)
             }
         }

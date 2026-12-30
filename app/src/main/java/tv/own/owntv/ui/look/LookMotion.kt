@@ -115,6 +115,7 @@ internal class LookMotion(private val preferences: LookPreferences) {
     private val main = Handler(Looper.getMainLooper())
     private val claims = mutableStateListOf<LookClaim>()
     val glides = LookGlides(this)
+    val tints = LookTints()
 
     /** The screen in front; the last one that came. */
     val claim: LookClaim? get() = claims.lastOrNull()
@@ -521,6 +522,9 @@ private fun MotionSurface(motion: LookMotion) {
     LaunchedEffect(claim, claim?.isReady, motion.lost, motion.glides.isGliding, isRtl) {
         if (claim != null && claim.isReady && !motion.glides.isGliding) motion.glides.settle(context, claim, fadeMs)
     }
+    val style = claim?.style
+    val hue = motion.tints.hue
+    LaunchedEffect(style, hue) { if (style != null) motion.glides.tint(context, style, hue) }
 
     val show = motion.show ?: return
     AndroidView(

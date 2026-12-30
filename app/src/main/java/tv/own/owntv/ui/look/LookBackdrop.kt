@@ -88,20 +88,21 @@ fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.cur
     val look = koinInject<LookMotion>()
     val left = remember(request, spot) { look.panelNow() }
     val panel = LastPanel(spot, palette.panel.copy(alpha = left), fit)
+    val tint = stillTint(request.choice, request.tokens)
     return drawBehind {
         val open = claim?.open ?: 0f
         if (open > 0f) {
             // The surface behind the window shows here: nothing is drawn over it.
             mirrored { ground(ground, listOf(lookSurface(size.width, size.height))) }
-            if (open < 1f) shown.now?.let { mirrored { picture(it, menu, alpha = 1f - open) } }
+            if (open < 1f) shown.now?.let { mirrored { picture(it, menu, alpha = 1f - open, tint()) } }
             return@drawBehind
         }
         val now = shown.now
         val fade = shown.fade
         mirrored {
-            page(if (fade >= 1f) now else shown.before, ground, panel, menu)
+            page(if (fade >= 1f) now else shown.before, ground, panel, menu, tint = tint())
             // Where the new picture leaves the page free, the old one goes as well.
-            if (fade < 1f) page(now, ground, panel, menu, alpha = fade)
+            if (fade < 1f) page(now, ground, panel, menu, alpha = fade, tint())
         }
     }
 }
@@ -181,10 +182,10 @@ internal inline fun DrawScope.mirrored(draw: DrawScope.() -> Unit) {
 }
 
 /** A whole page: the picture, and the ground only where that is not, so no pixel is painted twice. */
-internal fun DrawScope.page(shown: ShownPicture?, ground: LookGround, panel: LastPanel?, menu: Float, alpha: Float = 1f) {
-    ground(shown?.ground ?: ground, shown?.placesOn(size, menu).orEmpty(), alpha)
+internal fun DrawScope.page(shown: ShownPicture?, ground: LookGround, panel: LastPanel?, menu: Float, alpha: Float = 1f, tint: StillTint? = null) {
+    ground(shown?.ground ?: ground, shown?.placesOn(size, menu).orEmpty(), alpha, tint)
     if (shown == null) return
-    picture(shown, menu, alpha)
+    picture(shown, menu, alpha, tint)
     if (panel == null || panel.color.alpha == 0f || shown.spot === panel.next) return
     val toScreen = size.width / DESIGN_WIDTH
     drawRect(panel.color, Offset(panel.fit.columnFrom * toScreen, 0f), Size((panel.fit.columnTo - panel.fit.columnFrom) * toScreen, size.height), alpha = alpha)
@@ -199,13 +200,13 @@ private fun ShownPicture.placesOn(size: Size, menu: Float): List<IntRect> = spot
     IntRect(IntOffset(left.roundToInt(), top.roundToInt()), IntSize(width.roundToInt(), (picture.height * toScreen).roundToInt()))
 }
 
-private fun DrawScope.picture(shown: ShownPicture, menu: Float, alpha: Float) {
+private fun DrawScope.picture(shown: ShownPicture, menu: Float, alpha: Float, tint: StillTint?) {
     // The panel of the player shows only the bottom of a picture that is higher: over it is the video.
     clipRect {
         shown.image.pieces.zip(shown.placesOn(size, menu)) { image, place ->
             val exact = image.width == place.width && image.height == place.height
             drawImage(
-                image, IntOffset.Zero, IntSize(image.width, image.height), place.topLeft, place.size, alpha = alpha,
+                image, IntOffset.Zero, IntSize(image.width, image.height), place.topLeft, place.size, alpha = alpha, colorFilter = tint?.filter,
                 filterQuality = if (exact) FilterQuality.None else FilterQuality.Low,
             )
         }
@@ -213,19 +214,21 @@ private fun DrawScope.picture(shown: ShownPicture, menu: Float, alpha: Float) {
 }
 
 /** Everything around [holes]: the page, and the column in its own color where it is part of the picture. */
-private fun DrawScope.ground(ground: LookGround, holes: List<IntRect>, alpha: Float = 1f) {
+private fun DrawScope.ground(ground: LookGround, holes: List<IntRect>, alpha: Float = 1f, tint: StillTint? = null) {
     val toScreen = size.width / DESIGN_WIDTH
     val from = (ground.columnFrom * toScreen).roundToInt().toFloat()
     val to = (ground.columnTo * toScreen).roundToInt().toFloat()
+    // The picture has the column in it as well, and there it turns along.
+    val columnColor = ground.column?.let { tint?.on(it) ?: it }
 
     fun fill(color: Color, left: Float, top: Float, right: Float, bottom: Float) {
         if (right > left && bottom > top) drawRect(color, Offset(left, top), Size(right - left, bottom - top), alpha = alpha)
     }
 
     fun band(left: Float, top: Float, right: Float, bottom: Float) {
-        if (ground.column == null) return fill(ground.page, left, top, right, bottom)
+        if (columnColor == null) return fill(ground.page, left, top, right, bottom)
         fill(ground.page, left, top, minOf(right, from), bottom)
-        fill(ground.column, maxOf(left, from), top, minOf(right, to), bottom)
+        fill(columnColor, maxOf(left, from), top, minOf(right, to), bottom)
         fill(ground.page, maxOf(left, to), top, right, bottom)
     }
 

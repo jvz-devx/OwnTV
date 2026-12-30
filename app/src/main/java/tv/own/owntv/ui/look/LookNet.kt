@@ -36,13 +36,23 @@ internal class LookPaint(
     val tables get() = colors.size / LookScene.COLOR_WIDTH / 256
 
     companion object {
-        fun of(choice: LookChoice, tokens: LookTokens, read: (String) -> ByteArray): LookPaint {
-            val pictures = LookScreen.entries.mapNotNull { choice.pattern.spotOn(it)?.picture }
+        /** [plain] and, in looks that have it in a picture, [column]. */
+        private class Tables(choice: LookChoice, tokens: LookTokens) {
+            private val pictures = LookScreen.entries.mapNotNull { choice.pattern.spotOn(it)?.picture }
             val plain = LookTable.of(choice, tokens, pictures.first(), column = false)
             val column = pictures.firstOrNull { it.column > 0f }?.let { LookTable.of(choice, tokens, it, column = true) }
+            val colors get() = LookScene.colors(listOfNotNull(plain, column))
+        }
+
+        /** Only [LookPaint.colors]. */
+        fun colorsOf(choice: LookChoice, tokens: LookTokens): IntArray = Tables(choice, tokens).colors
+
+        fun of(choice: LookChoice, tokens: LookTokens, read: (String) -> ByteArray): LookPaint {
+            val tables = Tables(choice, tokens)
+            val column = tables.column
             val isGlow = choice.pattern == LookPattern.GLOW
             return LookPaint(
-                LookScene.colors(listOfNotNull(plain, column)),
+                tables.colors,
                 if (isGlow) LookScene.besideEachOther(read(LOOK_NOISE)) else null,
                 column?.let { LookScene.emptyColor(it, isGlow, tokens.isLight) } ?: tokens.panel,
             )

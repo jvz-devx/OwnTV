@@ -1,6 +1,8 @@
 package tv.own.owntv.features.series
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -44,13 +47,17 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
@@ -121,6 +128,8 @@ import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.forOneLine
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.format.rememberAirDateFormatter
+import tv.own.owntv.ui.look.LookTint
+import tv.own.owntv.ui.stage.ScenePicture
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StageColumn
 import tv.own.owntv.ui.stage.StageEpisode
@@ -134,7 +143,9 @@ import tv.own.owntv.ui.stage.StageMenuItem
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageRow
 import tv.own.owntv.ui.stage.StageSurface
+import tv.own.owntv.ui.stage.StageTitleArt
 import tv.own.owntv.ui.stage.StageTool
+import tv.own.owntv.ui.stage.pageMotionMs
 import tv.own.owntv.ui.stage.stageSelectedBar
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
@@ -149,12 +160,34 @@ private const val SEASON_REST_MS = 250L
 /** How long the page waits for the episodes before it says that there are none. */
 private const val NO_EPISODES_MS = 700L
 
+/** How long the name of the show takes to become its logo. */
+private const val LOGO_MS = 240
+
 private const val EPISODE_COLUMNS = 4
 private val SeasonRow = 52.mpx
 private val SeasonGap = 2.mpx
 
-/** The poster under the seasons, where there is room for it. */
+/** The poster under the seasons. A long list of seasons scrolls above it, as long as so many of them are in sight. */
 private val ShowPosterHeight = 372.mpx
+private const val SEASONS_OVER_POSTER = 4
+
+/** The wide picture of the show: behind the header and gone where the episodes begin. */
+private val SceneWidth = 1180.mpx
+private val SceneHeight = 470.mpx
+
+/** The logo stands on the line of the title, and may be higher than that. */
+private val LogoTop = 26.mpx
+private val LogoHeight = 92.mpx
+private val LogoWidth = 620.mpx
+
+/** The header from there on: the facts and the plot, the buttons, the name of the season, the episodes. */
+private val FactsTop = 128.mpx
+private val ButtonsTop = 256.mpx
+private val SeasonTop = 346.mpx
+private val EpisodesTop = 402.mpx
+
+/** The text stays on the part of the picture that has faded into the page. */
+private val PlotWidth = 900.mpx
 
 /** The windows of an episode, and the menu for the order of the episodes. */
 private sealed interface EpisodeWindow {
@@ -356,8 +389,15 @@ internal fun SeriesPage(
     val resumeAt = target?.takeUnless { it.id in completed }?.let { resumePosition(progress[it.id]?.positionMs ?: 0, resumeMode) } ?: 0L
     val direction = LocalLayoutDirection.current
 
+    // The page behind it takes the hue of the show for as long as this is there.
+    var hue by remember(series.id) { mutableStateOf<Color?>(null) }
+    LookTint(hue)
+
     BoxWithConstraints(modifier.fillMaxSize().onFocusChanged { pageFocused = it.hasFocus; if (it.hasFocus) onChildFocused() }) {
+        ScenePicture(info.backdropUrl, Modifier.align(Alignment.TopEnd).size(SceneWidth, SceneHeight), onHue = { hue = it })
         StageColumn(stringResource(R.string.content_seasons)) {
+            val free = this@BoxWithConstraints.maxHeight - StageFrame.BodyTop - StageFrame.HintBottom - ShowPosterHeight - 24.mpx
+            val hasPoster = info.posterUrl != null && free >= (SeasonRow + SeasonGap) * minOf(seasons.size, SEASONS_OVER_POSTER)
             SeasonList(
                 seasons = seasons,
                 episodes = episodes,
@@ -365,10 +405,9 @@ internal fun SeriesPage(
                 focus = seasonFocus,
                 onFocused = ::restOn,
                 onEnter = ::enter,
+                modifier = if (hasPoster) Modifier.height(free) else Modifier,
             )
-            val listHeight = (SeasonRow + SeasonGap) * seasons.size
-            val free = this@BoxWithConstraints.maxHeight - StageFrame.BodyTop - StageFrame.HintBottom - ShowPosterHeight - 24.mpx
-            if (info.posterUrl != null && listHeight <= free) {
+            if (hasPoster) {
                 AsyncImage(
                     model = info.posterUrl, contentDescription = null, contentScale = ContentScale.Crop,
                     modifier = Modifier.align(Alignment.BottomStart).padding(start = 28.mpx, bottom = StageFrame.HintBottom)
@@ -377,8 +416,8 @@ internal fun SeriesPage(
             }
         }
 
-        StageHeader(seriesName, Modifier.padding(start = StageFrame.Main), large = true)
-        Column(Modifier.padding(start = StageFrame.Main, end = StageFrame.End, top = 110.mpx).height(116.mpx).fillMaxWidth()) {
+        ShowTitle(seriesName, info.logoUrl)
+        Column(Modifier.padding(start = StageFrame.Main, end = StageFrame.End, top = FactsTop).height(116.mpx).fillMaxWidth()) {
             // Specials are not counted as a season, as on Home.
             val seasonCount = seasons.count { it > 0 }
             val facts = factParts(info.year, null, info.rating) + info.genres.take(3) +
@@ -387,7 +426,8 @@ internal fun SeriesPage(
             info.plot?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     it, style = stageText(24, 400).copy(lineHeight = 34.mpxSp), color = StageColors.Muted,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.mpx),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 8.mpx).then(if (info.backdropUrl != null) Modifier.widthIn(max = PlotWidth) else Modifier),
                 )
             }
         }
@@ -397,7 +437,7 @@ internal fun SeriesPage(
         }.focusGroup()
         Box(Modifier.onFocusChanged { otherFocused = it.hasFocus }) {
             Row(
-                Modifier.padding(start = StageFrame.Main, end = StageFrame.End, top = 240.mpx).fillMaxWidth()
+                Modifier.padding(start = StageFrame.Main, end = StageFrame.End, top = ButtonsTop).fillMaxWidth()
                     .onPreviewKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (e.key) {
@@ -442,7 +482,7 @@ internal fun SeriesPage(
 
             if (seasons.isNotEmpty()) {
                 Row(
-                    Modifier.padding(start = StageFrame.Main, end = StageFrame.End, top = 332.mpx).fillMaxWidth().height(52.mpx),
+                    Modifier.padding(start = StageFrame.Main, end = StageFrame.End, top = SeasonTop).fillMaxWidth().height(52.mpx),
                     horizontalArrangement = Arrangement.spacedBy(20.mpx),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -470,7 +510,7 @@ internal fun SeriesPage(
             }
         }
 
-        val body = Modifier.padding(start = StageFrame.Main - StageFrame.RowInset, end = StageFrame.End - StageFrame.RowInset, top = 388.mpx, bottom = StageFrame.BodyBottom).fillMaxSize()
+        val body = Modifier.padding(start = StageFrame.Main - StageFrame.RowInset, end = StageFrame.End - StageFrame.RowInset, top = EpisodesTop, bottom = StageFrame.BodyBottom).fillMaxSize()
         if (!landed) {
             // Left still goes to the menu; the other arrows have nowhere to go yet.
             Box(
@@ -582,6 +622,41 @@ internal fun SeriesPage(
     InAppToast(toast)
 }
 
+/**
+ * The name of the show on the line of the clock, or its logo in the same place once that is there. The logo has no room of its
+ * own, so nothing moves when it comes; without one, or when it fails, the name just stays.
+ */
+@Composable
+private fun ShowTitle(name: String, logoUrl: String?) {
+    var hasLogo by remember(logoUrl) { mutableStateOf(false) }
+    val ms = pageMotionMs(LOGO_MS)
+    val logo = remember(logoUrl) { Animatable(0f) }
+    LaunchedEffect(logo, hasLogo) { if (hasLogo) logo.animateTo(1f, tween(ms)) else logo.snapTo(0f) }
+    // Each part fades by itself: a logo or a line of text needs no picture of its own for that.
+    StageHeader(
+        name,
+        Modifier.padding(start = StageFrame.Main).graphicsLayer {
+            alpha = 1f - logo.value
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        },
+        large = true,
+    )
+    if (logoUrl == null) return
+    StageTitleArt(
+        url = logoUrl,
+        contentDescription = name,
+        alignment = Alignment.BottomStart,
+        onFailed = { hasLogo = false },
+        // It has no width until it is loaded.
+        modifier = Modifier.padding(start = StageFrame.Main, top = LogoTop).height(LogoHeight).widthIn(max = LogoWidth)
+            .onSizeChanged { hasLogo = it.width > 0 }
+            .graphicsLayer {
+                alpha = logo.value
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            },
+    )
+}
+
 /** The seasons in the order the user chose. Specials (season 0) always come last. */
 internal fun seasonsOf(episodes: List<EpisodeEntity>, descending: Boolean): List<Int> =
     episodes.map { it.seasonNumber }.distinct().let { if (descending) it.sortedDescending() else it.sorted() }.sortedBy { it == 0 }
@@ -625,6 +700,7 @@ private fun SeasonList(
     focus: VodListFocus,
     onFocused: (Int) -> Unit,
     onEnter: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val counts = remember(episodes) { episodes.groupingBy { it.seasonNumber }.eachCount() }
     val accent = stageAccent.accent
@@ -636,7 +712,7 @@ private fun SeasonList(
             columns = GridCells.Fixed(1),
             verticalArrangement = Arrangement.spacedBy(SeasonGap),
             contentPadding = PaddingValues(bottom = 40.mpx),
-            modifier = Modifier.fillMaxSize().onFocusChanged { focus.hasFocus = it.hasFocus },
+            modifier = modifier.fillMaxSize().onFocusChanged { focus.hasFocus = it.hasFocus },
         ) {
             itemsIndexed(seasons, key = { _, season -> season }) { index, season ->
                 val isOpen = season == open
