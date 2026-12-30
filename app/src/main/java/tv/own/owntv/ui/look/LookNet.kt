@@ -96,14 +96,32 @@ internal class LookPlace(
 internal class LookNet(val columns: Int, val rows: Int) {
     /** The cells that have something in them in one of [places], as triangles. */
     fun triangles(places: List<LookPlace>): ShortArray {
-        val out = ArrayList<Short>()
-        for (row in 0 until rows - 1) for (column in 0 until columns - 1) {
-            if (places.none { it.isFilled[row * (columns - 1) + column] }) continue
-            val at = row * columns + column
-            for (corner in intArrayOf(at, at + columns, at + 1, at + 1, at + columns, at + columns + 1)) out += corner.toShort()
+        val cells = (rows - 1) * (columns - 1)
+        var filled = 0
+        for (cell in 0 until cells) if (isFilled(places, cell)) filled++
+        val out = ShortArray(filled * 6)
+        var next = 0
+        for (cell in 0 until cells) if (isFilled(places, cell)) {
+            next = out.cell(next, cell / (columns - 1) * columns + cell % (columns - 1), columns)
         }
-        return out.toShortArray()
+        return out
     }
+
+    private fun isFilled(places: List<LookPlace>, cell: Int): Boolean {
+        for (i in places.indices) if (places[i].isFilled[cell]) return true
+        return false
+    }
+}
+
+/** The two triangles of the cell with its first corner at [corner], with [row] corners in a row. Where the next one goes. */
+internal fun ShortArray.cell(at: Int, corner: Int, row: Int): Int {
+    this[at] = corner.toShort()
+    this[at + 1] = (corner + row).toShort()
+    this[at + 2] = (corner + 1).toShort()
+    this[at + 3] = (corner + 1).toShort()
+    this[at + 4] = (corner + row).toShort()
+    this[at + 5] = (corner + row + 1).toShort()
+    return at + 6
 }
 
 /** Everything the renderer needs to go from any screen of a look to any other, without waiting for a file. */

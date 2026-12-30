@@ -583,14 +583,19 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
         else -> chip.program(R.raw.look_glide, if (isGlow) R.raw.look_glide_glow else R.raw.look_glide_silk)
     }
     private val textures = IntArray(kit.textures.size)
-    private val list = IntArray(1)
 
-    /** The corners of every place, and the triangles that are drawn now. */
-    private val buffers = IntArray(maxOf(places.size, 1) + 1)
-    private var count = 0
+    /** The corners of every place. */
+    private val corners = IntArray(maxOf(places.size, 1))
+
+    /** What is drawn for some of the places: one bit of the index for each. Made once, so a change begins without any work. */
+    private val meshes = arrayOfNulls<Mesh>(1 shl places.size)
+    private var mesh: Mesh? = null
+    private var chosen = 0
 
     /** Which place each of the four parts of the shader is, the ones that are not needed last. */
-    private var slots = IntArray(LookShares.MOST)
+    private val slots = IntArray(LookShares.MOST)
+
+    private class Mesh(val list: Int, val triangles: Int, val count: Int)
 
     /** The place with ribs in the menu and in the corner; the other one has them everywhere. */
     private val ribbedPage = places.indexOfFirst { it.spot.picture.pieces.size > 1 }
@@ -613,18 +618,15 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
             chip.tenBits(texture.width, texture.height)
             chip.fill(texture.values, texture.width, texture.height)
         }
-        GLES30.glGenVertexArrays(1, list, 0)
-        GLES30.glBindVertexArray(list[0])
-        GLES30.glGenBuffers(buffers.size, buffers, 0)
+        GLES30.glGenBuffers(corners.size, corners, 0)
         if (isRibbed) {
             val (points, triangles) = wholeScreen(style.columnFrom, places[ribbedPage].spot.picture)
-            chip.corners(buffers[0], points)
-            GLES30.glEnableVertexAttribArray(0)
-            GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, 0)
-            chip.triangles(buffers.last(), triangles)
-            count = triangles.size
+            chip.corners(corners[0], points)
+            mesh = meshOf(0, triangles) { GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, 0) }
         } else {
-            places.forEachIndexed { i, place -> chip.corners(buffers[i], place.corners) }
+            places.forEachIndexed { i, place -> chip.corners(corners[i], place.corners) }
+            // Every screen, and every way from one to another. Three at once is for whoever turns back halfway.
+            for (set in 1 until meshes.size) if (set.countOneBits() <= 2) meshOf(set)
         }
         // Uploads the colors now, not in the first picture of a change.
         program.use()
@@ -636,24 +638,49 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
     /** Which pictures take part from now on. Called when a change begins; [draw] does it for a picture at rest. */
     fun choose(shares: LookShares) {
         if (isRibbed) return
-        val used = places.indices.filter { shares.now[it] > 0f || it == shares.target }
-        slots = IntArray(LookShares.MOST) { used.getOrElse(it) { used[0] } }
-        GLES30.glBindVertexArray(list[0])
-        slots.forEachIndexed { i, place ->
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, buffers[place])
-            GLES30.glEnableVertexAttribArray(i)
-            GLES30.glVertexAttribPointer(i, 4, GLES30.GL_FLOAT, false, 0, 0)
-        }
-        val triangles = net.triangles(used.map(places::get))
-        chip.triangles(buffers.last(), triangles)
-        count = triangles.size
-        chosen = used.size
+        var set = 1 shl shares.target
+        for (i in places.indices) if (shares.now[i] > 0f) set = set or (1 shl i)
+        if (set == chosen) return
+        chosen = set
+        mesh = meshes[set] ?: meshOf(set)
+        place(set)
     }
 
-    private var chosen = 0
+    /** Gives the places of [set] their part of the shader. */
+    private fun place(set: Int) {
+        slots.fill(set.countTrailingZeroBits())
+        var slot = 0
+        for (i in places.indices) if (set and (1 shl i) != 0) slots[slot++] = i
+    }
+
+    private fun meshOf(set: Int): Mesh {
+        place(set)
+        return meshOf(set, net.triangles(places.filterIndexed { i, _ -> set and (1 shl i) != 0 })) {
+            for (i in slots.indices) {
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, corners[slots[i]])
+                GLES30.glEnableVertexAttribArray(i)
+                GLES30.glVertexAttribPointer(i, 4, GLES30.GL_FLOAT, false, 0, 0)
+            }
+        }
+    }
+
+    private inline fun meshOf(set: Int, triangles: ShortArray, corners: () -> Unit): Mesh {
+        val names = IntArray(2)
+        GLES30.glGenVertexArrays(1, names, 0)
+        GLES30.glGenBuffers(1, names, 1)
+        GLES30.glBindVertexArray(names[0])
+        if (isRibbed) {
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, this.corners[0])
+            GLES30.glEnableVertexAttribArray(0)
+        }
+        corners()
+        chip.triangles(names[1], triangles)
+        GLES30.glBindVertexArray(0)
+        return Mesh(names[0], names[1], triangles.size).also { meshes[set] = it }
+    }
 
     fun draw(frame: LookFrame, shares: LookShares) {
-        if (!isRibbed && (chosen == 0 || !shares.isGliding && (chosen > 1 || slots[0] != shares.target))) choose(shares)
+        if (chosen == 0 || !shares.isGliding) choose(shares)
         chip.ground(frame, paint, shares.column)
         program.use()
         chip.colors(program, style, paint, unit = LookShares.MOST)
@@ -664,13 +691,15 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
         val (columnTimes, columnPlus) = LookChip.rows(paint.tables, isGlow, paint.tables - 1)
         GLES30.glUniform4f(program["rows"], times, plus, columnTimes, columnPlus)
         if (isRibbed) ribbed(shares) else glides(shares)
-        GLES30.glBindVertexArray(list[0])
+        val mesh = mesh ?: return
+        GLES30.glBindVertexArray(mesh.list)
         frame.parts(shares.column) { column ->
             GLES30.glUniform1f(program["column"], column)
             val panel = paint.columnPage
             GLES30.glUniform4f(program["panel"], (panel shr 16 and 255) / 255f, (panel shr 8 and 255) / 255f, (panel and 255) / 255f, column)
-            GLES30.glDrawElements(GLES30.GL_TRIANGLES, count, GLES30.GL_UNSIGNED_SHORT, 0)
+            GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.count, GLES30.GL_UNSIGNED_SHORT, 0)
         }
+        GLES30.glBindVertexArray(0)
     }
 
     private fun glides(shares: LookShares) {
@@ -678,7 +707,8 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
             LookChip.select(textures[places[at].texture], i)
             GLES30.glUniform1i(program["pattern$i"], i)
         }
-        fun share(i: Int) = if (i < chosen) shares.now[slots[i]] else 0f
+        val used = chosen.countOneBits()
+        fun share(i: Int) = if (i < used) shares.now[slots[i]] else 0f
         GLES30.glUniform4f(program["shares"], share(0), share(1), share(2), share(3))
         places(slots.map(places::get))
         // Silk hangs in from the side of the screen; the glow goes all the way across.
@@ -705,8 +735,11 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
 
     fun release() {
         GLES30.glDeleteTextures(textures.size, textures, 0)
-        GLES30.glDeleteBuffers(buffers.size, buffers, 0)
-        GLES30.glDeleteVertexArrays(1, list, 0)
+        GLES30.glDeleteBuffers(corners.size, corners, 0)
+        for (mesh in meshes) {
+            GLES30.glDeleteVertexArrays(1, intArrayOf(mesh?.list ?: continue), 0)
+            GLES30.glDeleteBuffers(1, intArrayOf(mesh.triangles), 0)
+        }
     }
 }
 
