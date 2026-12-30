@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -76,6 +77,7 @@ import tv.own.owntv.ui.theme.OwnTVTheme
 import tv.own.owntv.ui.theme.StagePalette
 import tv.own.owntv.ui.theme.animationsOn
 import kotlin.math.PI
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val HudText = StagePalette.Dark.text
@@ -672,14 +674,26 @@ private fun AudioAmbient(
         Box(
             Modifier.align(Alignment.BottomCenter).height(4.dp).fillMaxWidth().drawBehind {
                 drawRect(HudLine)
-                if (duration > 0) {
-                    val fraction = (positionMs().toFloat() / duration).coerceIn(0f, 1f)
-                    if (fraction > 0f) drawRect(accent, size = Size(size.width * fraction, size.height))
+                val filled = ambientProgressWidthPx(size.width, positionMs(), duration)
+                if (filled > 0f) {
+                    val x = ambientProgressStartX(size.width, filled, layoutDirection == LayoutDirection.Rtl)
+                    drawRect(accent, topLeft = Offset(x, 0f), size = Size(filled, size.height))
                 }
             },
         )
     }
 }
+
+/** Whole-pixel filled width matching Modifier.fillMaxWidth(fraction) without layout invalidation. */
+internal fun ambientProgressWidthPx(widthPx: Float, positionMs: Long, durationMs: Long): Float {
+    if (durationMs <= 0L || widthPx <= 0f) return 0f
+    val fraction = (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    return (widthPx * fraction).roundToInt().coerceIn(0, widthPx.roundToInt()).toFloat()
+}
+
+/** Horizontal origin matching Box's Start alignment: left edge in LTR, right edge in RTL. */
+internal fun ambientProgressStartX(widthPx: Float, filledWidthPx: Float, rtl: Boolean): Float =
+    if (rtl) widthPx - filledWidthPx else 0f
 
 @Composable
 private fun AmbientLyrics(lyrics: AudioLyrics?, line: () -> Int) {
