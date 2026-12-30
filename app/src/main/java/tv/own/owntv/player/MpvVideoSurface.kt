@@ -250,6 +250,7 @@ private class MpvSurfaceView(context: Context, private val player: OwnTVPlayer) 
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
+        mpvView = java.lang.ref.WeakReference(this)
         player.attachSurface(holder.surface)
         if (pendingFps > 0f) applyVideoFrameRate(pendingFps) // re-assert after a surface recreate
     }

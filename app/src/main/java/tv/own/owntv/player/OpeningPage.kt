@@ -1,5 +1,10 @@
 package tv.own.owntv.player
 
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import android.view.SurfaceView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,14 +35,18 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.Text
+import java.lang.ref.WeakReference
+import kotlin.coroutines.resume
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.epg.displayLogoUrl
@@ -65,7 +74,7 @@ internal fun OpeningPage(opens: MutableState<Boolean>, sign: Flow<PictureSign>, 
     var strength by remember { mutableFloatStateOf(if (opens.value) 1f else 0f) }
     val isThere by remember { derivedStateOf { strength > 0f } }
     if (opens.value) LaunchedEffect(sign) {
-        sign.awaitPicture()
+        sign.awaitPicture(seen = { awaitSeen() })
         opens.value = false
     }
     LaunchedEffect(opens.value) {
@@ -170,6 +179,9 @@ internal enum class PictureSign {
 
     /** It plays, but does not say that there is a picture. */
     MAYBE,
+
+    /** It has started, and the picture may still need a moment. */
+    SOON,
     FAILED,
 
     /** There is a picture, or there will be none because this is only sound. */
@@ -190,6 +202,7 @@ internal fun LivePreviewEngine.pictureSign(): Flow<PictureSign> = combine(state,
 internal val LivePreviewEngine.hasPicture: Boolean get() = state.value == LivePreviewEngine.State.PLAYING && videoSize.value != null
 
 internal fun OwnTVPlayer.pictureSign(): Flow<PictureSign> {
+<<<<<<< HEAD
     // Only mpv says that it started. ExoPlayer has its first picture when nothing is left to load.
     val shows = combine(playbackStarted, exoActiveState, videoSize, buffering, isPlaying) { started, onExo, size, loads, plays ->
         when {
@@ -204,17 +217,37 @@ internal fun OwnTVPlayer.pictureSign(): Flow<PictureSign> {
             failed != null -> PictureSign.FAILED
             isSound -> PictureSign.THERE
             else -> shown
+=======
+    // ExoPlayer has its first picture when nothing is left to load. mpv tells only later, from the first second on, or
+    // for a film that goes on where it was much too early.
+    val shows = combine(playbackStarted, exoActiveState, videoSize, buffering) { started, onExo, size, loads ->
+        if (size == null) null else if (onExo) PictureSign.THERE.takeIf { !loads } else PictureSign.SOON.takeIf { started }
+    }
+    return combine(shows, isPlaying, buffering, audioOnlyMedia, error) { shown, plays, loads, isSound, failed ->
+        when {
+            failed != null -> PictureSign.FAILED
+            isSound -> PictureSign.THERE
+            shown != null -> shown
+            plays && !loads -> PictureSign.MAYBE
+            else -> PictureSign.NONE
+>>>>>>> pretty/video
         }
     }
 }
 
 /**
  * Waits for the first picture of what is being opened. A player may still tell about what it played before, so a picture
- * only counts at once when there was none first. [lateMs] is the longest wait for a player that seems to play: a page
- * must never stay over a video. An error gets [failedMs], because another engine often takes over.
+ * only counts at once when there was none first, and otherwise after [oldMs]. [lateMs] is the longest wait for a player
+ * that seems to play: a page must never stay over a video, but a large film can take seconds to its first picture. An
+ * error gets [failedMs], because another engine often takes over. [seen] returns as soon as the picture is on the screen.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-internal suspend fun Flow<PictureSign>.awaitPicture(lateMs: Long = LATE_MS, failedMs: Long = FAILED_MS) {
+internal suspend fun Flow<PictureSign>.awaitPicture(
+    oldMs: Long = OLD_MS,
+    lateMs: Long = LATE_MS,
+    failedMs: Long = FAILED_MS,
+    seen: suspend () -> Unit = { awaitCancellation() },
+) {
     var isNew = false
     distinctUntilChanged().transformLatest { sign ->
         when (sign) {
@@ -222,15 +255,43 @@ internal suspend fun Flow<PictureSign>.awaitPicture(lateMs: Long = LATE_MS, fail
                 isNew = true
                 return@transformLatest
             }
-            PictureSign.THERE -> if (!isNew) delay(lateMs)
-            PictureSign.MAYBE -> delay(lateMs)
+            PictureSign.THERE -> if (!isNew) delay(oldMs)
+            PictureSign.MAYBE -> withTimeoutOrNull(lateMs) { seen() }
+            PictureSign.SOON -> withTimeoutOrNull(oldMs) { seen() }
             PictureSign.FAILED -> delay(failedMs)
         }
         emit(Unit)
     }.first()
 }
 
-private const val LATE_MS = 2_500L
+/** The video view of mpv, which has no word for its first picture. */
+internal var mpvView = WeakReference<SurfaceView>(null)
+
+/** Looks at [mpvView] a few times a second until there is something in it. Protected video cannot be looked at. */
+private suspend fun awaitSeen() {
+    val small = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888)
+    val pixels = IntArray(16 * 9)
+    while (true) {
+        val view = mpvView.get()
+        if (view != null && view.holder.surface?.isValid == true && copy(view, small)) {
+            small.getPixels(pixels, 0, 16, 0, 0, 16, 9)
+            // Before the first picture it can be black.
+            if (pixels.any { (it shr 16 and 255) > DARK || (it shr 8 and 255) > DARK || (it and 255) > DARK }) return
+        }
+        delay(LOOK_AGAIN_MS)
+    }
+}
+
+private suspend fun copy(view: SurfaceView, to: Bitmap): Boolean = suspendCancellableCoroutine { next ->
+    runCatching {
+        PixelCopy.request(view, to, { if (next.isActive) next.resume(it == PixelCopy.SUCCESS) }, Handler(Looper.getMainLooper()))
+    }.onFailure { if (next.isActive) next.resume(false) }
+}
+
+private const val DARK = 20
+private const val LOOK_AGAIN_MS = 80L
+private const val OLD_MS = 2_500L
+private const val LATE_MS = 6_000L
 private const val FAILED_MS = 600L
 private const val GOES_MS = 180
 private const val PICTURE_MS = 240

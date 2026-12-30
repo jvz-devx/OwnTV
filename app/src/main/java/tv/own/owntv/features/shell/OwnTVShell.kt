@@ -695,6 +695,8 @@ fun OwnTVShell(
             }
         }
     }
+    /** The channel that was just asked for is already in the pane, and goes on from there. */
+    fun previewGoesOn() = liveVm.liveOnExo.value && liveVideoPlace.isWanted && liveVm.previewEngine.hasPicture
     fun openFullscreen(source: MainSection = selectedSection, fromPage: Boolean = false) {
         // A link or shortcut can open something while the grid is up, which draws over the player.
         closeMultiview()
@@ -714,8 +716,8 @@ fun OwnTVShell(
         player.exitAudioOnly(); runCatching { liveVm.previewEngine.exitAudioOnly() }
         pagesStay = fromPage && playerMode == PlayerMode.NONE
         if (playerMode == PlayerMode.NONE) {
-            // The preview of this very channel just goes on, larger. Anything else has to open first.
-            val goesOn = source == MainSection.LIVE_TV && liveVm.liveOnExo.value && liveVideoPlace.isWanted && liveVm.previewEngine.hasPicture
+            // Anything but the channel in the pane has to open first.
+            val goesOn = source == MainSection.LIVE_TV && previewGoesOn()
             playerOpens.value = !goesOn
             // Over the films there was the page of the film, and that fades by itself.
             if (pagesStay && pageGoesMs > 0 && selectedSection != MainSection.MOVIES) pageFade.start(goes = true, hole = liveVideoPlace.rect.takeIf { goesOn })
@@ -1461,7 +1463,7 @@ fun OwnTVShell(
                     // Live TV set to play externally → the channel went to another app;
                     // don't mount the fullscreen player over it.
                     if (playerMode != PlayerMode.MINI && liveVm.playsInApp(ch)) {
-                        playerOpens.value = playerMode == PlayerMode.NONE
+                        playerOpens.value = playerMode == PlayerMode.NONE && !previewGoesOn()
                         playerMode = PlayerMode.FULLSCREEN
                     }
                 }
