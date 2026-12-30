@@ -43,6 +43,7 @@ import tv.own.owntv.ui.components.TitleCover
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.forOneLine
 import tv.own.owntv.ui.format.localizedInteger
+import tv.own.owntv.ui.stage.LocalPictureFocus
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.PosterLabel
 import tv.own.owntv.ui.stage.PosterSpot
@@ -51,7 +52,9 @@ import tv.own.owntv.ui.stage.StagePlaylistMark
 import tv.own.owntv.ui.stage.StagePosterLabel
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageRow
+import tv.own.owntv.ui.stage.placeholderIconColor
 import tv.own.owntv.ui.stage.posterSpot
+import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -86,9 +89,16 @@ internal fun VodPosterArt(url: String?, placeholder: OwnTVIcon, title: String? =
             SideEffect { hadCover = true }
             TitleCover(title)
         } else {
-            OwnTVIcon(placeholder, StageColors.Dim, Modifier.size(56.mpx))
+            UntitledPlaceholderIcon(placeholder)
         }
     }
+}
+
+/** Isolated so reading [LocalPictureFocus] on focus moves only recomposes untitled fallback glyphs. */
+@Composable
+private fun UntitledPlaceholderIcon(placeholder: OwnTVIcon) {
+    val tint = placeholderIconColor(LocalStagePalette.current, LocalPictureFocus.current.value)
+    OwnTVIcon(placeholder, tint, Modifier.size(56.mpx))
 }
 
 /** The empty heart of a title taken out of the favourites, where the red one was. */

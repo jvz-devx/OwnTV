@@ -1,6 +1,5 @@
 package tv.own.owntv.features.more
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -43,7 +42,7 @@ import tv.own.owntv.ui.components.ShownTitles
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageTool
-import tv.own.owntv.ui.stage.stageStillBack
+import tv.own.owntv.ui.stage.stageStillBackground
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
 
@@ -190,7 +189,7 @@ private fun rowKey(e: HistoryEntry): String = e.type.name + e.id
 @Composable
 private fun HistoryArt(e: HistoryEntry, titles: ShownTitles) {
     Box(
-        Modifier.size(142.mpx, 80.mpx).clip(RoundedCornerShape(StageRadii.Plate)).background(stageStillBack),
+        Modifier.size(142.mpx, 80.mpx).clip(RoundedCornerShape(StageRadii.Plate)).stageStillBackground(),
         contentAlignment = Alignment.Center,
     ) {
         when {

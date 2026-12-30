@@ -473,7 +473,8 @@ private fun HomePoster(
     StagePoster(
         title = title, onClick = onClick, onLongClick = onLongClick,
         width = HomeSize.POSTER.mpx, height = HomeSize.POSTER_PICTURE.mpx,
-        compact = true, rating = rating, favorite = favorite, progress = progress, line = line, label = label, modifier = modifier,
+        compact = true, rating = rating, favorite = favorite, progress = progress, line = line, label = label,
+        artworkUsesFocusPalette = false, modifier = modifier,
     ) { if (id == null) VodPosterArt(url, placeholder, title = title) else FoundPosterArt(id, isSeries = placeholder == OwnTVIcon.SERIES, url, title) }
 }
 

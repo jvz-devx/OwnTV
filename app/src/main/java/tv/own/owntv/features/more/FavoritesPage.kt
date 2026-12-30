@@ -228,6 +228,7 @@ internal fun FavoritesPage(
                         width = 223.mpx, height = 317.mpx,
                         favorite = item.key !in removed,
                         label = if (item.key.first == MediaType.SERIES) newEpisodesLabel(newEpisodes[item.key.second]) else null,
+                        artworkUsesFocusPalette = false,
                         modifier = rows.modifier(item.key),
                     ) {
                         FoundPosterArt(item.key.second, isSeries = item.key.first == MediaType.SERIES, item.art, item.name)
