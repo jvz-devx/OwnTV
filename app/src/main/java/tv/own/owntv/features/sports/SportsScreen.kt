@@ -195,14 +195,10 @@ fun SportsScreen(
     }
 }
 
-/** The chips' filter, kept up to date with the profile's sports settings. */
+/** The chips' filter, shared with the view model so it is built once per config and selection. */
 @Composable
-internal fun rememberChipFilter(vm: SportsViewModel): ChipFilter {
-    val config by vm.sportsConfig.collectAsStateWithLifecycle()
-    val chips by vm.chips.collectAsStateWithLifecycle()
-    val leagues by vm.leagues.collectAsStateWithLifecycle()
-    return remember(config, chips, leagues) { ChipFilter(config, chips, leagues) }
-}
+internal fun rememberChipFilter(vm: SportsViewModel): ChipFilter =
+    vm.chipFilter.collectAsStateWithLifecycle().value
 
 /** What the Calendar and Leagues tabs need from the section to draw [SportsTabFrame]. */
 internal class TabFrame(

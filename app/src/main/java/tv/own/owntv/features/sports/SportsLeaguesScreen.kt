@@ -219,8 +219,8 @@ private val LeagueCardWidth = 403.mpx
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.LeagueCardsPane(vm: SportsViewModel, filter: ChipFilter, locale: Locale, frame: TabFrame, onOpen: () -> Unit) {
     val state = vm.leagueCards.collectAsStateWithLifecycle().value
-    val minuteMs by vm.minuteMs.collectAsStateWithLifecycle()
-    val today = rememberToday(minuteMs)
+    val minuteTick by vm.minuteTick.collectAsStateWithLifecycle()
+    val today = rememberToday(minuteTick)
     var menuFor by remember { mutableStateOf<League?>(null) }
     val myTeamsOnly = filter.myTeams && filter.chips.size == 1
     val teamIds = remember(filter.config.teams) { filter.config.teams.mapTo(HashSet()) { it.sport to it.id } }

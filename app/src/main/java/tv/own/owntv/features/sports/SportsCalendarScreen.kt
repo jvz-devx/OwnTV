@@ -159,8 +159,8 @@ internal fun SportsCalendarScreen(
     val day by vm.calendarDay.collectAsStateWithLifecycle()
     // Keep one YearMonth and one LocalDate instance while the month/day stays the same so MonthGrid can skip.
     val month = remember(day.year, day.monthValue) { YearMonth.from(day) }
-    val minuteMs by vm.minuteMs.collectAsStateWithLifecycle()
-    val today = rememberToday(minuteMs)
+    val minuteTick by vm.minuteTick.collectAsStateWithLifecycle()
+    val today = rememberToday(minuteTick)
     val thisMonth = remember(today) { YearMonth.from(today) }
     val keys = filter.leagueKeys
     val cricket = keys.any { SportsCatalog.league(it)?.sport == Sport.CRICKET }
@@ -300,7 +300,7 @@ internal fun SportsCalendarScreen(
 
     menuFor?.let { m ->
         MatchMenu(
-            match = m, config = config, channels = menuChannels, now = minuteMs,
+            match = m, config = config, channels = menuChannels, now = System.currentTimeMillis(),
             onFollow = { vm.toggleTeam(it) },
             onRemind = { vm.remind(m, menuChannels) },
             onOpenTeam = onOpenTeam,

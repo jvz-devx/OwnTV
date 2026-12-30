@@ -292,10 +292,10 @@ internal fun sportsDateFormatter(skeleton: String, locale: Locale, literal: Bool
 
 /** One [LocalDate] instance for the whole calendar day so screens passing [today] can skip. */
 @Composable
-internal fun rememberToday(minuteMs: Long): LocalDate {
+internal fun rememberToday(refreshKey: Long): LocalDate {
     val kept = remember { arrayOfNulls<LocalDate>(1) }
-    return remember(minuteMs) {
-        val now = Instant.ofEpochMilli(minuteMs).atZone(ZoneId.systemDefault()).toLocalDate()
+    return remember(refreshKey) {
+        val now = LocalDate.now()
         val prev = kept[0]
         if (prev != null && prev == now) prev else now.also { kept[0] = it }
     }

@@ -2,10 +2,12 @@ package tv.own.owntv.features.sports
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,6 +86,12 @@ internal sealed interface HubChip {
     data class One(val sport: Sport) : HubChip
 }
 
+/** Atomic selection of both chip rows so sport and league updates never split across emissions. */
+internal data class ChipSelection(
+    val chips: Set<HubChip> = emptySet(),
+    val leagues: Set<String> = emptySet(),
+)
+
 /** O(1) sport and league ranks for one [SportsConfig], avoiding linear indexOf and Pair boxing in sorts. */
 internal class RankTable(config: SportsConfig) {
     private val sportRanks = IntArray(Sport.entries.size) { i -> config.sportOrder.size + i }.apply {
@@ -108,7 +116,12 @@ internal class RankTable(config: SportsConfig) {
  * chosen, or its sport is chosen, or My teams is chosen and it is one of theirs. Row 2: a chosen sport
  * with leagues chosen keeps only those leagues.
  */
-internal class ChipFilter(val config: SportsConfig, val chips: Set<HubChip>, leagues: Set<String>) {
+internal class ChipFilter(val config: SportsConfig, val selection: ChipSelection) {
+    constructor(config: SportsConfig, chips: Set<HubChip>, leagues: Set<String>) :
+        this(config, ChipSelection(chips, leagues))
+
+    val chips: Set<HubChip> get() = selection.chips
+    val rawLeagues: Set<String> get() = selection.leagues
     val ranks = RankTable(config)
     private val chosenSports = chips.filterIsInstance<HubChip.One>().mapTo(HashSet()) { it.sport }
     private val myTeamsBySport: Array<Set<String>?> = arrayOfNulls<Set<String>>(Sport.entries.size).apply {
@@ -123,7 +136,7 @@ internal class ChipFilter(val config: SportsConfig, val chips: Set<HubChip>, lea
         .sortedWith { a, b -> ranks.compare(a.sport, a.key, b.sport, b.key) }
 
     /** The chosen leagues; a remembered league the profile no longer follows filters nothing. */
-    val activeLeagues: Set<String> = leagues.filterTo(HashSet()) { k -> sportLeagues.any { it.key == k } }
+    val activeLeagues: Set<String> = rawLeagues.filterTo(HashSet()) { k -> sportLeagues.any { it.key == k } }
 
     private val activeLeaguesBySport: Array<Set<String>?> = arrayOfNulls<Set<String>>(Sport.entries.size).apply {
         if (activeLeagues.isNotEmpty()) {
@@ -300,6 +313,52 @@ internal fun buildHubLists(
     )
 }
 
+/** Worker output for the Scores tab: carries the exact [filter] and [today] used to compute [lists]. */
+internal class HubSnapshot(
+    val board: SportsBoard,
+    val filter: ChipFilter,
+    val today: LocalDate,
+    val lists: SportsHubLists,
+)
+
+/**
+ * Builds hub snapshots off the main thread. [mapLatest] discards superseded work on rapid chip or
+ * board changes, [filter] travels alongside [SportsHubLists] so chips, counts, cards and scroll reset
+ * always agree, and wall time is sampled fresh on each calculation rather than from a stale tick.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun hubSnapshotsFlow(
+    board: Flow<SportsBoard>,
+    filter: Flow<ChipFilter>,
+    minuteTick: Flow<Long>,
+    nowProvider: () -> Long = System::currentTimeMillis,
+    zoneProvider: () -> ZoneId = ZoneId::systemDefault,
+    compute: suspend (SportsBoard, ChipFilter, Long, ZoneId) -> SportsHubLists = { b, f, now, z -> buildHubLists(b, f, now, z) },
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+): Flow<HubSnapshot> {
+    var keptToday: LocalDate? = null
+    return combine(board, filter, minuteTick) { b, f, _ -> b to f }
+        .mapLatest { (b, f) ->
+            val now = nowProvider()
+            val zone = zoneProvider()
+            val computedToday = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+            val today = keptToday?.takeIf { it == computedToday } ?: computedToday.also { keptToday = it }
+            HubSnapshot(b, f, today, compute(b, f, now, zone))
+        }
+        .flowOn(dispatcher)
+}
+
+/**
+ * Guards the first cached [SportsHubState] when entering Scores: if chips changed on another tab
+ * while Scores was unsubscribed, hold off displaying the previous filter's lists until the worker
+ * emits a matching selection. Once settled on Scores, every part renders from the same hub emission.
+ */
+internal fun isHubEntrySettled(
+    alreadySettled: Boolean,
+    stateSelection: ChipSelection,
+    wantedSelection: ChipSelection,
+): Boolean = alreadySettled || stateSelection == wantedSelection
+
 /**
  * Everything the hub draws. No channels: those are found per match, on the
  * match page ([SportsViewModel.matchPage]). [rebuilding] is true while the board is being rebuilt.
@@ -312,7 +371,8 @@ data class SportsHubState(
     val rebuilding: Boolean = false,
     /** Start times of the profile's programme reminders, keyed `start|title`, so a card can show "Reminder". */
     val reminders: Set<String> = emptySet(),
-    val nowMs: Long = System.currentTimeMillis(),
+    internal val filter: ChipFilter = ChipFilter(SportsConfig(), ChipSelection()),
+    val today: LocalDate = LocalDate.now(),
     val todayCount: Int = 0,
     val liveCount: Int = 0,
     val live: List<Match> = emptyList(),
@@ -373,46 +433,52 @@ class SportsViewModel(
         if (pid < 0) flowOf(emptySet()) else reminders.observe(pid).map { list -> list.map { reminderKey(it.startMs, it.title) }.toSet() }
     }
 
-    /** One minute clock shared by the Sports tabs; stops when no Sports screen is shown. */
-    val minuteMs: StateFlow<Long> = flow {
+    private var minuteCounter = 0L
+
+    /** Minute-boundary refresh trigger shared by the Sports tabs; stops when no Sports screen is shown. */
+    val minuteTick: StateFlow<Long> = flow {
         while (true) {
+            emit(++minuteCounter)
             val now = System.currentTimeMillis()
-            emit(now)
             delay(60_000L - (now % 60_000L))
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), System.currentTimeMillis())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     // --- The chips, shared by the three tabs ---------------------------------------------------------
 
-    private val _chips = MutableStateFlow(playback.hubChip)
-    private val _leagues = MutableStateFlow(playback.hubLeague)
+    private val _selection = MutableStateFlow(ChipSelection(playback.hubChip, playback.hubLeague))
 
-    /** Both chip rows are multi-select: nothing chosen = All. Kept while the app runs (in [SportsPlayback]). */
-    internal val chips: StateFlow<Set<HubChip>> = _chips.asStateFlow()
-    val leagues: StateFlow<Set<String>> = _leagues.asStateFlow()
+    /** Both chip rows are multi-select and published atomically: nothing chosen = All. Kept in [SportsPlayback]. */
+    internal val selection: StateFlow<ChipSelection> = _selection.asStateFlow()
 
-    private class HubSnapshot(val board: SportsBoard, val config: SportsConfig, val nowMs: Long, val lists: SportsHubLists)
+    /** One [ChipFilter] built per (config, selection), shared by all tabs and the hub worker. */
+    internal val chipFilter: StateFlow<ChipFilter> = combine(config, _selection) { c, s ->
+        ChipFilter(c, s)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChipFilter(SportsConfig(), _selection.value))
 
-    private val hubBoard: Flow<HubSnapshot> = combine(board, config, _chips, _leagues, minuteMs) { b, c, ch, l, now ->
-        HubSnapshot(b, c, now, buildHubLists(b, ChipFilter(c, ch, l), now))
-    }.flowOn(Dispatchers.Default)
+    private val hubBoard: Flow<HubSnapshot> = hubSnapshotsFlow(board, chipFilter, minuteTick)
 
     val hub: StateFlow<SportsHubState> = combine(hubBoard, onNow, hasPlaylist, repository.rebuild, reminderKeys) { snap, n, has, r, rem ->
         SportsHubState(
             board = snap.board,
-            config = snap.config,
+            config = snap.filter.config,
             onNow = n,
             hasPlaylist = has,
             rebuilding = r is RebuildState.Running,
             reminders = rem,
-            nowMs = snap.nowMs,
+            filter = snap.filter,
+            today = snap.today,
             todayCount = snap.lists.todayCount,
             liveCount = snap.lists.liveCount,
             live = snap.lists.live,
             soon = snap.lists.soon,
             cardKeys = snap.lists.cardKeys,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsHubState())
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        SportsHubState(filter = chipFilter.value),
+    )
 
     /** The profile's programme reminders, keyed `start|title` ([reminderKey]), so a row can show its bell. */
     val reminderSet: StateFlow<Set<String>> = reminderKeys.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
@@ -421,10 +487,26 @@ class SportsViewModel(
     val sportsConfig: StateFlow<SportsConfig> = config.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsConfig())
 
     internal fun setChips(chips: Set<HubChip>, leagues: Set<String>) {
-        _chips.value = chips
-        _leagues.value = leagues
+        _selection.value = ChipSelection(chips, leagues)
         playback.hubChip = chips
         playback.hubLeague = leagues
+    }
+
+    internal fun toggleChip(chip: HubChip) {
+        val cur = _selection.value
+        val next = if (chip in cur.chips) cur.chips - chip else cur.chips + chip
+        setChips(next, cur.leagues)
+    }
+
+    internal fun toggleLeagueFilter(leagueKey: String, validLeagues: Set<String>) {
+        val cur = _selection.value
+        val active = cur.leagues.filterTo(HashSet()) { it in validLeagues }
+        val next = if (leagueKey in active) active - leagueKey else active + leagueKey
+        setChips(cur.chips, next)
+    }
+
+    internal fun clearLeagueFilter() {
+        setChips(_selection.value.chips, emptySet())
     }
 
     /** Opens [leagueKey] in the Leagues tab: its sport and that league chosen, as the chips would. */
