@@ -390,13 +390,17 @@ class MovieViewModel(
      * visibly under Date added, which puts a whole freshly-imported batch at the front.
      *
      * The screen reports the on-screen posterless items and gets back whatever the cache already
-     * holds. Cache-only by design: a DB read, never a TMDB call, so scrolling costs no quota.
+     * holds. What it does not hold is asked for by [standIns], one title at a time and only once the
+     * list stands still, so scrolling costs no quota.
      */
     private val _posterProbe = MutableStateFlow<List<MovieEntity>>(emptyList())
     private val _cachedPosters = MutableStateFlow<Map<Long, String>>(emptyMap())
     override val cachedPosters: StateFlow<Map<Long, String>> = _cachedPosters.asStateFlow()
 
-    override fun onPosterlessVisible(movies: List<MovieEntity>) { _posterProbe.value = movies }
+    override fun onPosterlessVisible(movies: List<MovieEntity>) {
+        _posterProbe.value = movies
+        standIns.visible(movies.filterNot { it.id in _cachedPosters.value })
+    }
 
     private val standIns = StandInPosters<MovieEntity>(
         scope = viewModelScope,

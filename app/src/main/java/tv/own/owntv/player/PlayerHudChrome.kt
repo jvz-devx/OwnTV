@@ -67,7 +67,7 @@ internal fun ChannelOsdCard(
 ) {
     HudCard(modifier.widthIn(max = 760.mpx)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.mpx)) {
-            LivePlate(logoUrl, 128.mpx, 86.mpx)
+            LivePlate(logoUrl, 128.mpx, 86.mpx, name = title)
             Column {
                 Text(title.orEmpty(), style = stageText(34, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 subtitle?.takeIf { it.isNotBlank() }?.let {

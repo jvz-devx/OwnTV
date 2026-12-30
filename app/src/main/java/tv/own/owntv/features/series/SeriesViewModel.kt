@@ -380,13 +380,16 @@ class SeriesViewModel(
 
     /**
      * Poster fallback for tiles the provider gave no artwork for — see MovieViewModel.cachedPosters
-     * for the reasoning. Cache-only: a DB read, never a TMDB call.
+     * for the reasoning.
      */
     private val _posterProbe = MutableStateFlow<List<SeriesEntity>>(emptyList())
     private val _cachedPosters = MutableStateFlow<Map<Long, String>>(emptyMap())
     override val cachedPosters: StateFlow<Map<Long, String>> = _cachedPosters.asStateFlow()
 
-    override fun onPosterlessVisible(series: List<SeriesEntity>) { _posterProbe.value = series }
+    override fun onPosterlessVisible(series: List<SeriesEntity>) {
+        _posterProbe.value = series
+        standIns.visible(series.filterNot { it.id in _cachedPosters.value })
+    }
 
     private val standIns = StandInPosters<SeriesEntity>(
         scope = viewModelScope,

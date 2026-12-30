@@ -61,6 +61,7 @@ import tv.own.owntv.features.home.timeLeftText
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.ChannelLogoTile
+import tv.own.owntv.ui.components.ChannelNamePlate
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVPopup
 import tv.own.owntv.ui.components.OwnTVSpinner
@@ -114,7 +115,7 @@ internal fun GuideVideo(
     ) {
         if (channel != null) {
             ChannelLogoTile(logoUrl = channel.displayLogoUrl, modifier = Modifier.fillMaxSize(0.5f), fill = Color.Transparent) {
-                OwnTVIcon(OwnTVIcon.LIVE_TV, tint = StageColors.Dim, modifier = Modifier.size(48.mpx))
+                ChannelNamePlate(channel.name, Modifier.size(160.mpx, 100.mpx).clip(RoundedCornerShape(StageRadii.Row)))
             }
         }
         tv.own.owntv.player.PaneVideo(engine = previewEngine, playing = playing, modifier = Modifier.fillMaxSize())
@@ -686,7 +687,7 @@ private fun GuideReviewRow(
         horizontalArrangement = Arrangement.spacedBy(16.mpx),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LivePlate(s.channel.displayLogoUrl, 70.mpx, 50.mpx)
+        LivePlate(s.channel.displayLogoUrl, 70.mpx, 50.mpx, name = s.channel.name)
         Text(shownChannelName(s.channel.name), style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(300.mpx))
         Text("→", style = stageText(22, 400), color = StageColors.Dim)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {

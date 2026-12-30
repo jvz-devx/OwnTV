@@ -3,7 +3,6 @@ package tv.own.owntv.features.downloads
 import android.content.Context
 import android.os.storage.StorageManager
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +45,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -58,7 +56,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
 import java.text.NumberFormat
 import kotlin.math.ceil
 import kotlinx.coroutines.launch
@@ -93,6 +90,7 @@ import tv.own.owntv.features.recordings.RecordingsViewModel
 import tv.own.owntv.features.recordings.recordingItems
 import tv.own.owntv.features.recordings.shownTitle
 import tv.own.owntv.features.shell.components.vodRuntime
+import tv.own.owntv.features.vod.VodPosterArt
 import tv.own.owntv.ui.components.BrowseMode
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.StorageBrowser
@@ -514,13 +512,7 @@ private fun DownloadItem(
             if (!externalPlayerOn || tv.own.owntv.core.jellyfin.isJellyfinCatalogItem(d.streamUrl)) onFullscreen() else wentExternal()
         }) else null,
         art = {
-            if (!info?.artUrl.isNullOrBlank() || !d.posterUrl.isNullOrBlank()) {
-                AsyncImage(model = info?.artUrl ?: d.posterUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else {
-                Box(Modifier.fillMaxSize().background(StageColors.ControlFill), contentAlignment = Alignment.Center) {
-                    tv.own.owntv.ui.components.OwnTVIcon(OwnTVIcon.MOVIES, StageColors.Dim, Modifier.size(36.mpx))
-                }
-            }
+            VodPosterArt(info?.artUrl?.takeIf { it.isNotBlank() } ?: d.posterUrl, OwnTVIcon.MOVIES, rememberShownTitles().of(info?.title ?: d.title))
         },
     ) {
         if (gone) StatusLine(stringResource(R.string.content_downloads_file_missing), StageColors.Danger) else DownloadStatusText(d, live, queue)

@@ -158,7 +158,7 @@ internal fun LiveChannelRow(
                 marked = onHeart || playing,
                 endColor = if (trailing != null && playing) stageAccent.accent else StageColors.Muted,
             )
-            Box(Modifier.padding(start = numberRoom(number).mpx)) { LivePlate(channel.displayLogoUrl, PLATE_WIDTH.mpx, PLATE_HEIGHT.mpx, StageRadii.Plate) }
+            Box(Modifier.padding(start = numberRoom(number).mpx)) { LivePlate(channel.displayLogoUrl, PLATE_WIDTH.mpx, PLATE_HEIGHT.mpx, StageRadii.Plate, channel.name) }
         }
         if (onToggleFavorite != null) StageHeartCell(
             favorite = favorite,

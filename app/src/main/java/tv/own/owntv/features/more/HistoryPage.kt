@@ -24,12 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import tv.own.owntv.R
 import tv.own.owntv.core.i18n.HorizontalDirection
@@ -39,13 +37,13 @@ import tv.own.owntv.features.downloads.recordingWhen
 import tv.own.owntv.features.home.ChannelPlate
 import tv.own.owntv.features.home.timeLeftText
 import tv.own.owntv.features.shell.components.ClearHistoryDialog
+import tv.own.owntv.features.vod.FoundPosterArt
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.ShownTitles
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageTool
 import tv.own.owntv.ui.stage.stageStillBack
-import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
 
@@ -162,7 +160,7 @@ internal fun HistoryPage(
                         })
                     },
                 ) {
-                    HistoryArt(e)
+                    HistoryArt(e, titles)
                     LibraryRowText(if (e.type == MediaType.LIVE) e.title else titles.of(e.title), historyLine(e, titles))
                     if (e.durationMs > 0 && e.positionMs > 0) {
                         StageProgress((e.positionMs.toFloat() / e.durationMs).coerceIn(0f, 1f), Modifier.width(150.mpx), flat = true)
@@ -182,15 +180,14 @@ internal fun HistoryPage(
 private fun rowKey(e: HistoryEntry): String = e.type.name + e.id
 
 @Composable
-private fun HistoryArt(e: HistoryEntry) {
+private fun HistoryArt(e: HistoryEntry, titles: ShownTitles) {
     Box(
         Modifier.size(142.mpx, 80.mpx).clip(RoundedCornerShape(StageRadii.Plate)).background(stageStillBack),
         contentAlignment = Alignment.Center,
     ) {
         when {
             e.channel != null -> ChannelPlate(e.channel, Modifier.size(96.mpx, 60.mpx))
-            !e.art.isNullOrBlank() -> AsyncImage(model = e.art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            else -> OwnTVIcon(if (e.type == MediaType.MOVIE) OwnTVIcon.MOVIES else OwnTVIcon.SERIES, StageColors.Dim, Modifier.size(34.mpx))
+            else -> FoundPosterArt(e.id, isSeries = e.type != MediaType.MOVIE, e.art, titles.of(e.title))
         }
     }
 }

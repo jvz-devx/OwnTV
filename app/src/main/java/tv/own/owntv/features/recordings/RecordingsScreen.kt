@@ -90,7 +90,7 @@ internal fun LazyListScope.recordingItems(
                 onClick = null,
                 art = {
                     Box(Modifier.fillMaxSize().background(tv.own.owntv.ui.stage.stageStillBack).padding(8.mpx), contentAlignment = Alignment.Center) {
-                        tv.own.owntv.features.live.LivePlate(s.channelLogoUrl, 126.mpx, 64.mpx)
+                        tv.own.owntv.features.live.LivePlate(s.channelLogoUrl, 126.mpx, 64.mpx, name = s.rule.channelName)
                     }
                 },
             ) {
@@ -128,7 +128,7 @@ internal fun LazyListScope.recordingItems(
                 art = {
                     // The channel's logo on its plate, as everywhere a channel is named.
                     Box(Modifier.fillMaxSize().background(tv.own.owntv.ui.stage.stageStillBack).padding(8.mpx), contentAlignment = Alignment.Center) {
-                        tv.own.owntv.features.live.LivePlate(r.channelIconUrl, 126.mpx, 64.mpx)
+                        tv.own.owntv.features.live.LivePlate(r.channelIconUrl, 126.mpx, 64.mpx, name = r.channelName)
                     }
                 },
             ) {

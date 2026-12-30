@@ -1,9 +1,7 @@
 package tv.own.owntv.features.more
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,18 +22,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
@@ -48,6 +43,7 @@ import tv.own.owntv.features.episodes.newEpisodesLabel
 import tv.own.owntv.features.home.ChannelPlate
 import tv.own.owntv.features.home.shownName
 import tv.own.owntv.features.home.timeLeftText
+import tv.own.owntv.features.vod.FoundPosterArt
 import tv.own.owntv.ui.components.MoveOrderOverlay
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.ShownTitles
@@ -224,13 +220,7 @@ internal fun FavoritesPage(
                         label = if (item.key.first == MediaType.SERIES) newEpisodesLabel(newEpisodes[item.key.second]) else null,
                         modifier = rows.modifier(item.key),
                     ) {
-                        if (!item.art.isNullOrBlank()) {
-                            AsyncImage(model = item.art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        } else {
-                            Box(Modifier.fillMaxSize().background(StageColors.ControlFill), contentAlignment = Alignment.Center) {
-                                OwnTVIcon(if (item.key.first == MediaType.MOVIE) OwnTVIcon.MOVIES else OwnTVIcon.SERIES, StageColors.Dim, Modifier.size(44.mpx))
-                            }
-                        }
+                        FoundPosterArt(item.key.second, isSeries = item.key.first == MediaType.SERIES, item.art, item.name)
                     }
                 }
             }

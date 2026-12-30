@@ -54,6 +54,15 @@ class StandInPostersTest {
     }
 
     @Test
+    fun `of what is on screen the first is asked for first, and what scrolled by never`() = run { posters ->
+        posters.visible(listOf(1L, 2L, 3L))
+        delay(100)
+        posters.visible(listOf(4L, 5L, 6L))
+        delay(1_200)
+        assertEquals(listOf(4L, 5L, 6L), asked)
+    }
+
+    @Test
     fun `after a fast scroll only the last titles are asked for`() = run { posters ->
         (100L..199L).forEach(posters::failed)
         delay(500)

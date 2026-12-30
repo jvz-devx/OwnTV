@@ -752,7 +752,7 @@ private fun <T : Any> VodTitles(
                         progress = seen?.fraction, watched = seen?.finished == true, favorite = favourite, label = label,
                         onClick = { onOpen(title) }, onLongClick = { onMenu(title) }, modifier = item,
                     ) {
-                        VodPosterArt(poster, kind.icon) { vm.onPosterFailed(title) }
+                        VodPosterArt(poster, kind.icon, name) { vm.onPosterFailed(title) }
                         if (inFavourites && !favourite) RemovedHeart()
                     }
                 }

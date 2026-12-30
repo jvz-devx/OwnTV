@@ -382,7 +382,7 @@ private fun PickerRow(
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(56.mpx),
                 )
             }
-            LivePlate(channel.displayLogoUrl, 76.mpx, 54.mpx)
+            LivePlate(channel.displayLogoUrl, 76.mpx, 54.mpx, name = channel.name)
             Column(Modifier.weight(1f)) {
                 Text(
                     name.name, style = stageText(26, 600), color = if (onTile && !focused) stageAccent.accent else StageColors.Text,

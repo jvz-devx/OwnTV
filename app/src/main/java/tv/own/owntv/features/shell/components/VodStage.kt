@@ -1,8 +1,6 @@
 package tv.own.owntv.features.shell.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,23 +11,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
-import coil3.compose.AsyncImage
 import java.util.Locale
 import tv.own.owntv.R
 import tv.own.owntv.core.metadata.CastMember
 import tv.own.owntv.core.model.ContentMenu
 import tv.own.owntv.features.epg.GuideMenuHost
+import tv.own.owntv.features.vod.VodPosterArt
 import tv.own.owntv.ui.components.FAVOURITE_ACTION
 import tv.own.owntv.ui.components.MenuAction
+import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.arranged
 import tv.own.owntv.ui.components.favouriteFirst
 import tv.own.owntv.ui.stage.StageGroupLabel
 import tv.own.owntv.ui.stage.StageMenuHeader
 import tv.own.owntv.ui.stage.StageMenuItem
-import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 
 /*
@@ -126,9 +123,7 @@ internal fun VodOptionsMenu(
         StageMenuHeader(
             title = title, subtitle = subtitle,
             leading = {
-                Box(Modifier.size(artWidth, artHeight).clip(RoundedCornerShape(9.mpx)).background(StageColors.Ink.copy(alpha = 0.06f))) {
-                    if (!posterUrl.isNullOrBlank()) AsyncImage(model = posterUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                }
+                Box(Modifier.size(artWidth, artHeight).clip(RoundedCornerShape(9.mpx))) { VodPosterArt(posterUrl, OwnTVIcon.MOVIES, title) }
             },
         )
         var previousGroup: Int? = null

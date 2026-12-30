@@ -33,8 +33,8 @@ import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.epg.displayLogoUrl
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
-import tv.own.owntv.features.shell.LocalShowChannelNumbers
 import tv.own.owntv.ui.components.ChannelLogoTile
+import tv.own.owntv.ui.components.ChannelNamePlate
 import tv.own.owntv.ui.format.providerName
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StageFocus
@@ -150,7 +150,7 @@ internal fun HomeTileFace(name: String, line: String?, progress: Float?, favorit
     }
 }
 
-/** The logo of a channel on a plain tile, whatever its shape; the number or first letter when it has none. */
+/** The logo of a channel on a plain tile, whatever its shape; its name in short when it has none. */
 @Composable
 internal fun ChannelPicture(channel: ChannelEntity, modifier: Modifier = Modifier) {
     ChannelLogoTile(
@@ -158,14 +158,8 @@ internal fun ChannelPicture(channel: ChannelEntity, modifier: Modifier = Modifie
         modifier = modifier.fillMaxSize(),
         imageModifier = Modifier.fillMaxSize().padding(horizontal = 20.mpx, vertical = 12.mpx),
         fill = stageStillBack,
-    ) { ChannelInitial(channel, 40) }
+    ) { ChannelNamePlate(channel.name, Modifier.fillMaxSize()) }
 }
-
-@Composable
-internal fun ChannelInitial(channel: ChannelEntity, size: Int) = Text(
-    (if (LocalShowChannelNumbers.current) channel.number else null)?.toString() ?: channel.shownName().take(1).uppercase(),
-    style = stageText(size, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-)
 
 /** A channel in the grid: its logo, name and programme on one low row. */
 @Composable
@@ -260,10 +254,7 @@ private fun WelcomeExample(body: Color) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val channel = stringResource(R.string.home_welcome_channel)
-                Box(
-                    Modifier.size(96.mpx, 60.mpx).background(palette.raised, RoundedCornerShape(StageRadii.Plate)),
-                    contentAlignment = Alignment.Center,
-                ) { Text(channel.takeLast(1), style = stageText(34, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                ChannelNamePlate(channel, Modifier.size(96.mpx, 60.mpx).clip(RoundedCornerShape(StageRadii.Plate)))
                 Column(Modifier.weight(1f)) {
                     NameLine(channel, null)
                     QuietLine(stringResource(R.string.home_welcome_programme))

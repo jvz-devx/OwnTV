@@ -35,7 +35,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -63,7 +62,7 @@ import tv.own.owntv.core.sports.WatchOption
 import tv.own.owntv.core.sports.model.Match
 import tv.own.owntv.core.sports.model.MatchState
 import tv.own.owntv.core.sports.model.Sport
-import tv.own.owntv.ui.components.ChannelLogoTile
+import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVPopup
 import tv.own.owntv.ui.components.longPressMenuGuard
@@ -80,7 +79,6 @@ import tv.own.owntv.ui.stage.StageRow
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.StageTab
 import tv.own.owntv.ui.stage.StageTag
-import tv.own.owntv.ui.stage.stageStillBack
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -603,11 +601,7 @@ private fun OnChannelsRow(item: GuideSportItem, now: Long, modifier: Modifier, o
     val ch = item.channels.first()
     val locale = LocalConfiguration.current.locales[0]
     StageRow(onClick = onClick, height = 96.mpx, modifier = modifier, horizontalPadding = 18.mpx) { _ ->
-        ChannelLogoTile(
-            logoUrl = ch.logoUrl,
-            modifier = Modifier.size(78.mpx, 48.mpx).background(stageStillBack, RoundedCornerShape(StageRadii.Plate)),
-            fill = Color.Transparent,
-        ) {}
+        LivePlate(ch.logoUrl, 78.mpx, 48.mpx, name = ch.name)
         Column(Modifier.weight(1f)) {
             val sep = stringResource(R.string.content_epg_bits_separator)
             Text(guideSportLabel(item.sport) + sep + item.title, style = stageText(26, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -414,7 +414,7 @@ internal fun ProgrammeDayPage(
 @Composable
 private fun PageHeader(channel: ChannelEntity, showNumber: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.mpx)) {
-        LivePlate(channel.displayLogoUrl, 84.mpx, 60.mpx)
+        LivePlate(channel.displayLogoUrl, 84.mpx, 60.mpx, name = channel.name)
         Column(Modifier.weight(1f)) {
             Text(
                 listOfNotNull(channel.number?.takeIf { showNumber }?.toString(), shownChannelName(channel.name)).joinToString(" · "),

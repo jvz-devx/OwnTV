@@ -3,12 +3,8 @@ package tv.own.owntv.features.home
 import android.graphics.SurfaceTexture
 import android.view.Surface
 import android.view.TextureView
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -21,20 +17,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import org.koin.compose.koinInject
 import tv.own.owntv.core.home.HeroItem
 import tv.own.owntv.core.home.homeKey
+import tv.own.owntv.features.vod.VodPosterArt
 import tv.own.owntv.player.HeroPreviewEngine
 import tv.own.owntv.ui.components.OwnTVIcon
-import tv.own.owntv.ui.stage.stageStillBack
-import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.theme.mpx
 
 /** The preview that plays in a Keep watching tile. [key] is the tile it is for, null while there is none. */
@@ -89,16 +83,13 @@ internal fun BoxScope.KeepWatchingPicture(item: HeroItem, backdrop: String?, pre
         is HeroItem.SeriesHero -> homeStill(backdrop, item.series.backdropUrl, item.series.posterUrl)
         is HeroItem.LiveHero -> null
     }
-    if (still != null) {
-        AsyncImage(
-            model = still, contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().background(stageStillBack),
-        )
-    } else {
-        Box(Modifier.fillMaxSize().background(stageStillBack), contentAlignment = Alignment.Center) {
-            OwnTVIcon(OwnTVIcon.PLAY_CIRCLE, tint = StageColors.Dim, modifier = Modifier.size(40.mpx))
-        }
+    val name = when (item) {
+        is HeroItem.MovieHero -> item.movie.name
+        is HeroItem.SeriesHero -> item.series.name
+        is HeroItem.LiveHero -> null
     }
+    val titles = rememberShownTitles()
+    VodPosterArt(still, OwnTVIcon.PLAY_CIRCLE, name?.let(titles::of))
 }
 
 @Composable

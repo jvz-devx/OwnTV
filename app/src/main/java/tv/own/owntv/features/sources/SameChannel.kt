@@ -107,7 +107,7 @@ internal object SameChannel {
     }
 
     /** [name] without the code that says its language. Another code that says something else stays in the name. */
-    private fun withoutCode(name: String): String {
+    fun withoutCode(name: String): String {
         val first = GroupLanguage.mark(name)?.said ?: return name
         var rest = name
         repeat(MAX_CODES) {

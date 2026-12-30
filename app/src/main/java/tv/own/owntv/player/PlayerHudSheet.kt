@@ -187,7 +187,7 @@ private fun HudWho(
     Column(Modifier.padding(start = WHO_START, top = 36.mpx).width(WHO_WIDTH)) {
         Box(Modifier.height(150.mpx), contentAlignment = Alignment.CenterStart) {
             when {
-                isChannel -> LivePlate(meta.logoUrl, 240.mpx, 150.mpx, StageRadii.Button)
+                isChannel -> LivePlate(meta.logoUrl, 240.mpx, 150.mpx, StageRadii.Button, meta.title)
                 showArt -> StageTitleArt(
                     url = art, contentDescription = if (episode) show else meta.shownTitle(titles = titles),
                     onFailed = { artFailed = true }, modifier = Modifier.fillMaxSize(),
