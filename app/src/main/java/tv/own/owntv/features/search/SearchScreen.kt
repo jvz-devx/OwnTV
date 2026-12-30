@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,8 +120,8 @@ fun SearchScreen(
     onEntryHook: (((() -> Boolean)?) -> Unit)? = null,
 ) {
     val query by vm.query.collectAsStateWithLifecycle()
-    val step by vm.step.collectAsStateWithLifecycle()
-    val curatedStep by vm.curatedResults.collectAsStateWithLifecycle()
+    val activeEnv by vm.activeEnv.collectAsStateWithLifecycle()
+    val rawLayout by vm.layout.collectAsStateWithLifecycle()
     val intent by vm.intent.collectAsStateWithLifecycle()
     val recent by vm.recentSearches.collectAsStateWithLifecycle()
     val kinds by vm.kinds.collectAsStateWithLifecycle()
@@ -149,13 +150,14 @@ fun SearchScreen(
     val trimmedQuery = query.trim()
     val searching = trimmedQuery.length >= 2
     val showingResults = searching || intent != null
-    val display = remember(trimmedQuery, step, kinds) { searchDisplay(trimmedQuery, step, kinds) }
-    val curatedReady = !searching && intent != null && curatedStep.first == intent
-    val shown = if (searching) display.shown else if (curatedReady) curatedStep.second else SearchResults()
-    val showTotalCount = if (searching) display.showTotalCount else curatedReady
-    val showNothingFound = if (searching) display.showNothingFound else curatedReady && shown.isEmpty
-    // One kind on: all of it. Otherwise the kinds stand under each other, each with its heading.
-    val singleKind = searching && kinds.size == 1
+    val layout = remember(rawLayout, activeEnv, trimmedQuery, intent) {
+        if (rawLayout.matches(activeEnv.context, activeEnv.generation, trimmedQuery, intent)) rawLayout
+        else SearchLayout.Empty
+    }
+    val display = layout.display
+    val shown = layout.shown
+    val showTotalCount = layout.showTotalCount
+    val showNothingFound = layout.showNothingFound
     // Down from the field and Up out of the results land on the first button that is on, else the first.
     val filterEntry = filterFocus.getValue(SearchKindOrder.firstOrNull { it in kinds } ?: SearchKindOrder.first())
     var filterFocused by remember { mutableStateOf<SearchKind?>(null) }
@@ -166,10 +168,12 @@ fun SearchScreen(
 
     BoxWithConstraints(modifier.fillMaxSize().onFocusChanged { pageFocused = it.hasFocus; if (it.hasFocus) onChildFocused() }) {
         val fit = SearchFit.of(maxWidth / 1.mpx)
-        val entries = remember(shown, singleKind, searching, fit.columns) {
-            searchEntries(shown, grouped = !singleKind, capChannels = searching && !singleKind, columns = fit.columns)
+        SideEffect { vm.setColumns(fit.columns) }
+        val entries = layout.entries
+        val entryPlaces = layout.places
+        LaunchedEffect(entries, entryPlaces) {
+            pruneSearchState(entries, entryPlaces, vm.lastFocusKey, itemFocus, posterStates)
         }
-        val entryPlaces = remember(entries) { entries.placeMap() }
 
         // The item in focus is the one shown in the details; nothing focused yet = the first result.
         var focusedKey by remember { mutableStateOf<String?>(null) }
@@ -232,19 +236,21 @@ fun SearchScreen(
         }
         // Other results start at the top, not where the last ones were scrolled to.
         var opened by remember { mutableStateOf(false) }
-        LaunchedEffect(trimmedQuery, kinds, intent) {
+        LaunchedEffect(activeEnv.generation, trimmedQuery, kinds, intent) {
             if (opened) runCatching { listState.scrollToItem(0) }
             opened = true
         }
 
         val goTo: (SearchItem) -> Unit = { item ->
-            vm.lastFocusKey = item.key
-            vm.rememberCurrentQuery()
-            when (item) {
-                is SearchItem.Channel -> onGoToChannel(item.row.channel)
-                is SearchItem.Programme -> onGoToChannel(item.found.channel)
-                is SearchItem.Movie -> onGoToMovie(item.movie)
-                is SearchItem.Series -> onOpenSeries(item.series)
+            if (vm.isCurrentContext(layout.context, layout.generation)) {
+                vm.lastFocusKey = item.key
+                vm.rememberCurrentQuery()
+                when (item) {
+                    is SearchItem.Channel -> onGoToChannel(item.row.channel)
+                    is SearchItem.Programme -> onGoToChannel(item.found.channel)
+                    is SearchItem.Movie -> onGoToMovie(item.movie)
+                    is SearchItem.Series -> onOpenSeries(item.series)
+                }
             }
         }
 
@@ -373,7 +379,12 @@ fun SearchScreen(
                                         mark = marks[ch.sourceId],
                                         favorite = favorite,
                                         onClick = { goTo(item) },
-                                        onToggleFavorite = { liveVm.toggleFavorite(ch); sayFavorite(shownChannelName(ch.name), !favorite) },
+                                        onToggleFavorite = {
+                                            if (vm.isCurrentContext(layout.context, layout.generation)) {
+                                                liveVm.toggleFavorite(ch)
+                                                sayFavorite(shownChannelName(ch.name), !favorite)
+                                            }
+                                        },
                                         row = requesterFor(item.key),
                                         onFocus = { heart -> focusedKey = item.key; onHeart = heart },
                                     )
