@@ -227,12 +227,13 @@ internal fun guideProgrammeActions(
     autoMatch: Boolean = true,
     onFavorite: () -> Unit = { vm.toggleFavoriteChannel(ch) },
 ): GuideProgrammeActions {
-    val recordingRows by vm.recordingRows.collectAsStateWithLifecycle()
+    val recordingMarks by vm.recordingMarks.collectAsStateWithLifecycle()
     val reminderRows by vm.reminderRows.collectAsStateWithLifecycle()
     val favoriteIds by vm.favoriteChannelIds.collectAsStateWithLifecycle()
     val catchupPlayer by vm.catchupPlayer.collectAsStateWithLifecycle()
-    val recording = remember(recordingRows, ch.id, p.startMs) { vm.recordingFor(ch, p) }
-    val seriesRule by androidx.compose.runtime.produceState<tv.own.owntv.core.database.entity.RecordingRuleEntity?>(null, ch.id, p.title, recordingRows) {
+    val channelMarks = remember(recordingMarks, ch.id) { recordingMarks.filter { it.channelId == ch.id } }
+    val recording = remember(channelMarks, ch.id, p.startMs) { vm.recordingFor(ch, p) }
+    val seriesRule by androidx.compose.runtime.produceState<tv.own.owntv.core.database.entity.RecordingRuleEntity?>(null, ch.id, p.title, channelMarks) {
         value = vm.seriesRuleFor(ch, p)
     }
     val canCatchup = vm.canCatchup(ch, p, now)

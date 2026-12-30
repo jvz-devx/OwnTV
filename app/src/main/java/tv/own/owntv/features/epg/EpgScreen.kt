@@ -55,7 +55,6 @@ import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.model.MediaType
-import tv.own.owntv.core.model.RecordingStatus
 import tv.own.owntv.features.categorylock.CategoryLockPrompts
 import tv.own.owntv.features.categorylock.CategoryLockViewModel
 import tv.own.owntv.features.groups.GroupColumn
@@ -175,7 +174,7 @@ fun EpgScreen(
     val matchSummary by vm.matchSummary.collectAsStateWithLifecycle()
     val sortGuide by vm.sortGuide.collectAsStateWithLifecycle()
     val categoryFilter by vm.categoryFilter.collectAsStateWithLifecycle()
-    val recordingRows by vm.recordingRows.collectAsStateWithLifecycle()
+    val recordingsByChannel by vm.recordingsByChannel.collectAsStateWithLifecycle()
     val reminderRows by vm.reminderRows.collectAsStateWithLifecycle()
     val leadMinutes by vm.reminderLeadMinutes.collectAsStateWithLifecycle()
     val railItems by liveVm.railItems.collectAsStateWithLifecycle()
@@ -437,10 +436,6 @@ fun EpgScreen(
     val ownName = categoryKey is LiveKey.Folder || categoryKey is LiveKey.Custom
     val groupName = if (ownName) providerName(rawGroupName).name else rawGroupName
     val remindersByChannel = remember(reminderRows) { reminderRows.groupBy({ it.channelId }, { it.startMs }).mapValues { it.value.toSet() } }
-    val recordingsByChannel = remember(recordingRows) {
-        recordingRows.filter { it.status != RecordingStatus.CANCELLED }
-            .groupBy({ it.channelId }, { it.programmeStartMs }).mapValues { it.value.toSet() }
-    }
 
     val tools = remember { GuideTools() }
     LaunchedEffect(tools.searchOpen) { if (tools.searchOpen) { withFrameNanos { }; focusOn { tools.searchField.requestFocus() } } }

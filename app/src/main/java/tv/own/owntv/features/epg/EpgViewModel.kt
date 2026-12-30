@@ -181,6 +181,21 @@ class EpgViewModel(
             .flatMapLatest { pid -> if (pid < 0) flowOf(emptyList()) else recordings.observe(pid) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /**
+     * Recording identity and status only, distinct, so byte-count ticks while a recording runs do not
+     * recompose the guide grid or re-run the programme menu's series-rule query.
+     */
+    internal val recordingMarks: StateFlow<List<RecordingMark>> = recordingRows
+        .map(::recordingMarksOf)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Per-channel programme start times with a non-cancelled recording, kept steady across byte ticks. */
+    val recordingsByChannel: StateFlow<Map<Long, Set<Long>>> = recordingMarks
+        .map(::recordingStartsByChannel)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     /** The recording already covering this programme, if there is one. */
     fun recordingFor(
         channel: ChannelEntity,
@@ -1364,3 +1379,25 @@ internal suspend fun channelsWithProgrammes(channels: List<ChannelEntity>, store
 
 /** SQLite on older Android takes at most 999 bound values in one statement. */
 private const val GUIDE_ID_CHUNK = 500
+
+/** The fields of a recording that the guide grid and programme menu depend on (never bytes or timestamps). */
+internal data class RecordingMark(
+    val id: Long,
+    val channelId: Long,
+    val programmeStartMs: Long,
+    val status: tv.own.owntv.core.model.RecordingStatus,
+)
+
+internal fun recordingMarksOf(rows: List<tv.own.owntv.core.database.entity.RecordingEntity>): List<RecordingMark> =
+    rows.map { RecordingMark(it.id, it.channelId, it.programmeStartMs, it.status) }
+
+internal fun recordingStartsByChannel(marks: List<RecordingMark>): Map<Long, Set<Long>> {
+    if (marks.isEmpty()) return emptyMap()
+    val map = HashMap<Long, MutableSet<Long>>()
+    for (m in marks) {
+        if (m.status != tv.own.owntv.core.model.RecordingStatus.CANCELLED) {
+            map.getOrPut(m.channelId) { HashSet() }.add(m.programmeStartMs)
+        }
+    }
+    return map
+}
