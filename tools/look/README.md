@@ -101,6 +101,14 @@ graphics chip needs more than 11 ms.
 At its start and its end the change is the picture that stands there. `LookNetTest` checks that. After a change to a recipe,
 look at the way as well: a net is laid along the crest of the glow and the upper fold of the silk.
 
+## The hue of a title
+
+On the page of a film or a show the picture takes the hue of that title and gets its own back after it (`LookTint.kt`). That is
+not another look: the surface and every picture stay as they are. The moving picture mixes the table with its colors
+some fourteen times in 0.9 s, off the main thread, and is then drawn as before. The still picture is drawn through a
+color filter that comes closest to the same change. Only the twelve hues of the settings are used, so what
+`LookColorsTest` says about text counts here too.
+
 ## The light of the introduction
 
 In the introduction a pattern comes out of a place on the screen and spreads, or goes back into it (`LookLight.kt`). For the
