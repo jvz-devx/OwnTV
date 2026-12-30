@@ -167,6 +167,8 @@ internal fun BoxScope.HudSheet(
 @Composable
 private fun HudClockSlot(watchingMs: () -> Long?) = PlayerClock(watchingMs())
 
+private const val ART_WAIT_MS = 1_500L
+
 /** The logo or the title art, the name under it, then the facts of the stream and what comes next. */
 @Composable
 private fun HudWho(
@@ -185,6 +187,9 @@ private fun HudWho(
     val showArt = art != null && !artFailed
     val titles = rememberShownTitles()
     val show = meta.subtitle?.let(titles::of)
+    // The title art is often looked up while the film opens. Nothing is shown in its place until then.
+    var isLate by remember(meta.title) { mutableStateOf(false) }
+    if (!isChannel && art == null) LaunchedEffect(meta.title) { kotlinx.coroutines.delay(ART_WAIT_MS); isLate = true }
     Column(Modifier.padding(start = WHO_START, top = 36.mpx).width(WHO_WIDTH)) {
         Box(Modifier.height(150.mpx), contentAlignment = Alignment.CenterStart) {
             when {
@@ -193,7 +198,7 @@ private fun HudWho(
                     url = art, contentDescription = if (episode) show else meta.shownTitle(titles = titles),
                     onFailed = { artFailed = true }, modifier = Modifier.fillMaxSize(),
                 )
-                else -> Box(
+                isLate || artFailed || !meta.logoUrl.isNullOrBlank() -> Box(
                     Modifier.size(240.mpx, 150.mpx).clip(RoundedCornerShape(StageRadii.Button)).background(StageColors.Raised),
                     contentAlignment = Alignment.Center,
                 ) {
