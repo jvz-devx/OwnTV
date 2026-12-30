@@ -70,6 +70,8 @@ import tv.own.owntv.core.i18n.stepDirection
 import tv.own.owntv.features.live.edgeScrollSpec
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.trapAllFocusExit
+import tv.own.owntv.ui.stage.FocusTrail
+import tv.own.owntv.ui.stage.LocalFocusTrail
 import tv.own.owntv.ui.stage.StageFocus
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeader
@@ -81,6 +83,8 @@ import tv.own.owntv.ui.stage.StageStepper
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.StageSwitch
 import tv.own.owntv.ui.stage.StageTag
+import tv.own.owntv.ui.stage.focusTrail
+import tv.own.owntv.ui.stage.rememberFocusTrail
 import tv.own.owntv.ui.stage.stageControl
 import tv.own.owntv.ui.stage.stageGlass
 import tv.own.owntv.ui.theme.LocalStagePalette
@@ -365,10 +369,11 @@ fun StageSettingsPage(
                 )
                 .width(rowsWidth + StageFrame.RowInset * 2)
                 .fillMaxHeight()
+            val trail = rememberFocusTrail(FocusTrail.SHORT) { scroll.isScrollInProgress }
             if (list != null) list(body)
-            else CompositionLocalProvider(LocalBringIntoViewSpec provides edgeScrollSpec) {
+            else CompositionLocalProvider(LocalBringIntoViewSpec provides edgeScrollSpec, LocalFocusTrail provides trail) {
                 Column(
-                    body.focusRequester(rowsFocus).focusGroup().verticalScroll(scroll).padding(bottom = 24.mpx),
+                    body.focusTrail(trail).focusRequester(rowsFocus).focusGroup().verticalScroll(scroll).padding(bottom = 24.mpx),
                     verticalArrangement = Arrangement.spacedBy(4.mpx),
                     content = rows,
                 )

@@ -46,7 +46,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -97,14 +99,13 @@ fun Modifier.stageFocusLook(@Suppress("UNUSED_PARAMETER") style: StageFocus, rad
 /** How far the focus fill reaches past a picture. */
 private const val PICTURE_FRAME = 8
 
-private fun Modifier.stageFocusDecor(style: StageFocus, radius: Dp, a: StageAccent) = drawBehind {
-    val r = radius.toPx()
-    val out = if (style == StageFocus.POSTER) PICTURE_FRAME.mpx.toPx() else 0f
-    drawRoundRect(
-        a.focus, topLeft = Offset(-out, -out), size = Size(size.width + out * 2, size.height + out * 2),
-        cornerRadius = CornerRadius(r + out),
-    )
-}
+/** The fill, which gives a little at OK and glides through a list that has a [FocusTrail]. */
+private fun Modifier.stageFocusDecor(focused: Boolean, highlighted: Boolean, enabled: Boolean, style: StageFocus, radius: Dp, a: StageAccent) = then(
+    FocusFillElement(
+        shown = focused, highlighted = highlighted, glides = style != StageFocus.POSTER, gives = enabled,
+        radius = radius, out = if (style == StageFocus.POSTER) PICTURE_FRAME.mpx else 0.mpx, color = a.focus,
+    ),
+)
 
 /** The fill of an idle button: a step up from both the page and a panel, so it reads as something to press. */
 @Composable
@@ -137,7 +138,8 @@ fun StageSurface(
     val palette = LocalStagePalette.current
     Box(
         modifier = modifier
-            .then(if (focused) Modifier.stageFocusDecor(focusStyle, radius, accent) else idle)
+            .stageFocusDecor(focused, highlighted, enabled, focusStyle, radius, accent)
+            .then(if (focused) Modifier else idle)
             .onFocusChanged { hasFocus = it.isFocused }
             .stageClickable(enabled, onClick, onLongClick),
         contentAlignment = contentAlignment,
@@ -718,16 +720,40 @@ fun StageTile(
 /** How far the focus fill reaches past a picture card on every side. Lists leave at least this much room. */
 val PictureCardOutset = 10.mpx
 
-/** The base of every picture card: the focus fill lies behind the picture and its title as one card. */
+/** The room beside a small card: a row of them starts this close to the edge that cuts it off. */
+private val SmallCardSide = 12.mpx
+
+/** As far as the fill may come to the next card. */
+private val CardSide = 20.mpx
+
+/**
+ * The base of every picture card: the focus fill lies behind the picture and its title as one card. In focus the
+ * picture comes forward and the fill with it; the title stands still. [height] is that of the picture, and [content]
+ * gets the modifier that cuts it to its shape and moves it.
+ */
 @Composable
 private fun PictureCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     width: Dp,
+    height: Dp,
     modifier: Modifier,
-    content: @Composable ColumnScope.(focused: Boolean) -> Unit,
+    side: Dp = CardSide,
+    content: @Composable ColumnScope.(picture: Modifier, lift: PictureLift) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val lift = rememberPictureLift(focused)
+    // One layer for both, and round the picture as a whole: the rating, the heart and the bar come along.
+    val picture = remember(lift) {
+        Modifier.graphicsLayer {
+            val scale = 1f + PictureLift.GROWS * lift.up
+            scaleX = scale
+            scaleY = scale
+            transformOrigin = TransformOrigin(0.5f, PictureLift.STILL)
+            shape = RoundedCornerShape(StageRadii.Poster)
+            clip = true
+        }
+    }
     val palette = LocalStagePalette.current
     val fill = palette.focusFill
     Column(
@@ -736,15 +762,18 @@ private fun PictureCard(
             .drawBehind {
                 if (!focused) return@drawBehind
                 val out = PictureCardOutset.toPx()
+                val grown = PictureLift.GROWS * lift.up
+                val beside = (out + width.toPx() * grown / 2).coerceAtMost(side.toPx())
+                val above = out + height.toPx() * grown * PictureLift.STILL
                 drawRoundRect(
-                    fill, topLeft = Offset(-out, -out), size = Size(size.width + out * 2, size.height + out * 2),
+                    fill, topLeft = Offset(-beside, -above), size = Size(size.width + beside * 2, size.height + above + out),
                     cornerRadius = CornerRadius(StageRadii.Poster.toPx() + out * 0.6f),
                 )
             }
             .onFocusChanged { focused = it.isFocused }
             .stageClickable(true, onClick, onLongClick),
     ) {
-        CompositionLocalProvider(LocalStagePalette provides if (focused) palette.onFocus else palette) { content(focused) }
+        CompositionLocalProvider(LocalStagePalette provides if (focused) palette.onFocus else palette) { content(picture, lift) }
     }
 }
 
@@ -805,13 +834,15 @@ fun StagePoster(
     artwork: @Composable BoxScope.() -> Unit,
 ) {
     val accent = stageAccent.accent
-    PictureCard(onClick, onLongClick, width, modifier) {
-        Box(Modifier.size(width, height).clip(RoundedCornerShape(StageRadii.Poster))) {
+    PictureCard(onClick, onLongClick, width, height, modifier, side = if (compact) SmallCardSide else CardSide) { picture, lift ->
+        // A title that gets its heart in the menu it was opened from, not one that comes in with it.
+        val heart = Modifier.popsWith(favorite, plays = lift.isTouched)
+        Box(Modifier.size(width, height).then(picture)) {
             artwork()
             // Only on the one in focus: on all of them the numbers are louder than the pictures.
             if (rating != null && LocalStagePalette.current.focused) StageRatingChip(rating, Modifier.padding(8.mpx), small = compact)
             if (watched) PictureWatched(accent, Modifier.align(Alignment.TopEnd).padding(8.mpx))
-            if (favorite) PictureHeart(Modifier.align(Alignment.BottomEnd).padding(start = 8.mpx, top = 8.mpx, end = 8.mpx, bottom = 14.mpx))
+            if (favorite) PictureHeart(Modifier.align(Alignment.BottomEnd).padding(start = 8.mpx, top = 8.mpx, end = 8.mpx, bottom = 14.mpx).then(heart))
             // It leaves the heart its corner, also with large text.
             if (label != null) StagePosterLabel(label, Modifier.align(Alignment.BottomStart).padding(start = 8.mpx, end = if (favorite) 60.mpx else 8.mpx, bottom = 14.mpx))
             if (!watched) PictureProgress(progress, accent)
@@ -858,8 +889,8 @@ fun StageEpisode(
     artwork: @Composable BoxScope.(ColorFilter?) -> Unit,
 ) {
     val accent = stageAccent.accent
-    PictureCard(onClick, onLongClick, width, modifier) {
-        Box(Modifier.size(width, height).clip(RoundedCornerShape(StageRadii.Poster))) {
+    PictureCard(onClick, onLongClick, width, height, modifier) { picture, _ ->
+        Box(Modifier.size(width, height).then(picture)) {
             artwork(if (watched) WatchedFilter else null)
             Text(
                 number,

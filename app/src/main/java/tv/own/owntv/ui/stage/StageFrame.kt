@@ -40,6 +40,7 @@ import tv.own.owntv.ui.look.lookPanelIsInLight
 import tv.own.owntv.ui.look.LookPattern
 import tv.own.owntv.ui.look.clearOfRibs
 import tv.own.owntv.ui.look.coversColumn
+import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -87,6 +88,9 @@ object StageFrame {
 
     /** The room a row's focus fill takes outside the text it lines up with. */
     val RowInset = 12.mpx
+
+    /** The same above and below a grid of pictures, where the one in focus comes forward. */
+    val PosterInset = 22.mpx
 }
 
 /** The column beside the menu: a [title] on the header line and the list under it. */
@@ -230,5 +234,7 @@ fun StageHeartCell(
 /** The heart itself: red and filled for a favourite, an outline in the text colour otherwise. */
 @Composable
 fun StageHeart(favorite: Boolean, size: Int, modifier: Modifier = Modifier) {
-    OwnTVIcon(OwnTVIcon.FAVORITE, if (favorite) StageColors.Favorite else StageColors.Text, modifier.size(size.mpx), filled = favorite)
+    // Only under the focus, where OK turned it on or off.
+    val pops = Modifier.popsWith(favorite, plays = LocalStagePalette.current.focused)
+    OwnTVIcon(OwnTVIcon.FAVORITE, if (favorite) StageColors.Favorite else StageColors.Text, modifier.then(pops).size(size.mpx), filled = favorite)
 }

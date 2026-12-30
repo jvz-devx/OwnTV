@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,8 +57,11 @@ import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberAppliedIcon
 import tv.own.owntv.ui.look.LocalLook
 import tv.own.owntv.ui.look.LookPattern
+import tv.own.owntv.ui.stage.LocalFocusTrail
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageSurface
+import tv.own.owntv.ui.stage.focusTrail
+import tv.own.owntv.ui.stage.rememberFocusTrail
 import tv.own.owntv.ui.stage.stageSelectedBar
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
@@ -130,13 +134,16 @@ fun StageRail(
     var hasFocus by remember { mutableStateOf(false) }
     val open = railItemOf(selected, visibleSections)
     val items = railSections(visibleSections)
+    val trail = rememberFocusTrail()
 
     BoxWithConstraints(modifier.width(StageFrame.Nav).fillMaxHeight()) {
         val itemHeight = railItemHeight(maxHeight, rows = items.size + 1 + (if (nowPlaying != null) 1 else 0))
         BrandMark(rememberAppliedIcon(), 60.mpx, Modifier.align(Alignment.TopCenter).offset(y = 44.mpx))
+        CompositionLocalProvider(LocalFocusTrail provides trail) {
         Column(
             Modifier
                 .fillMaxSize()
+                .focusTrail(trail)
                 .padding(top = RailTop, bottom = RailBottom)
                 .onFocusChanged {
                     // Every entry from the content lands on the open section, not on whatever item happens to
@@ -194,6 +201,7 @@ fun StageRail(
             }
             Spacer(Modifier.weight(1f))
             RailProfile(profileName, avatarId, avatarPath, onSwitchProfile, onPickAvatar, Modifier.height(itemHeight))
+        }
         }
     }
 }

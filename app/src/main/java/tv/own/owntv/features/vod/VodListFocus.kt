@@ -35,6 +35,8 @@ import kotlinx.coroutines.launch
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.features.groups.stepRow
+import tv.own.owntv.ui.components.HeldKeys
+import tv.own.owntv.ui.stage.glideBy
 
 /** How long a move waits for its item to be loaded, in frames: about four seconds. */
 private const val WAIT_FRAMES = 240
@@ -68,6 +70,9 @@ internal class VodListFocus(private val scope: CoroutineScope, private val count
     var columns = 1
     var room = 0
 
+    /** How long the grid takes for one row further. 0: it jumps. */
+    var glideMs = 0
+
     /** Up on the first item goes to the last one, and the other way round: for a short column to choose from. */
     var wraps = false
 
@@ -93,12 +98,15 @@ internal class VodListFocus(private val scope: CoroutineScope, private val count
         job?.cancel()
         target = wanted
         job = scope.launch {
-            show(wanted)
+            // One row further it glides, and the focus is on the item as soon as that comes in. A next move takes over.
+            val way = if (glideMs > 0 && !HeldKeys.isHeld) wayTo(wanted) else null
+            val glide = if (way != null && way != 0 && abs(way) <= 2 * pitch()) launch { grid.glideBy(way.toFloat(), glideMs) } else null
+            if (glide == null) show(wanted)
             for (frame in 0 until WAIT_FRAMES) {
                 if (loaded(wanted) && runCatching { requester(wanted).requestFocus() }.getOrDefault(false)) break
                 withFrameNanos { }
                 if (wanted >= count()) break
-                if (!isShown(wanted)) show(wanted)
+                if (glide?.isActive != true && !isShown(wanted)) show(wanted)
             }
             target = null
         }
@@ -106,14 +114,22 @@ internal class VodListFocus(private val scope: CoroutineScope, private val count
 
     private fun isShown(i: Int) = grid.layoutInfo.visibleItemsInfo.any { it.index == i }
 
+    /** From one row to the next. */
+    private fun pitch(): Int = grid.layoutInfo.let { info -> (info.visibleItemsInfo.firstOrNull()?.size?.height ?: 0) + info.mainAxisItemSpacing }
+
+    /** How far to scroll to have item [i] in sight. Null when nothing is laid out yet. */
+    private fun wayTo(i: Int): Int? {
+        val info = grid.layoutInfo
+        val first = info.visibleItemsInfo.firstOrNull() ?: return null
+        val top = info.visibleItemsInfo.firstOrNull { it.index == i }?.offset?.y
+            ?: (first.offset.y + (i / columns - first.index / columns) * pitch())
+        return scrollToShow(top, first.size.height, room, info.viewportStartOffset, info.viewportEndOffset)
+    }
+
     /** Scrolls just far enough to have item [i] in sight. */
     suspend fun show(i: Int) {
         val info = grid.layoutInfo
-        val first = info.visibleItemsInfo.firstOrNull() ?: return grid.scrollToItem(i)
-        val pitch = first.size.height + info.mainAxisItemSpacing
-        val top = info.visibleItemsInfo.firstOrNull { it.index == i }?.offset?.y
-            ?: (first.offset.y + (i / columns - first.index / columns) * pitch)
-        val distance = scrollToShow(top, first.size.height, room, info.viewportStartOffset, info.viewportEndOffset)
+        val distance = wayTo(i) ?: return grid.scrollToItem(i)
         // Every row on the way would be composed, which is too much for a jump through the list.
         if (abs(distance) > 2 * (info.viewportEndOffset - info.viewportStartOffset)) grid.scrollToItem(i)
         else if (distance != 0) grid.scrollBy(distance.toFloat())

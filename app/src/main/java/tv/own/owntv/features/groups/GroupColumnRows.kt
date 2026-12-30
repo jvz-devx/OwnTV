@@ -240,7 +240,7 @@ internal fun rowAfterChange(old: List<GroupColumnRow>, index: Int, new: List<Gro
  * The headings of the languages that would be below the edge stay in sight at the bottom, "Other languages"
  * always among them.
  */
-internal class GroupColumnGeometry(private val rows: List<GroupColumnRow>, private val row: Int, private val gap: Int) {
+internal class GroupColumnGeometry(private val rows: List<GroupColumnRow>, internal val row: Int, private val gap: Int) {
     private val tops = IntArray(rows.size + 1)
 
     /** Every main heading, and the ones among them that stay in sight. */

@@ -18,9 +18,11 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -48,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
@@ -89,6 +94,7 @@ import tv.own.owntv.features.live.rowOf
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.shell.components.RailCategoryMenu
 import tv.own.owntv.features.shell.components.vodRating
+import tv.own.owntv.ui.components.HeldKeys
 import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.InAppToastState
 import tv.own.owntv.ui.components.MoveOrderOverlay
@@ -98,6 +104,10 @@ import tv.own.owntv.ui.components.holdFocus
 import tv.own.owntv.ui.components.onDpadLeft
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.ChangingList
+import tv.own.owntv.ui.stage.FocusTrail
+import tv.own.owntv.ui.stage.LocalFocusTrail
+import tv.own.owntv.ui.stage.POSTER_ROW_GLIDE_MS
+import tv.own.owntv.ui.stage.ROW_GLIDE_MS
 import tv.own.owntv.ui.stage.RowsAreComing
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeader
@@ -105,7 +115,11 @@ import tv.own.owntv.ui.stage.StageHintLine
 import tv.own.owntv.ui.stage.StagePoster
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StageTool
+import tv.own.owntv.ui.stage.focusTrail
+import tv.own.owntv.ui.stage.glide
 import tv.own.owntv.ui.stage.leaveRoom
+import tv.own.owntv.ui.stage.pageMotionMs
+import tv.own.owntv.ui.stage.rememberFocusTrail
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
@@ -168,7 +182,8 @@ internal fun <T : Any> VodBrowse(
 
     val focus = remember(titles) { VodListFocus(scope, { titles.itemCount }, { it < titles.itemCount && titles.peek(it) != null }) }
     focus.grid = grid
-    focus.room = with(LocalDensity.current) { StageFrame.RowInset.roundToPx() }
+    focus.room = with(LocalDensity.current) { StageFrame.PosterInset.roundToPx() }
+    focus.glideMs = pageMotionMs(if (asList) ROW_GLIDE_MS else POSTER_ROW_GLIDE_MS)
 
     val pinFocus = remember { FocusRequester() }
     val listTool = remember { FocusRequester() }
@@ -444,7 +459,10 @@ internal fun <T : Any> VodBrowse(
                 onOpen = { onOpen?.invoke(it) ?: run { window = VodWindow.Details(it) } },
                 onMenu = { window = VodWindow.Menu(it) },
                 onDetails = { window = VodWindow.Details(it) },
-                modifier = body
+                // The room for the poster in focus comes out of that around the grid, so everything stays where it was.
+                modifier = Modifier
+                    .padding(start = StageFrame.Main - StageFrame.RowInset, end = StageFrame.End - StageFrame.RowInset, top = 150.mpx + StageFrame.RowInset - StageFrame.PosterInset, bottom = StageFrame.BodyBottom + StageFrame.RowInset - StageFrame.PosterInset)
+                    .fillMaxSize()
                     .onFocusChanged { focus.hasFocus = it.hasFocus }
                     .chNavPaging(
                         enabled = chNavEnabled,
@@ -629,16 +647,50 @@ private fun VodSearchTool(onClick: () -> Unit, modifier: Modifier) {
     )
 }
 
-/** The one line about the title in focus. Apart from the screen, because it changes with every step. */
+/** How long the line waits for the plot of a title that comes without one: it is looked up once the focus rests. */
+private const val LINE_WAIT_MS = 1_400L
+private const val LINE_IN_MS = 220
+private const val LINE_OUT_MS = 90
+
+/**
+ * The one line about the title in focus. Apart from the screen, because it changes with every step. It comes up once,
+ * when it is complete: what is looked up later does not change it under the eyes of the user, unless it had no plot.
+ */
 @Composable
 private fun <T : Any> VodSelectedLine(vm: VodBrowseModel<T>, kind: VodKind<T>, modifier: Modifier) {
     val selected by vm.selectedTitle.collectAsStateWithLifecycle()
-    val meta by vm.selectedMeta.collectAsStateWithLifecycle()
+    val meta = vm.selectedMeta.collectAsStateWithLifecycle()
     val mode by vm.metadataMode.collectAsStateWithLifecycle()
     val title = selected ?: return
-    val known = meta?.takeIf { it.titleId == vm.card(title).id }?.cache
-    // Reads the stored genres and cast of TMDB, so not again for the same title.
-    VodTitleLine(remember(title, known, mode.tmdbWins) { kind.info(title, known, mode.tmdbWins) }, modifier)
+    val latest by rememberUpdatedState(title)
+    var shown by remember { mutableStateOf<VodTitleInfo?>(null) }
+    val visible = remember { mutableFloatStateOf(0f) }
+    val inMs = pageMotionMs(LINE_IN_MS)
+    val outMs = pageMotionMs(LINE_OUT_MS)
+    val id = vm.card(title).id
+    LaunchedEffect(vm, id, mode.tmdbWins) {
+        // Reads the stored genres and cast of TMDB, so only when the line is about to change.
+        fun known() = meta.value?.takeIf { it.titleId == id }
+        fun info() = kind.info(latest, known()?.cache, mode.tmdbWins)
+        suspend fun fade(to: Float, ms: Int) {
+            val from = visible.floatValue
+            if (from != to) glide(ms) { visible.floatValue = lerp(from, to, it) }
+        }
+        suspend fun change() {
+            fade(0f, if (HeldKeys.isHeld) 0 else outMs)
+            shown = info()
+            fade(1f, if (HeldKeys.isHeld) 0 else inMs)
+        }
+        if (known() == null && info().plot.isNullOrBlank()) {
+            fade(0f, if (HeldKeys.isHeld) 0 else outMs)
+            withTimeoutOrNull(LINE_WAIT_MS) { snapshotFlow { known() }.first { it != null } }
+        }
+        change()
+        if (!shown?.plot.isNullOrBlank()) return@LaunchedEffect
+        snapshotFlow { known() }.first { it != null && !info().plot.isNullOrBlank() }
+        change()
+    }
+    shown?.let { VodTitleLine(it, modifier.graphicsLayer { alpha = visible.floatValue; compositingStrategy = CompositingStrategy.ModulateAlpha }) }
 }
 
 /** The keys of whatever has the focus. Apart from the screen, because those of the column change with every row. */
@@ -715,15 +767,17 @@ private fun <T : Any> VodTitles(
     val marks by vm.playlistMarks.collectAsStateWithLifecycle()
     val newEpisodes by vm.newEpisodes.collectAsStateWithLifecycle()
     val shownTitles = rememberShownTitles()
+    val trail = rememberFocusTrail(FocusTrail.SHORT) { grid.isScrollInProgress }
     ScrolledByFocus {
+        CompositionLocalProvider(LocalFocusTrail provides trail.takeIf { asList }) {
         LazyVerticalGrid(
             state = grid,
             columns = GridCells.Fixed(columns),
             horizontalArrangement = Arrangement.spacedBy(POSTER_GAP.mpx),
             verticalArrangement = Arrangement.spacedBy(if (asList) 6.mpx else POSTER_GAP.mpx),
             // The focus fill of the outer posters is drawn in it. A row brings its own.
-            contentPadding = PaddingValues(horizontal = if (asList) 0.mpx else StageFrame.RowInset, vertical = StageFrame.RowInset),
-            modifier = modifier,
+            contentPadding = PaddingValues(horizontal = if (asList) 0.mpx else StageFrame.RowInset, vertical = StageFrame.PosterInset),
+            modifier = if (asList) modifier.focusTrail(trail) else modifier,
         ) {
             items(titles.itemCount, key = titles.itemKey { vm.card(it).id }, contentType = titles.itemContentType { "title" }) { index ->
                 val title = titles[index]
@@ -765,6 +819,7 @@ private fun <T : Any> VodTitles(
                     }
                 }
             }
+        }
         }
     }
 }

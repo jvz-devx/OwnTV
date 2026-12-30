@@ -10,12 +10,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.model.MediaType
+import tv.own.owntv.ui.components.HeldKeys
 import tv.own.owntv.ui.components.chNavPaging
+import tv.own.owntv.ui.stage.glideBy
 
 /**
  * What is open and closed in the group column, per kind of list, for as long as the app runs. Live TV, the
@@ -76,6 +83,14 @@ internal class GroupColumnState(val type: MediaType) {
     private var justOpened: String? = null
     private var pendingScroll: Int? = null
 
+    /** Where and how long the list glides for one row. The column keeps these up to date; without them it jumps. */
+    internal var scope: CoroutineScope? = null
+    internal var glideMs = 0
+    private var gliding: Job? = null
+
+    /** The scroll it is gliding to. The next press goes on from there and not from halfway. */
+    private var glidesTo: Int? = null
+
     /** Moves the focus to the column, on the open row. False when the column is not on screen. */
     fun focus(): Boolean {
         held = false
@@ -125,9 +140,26 @@ internal class GroupColumnState(val type: MediaType) {
     internal fun moveTo(i: Int) {
         index = i.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
         row = rows.getOrNull(index)
-        val now = scroll()
+        val now = glidesTo ?: scroll()
         val to = geometry.scrollFor(index, now, viewport)
-        if (to != now) scrollTo(to)
+        if (to != now) glideOrJumpTo(to)
+    }
+
+    private fun glideOrJumpTo(y: Int) {
+        val distance = y - scroll()
+        val scope = scope
+        if (scope == null || glideMs == 0 || HeldKeys.isHeld || abs(distance) > 2 * geometry.row) return scrollTo(y)
+        gliding?.cancel()
+        glidesTo = y
+        gliding = scope.launch {
+            // The row that gets the focus says where it was before the list moves.
+            try {
+                withFrameNanos { }
+                listState.glideBy(distance.toFloat(), glideMs)
+            } finally {
+                if (glidesTo == y) glidesTo = null
+            }
+        }
     }
 
     /**
@@ -183,6 +215,8 @@ internal class GroupColumnState(val type: MediaType) {
     internal fun scroll(): Int = geometry.scrollOf(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
 
     private fun scrollTo(y: Int) {
+        gliding?.cancel()
+        glidesTo = null
         val (item, offset) = geometry.itemAt(y)
         listState.requestScrollToItem(item, offset)
     }

@@ -80,15 +80,20 @@ import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.drawStageGlyph
 import tv.own.owntv.ui.components.formatCount
+import tv.own.owntv.ui.stage.LocalFocusTrail
 import tv.own.owntv.ui.stage.PlaylistMark
+import tv.own.owntv.ui.stage.ROW_GLIDE_MS
 import tv.own.owntv.ui.stage.StageColumn
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StageSurface
+import tv.own.owntv.ui.stage.focusTrail
 import tv.own.owntv.ui.stage.fromStart
 import tv.own.owntv.ui.stage.inTurns
 import tv.own.owntv.ui.stage.line
 import tv.own.owntv.ui.stage.middle
+import tv.own.owntv.ui.stage.pageMotionMs
+import tv.own.owntv.ui.stage.rememberFocusTrail
 import tv.own.owntv.ui.stage.rememberKeptMeasurer
 import tv.own.owntv.ui.stage.shownColor
 import tv.own.owntv.ui.stage.spokenAs
@@ -226,7 +231,11 @@ internal fun GroupColumn(
     StageColumn(title, modifier) {
         Column(Modifier.fillMaxSize().padding(bottom = ListBottom)) {
             if (searching) GroupSearchField(state, query, onQueryChange, rows.isEmpty(), onEnd = { right(null) })
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val trail = rememberFocusTrail { state.listState.isScrollInProgress }
+            state.scope = scope
+            state.glideMs = pageMotionMs(ROW_GLIDE_MS)
+            CompositionLocalProvider(LocalFocusTrail provides trail) {
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).focusTrail(trail)) {
                 val density = LocalDensity.current
                 val geometry = remember(rows, density) {
                     with(density) { GroupColumnGeometry(rows, RowPitch.roundToPx(), HeadingGap.roundToPx()) }
@@ -297,6 +306,7 @@ internal fun GroupColumn(
                         maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 28.mpx, vertical = 12.mpx),
                     )
                 }
+            }
             }
         }
     }

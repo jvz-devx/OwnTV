@@ -129,6 +129,8 @@ import tv.own.owntv.ui.format.forOneLine
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.format.rememberAirDateFormatter
 import tv.own.owntv.ui.look.LookTint
+import tv.own.owntv.ui.stage.POSTER_ROW_GLIDE_MS
+import tv.own.owntv.ui.stage.ROW_GLIDE_MS
 import tv.own.owntv.ui.stage.ScenePicture
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StageColumn
@@ -260,12 +262,14 @@ internal fun SeriesPage(
     val times = remember(series.id) { EpisodeTimes() }.also { it.update(progress, completed) }
 
     // The parts the focus moves between: the seasons, the buttons, the order of the episodes, the episodes.
-    val room = with(LocalDensity.current) { StageFrame.RowInset.roundToPx() }
+    val room = with(LocalDensity.current) { StageFrame.PosterInset.roundToPx() }
+    val seasonGlideMs = pageMotionMs(ROW_GLIDE_MS)
+    val episodeGlideMs = pageMotionMs(if (asList) ROW_GLIDE_MS else POSTER_ROW_GLIDE_MS)
     val latestSeasons by rememberUpdatedState(seasons)
     val seasonFocus = remember { VodListFocus(scope, { latestSeasons.size }, { true }) }
-    seasonFocus.also { it.grid = rememberLazyGridState(); it.wraps = true }
+    seasonFocus.also { it.grid = rememberLazyGridState(); it.wraps = true; it.glideMs = seasonGlideMs }
     val episodeFocus = remember { VodListFocus(scope, { latestShown.size }, { true }) }
-    episodeFocus.also { it.grid = rememberLazyGridState(); it.columns = if (asList) 1 else EPISODE_COLUMNS; it.room = room }
+    episodeFocus.also { it.grid = rememberLazyGridState(); it.columns = if (asList) 1 else EPISODE_COLUMNS; it.room = room; it.glideMs = episodeGlideMs }
     val waiting = remember { FocusRequester() }
     val firstButton = remember { FocusRequester() }
     val downloadButton = remember { FocusRequester() }
@@ -546,7 +550,10 @@ internal fun SeriesPage(
                 onLeave = { if (it == GridMove.Up) runCatching { orderTool.requestFocus() } else toSeasons(); true },
                 onPlay = ::start,
                 onMenu = { openEpisodeWindow(EpisodeWindow.Menu(it), it) },
-                modifier = body
+                // The room for the still in focus comes out of that around the grid.
+                modifier = Modifier
+                    .padding(start = StageFrame.Main - StageFrame.RowInset, end = StageFrame.End - StageFrame.RowInset, top = 388.mpx + StageFrame.RowInset - StageFrame.PosterInset, bottom = StageFrame.BodyBottom + StageFrame.RowInset - StageFrame.PosterInset)
+                    .fillMaxSize()
                     .onFocusChanged { episodeFocus.hasFocus = it.hasFocus }
                     .chNavPaging(
                         enabled = chNavEnabled,
@@ -766,7 +773,7 @@ private fun EpisodeList(
             columns = GridCells.Fixed(if (asList) 1 else EPISODE_COLUMNS),
             horizontalArrangement = Arrangement.spacedBy(POSTER_GAP.mpx),
             verticalArrangement = Arrangement.spacedBy(if (asList) 6.mpx else POSTER_GAP.mpx),
-            contentPadding = PaddingValues(horizontal = if (asList) 0.mpx else StageFrame.RowInset, vertical = StageFrame.RowInset),
+            contentPadding = PaddingValues(horizontal = if (asList) 0.mpx else StageFrame.RowInset, vertical = StageFrame.PosterInset),
             modifier = modifier,
         ) {
             itemsIndexed(episodes, key = { _, episode -> episode.id }) { index, episode ->

@@ -1,0 +1,228 @@
+package tv.own.owntv.ui.stage
+
+import android.animation.ValueAnimator
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.KeyInputModifierNode
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.requireDensity
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.util.lerp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import tv.own.owntv.ui.components.HeldKeys
+import tv.own.owntv.ui.theme.LocalAnimationLevel
+import tv.own.owntv.ui.theme.mpx
+
+/*
+ * The small answers of the remote: the focus fill that gives a little at OK, the poster that comes forward, the heart
+ * that pops, and the list that glides one row. All of it is drawn only. The focus and the action never wait for it.
+ */
+
+/**
+ * The focus fill behind a [StageSurface] while it is [shown], [out] further than the item on every side. It tells the
+ * [FocusTrail] of its list when the focus comes and goes. [highlighted] is a focus that the item does not have itself.
+ */
+internal data class FocusFillElement(
+    val shown: Boolean,
+    val highlighted: Boolean,
+    val glides: Boolean,
+    val gives: Boolean,
+    val radius: Dp,
+    val out: Dp,
+    val color: Color,
+) : ModifierNodeElement<FocusFillNode>() {
+    override fun create() = FocusFillNode(this)
+    override fun update(node: FocusFillNode) = node.become(this)
+    override fun InspectorInfo.inspectableProperties() { name = "focusFill" }
+}
+
+internal class FocusFillNode(private var look: FocusFillElement) :
+    Modifier.Node(), DrawModifierNode, FocusEventModifierNode, KeyInputModifierNode, CompositionLocalConsumerModifierNode {
+    private var hasFocus = false
+
+    /** How far the fill is pressed in, from 0 to 1. */
+    private var give = 0f
+    private var press: Job? = null
+
+    fun become(look: FocusFillElement) {
+        val before = this.look
+        this.look = look
+        if (look.highlighted != before.highlighted) tell(look.highlighted)
+    }
+
+    override fun onFocusEvent(focusState: FocusState) {
+        if (focusState.isFocused == hasFocus) return
+        hasFocus = focusState.isFocused
+        if (!hasFocus) release()
+        tell(hasFocus)
+    }
+
+    private fun tell(isHere: Boolean) {
+        if (!look.glides || !isAttached) return
+        val trail = currentValueOf(LocalFocusTrail) ?: return
+        // An item that is not laid out yet has no place.
+        val at = runCatching { requireLayoutCoordinates() }.getOrNull() ?: return
+        if (isHere) trail.arrived(at, requireDensity().run { look.radius.toPx() }, look.color) else trail.left(at)
+    }
+
+    override fun onPreKeyEvent(event: KeyEvent): Boolean {
+        if (look.gives && hasFocus && (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter)) {
+            if (event.type == KeyEventType.KeyDown) { if (event.nativeKeyEvent.repeatCount == 0) press(true) } else press(false)
+        }
+        return false
+    }
+
+    override fun onKeyEvent(event: KeyEvent): Boolean = false
+
+    private fun press(down: Boolean) {
+        val before = press
+        if (!down && before == null) return
+        val ms = if (ValueAnimator.areAnimatorsEnabled()) currentValueOf(LocalAnimationLevel).scale(if (down) PRESS_MS else RELEASE_MS) else 0
+        if (ms == 0) return release()
+        press = coroutineScope.launch {
+            // A short press goes all the way in first, or it would not be seen.
+            if (down) before?.cancel() else before?.join()
+            val from = give
+            glide(ms) { give = lerp(from, if (down) 1f else 0f, it); invalidateDraw() }
+        }
+    }
+
+    private fun release() {
+        press?.cancel()
+        press = null
+        if (give != 0f) { give = 0f; if (isAttached) invalidateDraw() }
+    }
+
+    override fun onDetach() { press = null; give = 0f; hasFocus = false }
+
+    override fun ContentDrawScope.draw() {
+        if (look.shown) {
+            val out = look.out.toPx() - give * GIVE.toPx()
+            drawRoundRect(
+                look.color, topLeft = Offset(-out, -out), size = Size(size.width + out * 2, size.height + out * 2),
+                cornerRadius = CornerRadius((look.radius.toPx() + out).coerceAtLeast(0f)),
+            )
+        }
+        drawContent()
+    }
+
+    private companion object {
+        val GIVE = 4.mpx
+        const val PRESS_MS = 60
+        const val RELEASE_MS = 130
+    }
+}
+
+/** A picture that comes forward while its card has the focus. */
+@Stable
+internal class PictureLift {
+    /** From 0, in its place, to 1. */
+    var up by mutableFloatStateOf(0f)
+
+    /** The card has the focus or had it. The others need nothing that moves. */
+    var isTouched = false
+        internal set
+
+    internal companion object {
+        /** What the picture grows by, and the line in it that stays: more room for it above than at the title below. */
+        const val GROWS = 0.05f
+        const val STILL = 0.7f
+        const val MS = 160
+        const val BACK_MS = 120
+        const val QUIET_MS = 120L
+    }
+}
+
+@Composable
+internal fun rememberPictureLift(focused: Boolean): PictureLift {
+    val lift = remember { PictureLift() }
+    val ms = pageMotionMs(PictureLift.MS)
+    val backMs = pageMotionMs(PictureLift.BACK_MS)
+    if (focused) lift.isTouched = true
+    if (lift.isTouched && ms > 0) LaunchedEffect(lift, focused) {
+        // While a key is held the frame runs over the posters as it is. The one it stops at comes forward then.
+        if (focused) while (HeldKeys.isHeld && HeldKeys.quietMs < PictureLift.QUIET_MS) delay(PictureLift.QUIET_MS / 3)
+        val from = lift.up
+        val to = if (focused) 1f else 0f
+        if (!focused && HeldKeys.isHeld) lift.up = 0f
+        else if (from != to) glide(if (focused) ms else backMs) { lift.up = lerp(from, to, it) }
+    }
+    return lift
+}
+
+private class Pop(var value: Boolean) {
+    var turn = 0
+    val size = mutableFloatStateOf(1f)
+}
+
+/**
+ * Pops once when [value] turns on, and dips when it turns off. Only when it changes here, and with [plays]: hearts that
+ * come in with a list stay still.
+ */
+@Composable
+internal fun Modifier.popsWith(value: Boolean, plays: Boolean): Modifier {
+    val pop = remember { Pop(value) }
+    val upMs = pageMotionMs(110)
+    val backMs = pageMotionMs(150)
+    // Here and not in an effect: the first frame with the new heart is a part of the movement.
+    if (pop.value != value) {
+        pop.value = value
+        if (plays && upMs > 0) {
+            pop.turn++
+            pop.size.floatValue = if (value) 0.8f else 1f
+        }
+    }
+    if (pop.turn == 0) return this
+    LaunchedEffect(pop, pop.turn) {
+        val from = pop.size.floatValue
+        val top = if (pop.value) 1.2f else 0.82f
+        glide(upMs) { pop.size.floatValue = lerp(from, top, it) }
+        glide(backMs) { pop.size.floatValue = lerp(top, 1f, it) }
+    }
+    return graphicsLayer {
+        scaleX = pop.size.floatValue
+        scaleY = pop.size.floatValue
+    }
+}
+
+/** Scrolls by [distance] in [ms]. Another scroll, of the next press, takes over from where this one is. */
+internal suspend fun ScrollableState.glideBy(distance: Float, ms: Int) = scroll {
+    var at = 0f
+    glide(ms) {
+        val to = distance * it
+        scrollBy(to - at)
+        at = to
+    }
+}
+
+/** How long a list takes for one row under a focus that goes on, and a grid for a row of posters. */
+internal const val ROW_GLIDE_MS = 130
+internal const val POSTER_ROW_GLIDE_MS = 200

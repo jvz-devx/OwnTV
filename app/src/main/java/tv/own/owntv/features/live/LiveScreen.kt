@@ -73,6 +73,8 @@ import tv.own.owntv.features.categorylock.rememberListPinFocus
 import tv.own.owntv.features.customize.MoveToCategoryDialog
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.shell.components.RailCategoryMenu
+import kotlin.math.abs
+import tv.own.owntv.ui.components.HeldKeys
 import tv.own.owntv.ui.components.MoveOrderOverlay
 import tv.own.owntv.core.live.hasFixedOrder
 import tv.own.owntv.ui.components.chNavPaging
@@ -107,12 +109,19 @@ import tv.own.owntv.features.groups.groupColumnPaging
 import tv.own.owntv.features.groups.rememberGroupColumnState
 import tv.own.owntv.features.groups.rememberShownKey
 import tv.own.owntv.ui.stage.ChangingList
+import tv.own.owntv.ui.stage.FocusTrail
 import tv.own.owntv.ui.stage.InTurn
+import tv.own.owntv.ui.stage.LocalFocusTrail
 import tv.own.owntv.ui.stage.LocalPageTurns
+import tv.own.owntv.ui.stage.ROW_GLIDE_MS
 import tv.own.owntv.ui.stage.RowsAreComing
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHintLine
+import tv.own.owntv.ui.stage.focusTrail
+import tv.own.owntv.ui.stage.glideBy
 import tv.own.owntv.ui.stage.inTurns
+import tv.own.owntv.ui.stage.pageMotionMs
+import tv.own.owntv.ui.stage.rememberFocusTrail
 import androidx.compose.foundation.layout.BoxScope
 import tv.own.owntv.features.look.intro.LocalFocusHeld
 import tv.own.owntv.ui.stage.stageWash
@@ -357,6 +366,8 @@ fun LiveScreen(
     // still has focus, and the newest press cancels the step still in flight.
     var stepTarget by remember { mutableStateOf<Int?>(null) }
     var stepJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val stepMs = pageMotionMs(ROW_GLIDE_MS)
+    val listScroll = remember { StepScrollSpec() }
     fun stepTo(i: Int) {
         stepTarget = i
         stepJob?.cancel()
@@ -370,6 +381,18 @@ fun LiveScreen(
                 row.offset + row.size + step > info.viewportEndOffset -> row.offset + row.size + step - info.viewportEndOffset
                 else -> 0f
             }
+            // One row further: the focus goes at once and the list glides after it. The next press works out its own way
+            // from where the list is then. A held key is ahead of any glide and jumps.
+            if (row != null && stepMs > 0 && !HeldKeys.isHeld && abs(delta) <= 2 * step && channels.itemSnapshotList.getOrNull(i) != null) {
+                listScroll.isGliding = true
+                if (runCatching { (if (place?.part == RowPart.HEART) heartFocus(i) else rowFocus(i)).requestFocus() }.getOrDefault(false)) {
+                    stepTarget = null
+                    if (delta != 0f) effectiveListState.glideBy(delta, stepMs)
+                    listScroll.isGliding = false
+                    return@launch
+                }
+            }
+            listScroll.isGliding = false
             if (delta != 0f) runCatching { effectiveListState.scrollBy(delta) }
             if (effectiveListState.layoutInfo.visibleItemsInfo.none { it.index == i }) runCatching { effectiveListState.scrollToItem(i) }
             withFrameNanos { }
@@ -384,6 +407,7 @@ fun LiveScreen(
     fun jumpTo(i: Int) {
         stepTarget = i
         stepJob?.cancel()
+        listScroll.isGliding = false
         stepJob = scope.launch {
             val from = place?.index
             if (!focusNear(i) && from != null) focusNear(from)
@@ -748,11 +772,12 @@ fun LiveScreen(
                 // Scroll only as far as the focused row needs to be on screen, as Home does: the TV
                 // default pins focus a third of the way down, so each ▼ moved the highlight a row
                 // and then slid the whole list back under it.
-                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides edgeScrollSpec) {
+                val trail = rememberFocusTrail(FocusTrail.SHORT) { effectiveListState.isScrollInProgress }
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides listScroll, LocalFocusTrail provides trail) {
                 LazyColumn(
                     state = effectiveListState,
                     verticalArrangement = Arrangement.spacedBy(ChannelRowGap),
-                    modifier = listModifier.inTurns(
+                    modifier = listModifier.focusTrail(trail).inTurns(
                         effectiveListState, first = ChannelRowHeight + ChannelRowGap, step = ChannelRowHeight + ChannelRowGap,
                         key = listKey, enabled = !restoreFocus && reveal == null,
                     ),
