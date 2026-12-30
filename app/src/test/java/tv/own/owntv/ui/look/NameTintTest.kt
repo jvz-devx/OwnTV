@@ -10,7 +10,7 @@ class NameTintTest {
     @Test
     fun `the text is readable on both tones of every hue, in both themes`() {
         val names = (0..400).map { "name $it" }
-        assertEquals(LookHue.entries.toSet(), names.map(::hueOf).toSet())
+        assertEquals(NameHues.toSet(), names.map(::hueOf).toSet())
         for (name in names) for (isLight in listOf(false, true)) {
             val tint = nameTint(name, isLight)
             for (ground in listOf(tint.fill, tint.second)) assertTrue("${hueOf(name)} $isLight", contrast(tint.ink, ground) >= 5.5f)

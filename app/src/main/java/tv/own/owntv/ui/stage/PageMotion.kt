@@ -225,10 +225,11 @@ class PageArrival internal constructor(private val parent: PageArrival?) {
         val fromOldAlpha = oldAlpha
         val fromOldShift = oldShift
         val toOldShift = fromOldShift - direction * PageMotion.AWAY
+        // The words of the new page only come when those of the old one are mostly gone, or they lie through each other.
+        val late = if (fromOldAlpha > 0f) out * 0.6f else 0f
         glide(ms, LinearEasing) { time ->
-            val come = PageMotion.Ease.transform(time)
-            alpha = lerp(fromAlpha, 1f, come)
-            shift = lerp(fromShift, 0f, come)
+            alpha = lerp(fromAlpha, 1f, PageMotion.Ease.transform(((time - late) / (1f - late)).coerceIn(0f, 1f)))
+            shift = lerp(fromShift, 0f, PageMotion.Ease.transform(time))
             val gone = (time / out).coerceAtMost(1f)
             oldAlpha = lerp(fromOldAlpha, 0f, gone)
             oldShift = lerp(fromOldShift, toOldShift, PageMotion.Ease.transform(gone))
