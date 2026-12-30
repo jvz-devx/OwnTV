@@ -512,7 +512,7 @@ private fun DownloadItem(
             if (!externalPlayerOn || tv.own.owntv.core.jellyfin.isJellyfinCatalogItem(d.streamUrl)) onFullscreen() else wentExternal()
         }) else null,
         art = {
-            VodPosterArt(info?.artUrl?.takeIf { it.isNotBlank() } ?: d.posterUrl, OwnTVIcon.MOVIES, rememberShownTitles().of(info?.title ?: d.title))
+            VodPosterArt(info?.artUrl?.takeIf { it.isNotBlank() } ?: d.posterUrl, OwnTVIcon.MOVIES, title = rememberShownTitles().of(info?.title ?: d.title))
         },
     ) {
         if (gone) StatusLine(stringResource(R.string.content_downloads_file_missing), StageColors.Danger) else DownloadStatusText(d, live, queue)

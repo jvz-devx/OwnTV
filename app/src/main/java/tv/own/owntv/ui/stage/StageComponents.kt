@@ -805,11 +805,11 @@ fun StagePoster(
     artwork: @Composable BoxScope.() -> Unit,
 ) {
     val accent = stageAccent.accent
-    PictureCard(onClick, onLongClick, width, modifier) { focused ->
+    PictureCard(onClick, onLongClick, width, modifier) {
         Box(Modifier.size(width, height).clip(RoundedCornerShape(StageRadii.Poster))) {
             artwork()
-            // Only on the one you look at: on all of them the numbers are louder than the pictures.
-            if (rating != null && focused) StageRatingChip(rating, Modifier.padding(8.mpx), small = compact)
+            // Only on the one in focus: on all of them the numbers are louder than the pictures.
+            if (rating != null && LocalStagePalette.current.focused) StageRatingChip(rating, Modifier.padding(8.mpx), small = compact)
             if (watched) PictureWatched(accent, Modifier.align(Alignment.TopEnd).padding(8.mpx))
             if (favorite) PictureHeart(Modifier.align(Alignment.BottomEnd).padding(start = 8.mpx, top = 8.mpx, end = 8.mpx, bottom = 14.mpx))
             // It leaves the heart its corner, also with large text.

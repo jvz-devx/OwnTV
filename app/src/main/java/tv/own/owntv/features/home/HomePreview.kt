@@ -89,7 +89,7 @@ internal fun BoxScope.KeepWatchingPicture(item: HeroItem, backdrop: String?, pre
         is HeroItem.LiveHero -> null
     }
     val titles = rememberShownTitles()
-    VodPosterArt(still, OwnTVIcon.PLAY_CIRCLE, name?.let(titles::of))
+    VodPosterArt(still, OwnTVIcon.PLAY_CIRCLE, title = name?.let(titles::of))
 }
 
 @Composable

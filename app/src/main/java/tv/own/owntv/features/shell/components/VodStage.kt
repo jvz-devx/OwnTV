@@ -123,7 +123,7 @@ internal fun VodOptionsMenu(
         StageMenuHeader(
             title = title, subtitle = subtitle,
             leading = {
-                Box(Modifier.size(artWidth, artHeight).clip(RoundedCornerShape(9.mpx))) { VodPosterArt(posterUrl, OwnTVIcon.MOVIES, title) }
+                Box(Modifier.size(artWidth, artHeight).clip(RoundedCornerShape(9.mpx))) { VodPosterArt(posterUrl, OwnTVIcon.MOVIES, title = title) }
             },
         )
         var previousGroup: Int? = null

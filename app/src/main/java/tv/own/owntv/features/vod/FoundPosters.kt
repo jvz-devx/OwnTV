@@ -59,7 +59,7 @@ internal fun FoundPosterArt(id: Long, isSeries: Boolean, url: String?, title: St
             posters.lookFor(id, isSeries)
         }
     }
-    VodPosterArt(found ?: own, if (isSeries) OwnTVIcon.SERIES else OwnTVIcon.MOVIES, title) { posters.lookFor(id, isSeries) }
+    VodPosterArt(found ?: own, if (isSeries) OwnTVIcon.SERIES else OwnTVIcon.MOVIES, title = title) { posters.lookFor(id, isSeries) }
 }
 
 private const val SEEN_MS = 400L
