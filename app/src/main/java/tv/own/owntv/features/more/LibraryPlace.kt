@@ -74,6 +74,9 @@ fun <K> rememberListState(place: ListPlace<K>): LazyListState {
 class RowFocus<K>(private val place: ListPlace<K>, private val list: LazyListState?, private val scope: CoroutineScope) {
     private val targets = HashMap<K, FocusRequester>()
     private val cells = HashMap<K, FocusRequester>()
+    // Kept per key next to the requesters so visible rows receive the same Modifier and can skip.
+    private val rowModifiers = HashMap<K, Modifier>()
+    private val cellModifiers = HashMap<K, Modifier>()
     private var itemOf: (K) -> Int = { -1 }
 
     /** The rows as [Follow] saw them last. */
@@ -91,9 +94,13 @@ class RowFocus<K>(private val place: ListPlace<K>, private val list: LazyListSta
 
     private fun cellOf(key: K): FocusRequester = cells.getOrPut(key) { FocusRequester() }
 
-    fun modifier(key: K): Modifier = Modifier.focusRequester(of(key)).onFocusChanged { moved(key, cell = false, here = it.hasFocus) }
+    fun modifier(key: K): Modifier = rowModifiers.getOrPut(key) {
+        Modifier.focusRequester(of(key)).onFocusChanged { moved(key, cell = false, here = it.hasFocus) }
+    }
 
-    fun cellModifier(key: K): Modifier = Modifier.focusRequester(cellOf(key)).onFocusChanged { moved(key, cell = true, here = it.hasFocus) }
+    fun cellModifier(key: K): Modifier = cellModifiers.getOrPut(key) {
+        Modifier.focusRequester(cellOf(key)).onFocusChanged { moved(key, cell = true, here = it.hasFocus) }
+    }
 
     private fun moved(key: K, cell: Boolean, here: Boolean) {
         if (here) {

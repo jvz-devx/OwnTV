@@ -93,6 +93,8 @@ fun LibraryPageFrame(
     headerTools: (@Composable RowScope.() -> Unit)? = null,
     tools: (@Composable RowScope.() -> Unit)? = null,
     panel: (@Composable ColumnScope.() -> Unit)? = null,
+    /** Overrides [hints] so state read only for key hints (like focus) invalidates only the hint line. */
+    hintsOf: (@Composable () -> List<Pair<String, String>>)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(modifier.fillMaxSize().focusGroup()) {
@@ -121,19 +123,23 @@ fun LibraryPageFrame(
             Box(Modifier.weight(1f).fillMaxHeight(), content = content)
             if (panel != null) Column(Modifier.width(LibraryFrame.PanelWidth).fillMaxHeight(), content = panel)
         }
-        LibraryHintLine(hints, Modifier.padding(start = contentStart))
+        LibraryHintLine(hints, Modifier.padding(start = contentStart), hintsOf = hintsOf)
     }
 }
 
 /** [hints], or what the keys do in the Library's column while focus is there. */
 @Composable
-fun BoxScope.LibraryHintLine(hints: List<Pair<String, String>>, modifier: Modifier = Modifier) {
+fun BoxScope.LibraryHintLine(
+    hints: List<Pair<String, String>>,
+    modifier: Modifier = Modifier,
+    hintsOf: (@Composable () -> List<Pair<String, String>>)? = null,
+) {
     val column = listOf(
         stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open),
         HorizontalDirection.END.arrow(LocalLayoutDirection.current) to stringResource(R.string.content_key_enter),
         stringResource(R.string.common_back) to stringResource(R.string.content_key_menu),
     )
-    StageHintLine(if (LocalLibraryColumnFocused.current) column else hints, modifier)
+    StageHintLine(if (LocalLibraryColumnFocused.current) column else hintsOf?.invoke() ?: hints, modifier)
 }
 
 /** What Back does in a page: to the Library's column, or to the menu when the page has the screen to itself. */

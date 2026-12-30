@@ -140,16 +140,18 @@ internal fun FavoritesPage(
 
     val titles = rememberShownTitles()
     val newEpisodes by vm.newEpisodes.collectAsStateWithLifecycle()
-    val live = if (filter == null || filter == MediaType.LIVE) lists.live else emptyList()
-    val movies = if (filter == null || filter == MediaType.MOVIE) lists.movies.map { posterOf(it, titles) } else emptyList()
-    val series = if (filter == null || filter == MediaType.SERIES) lists.series.map { posterOf(it, titles) } else emptyList()
-    val posters = movies + series
-    val keys = live.map { MediaType.LIVE to it.id } + posters.map { it.key }
+    val live = remember(lists.live, filter) { if (filter == null || filter == MediaType.LIVE) lists.live else emptyList() }
+    val posters = remember(lists.movies, lists.series, filter, titles) {
+        val movies = if (filter == null || filter == MediaType.MOVIE) lists.movies.map { posterOf(it, titles) } else emptyList()
+        val series = if (filter == null || filter == MediaType.SERIES) lists.series.map { posterOf(it, titles) } else emptyList()
+        movies + series
+    }
+    val keys = remember(live, posters) { live.map { MediaType.LIVE to it.id } + posters.map { it.key } }
     val toTabs: () -> Boolean = { runCatching { tabFocus.requestFocus() }.getOrDefault(false) }
     rows.Follow(keys, toTabs) { favouriteItemOf(keys.indexOf(it), channels = live.size, perRow = POSTERS_PER_ROW) }
     SideEffect { setEntry { rows.enter(keys, toTabs) } }
-    // Derived, so a step to the next row of the same kind does not draw the page again.
-    val spot by remember(rows, filter) {
+    // Read only inside the hint line so moving to the heart cell and back does not recompose the page.
+    val spot = remember(rows, filter) {
         derivedStateOf { rows.focused?.let { FavouriteSpot(it.first, rows.onCell, it in removed) } }
     }
 
@@ -159,22 +161,25 @@ internal fun FavoritesPage(
     LibraryPageFrame(
         title = stringResource(R.string.content_category_favorites),
         count = counts.total.toString(),
-        hints = buildList {
-            val on = spot
-            add(
-                stringResource(R.string.common_ok) to when {
-                    on == null -> stringResource(R.string.content_key_select)
-                    on.onHeart -> if (on.removed) add else remove
-                    on.type == MediaType.SERIES -> stringResource(R.string.settings_key_open)
-                    else -> stringResource(R.string.content_key_watch)
-                },
-            )
-            if (on != null && !on.onHeart) {
-                // Beside a poster is the next poster: its heart is in the menu.
-                if (on.type == MediaType.LIVE) add(end to stringResource(R.string.library_key_heart))
-                add(stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_key_options))
+        hints = emptyList(),
+        hintsOf = {
+            buildList {
+                val on = spot.value
+                add(
+                    stringResource(R.string.common_ok) to when {
+                        on == null -> stringResource(R.string.content_key_select)
+                        on.onHeart -> if (on.removed) add else remove
+                        on.type == MediaType.SERIES -> stringResource(R.string.settings_key_open)
+                        else -> stringResource(R.string.content_key_watch)
+                    },
+                )
+                if (on != null && !on.onHeart) {
+                    // Beside a poster is the next poster: its heart is in the menu.
+                    if (on.type == MediaType.LIVE) add(end to stringResource(R.string.library_key_heart))
+                    add(stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_key_options))
+                }
+                add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
             }
-            add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
         },
         tools = {
             LibraryTabs(

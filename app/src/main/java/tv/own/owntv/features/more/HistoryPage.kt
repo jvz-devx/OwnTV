@@ -81,11 +81,12 @@ internal fun HistoryPage(
     val scope = rememberCoroutineScope()
     val list = rememberListState(place)
     val rows = rememberRowFocus(place, list)
-    val keys = remember(entries) { entries.map(::rowKey) }
-    // Derived, so a step to the next row of the same kind does not draw the page again.
-    val spot by remember(rows, entries) {
+    val byKey = remember(entries) { entries.associateBy(::rowKey) }
+    val keys = remember(byKey) { byKey.keys.toList() }
+    // Read only inside the hint line so stepping between rows or to the remove cell never recomposes the page.
+    val spot = remember(rows, byKey) {
         derivedStateOf {
-            rows.focused?.let { key -> entries.firstOrNull { rowKey(it) == key } }?.let { HistorySpot(it.plays, rows.onCell) }
+            rows.focused?.let(byKey::get)?.let { HistorySpot(it.plays, rows.onCell) }
         }
     }
 
@@ -105,20 +106,23 @@ internal fun HistoryPage(
     LibraryPageFrame(
         title = stringResource(R.string.content_category_history),
         count = counts.total.toString(),
-        hints = buildList {
-            val on = spot
-            add(
-                stringResource(R.string.common_ok) to stringResource(
-                    when {
-                        on == null -> R.string.content_key_select
-                        on.onCell -> R.string.content_remove_history
-                        on.plays -> R.string.content_key_watch
-                        else -> R.string.settings_key_open
-                    },
-                ),
-            )
-            if (on != null && !on.onCell) add(HorizontalDirection.END.arrow(LocalLayoutDirection.current) to remove)
-            add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
+        hints = emptyList(),
+        hintsOf = {
+            buildList {
+                val on = spot.value
+                add(
+                    stringResource(R.string.common_ok) to stringResource(
+                        when {
+                            on == null -> R.string.content_key_select
+                            on.onCell -> R.string.content_remove_history
+                            on.plays -> R.string.content_key_watch
+                            else -> R.string.settings_key_open
+                        },
+                    ),
+                )
+                if (on != null && !on.onCell) add(HorizontalDirection.END.arrow(LocalLayoutDirection.current) to remove)
+                add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
+            }
         },
         tools = {
             LibraryTabs(

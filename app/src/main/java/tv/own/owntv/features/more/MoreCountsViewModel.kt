@@ -13,12 +13,14 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import tv.own.owntv.core.backup.UserDataWriter
@@ -150,11 +152,33 @@ class MoreCountsViewModel(
     val playlistCount: StateFlow<Int> = ctx.map { it.sources.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    val favorites: StateFlow<TypeCounts> = counts(favorites = true)
-    val history: StateFlow<TypeCounts> = counts(favorites = false)
+    private data class ProfileCounts(val profileId: Long, val counts: TypeCounts)
+
+    private data class LoadedFavourites(
+        val profileId: Long,
+        /** Original channel rows before display renames, for guide matching on minute refreshes. */
+        val rawLive: List<ChannelEntity>,
+        val live: List<ChannelEntity>,
+        val movies: List<MovieEntity>,
+        val series: List<SeriesEntity>,
+    )
+
+    // Nullable until the first real Room count for the active profile arrives, so the list flows do not load twice.
+    private val favoriteCounts: StateFlow<ProfileCounts?> = counts(favorites = true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    private val historyCounts: StateFlow<ProfileCounts?> = counts(favorites = false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val favorites: StateFlow<TypeCounts> = favoriteCounts.map { it?.counts ?: TypeCounts() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TypeCounts())
+    val history: StateFlow<TypeCounts> = historyCounts.map { it?.counts ?: TypeCounts() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TypeCounts())
 
     /** Bumped after a reorder, which changes no count, so the lists are read again. */
     private val reload = MutableStateFlow(0)
+
+    /** Bumped every minute while Favorites is open; renews only what is on each channel now. */
+    private val onNowTick = MutableStateFlow(0)
 
     /** Each type's browse view; items in a category a lock still keeps shut stay off both pages. */
     private val visible: Flow<Map<MediaType, SectionCustomizations>> = ctx.flatMapLatest { c ->
@@ -163,12 +187,48 @@ class MoreCountsViewModel(
     }
 
     /** Rebuilt whenever the favourite counts change, so starring or removing shows at once. */
-    val favouriteLists: StateFlow<FavouriteLists> = combine(ctx, favorites, reload, visible) { c, _, _, v -> c to v }
-        .flatMapLatest { (c, v) -> flow { emit(loadFavourites(c, Sealed(v))) }.flowOn(Dispatchers.Default) }
+    val favouriteLists: StateFlow<FavouriteLists> = combine(ctx, favoriteCounts, reload, visible) { c, counts, _, v ->
+        when {
+            c.profileId < 0 -> Triple(c, v, true)
+            counts == null || counts.profileId != c.profileId -> null
+            else -> Triple(c, v, false)
+        }
+    }
+        .filterNotNull()
+        .flatMapLatest { (c, v, empty) ->
+            if (empty) flowOf(FavouriteLists())
+            else flow { emit(loadFavouriteItems(c, Sealed(v))) }
+                .flowOn(Dispatchers.Default)
+                .flatMapLatest { base ->
+                    if (base.rawLive.isEmpty()) {
+                        flowOf(FavouriteLists(live = base.live, movies = base.movies, series = base.series, now = System.currentTimeMillis()))
+                    } else {
+                        onNowTick.mapLatest {
+                            val now = System.currentTimeMillis()
+                            FavouriteLists(
+                                live = base.live,
+                                onNow = loadOnNow(base.profileId, base.rawLive, now),
+                                movies = base.movies,
+                                series = base.series,
+                                now = now,
+                            )
+                        }.flowOn(Dispatchers.Default)
+                    }
+                }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FavouriteLists())
 
-    val historyLists: StateFlow<HistoryLists> = combine(ctx, history, visible) { c, _, v -> c to v }
-        .flatMapLatest { (c, v) -> flow { emit(loadHistory(c, Sealed(v))) }.flowOn(Dispatchers.Default) }
+    val historyLists: StateFlow<HistoryLists> = combine(ctx, historyCounts, visible) { c, counts, v ->
+        when {
+            c.profileId < 0 -> Triple(c, v, true)
+            counts == null || counts.profileId != c.profileId -> null
+            else -> Triple(c, v, false)
+        }
+    }
+        .filterNotNull()
+        .flatMapLatest { (c, v, empty) ->
+            flow { emit(if (empty) HistoryLists() else loadHistory(c, Sealed(v))) }.flowOn(Dispatchers.Default)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryLists())
 
     private class Sealed(private val visible: Map<MediaType, SectionCustomizations>) {
@@ -192,30 +252,30 @@ class MoreCountsViewModel(
 
     private fun ids(c: ActiveProfileSources, type: MediaType) = c.sourceIdsFor(type).ifEmpty { listOf(-1L) }
 
-    private suspend fun loadFavourites(c: ActiveProfileSources, sealed: Sealed): FavouriteLists {
-        if (c.profileId < 0) return FavouriteLists()
+    private suspend fun loadFavouriteItems(c: ActiveProfileSources, sealed: Sealed): LoadedFavourites {
         val key = ContentOrderEntity.FAV_CONTEXT
-        val live = channelDao.snapshotFavoritesManual(c.profileId, key, ids(c, MediaType.LIVE), LIST_LIMIT)
+        val rawLive = channelDao.snapshotFavoritesManual(c.profileId, key, ids(c, MediaType.LIVE), LIST_LIMIT)
             .filterNot { sealed.holds(MediaType.LIVE, it.categoryId) }
-        val now = System.currentTimeMillis()
-        val onNow = if (live.isEmpty()) emptyMap() else guide.onNow(
-            channels = live,
-            cust = customize.observe(c.profileId, MediaType.LIVE).first(),
-            globalShiftMinutes = settings.epgOffsetMinutes.first(),
-            atMs = now,
-            // A real window: an empty one (now..now) finds no programme at all.
-            lookAheadMs = 60 * 60_000L,
-        )
-        return FavouriteLists(
-            live = live.map(sealed::named),
-            onNow = onNow,
+        return LoadedFavourites(
+            profileId = c.profileId,
+            rawLive = rawLive,
+            live = rawLive.map(sealed::named),
             movies = movieDao.snapshotFavoritesManual(c.profileId, key, ids(c, MediaType.MOVIE), LIST_LIMIT)
                 .filterNot { sealed.holds(MediaType.MOVIE, it.categoryId) }.map(sealed::named),
             series = seriesDao.snapshotFavoritesManual(c.profileId, key, ids(c, MediaType.SERIES), LIST_LIMIT)
                 .filterNot { sealed.holds(MediaType.SERIES, it.categoryId) }.map(sealed::named),
-            now = now,
         )
     }
+
+    private suspend fun loadOnNow(profileId: Long, rawLive: List<ChannelEntity>, atMs: Long): Map<Long, GuideSlot> =
+        if (rawLive.isEmpty()) emptyMap() else guide.onNow(
+            channels = rawLive,
+            cust = customize.observe(profileId, MediaType.LIVE).first(),
+            globalShiftMinutes = settings.epgOffsetMinutes.first(),
+            atMs = atMs,
+            // A real window: an empty one (now..now) finds no programme at all.
+            lookAheadMs = 60 * 60_000L,
+        )
 
     private suspend fun loadHistory(c: ActiveProfileSources, sealed: Sealed): HistoryLists {
         val pid = c.profileId
@@ -236,14 +296,14 @@ class MoreCountsViewModel(
             )
         }
         val seriesAt = watched(MediaType.SERIES)()
-        val episodeProgress = progressDao.getForProfileType(pid, MediaType.EPISODE).associateBy { it.itemId }
+        // One query gives each show's last watched episode with its saved progress, replacing up to 1,000 per-series reads.
+        val lastBySeries = seriesDao.latestEpisodes(pid).associateBy { it.episode.seriesId }
         val series = seriesDao.recentlyWatchedSnapshot(pid, ids(c, MediaType.SERIES), LIST_LIMIT)
             .filterNot { sealed.holds(MediaType.SERIES, it.categoryId) }.map(sealed::named).map { s ->
-            val episode = progressDao.lastWatchedEpisodeId(pid, s.id)?.let { seriesDao.getEpisodeById(it) }
-            val p = episode?.let { episodeProgress[it.id] }
+            val latest = lastBySeries[s.id]
             HistoryEntry(
-                MediaType.SERIES, s.id, s.name, s.backdropUrl ?: s.posterUrl, null, s.year ?: s.parsedYear, episode,
-                seriesAt[s.id] ?: 0L, p?.positionMs ?: 0L, p?.durationMs ?: 0L,
+                MediaType.SERIES, s.id, s.name, s.backdropUrl ?: s.posterUrl, null, s.year ?: s.parsedYear, latest?.episode,
+                seriesAt[s.id] ?: 0L, latest?.progress?.positionMs ?: 0L, latest?.progress?.durationMs ?: 0L,
             )
         }
         return HistoryLists(live, movies, series)
@@ -260,8 +320,8 @@ class MoreCountsViewModel(
         viewModelScope.launch { favoriteDao.add(FavoriteEntity(profileId = pid, mediaType = type, itemId = id)) }
     }
 
-    /** Reads the lists again, for what is on each channel by now. */
-    fun refreshOnNow() { reload.value++ }
+    /** Renews what is on each favourite channel without reading the lists again. */
+    fun refreshOnNow() { onNowTick.value++ }
 
     /** The same removal each browse screen's "Remove from History" does, per type. */
     fun removeHistory(entry: HistoryEntry) {
@@ -313,10 +373,10 @@ class MoreCountsViewModel(
 
     fun cancelMove() { _move.value = null }
 
-    private fun counts(favorites: Boolean): StateFlow<TypeCounts> = ctx
+    private fun counts(favorites: Boolean): Flow<ProfileCounts?> = ctx
         .flatMapLatest { c ->
             if (c.profileId < 0) {
-                flowOf(TypeCounts())
+                flowOf(null)
             } else {
                 // What a locked category holds leaves the counts too, so they agree with the lists.
                 fun count(type: MediaType, all: (Long, List<Long>) -> Flow<Int>, excluding: (Long, List<Long>, List<Long>) -> Flow<Int>) =
@@ -328,11 +388,9 @@ class MoreCountsViewModel(
                     else count(MediaType.MOVIE, movieDao::countHistory, movieDao::countHistoryExcluding),
                     if (favorites) count(MediaType.SERIES, seriesDao::countFavorites, seriesDao::countFavoritesExcluding)
                     else count(MediaType.SERIES, seriesDao::countHistory, seriesDao::countHistoryExcluding),
-                    ::TypeCounts,
-                )
+                ) { live, movies, series -> ProfileCounts(c.profileId, TypeCounts(live, movies, series)) }
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TypeCounts())
 
     private companion object {
         /** Enough for any real list, bounded so a runaway history cannot load the whole catalogue. */

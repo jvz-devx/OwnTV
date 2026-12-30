@@ -1,8 +1,11 @@
 package tv.own.owntv.features.more
 
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.CoroutineScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.core.database.entity.EpisodeEntity
@@ -108,5 +111,12 @@ class LibraryRulesTest {
             series = listOf(entry(MediaType.SERIES, 4, 60)),
         )
         assertEquals(listOf(4L, 1L, 3L, 2L), lists.newestFirst().map { it.id })
+    }
+
+    @Test
+    fun `row and cell focus modifiers are kept per key`() {
+        val rows = RowFocus(ListPlace<String>(), list = null, scope = CoroutineScope(EmptyCoroutineContext))
+        assertSame(rows.modifier("a"), rows.modifier("a"))
+        assertSame(rows.cellModifier("a"), rows.cellModifier("a"))
     }
 }
