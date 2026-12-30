@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -336,7 +337,8 @@ internal fun BoxScope.HomeScene(stage: HomeStage) {
     // The picture is wider than this place. What goes under the column is cut off, or it would lie on the panel.
     Box(Modifier.align(Alignment.TopEnd).padding(start = StageFrame.Column).fillMaxWidth().height(height * SCENE_SEEN).clipToBounds()) {
         val scene = Modifier.wrapContentSize(Alignment.TopEnd, unbounded = true).size(width, height)
-        ScenePicture(stage.picture, scene, fadeMs)
+        // Skip drawing the wide still behind an opaque preview video; reading stage.video here invalidates draw only.
+        ScenePicture(stage.picture, scene.drawWithContent { if (!stage.hasVideo || stage.video < 1f) drawContent() }, fadeMs)
         if (stage.hasVideo) PreviewTexture(
             stage.engine, scene,
             // Not 0: a view that is never drawn never gets the surface the engine needs.
