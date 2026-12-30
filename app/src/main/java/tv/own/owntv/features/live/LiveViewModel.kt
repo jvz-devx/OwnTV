@@ -591,6 +591,7 @@ class LiveViewModel(
     val timelineProgrammes: StateFlow<List<LiveProgramme>> =
         combine(_previewChannel, epgRefresh) { ch, tick -> ch to tick }
             .distinctUntilChanged { a, b -> a.first?.id == b.first?.id && a.second == b.second }
+            .debounce { (ch, _) -> if (ch == null) 0L else REST_MS }
             .mapLatest { (ch, _) ->
                 ch?.let { catchupProgrammes(it).map { p -> LiveProgramme(p.startMs, p.stopMs, p.title) } }.orEmpty()
             }

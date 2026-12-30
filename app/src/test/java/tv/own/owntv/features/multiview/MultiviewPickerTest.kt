@@ -78,4 +78,15 @@ class MultiviewPickerTest {
         assertEquals(listOf(3L, 1L, 2L), ids(favoritesFirst(list, setOf(1, 2), LiveKey.Favorites)))
         assertEquals(listOf(3L, 1L, 2L), ids(favoritesFirst(list, setOf(2), LiveKey.History)))
     }
+
+    @Test
+    fun nearRowsStaysBoundedAroundViewport() {
+        assertEquals(IntRange.EMPTY, pickerRowsNear(0, 0))
+        assertEquals(0..59, pickerRowsNear(0, 2_000))
+        assertEquals(0..59, pickerRowsNear(29, 2_000))
+        assertEquals(0..89, pickerRowsNear(30, 2_000))
+        assertEquals(60..149, pickerRowsNear(100, 2_000))
+        assertEquals(1_950..1_999, pickerRowsNear(1_995, 2_000))
+        assertEquals(0..14, pickerRowsNear(5, 15))
+    }
 }

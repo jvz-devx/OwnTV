@@ -19,12 +19,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,9 +64,10 @@ import tv.own.owntv.features.groups.sectionName
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.LiveViewModel
+import tv.own.owntv.features.live.OnEachMinute
 import tv.own.owntv.features.live.channelCount
 import tv.own.owntv.features.live.displayLabel
-import tv.own.owntv.features.live.rememberMinuteClock
+import tv.own.owntv.features.live.rememberMinuteClockState
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.shell.LocalShowChannelNumbers
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -188,12 +192,23 @@ internal fun MultiviewChannelPicker(
         withFrameNanos { }
         if (!hasFocus && picked != null) toOpenGroup()
     }
-    LaunchedEffect(channels) { vm.ensureNowPlaying(channels) }
-    val nowMs = rememberMinuteClock()
-    val openedAt = remember { nowMs }
-    LaunchedEffect(nowMs) {
+    // Ask the guide only for rows near the viewport while up to four streams decode, not all 2,000.
+    LaunchedEffect(channels) {
+        if (channels.isEmpty()) return@LaunchedEffect
+        var asked = pickerRowsNear(channelTarget, channels.size)
+        vm.ensureNowPlaying(channels.slice(asked))
+        repeat(2) { withFrameNanos { } }
+        snapshotFlow { pickerRowsNear(channelList.firstVisibleItemIndex, channels.size) }.collect { near ->
+            if (near != asked) {
+                asked = near
+                vm.ensureNowPlaying(channels.slice(near))
+            }
+        }
+    }
+    val clock = rememberMinuteClockState()
+    OnEachMinute {
         // Only the rows on screen: a group can hold thousands.
-        if (nowMs != openedAt) vm.refreshNowPlaying(channelList.layoutInfo.visibleItemsInfo.mapNotNull { channels.getOrNull(it.index) })
+        vm.refreshNowPlaying(channelList.layoutInfo.visibleItemsInfo.mapNotNull { channels.getOrNull(it.index) })
     }
     BackHandler { if (pane == Pane.CHANNELS) toOpenGroup() else onDismiss() }
 
@@ -305,11 +320,13 @@ internal fun MultiviewChannelPicker(
                 } else {
                     LazyColumn(state = channelList, verticalArrangement = Arrangement.spacedBy(2.mpx)) {
                         itemsIndexed(channels, key = { _, channel -> channel.id }) { index, channel ->
+                            val now by remember(channel.id) { derivedStateOf { programmes[channel.id] } }
+                            val favorite by remember(channel.id) { derivedStateOf { channel.id in favorites } }
                             PickerRow(
                                 channel = channel,
-                                now = programmes[channel.id],
-                                nowMs = nowMs,
-                                favorite = channel.id in favorites,
+                                now = now,
+                                clock = clock,
+                                favorite = favorite,
                                 onTile = channel.id == current?.id,
                                 mark = marks[channel.sourceId],
                                 onFocus = { focusedChannel.intValue = index },
@@ -349,7 +366,7 @@ internal fun MultiviewChannelPicker(
 private fun PickerRow(
     channel: ChannelEntity,
     now: XtEpgEntry?,
-    nowMs: Long,
+    clock: State<Long>,
     favorite: Boolean,
     /** The channel the tile has now. */
     onTile: Boolean,
@@ -390,7 +407,7 @@ private fun PickerRow(
                 if (now != null) {
                     Text(now.title, style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val length = (now.stopMs - now.startMs).coerceAtLeast(1)
-                    StageProgress((nowMs - now.startMs).toFloat() / length, Modifier.padding(top = 4.mpx).width(260.mpx), flat = true)
+                    StageProgress((clock.value - now.startMs).toFloat() / length, Modifier.padding(top = 4.mpx).width(260.mpx), flat = true)
                 }
             }
             name.tags.forEach { StageTag(it) }
@@ -427,4 +444,13 @@ private fun Modifier.staysInColumn(): Modifier = focusProperties {
 private suspend fun LazyListState.reveal(index: Int) {
     if (layoutInfo.visibleItemsInfo.none { it.index == index }) runCatching { scrollToItem((index - 2).coerceAtLeast(0)) }
     withFrameNanos { }
+}
+
+/** Step size for [pickerRowsNear]: asks at most 90 channels around the viewport instead of 2,000. */
+private const val PICKER_NEAR_BLOCK = 30
+
+internal fun pickerRowsNear(first: Int, size: Int): IntRange {
+    if (size <= 0) return IntRange.EMPTY
+    val block = first.coerceIn(0, size - 1) / PICKER_NEAR_BLOCK * PICKER_NEAR_BLOCK
+    return (block - PICKER_NEAR_BLOCK).coerceAtLeast(0)..(block + 2 * PICKER_NEAR_BLOCK - 1).coerceAtMost(size - 1)
 }
