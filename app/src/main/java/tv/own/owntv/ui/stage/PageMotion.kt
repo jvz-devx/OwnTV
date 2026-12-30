@@ -217,6 +217,16 @@ class PageArrival internal constructor(private val parent: PageArrival?) {
         isMoving = true
     }
 
+    /** In its place now, whatever it was doing. */
+    internal fun settle() {
+        alpha = 1f
+        shift = 0f
+        oldAlpha = 0f
+        oldShift = 0f
+        isUnderWay = false
+        isMoving = false
+    }
+
     /** The old page is gone after [out] of the movement. */
     internal suspend fun play(ms: Int, out: Float = PageMotion.PAGE_OUT) {
         if (!isUnderWay) return
@@ -343,8 +353,11 @@ private fun TurningPage(page: Any?, place: Int, fullMs: Int, out: Float, modifie
     val shown = remember { ShownPage(page, place) }
     val ms = pageMotionMs(fullMs)
     // Here and not in an effect: the first frame of the new page is drawn right after this. A key that is held brings
-    // the next page before this one is there, so then it just changes.
-    if (shown.page != page && ms > 0 && !shown.isOpening && !(HeldKeys.isHeld && HeldKeys.quietMs < PageMotion.HELD_MS)) Snapshot.withoutReadObservation {
+    // the next page before this one is there, so then it just changes. Waiting for its rows again and again would keep
+    // the page of the first step on screen for as long as the key is down.
+    val isHeld = HeldKeys.isHeld && HeldKeys.quietMs < PageMotion.HELD_MS
+    if (shown.page != page && isHeld) Snapshot.withoutReadObservation { if (arrival.isUnderWay) arrival.settle() }
+    if (shown.page != page && ms > 0 && !shown.isOpening && !isHeld) Snapshot.withoutReadObservation {
         // Nobody sees the page around it yet, so what changes on it now is simply there.
         if (parent?.wholeAlpha == 0f) return@withoutReadObservation
         // The page on its way in has hardly been seen yet: the one before it is still the old one, and goes on.

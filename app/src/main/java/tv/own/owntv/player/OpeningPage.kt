@@ -191,15 +191,19 @@ internal val LivePreviewEngine.hasPicture: Boolean get() = state.value == LivePr
 
 internal fun OwnTVPlayer.pictureSign(): Flow<PictureSign> {
     // Only mpv says that it started. ExoPlayer has its first picture when nothing is left to load.
-    val shows = combine(playbackStarted, exoActiveState, videoSize, buffering) { started, onExo, size, loads ->
-        size != null && if (onExo) !loads else started
+    val shows = combine(playbackStarted, exoActiveState, videoSize, buffering, isPlaying) { started, onExo, size, loads, plays ->
+        when {
+            size != null && (if (onExo) !loads else started) -> PictureSign.THERE
+            // A film that comes back paused after Home has a picture too, and never says that it started.
+            !loads && (plays || size != null) -> PictureSign.MAYBE
+            else -> PictureSign.NONE
+        }
     }
-    return combine(shows, isPlaying, buffering, audioOnlyMedia, error) { isShown, plays, loads, isSound, failed ->
+    return combine(shows, audioOnlyMedia, error) { shown, isSound, failed ->
         when {
             failed != null -> PictureSign.FAILED
-            isShown || isSound -> PictureSign.THERE
-            plays && !loads -> PictureSign.MAYBE
-            else -> PictureSign.NONE
+            isSound -> PictureSign.THERE
+            else -> shown
         }
     }
 }
