@@ -79,7 +79,6 @@ import tv.own.owntv.ui.stage.StageRow
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.StageTab
 import tv.own.owntv.ui.stage.StageTag
-import tv.own.owntv.ui.stage.stageStillBack
 import tv.own.owntv.ui.stage.stageWash
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
