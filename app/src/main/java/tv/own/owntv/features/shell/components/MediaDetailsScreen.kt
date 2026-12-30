@@ -172,7 +172,8 @@ fun MediaDetailsScreen(
                 Box(Modifier.fillMaxSize().appears { scene.cover }.lookBackdrop(LookScreen.DETAILS)) {
                     if (!inPicture) Box(Modifier.width(StageFrame.Nav + StageFrame.Column).fillMaxHeight().background(StageColors.Panel))
                     if (isScene) {
-                        ScenePicture(details.backdropUrl, Modifier.align(Alignment.TopEnd).size(1640.mpx, 922.mpx), fadeMs = 480, onHue = { hue = it })
+                        // On top of the fade of the background: a bright sky goes first, and does not lie over the list as a mist.
+                        ScenePicture(details.backdropUrl, Modifier.align(Alignment.TopEnd).appears { scene.cover }.size(1640.mpx, 922.mpx), fadeMs = 480, onHue = { hue = it })
                     }
                 }
                 if (hasPoster || !isScene) {
@@ -337,7 +338,7 @@ private fun DetailsLabel(text: String) {
  */
 @Composable
 private fun CastGrid(cast: List<tv.own.owntv.core.metadata.CastMember>) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(28.mpx), verticalArrangement = Arrangement.spacedBy(24.mpx)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(28.mpx), verticalArrangement = Arrangement.spacedBy(36.mpx)) {
         cast.forEach { member ->
             Column(Modifier.width(150.mpx), horizontalAlignment = Alignment.CenterHorizontally) {
                 val photo = tv.own.owntv.core.metadata.MetadataImages.profile(member.profilePath)
