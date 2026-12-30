@@ -413,6 +413,7 @@ class SeriesViewModel(
     override fun onPosterFailed(title: SeriesEntity) = standIns.failed(title)
 
     private fun addPosters(found: Map<Long, String>) {
+        if (found.isEmpty()) return
         // Bounded: a session spent browsing a huge catalog would otherwise grow this forever.
         val base = if (_cachedPosters.value.size > 500) emptyMap() else _cachedPosters.value
         _cachedPosters.value = base + found
@@ -846,6 +847,7 @@ class SeriesViewModel(
     override val selectedTitle: StateFlow<SeriesEntity?> get() = selectedSeries
     override fun onTitleFocused(title: SeriesEntity) { _selectedSeries.value = title }
     override fun customizeKey(title: SeriesEntity): String = CustomizeKeys.series(title)
+    override fun hasPoster(series: SeriesEntity): Boolean = !series.posterUrl.isNullOrBlank()
     override fun card(title: SeriesEntity) = VodCard(
         id = title.id, name = title.name, sourceId = title.sourceId, categoryId = title.categoryId, posterUrl = title.posterUrl,
         year = title.year, rating = title.rating, runtimeSecs = null,

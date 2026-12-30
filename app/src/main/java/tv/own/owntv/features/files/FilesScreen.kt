@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -114,8 +115,10 @@ internal fun FilesScreen(
     // Which tabs and folders there are is known a moment later. Drawn before that, the screen would open on This
     // device for want of the others, and take the focus there.
     val spots = profile?.let(FilesSpots::of) ?: return
-    val jellyfinSources = (musicSources ?: return)
-        .filter { it.type == tv.own.owntv.core.model.SourceType.JELLYFIN && !it.password.isNullOrBlank() }
+    val rawMusicSources = musicSources ?: return
+    val jellyfinSources = remember(rawMusicSources) {
+        rawMusicSources.filter { it.type == tv.own.owntv.core.model.SourceType.JELLYFIN && !it.password.isNullOrBlank() }
+    }
     val places = filePlaces ?: return
     if (spots.music.isOpen && jellyfinSources.isNotEmpty()) {
         JellyfinMusicScreen(
@@ -158,10 +161,13 @@ internal fun FilesScreen(
     }
     val header: @Composable () -> Unit = { FilesTabs(tabs, tab, { spots.tab = it; tabChosen = true }, tabFocus) }
     if (tab != FilePlaceKind.DEVICE) {
+        val remoteTabRoots = remember(tab, places, jellyfinSources, webdavServers) {
+            remoteRoots(tab, places, jellyfinSources, webdavServers)
+        }
         RemoteFilesPane(
             kind = tab,
             spot = spots.remote(tab),
-            roots = remoteRoots(tab, places, jellyfinSources, webdavServers),
+            roots = remoteTabRoots,
             header = header,
             contentStart = contentStart,
             onManage = picker::open,
@@ -195,15 +201,29 @@ internal fun FilesScreen(
         }
     }
     LifecycleResumeEffect(Unit) { refresh++; onPauseOrDispose { } }
+    val internalLabel = stringResource(R.string.content_storage_internal)
+    val removableLabel = stringResource(R.string.content_storage_removable)
+    val appLabel = stringResource(R.string.content_storage_app)
     // This device's storage, then the folders the profile added (paths; readable only with storage access).
-    val roots = storage?.second.orEmpty().map { DeviceRoot(it.file, it.label()) } +
-        places.of(FilePlaceKind.DEVICE).filter { storage?.first == true && it.location.startsWith('/') }
-            .map { DeviceRoot(File(it.location), it.name) }
-    val candidate = savedFolder?.path?.let { File(it).normalize() }
-    fun rootOf(file: File?) = roots.filter { storageRoot ->
-        generateSequence(file) { it.parentFile }.any { it == storageRoot.file.normalize() }
-    }.maxByOrNull { it.file.path.length }
-    val root = rootOf(candidate)
+    val roots = remember(storage, places, internalLabel, removableLabel, appLabel) {
+        val access = storage?.first == true
+        val deviceRoots = storage?.second.orEmpty().map { storageRoot ->
+            val label = when (storageRoot.kind) {
+                StorageAccess.RootKind.INTERNAL -> internalLabel
+                StorageAccess.RootKind.REMOVABLE -> storageRoot.volumeName ?: removableLabel
+                StorageAccess.RootKind.APP -> appLabel
+            }
+            DeviceRoot(storageRoot.file.normalize(), label)
+        }
+        val addedRoots = if (!access) emptyList() else {
+            places.of(FilePlaceKind.DEVICE)
+                .filter { it.location.startsWith('/') }
+                .map { DeviceRoot(File(it.location).normalize(), it.name) }
+        }
+        deviceRoots + addedRoots
+    }
+    val candidate = remember(savedFolder) { savedFolder?.path?.let { File(it).normalize() } }
+    val root = remember(candidate, roots) { rootOf(candidate, roots) }
     val folder = candidate.takeIf { root != null }
     val (contents, contentsFresh) = rememberLoaded(listOf(folder, sort, refresh)) {
         DeviceLoaded(folder, folder?.let { directory ->
@@ -219,15 +239,27 @@ internal fun FilesScreen(
     }
     // What is on screen: the last folder that finished loading, so the title, path and list change together.
     val shown = if (contentsFresh || contents == null) folder else contents.folder
-    val shownRoot = rootOf(shown)
+    val shownRoot = remember(shown, roots) { rootOf(shown, roots) }
     val listing = contents?.result?.getOrNull()
     val folderCover = remember(listing?.listing) { listing?.listing?.audioCover() }
     var query by rememberSaveable(folder?.path) { mutableStateOf("") }
-    val entries = if (shown == null) roots.map {
-        LocalFile(it.file.path, it.label, LocalFileKind.FOLDER)
-    }.distinctBy { it.location } else listing?.entries.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) }
+    val entries = remember(shown, roots, listing, query) {
+        if (shown == null) {
+            roots.map { LocalFile(it.file.path, it.label, LocalFileKind.FOLDER) }.distinctBy { it.location }
+        } else {
+            val all = listing?.entries.orEmpty()
+            val q = query.trim()
+            if (q.isEmpty()) all else all.filter { it.name.contains(q, ignoreCase = true) }
+        }
+    }
+    val indexByLocation = remember(entries) {
+        HashMap<String, Int>(entries.size).apply {
+            entries.forEachIndexed { index, entry -> putIfAbsent(entry.location, index) }
+        }
+    }
     val http = koinInject<okhttp3.OkHttpClient>()
-    val media = remember { FilesMediaPreview(http) }
+    val media = remember(http) { FilesMediaPreview(http) }
+    val integerFormat = remember { java.text.NumberFormat.getIntegerInstance() }
     var focusedPath by rememberSaveable { mutableStateOf<String?>(null) }
     var showSort by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf<LocalFile?>(null) }
@@ -243,16 +275,19 @@ internal fun FilesScreen(
     var pendingFolderFocus by remember { mutableStateOf<Pair<String?, String?>?>(null) }
     // A folder being opened is focused only once its own list is on screen.
     val folderFocus = pendingFolderFocus?.takeIf { it.first == shown?.path }
-    val wantedPath = when {
-        folderFocus != null -> folderFocus.second
-        restoreFocus -> lastPlayedPath ?: focusedPath
-        else -> focusedPath
+    // Derived so moving focus only recomposes the affected rows and details panel, not the whole screen.
+    val focusedIndexState = remember(entries, indexByLocation, folderFocus, restoreFocus, lastPlayedPath) {
+        derivedStateOf {
+            val wantedPath = when {
+                folderFocus != null -> folderFocus.second
+                restoreFocus -> lastPlayedPath ?: focusedPath
+                else -> focusedPath
+            }
+            (if (wantedPath != null) indexByLocation[wantedPath] else null) ?: if (entries.isEmpty()) -1 else 0
+        }
     }
-    val focusedIndex = entries.indexOfFirst { it.location == wantedPath }
-        .takeIf { it >= 0 } ?: if (entries.isEmpty()) -1 else 0
-    val selected = entries.getOrNull(focusedIndex)
-    var selectedArtwork by remember(selected, folderCover, onlineCovers) { mutableStateOf<Bitmap?>(null) }
-    val (listState, gridState) = rememberFolderScroll("device:${shown?.path}", (focusedIndex - 2).coerceAtLeast(0))
+    val selectedArtwork = remember(folderCover, onlineCovers) { mutableStateOf<Pair<LocalFile, Bitmap>?>(null) }
+    val (listState, gridState) = rememberFolderScroll("device:${shown?.path}") { (focusedIndexState.value - 2).coerceAtLeast(0) }
 
     fun openFolder(path: String?, focusEntry: String? = null) {
         park.park()
@@ -275,7 +310,7 @@ internal fun FilesScreen(
     val failed = contents?.result?.isFailure == true
     val entryFocus = when {
         failed -> retryFocus
-        focusedIndex >= 0 && storage?.first == true -> fileFocus
+        entries.isNotEmpty() && storage?.first == true -> fileFocus
         else -> headerFocus
     }
     val currentEntryFocus by rememberUpdatedState(entryFocus)
@@ -287,14 +322,16 @@ internal fun FilesScreen(
         onDispose { onEntryHook(null) }
     }
     LaunchedEffect(view) {
-        if (focusedIndex >= 0) scrollToFile(focusedIndex)
+        val index = focusedIndexState.value
+        if (index >= 0) scrollToFile(index)
     }
     LaunchedEffect(active, restoreFocus, folderFocus, contents, contentsFresh, folder, savedFolder, storage, view) {
         if (!active || (!restoreFocus && folderFocus == null) || !contentsFresh) return@LaunchedEffect
         if (savedFolder == null || storage == null) return@LaunchedEffect
         withFrameNanos { }
-        revealFile(focusedIndex, view == FileViewMode.GRID, listState, gridState)
-        val target = if (failed) retryFocus else if (focusedIndex >= 0) fileFocus else headerFocus
+        val index = focusedIndexState.value
+        revealFile(index, view == FileViewMode.GRID, listState, gridState)
+        val target = if (failed) retryFocus else if (index >= 0) fileFocus else headerFocus
         if (!runCatching { target.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
         park.release()
         if (folderFocus != null) pendingFolderFocus = null
@@ -313,9 +350,11 @@ internal fun FilesScreen(
 
     val grid = view == FileViewMode.GRID
     // The storage volume, then every folder below it down to the one shown.
-    val path = if (shown == null || shownRoot == null) emptyList() else {
-        val top = shownRoot.file.normalize()
-        listOf(shownRoot.label) + generateSequence(shown) { it.parentFile }.takeWhile { it != top }.map { it.name }.toList().asReversed()
+    val path = remember(shown, shownRoot) {
+        if (shown == null || shownRoot == null) emptyList() else {
+            val top = shownRoot.file
+            listOf(shownRoot.label) + generateSequence(shown) { it.parentFile }.takeWhile { it != top }.map { it.name }.toList().asReversed()
+        }
     }
     FilesFrame(
         title = path.lastOrNull() ?: stringResource(R.string.files_title),
@@ -351,16 +390,19 @@ internal fun FilesScreen(
                 Modifier.semantics { contentDescription = viewLabel }, icon = if (grid) OwnTVIcon.LIST else OwnTVIcon.GRID,
             )
         },
-        panel = selected?.let { file ->
+        panel = if (entries.isEmpty()) null else {
             {
-                FilesDetails(
-                    file, media, sidecarSubtitles = listing?.listing?.subtitlesFor(file).orEmpty().isNotEmpty(),
-                    audioArtwork = selectedArtwork,
-                    onOpen = { open(file) },
-                    onActions = { menu = file },
-                    openFocus = previewOpenFocus,
-                    fileFocus = fileFocus,
-                )
+                val file = entries.getOrNull(focusedIndexState.value)
+                if (file != null) {
+                    FilesDetails(
+                        file, media, sidecarSubtitles = listing?.listing?.subtitlesFor(file).orEmpty().isNotEmpty(),
+                        audioArtwork = selectedArtwork.value?.takeIf { it.first == file }?.second,
+                        onOpen = { open(file) },
+                        onActions = { menu = file },
+                        openFocus = previewOpenFocus,
+                        fileFocus = fileFocus,
+                    )
+                }
             }
         },
     ) {
@@ -369,9 +411,9 @@ internal fun FilesScreen(
             listing != null && entries.isEmpty() ->
                 LibraryNote(if (query.isBlank()) stringResource(R.string.files_empty) else stringResource(R.string.search_nothing_found, query))
             entries.isNotEmpty() -> FilesList(
-                entries, grid, listState, gridState, focusedIndex, fileFocus, previewOpenFocus,
+                entries, grid, listState, gridState, { focusedIndexState.value }, fileFocus, previewOpenFocus,
                 onFocused = { focusedPath = it.location; if (folderFocus != null) pendingFolderFocus = null },
-            ) { index, file, focus ->
+            ) { _, file, selected, focus ->
                 val folderCount by produceState(folderCounts.get(file), file) {
                     if (value == null && shown != null && file.kind == LocalFileKind.FOLDER) {
                         kotlinx.coroutines.delay(150)
@@ -381,11 +423,11 @@ internal fun FilesScreen(
                     }
                 }
                 FilesCard(
-                    file, media, grid, selected = index == focusedIndex,
+                    file, media, grid, selected = selected,
                     badge = if (progressStore.resumePosition(progress, file) != null) stringResource(R.string.common_resume)
-                        else folderCount?.let { java.text.NumberFormat.getIntegerInstance().format(it) },
+                        else folderCount?.let { integerFormat.format(it) },
                     folderCover = folderCover, onlineCovers = onlineCovers,
-                    onSelectedArtwork = { selectedArtwork = it },
+                    onSelectedArtwork = { selectedArtwork.value = file to it },
                     onClick = { open(file) },
                     onLongClick = if (file.kind == LocalFileKind.FOLDER) null else { { menu = file } },
                     modifier = focus,
@@ -499,12 +541,21 @@ internal fun FilesScreen(
     }
 }
 
-/** A starting point of the This device tab: a storage volume or a folder the profile added. */
+/** A starting point of the This device tab: a storage volume or a folder the profile added ([file] is already normalized). */
 private data class DeviceRoot(val file: File, val label: String)
 
-@Composable
-private fun StorageAccess.StorageRoot.label(): String = when (kind) {
-    StorageAccess.RootKind.INTERNAL -> stringResource(R.string.content_storage_internal)
-    StorageAccess.RootKind.REMOVABLE -> volumeName ?: stringResource(R.string.content_storage_removable)
-    StorageAccess.RootKind.APP -> stringResource(R.string.content_storage_app)
+private fun rootOf(file: File?, roots: List<DeviceRoot>): DeviceRoot? {
+    if (file == null) return null
+    var best: DeviceRoot? = null
+    for (storageRoot in roots) {
+        var cur: File? = file
+        while (cur != null) {
+            if (cur == storageRoot.file) {
+                if (best == null || storageRoot.file.path.length > best.file.path.length) best = storageRoot
+                break
+            }
+            cur = cur.parentFile
+        }
+    }
+    return best
 }

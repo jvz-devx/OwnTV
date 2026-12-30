@@ -60,24 +60,34 @@ class PosterSpot {
         picture = null
         url = null
     }
+
+    internal val spotModifier: Modifier = Modifier.onPlaced { place = it }.drawWithContent { if (!isAway) drawContent() }
+
+    internal val cardModifier: Modifier = Modifier.graphicsLayer {
+        alpha = card
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+    }
 }
 
 /** This is the picture of [spot]. */
-internal fun Modifier.posterSpot(spot: PosterSpot): Modifier =
-    onPlaced { spot.place = it }.drawWithContent { if (!spot.isAway) drawContent() }
+internal fun Modifier.posterSpot(spot: PosterSpot): Modifier = then(spot.spotModifier)
 
 /** This is the card [spot] is on, with its title and the fill of the focus. */
-internal fun Modifier.posterCard(spot: PosterSpot): Modifier = graphicsLayer {
-    alpha = spot.card
-    compositingStrategy = CompositingStrategy.ModulateAlpha
-}
+internal fun Modifier.posterCard(spot: PosterSpot): Modifier = then(spot.cardModifier)
 
 /** Where this is in the window, in pixels. Null when it is not on the screen any more. */
 internal fun LayoutCoordinates.inWindow(): RectF? {
-    if (!isAttached || size.width == 0 || size.height == 0) return null
+    val rect = RectF()
+    return if (fillInWindow(rect)) rect else null
+}
+
+/** Writes this element's window bounds into [out] without allocating; false when detached or empty. */
+internal fun LayoutCoordinates.fillInWindow(out: RectF): Boolean {
+    if (!isAttached || size.width == 0 || size.height == 0) return false
     val start = localToWindow(Offset.Zero)
     val end = localToWindow(Offset(size.width.toFloat(), size.height.toFloat()))
-    return RectF(start.x, start.y, end.x, end.y)
+    out.set(start.x, start.y, end.x, end.y)
+    return true
 }
 
 /**
@@ -140,7 +150,7 @@ internal class PosterFlight(context: Context, private val spot: PosterSpot) {
 
     /** [share] of the way. The card can still move a little, so its place is asked again. */
     fun at(share: Float) {
-        target?.inWindow()?.let { to.set(it) }
+        target?.fillInWindow(to)
         now.set(lerp(from.left, to.left, share), lerp(from.top, to.top, share), lerp(from.right, to.right, share), lerp(from.bottom, to.bottom, share))
         view.show(now)
     }

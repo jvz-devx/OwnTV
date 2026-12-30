@@ -1,5 +1,7 @@
 package tv.own.owntv.features.files
 
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -7,6 +9,8 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 import tv.own.owntv.core.download.DownloadServerProfile
 import tv.own.owntv.core.files.FilePlaceKind
+import tv.own.owntv.core.files.LocalFile
+import tv.own.owntv.core.files.LocalFileKind
 
 class FilesSpotsTest {
 
@@ -60,5 +64,31 @@ class FilesSpotsTest {
         music.close()
         assertNull(music.server)
         assertNull(music.lastServer)
+    }
+
+    @Test
+    fun `preview store survives screen recreation and clears on trim`() = runBlocking {
+        forgetFilesMediaPreviews()
+        val http = OkHttpClient()
+        val file = LocalFile(
+            location = "jellyfin://item/42",
+            name = "Clip.mkv",
+            kind = LocalFileKind.VIDEO,
+            artworkUrl = "http://jf.example/Items/42/Images/Primary?tag=1",
+        )
+        var calls = 0
+        val first = FilesMediaPreview(http) { calls++; null }
+        first.thumbnail(file)
+        assertEquals(1, calls)
+
+        // New preview instance (as after returning from playback) reuses the shared app store.
+        val second = FilesMediaPreview(http) { calls++; null }
+        second.thumbnail(file)
+        assertEquals(1, calls)
+
+        // Trim clears the store so the next visit reads fresh.
+        forgetFilesMediaPreviews()
+        second.thumbnail(file)
+        assertEquals(2, calls)
     }
 }

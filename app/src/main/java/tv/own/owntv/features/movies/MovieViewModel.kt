@@ -424,6 +424,7 @@ class MovieViewModel(
     override fun onPosterFailed(title: MovieEntity) = standIns.failed(title)
 
     private fun addPosters(found: Map<Long, String>) {
+        if (found.isEmpty()) return
         // Bounded: a session spent browsing a huge catalog would otherwise grow this forever.
         val base = if (_cachedPosters.value.size > 500) emptyMap() else _cachedPosters.value
         _cachedPosters.value = base + found
@@ -706,6 +707,7 @@ class MovieViewModel(
     override val selectedTitle: StateFlow<MovieEntity?> get() = selectedMovie
     override fun onTitleFocused(title: MovieEntity) { _selectedMovie.value = title }
     override fun customizeKey(title: MovieEntity): String = CustomizeKeys.movie(title)
+    override fun hasPoster(movie: MovieEntity): Boolean = !movie.posterUrl.isNullOrBlank()
     override fun card(title: MovieEntity) = VodCard(
         id = title.id, name = title.name, sourceId = title.sourceId, categoryId = title.categoryId, posterUrl = title.posterUrl,
         year = title.year, rating = title.rating, runtimeSecs = title.durationSecs,

@@ -7,7 +7,7 @@ import android.media.MediaFormat
 import android.media.ThumbnailUtils
 import android.os.Build
 import android.provider.MediaStore
-import android.util.LruCache
+import androidx.collection.LruCache
 import android.util.Size
 import java.io.File
 import java.io.IOException
@@ -28,20 +28,46 @@ internal data class FilesMediaDetails(
     val hasSubtitles: Boolean,
 )
 
-/** Thumbnail reads are limited to visible tiles and share the screen's bounded cache. */
+/**
+ * App-wide bounded cache for My Files thumbnails (12 MB) and probed media details, kept across
+ * screen teardown while a video plays. Cleared on memory pressure via [forgetFilesMediaPreviews].
+ */
+internal class FilesMediaPreviewStore(maxBytes: Int = MAX_THUMBNAIL_BYTES) {
+    internal class Thumbnail(val bitmap: Bitmap?)
+
+    internal val thumbnails = object : LruCache<LocalFile, Thumbnail>(maxBytes) {
+        override fun sizeOf(key: LocalFile, value: Thumbnail): Int = value.bitmap?.allocationByteCount ?: 4096
+    }
+    internal val details = LruCache<LocalFile, FilesMediaDetails>(64)
+
+    fun clear() {
+        thumbnails.evictAll()
+        details.evictAll()
+    }
+
+    fun trimToHalf() {
+        thumbnails.trimToSize(thumbnails.maxSize() / 2)
+    }
+
+    companion object {
+        const val MAX_THUMBNAIL_BYTES = 12 * 1024 * 1024
+        val shared = FilesMediaPreviewStore()
+    }
+}
+
+/** Lets go of cached My Files thumbnails and media details when the system is short of memory. */
+internal fun forgetFilesMediaPreviews(half: Boolean = false) {
+    if (half) FilesMediaPreviewStore.shared.trimToHalf() else FilesMediaPreviewStore.shared.clear()
+}
+
+/** Thumbnail reads are limited to visible tiles and share the app's bounded cache. */
 /** [http] is the app's shared client, so online cover lookups follow the user's proxy and DNS. */
 /** [serverArtwork] loads a server's picture of a remote entry (Jellyfin); a remote file is never opened for a thumbnail. */
 internal class FilesMediaPreview(
     private val http: okhttp3.OkHttpClient,
+    private val store: FilesMediaPreviewStore = FilesMediaPreviewStore.shared,
     private val serverArtwork: suspend (String) -> Bitmap? = { null },
 ) {
-    private class Thumbnail(val bitmap: Bitmap?)
-
-    private val reader = Dispatchers.IO.limitedParallelism(2)
-    private val thumbnails = object : LruCache<LocalFile, Thumbnail>(12 * 1024 * 1024) {
-        override fun sizeOf(key: LocalFile, value: Thumbnail): Int = value.bitmap?.allocationByteCount ?: 4096
-    }
-    private val details = LruCache<LocalFile, FilesMediaDetails>(64)
     private val folderArtwork = Mutex()
     private val onlineArtwork = Mutex()
 
@@ -53,10 +79,10 @@ internal class FilesMediaPreview(
     ): Bitmap? {
         val local = tags.artwork ?: folderCover?.let { cover ->
             folderArtwork.withLock {
-                val cached = thumbnails.get(cover)
+                val cached = store.thumbnails.get(cover)
                 if (cached != null) cached.bitmap else {
                     AudioDetails.artwork(context, tags, cover.location, online = false, http = http)
-                        .also { thumbnails.put(cover, Thumbnail(it)) }
+                        .also { store.thumbnails.put(cover, FilesMediaPreviewStore.Thumbnail(it)) }
                 }
             }
         }
@@ -68,13 +94,13 @@ internal class FilesMediaPreview(
 
     suspend fun thumbnail(file: LocalFile): Bitmap? {
         file.artworkUrl?.let { url ->
-            thumbnails.get(file)?.let { return it.bitmap }
-            return serverArtwork(url).also { thumbnails.put(file, Thumbnail(it)) }
+            store.thumbnails.get(file)?.let { return it.bitmap }
+            return serverArtwork(url).also { store.thumbnails.put(file, FilesMediaPreviewStore.Thumbnail(it)) }
         }
         if (file.remote || (file.kind != LocalFileKind.VIDEO && file.kind != LocalFileKind.AUDIO)) return null
-        thumbnails.get(file)?.let { return it.bitmap }
+        store.thumbnails.get(file)?.let { return it.bitmap }
         return withContext(reader) {
-            thumbnails.get(file)?.let { return@withContext it.bitmap }
+            store.thumbnails.get(file)?.let { return@withContext it.bitmap }
             val bitmap = readOrNull {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val dimensions = Size(400, 225)
@@ -90,7 +116,7 @@ internal class FilesMediaPreview(
                     null
                 }
             }
-            thumbnails.put(file, Thumbnail(bitmap))
+            store.thumbnails.put(file, FilesMediaPreviewStore.Thumbnail(bitmap))
             bitmap
         }
     }
@@ -98,7 +124,7 @@ internal class FilesMediaPreview(
     suspend fun details(file: LocalFile): FilesMediaDetails? {
         if (file.kind != LocalFileKind.VIDEO && file.kind != LocalFileKind.AUDIO) return null
         if (file.remote) return FilesMediaDetails(file.durationMs, null, null, false)
-        details.get(file)?.let { return it }
+        store.details.get(file)?.let { return it }
         return withContext(reader) {
             val result = readOrNull {
                 val extractor = MediaExtractor()
@@ -126,9 +152,13 @@ internal class FilesMediaPreview(
                     extractor.release()
                 }
             } ?: FilesMediaDetails(null, null, null, false)
-            details.put(file, result)
+            store.details.put(file, result)
             result
         }
+    }
+
+    private companion object {
+        val reader = Dispatchers.IO.limitedParallelism(2)
     }
 
     private inline fun <T> readOrNull(read: () -> T): T? = try {
