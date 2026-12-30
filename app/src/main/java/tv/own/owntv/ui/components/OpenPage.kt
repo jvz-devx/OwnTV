@@ -150,7 +150,9 @@ internal class OpenPage(
         if (hadFocus && frame.dispatchKeyEvent(event)) return true
         when (keys.unwanted(event.keyCode, isDown, event.repeatCount, isOwn && !event.isCanceled, hadFocus)) {
             UnwantedKey.BACK -> back.backCompleted()
-            UnwantedKey.FOCUS -> frame.requestFocus()
+            // The view comes into the window in the frame after the page was opened. A key before that has nothing to land
+            // on yet, and Compose does not bear being asked for the focus then.
+            UnwantedKey.FOCUS -> if (frame.isAttachedToWindow) frame.requestFocus()
             UnwantedKey.NOTHING -> Unit
             UnwantedKey.SYSTEM -> return false
         }
