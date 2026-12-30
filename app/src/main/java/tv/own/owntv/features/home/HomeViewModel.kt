@@ -217,10 +217,10 @@ class HomeViewModel(
                 .flatMapLatest { pid ->
                     if (pid < 0) flowOf(null)
                     else combine(
-                        progressDao.observeMovieProgress(pid).map { rows -> rows.mapTo(HashSet()) { it.itemId } },
-                        progressDao.observeLatestEpisodeProgressPerSeries(pid).map { rows -> rows.mapTo(HashSet()) { it.seriesId } },
+                        // Both queries return distinct sorted ids; distinctUntilChanged filters out 10-second position saves.
+                        progressDao.observeMovieProgressIds(pid).distinctUntilChanged(),
+                        progressDao.observeStartedSeriesIds(pid).distinctUntilChanged(),
                     ) { films, shows -> Triple(pid, films, shows) }
-                        // Read again on each saved position, so every few seconds while something plays.
                         .flowOn(Dispatchers.Default)
                 }
                 .distinctUntilChanged()
