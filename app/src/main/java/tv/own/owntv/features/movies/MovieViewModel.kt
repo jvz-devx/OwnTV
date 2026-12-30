@@ -426,6 +426,11 @@ class MovieViewModel(
     private val _playingMovie = MutableStateFlow<MovieEntity?>(null)
     val playingMovie: StateFlow<MovieEntity?> = _playingMovie.asStateFlow()
 
+    private val _askedMovie = MutableStateFlow<MovieEntity?>(null)
+
+    /** The film that was asked for last, from the press on. [playingMovie] is only it once the player has it. */
+    val askedMovie: StateFlow<MovieEntity?> = _askedMovie.asStateFlow()
+
     private val _playingSourceId = MutableStateFlow<Long?>(null)
 
     /** The playlist [playingMovie] comes from now: another version of it can be from another one. */
@@ -778,6 +783,7 @@ class MovieViewModel(
     }
 
     fun play(movie: MovieEntity, startPositionMs: Long = 0) {
+        _askedMovie.value = movie
         viewModelScope.launch {
             val pid = currentProfileId()
             if (pid != null && (!tv.own.owntv.core.content.AdultCategoryClassifier.allows(pid, movie.categoryId, profileDao, categoryDao) || customize.sealsCategory(pid, movie.categoryId))) return@launch
