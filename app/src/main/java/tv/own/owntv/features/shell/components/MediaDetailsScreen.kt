@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -252,12 +253,14 @@ private fun PlainHead(details: MediaDetailsUi) {
 private fun SceneHead(details: MediaDetailsUi) {
     var hasArt by remember(details.logoUrl) { mutableStateOf(false) }
     var failed by remember(details.logoUrl) { mutableStateOf(false) }
+    val fade = animateFloatAsState(if (hasArt) 1f else 0f, ownTvTween(180), label = "title art")
+    // Until there is something of the lettering: without animations there would be a frame without a title.
+    val isText by remember(fade) { derivedStateOf { fade.value == 0f } }
     Box(Modifier.padding(top = 76.mpx).heightIn(min = 190.mpx).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
-        if (!hasArt) {
+        if (isText) {
             Text(details.title, style = stageText(60, 700, (-1.2).mpxSp).copy(lineHeight = 68.mpxSp), color = StageColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 940.mpx))
         }
         if (details.logoUrl != null && !failed) {
-            val fade = animateFloatAsState(if (hasArt) 1f else 0f, ownTvTween(180), label = "title art")
             StageTitleArt(
                 url = details.logoUrl, contentDescription = details.title, alignment = Alignment.BottomStart,
                 modifier = Modifier.size(560.mpx, 176.mpx).graphicsLayer { alpha = fade.value },
