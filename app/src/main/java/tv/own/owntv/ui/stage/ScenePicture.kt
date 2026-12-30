@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.lerp
 import coil3.SingletonImageLoader
+import coil3.decode.BlackholeDecoder
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -97,12 +98,26 @@ fun ScenePicture(url: String?, modifier: Modifier = Modifier, fadeMs: Int = 400,
     )
 }
 
-/** Puts the picture at [url] on the disk, for a page that will probably show it. It is not kept in memory, and hardly unpacked. */
-internal fun fetchAhead(context: Context, url: String?) {
-    if (url.isNullOrBlank()) return
-    val request = ImageRequest.Builder(context.applicationContext).data(url).size(16, 16).memoryCachePolicy(CachePolicy.DISABLED).build()
-    SingletonImageLoader.get(context).enqueue(request)
+/** Puts the picture at [url] on the disk at [width]x[height] without decoding it or placing it in memory. */
+internal fun fetchAhead(context: Context, url: String?, width: Int, height: Int) {
+    if (url.isNullOrBlank() || width <= 0 || height <= 0) return
+    SingletonImageLoader.get(context).enqueue(fetchAheadRequest(context.applicationContext, url, width, height))
 }
+
+/** Puts a scene backdrop on the disk at the exact size [ScenePicture] will request for [roomWidth]x[roomHeight]. */
+internal fun fetchAheadScene(context: Context, url: String?, roomWidth: Int, roomHeight: Int) {
+    if (url.isNullOrBlank() || roomWidth <= 0 || roomHeight <= 0) return
+    val size = sceneSize(context.applicationContext, roomWidth, roomHeight)
+    SingletonImageLoader.get(context).enqueue(fetchAheadRequest(context.applicationContext, url, size.width, size.height))
+}
+
+internal fun fetchAheadRequest(context: Context, url: String, width: Int, height: Int): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(url)
+        .size(width, height)
+        .memoryCachePolicy(CachePolicy.DISABLED)
+        .decoderFactory(BlackholeDecoder.Factory())
+        .build()
 
 /** Lets go of the pictures that are not on screen, for when the system is short of memory. */
 internal fun forgetScenes() = SceneCache.evictAll()
@@ -157,9 +172,20 @@ private fun isSmall(context: Context): Boolean = isSmall ?: isSmallDevice(contex
     if (it) SceneCache.resize(1)
 }
 
+internal fun sceneSize(context: Context, roomWidth: Int, roomHeight: Int): IntSize =
+    sceneSize(roomWidth, roomHeight, isSmall(context))
+
+internal fun sceneSize(roomWidth: Int, roomHeight: Int, smallDevice: Boolean): IntSize {
+    val safeW = max(1, roomWidth)
+    val width = min(safeW, if (smallDevice) WIDEST_SMALL else WIDEST)
+    val height = max(1, width * max(1, roomHeight) / safeW)
+    return IntSize(width, height)
+}
+
 private suspend fun makeScene(context: Context, wish: SceneWish): Scene? {
-    val width = min(wish.room.width, if (isSmall(context)) WIDEST_SMALL else WIDEST)
-    val height = max(1, width * wish.room.height / wish.room.width)
+    val target = sceneSize(context, wish.room.width, wish.room.height)
+    val width = target.width
+    val height = target.height
     val request = ImageRequest.Builder(context)
         .data(wish.url)
         .size(width, height)

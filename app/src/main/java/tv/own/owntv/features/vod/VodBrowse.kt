@@ -119,6 +119,7 @@ import tv.own.owntv.ui.stage.StagePoster
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StageTool
 import tv.own.owntv.ui.stage.fetchAhead
+import tv.own.owntv.ui.stage.fetchAheadScene
 import tv.own.owntv.ui.stage.focusTrail
 import tv.own.owntv.ui.stage.glide
 import tv.own.owntv.ui.stage.leaveRoom
@@ -699,11 +700,20 @@ private fun <T : Any> VodSelectedLine(vm: VodBrowseModel<T>, kind: VodKind<T>, m
         change()
     }
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val logoW = (if (kind.series) 460 else 560).mpx
+    val logoH = (if (kind.series) 84 else 176).mpx
+    val sceneW = (if (kind.series) 1180 else 1640).mpx
+    val sceneH = (if (kind.series) 470 else 922).mpx
+    val logoWidth = with(density) { logoW.roundToPx() }
+    val logoHeight = with(density) { logoH.roundToPx() }
+    val sceneWidth = with(density) { sceneW.roundToPx() }
+    val sceneHeight = with(density) { sceneH.roundToPx() }
     // Who looks at a title for a moment may open its page: what is large there is then no longer far away.
     LaunchedEffect(shown?.logoUrl, shown?.backdropUrl) {
         delay(REST_MS)
-        fetchAhead(context, shown?.logoUrl)
-        fetchAhead(context, shown?.backdropUrl)
+        fetchAhead(context, shown?.logoUrl, logoWidth, logoHeight)
+        fetchAheadScene(context, shown?.backdropUrl, sceneWidth, sceneHeight)
     }
     shown?.let { VodTitleLine(it, modifier.graphicsLayer { alpha = visible.floatValue; compositingStrategy = CompositingStrategy.ModulateAlpha }) }
 }
