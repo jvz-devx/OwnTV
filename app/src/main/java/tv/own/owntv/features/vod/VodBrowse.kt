@@ -433,8 +433,8 @@ internal fun <T : Any> VodBrowse(
         }
 
         val body = Modifier.padding(start = StageFrame.Main - StageFrame.RowInset, end = StageFrame.End - StageFrame.RowInset, top = 150.mpx, bottom = StageFrame.BodyBottom).fillMaxSize()
-        // The titles of the group before go softly, and those of the open one come.
-        ChangingList(shownKey, Modifier.fillMaxSize()) {
+        // The titles of the group before go softly, and those of the open one come, also when they come later than the page.
+        ChangingList(shownKey to (titles.itemCount == 0 || sealed), Modifier.fillMaxSize()) {
         // A locked group shows its button at once, also while the titles of the group before are still loaded.
         if (titles.itemCount == 0 || sealed) {
             DisposableEffect(Unit) { onDispose { pinFocused = false } }

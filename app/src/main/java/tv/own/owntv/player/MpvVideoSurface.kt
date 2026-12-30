@@ -188,7 +188,19 @@ private class LivePreviewView(context: Context, private val engine: LivePreviewE
     /** Compose has taken the view out. */
     fun leave(playerStops: Boolean) {
         // Before Android 10 a surface may stay in sight when its view is no longer drawn.
-        if (playerStops && android.os.Build.VERSION.SDK_INT >= 29) postDelayed(::letGo, PREVIEW_VIEW_STAYS_MS) else letGo()
+        if (playerStops && android.os.Build.VERSION.SDK_INT >= 29) {
+            hidePicture()
+            postDelayed(::letGo, PREVIEW_VIEW_STAYS_MS)
+        } else {
+            letGo()
+        }
+    }
+
+    /** Without its place in the page the picture would be on screen in its own size, until the surface goes. */
+    @androidx.annotation.RequiresApi(29)
+    private fun hidePicture() {
+        val picture = surfaceControl?.takeIf { it.isValid } ?: return
+        runCatching { android.view.SurfaceControl.Transaction().setVisibility(picture, false).apply() }
     }
 
     private fun letGo() {
