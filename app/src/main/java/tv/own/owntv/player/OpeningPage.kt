@@ -202,26 +202,11 @@ internal fun LivePreviewEngine.pictureSign(): Flow<PictureSign> = combine(state,
 internal val LivePreviewEngine.hasPicture: Boolean get() = state.value == LivePreviewEngine.State.PLAYING && videoSize.value != null
 
 internal fun OwnTVPlayer.pictureSign(): Flow<PictureSign> {
-<<<<<<< HEAD
-    // Only mpv says that it started. ExoPlayer has its first picture when nothing is left to load.
-    val shows = combine(playbackStarted, exoActiveState, videoSize, buffering, isPlaying) { started, onExo, size, loads, plays ->
-        when {
-            size != null && (if (onExo) !loads else started) -> PictureSign.THERE
-            // A film that comes back paused after Home has a picture too, and never says that it started.
-            !loads && (plays || size != null) -> PictureSign.MAYBE
-            else -> PictureSign.NONE
-        }
-    }
-    return combine(shows, audioOnlyMedia, error) { shown, isSound, failed ->
-        when {
-            failed != null -> PictureSign.FAILED
-            isSound -> PictureSign.THERE
-            else -> shown
-=======
     // ExoPlayer has its first picture when nothing is left to load. mpv tells only later, from the first second on, or
-    // for a film that goes on where it was much too early.
+    // for a film that goes on where it was much too early. One that comes back paused after Home has a picture too, and
+    // never says that it started.
     val shows = combine(playbackStarted, exoActiveState, videoSize, buffering) { started, onExo, size, loads ->
-        if (size == null) null else if (onExo) PictureSign.THERE.takeIf { !loads } else PictureSign.SOON.takeIf { started }
+        if (size == null) null else if (onExo) PictureSign.THERE.takeIf { !loads } else PictureSign.SOON.takeIf { started } ?: PictureSign.MAYBE.takeIf { !loads }
     }
     return combine(shows, isPlaying, buffering, audioOnlyMedia, error) { shown, plays, loads, isSound, failed ->
         when {
@@ -230,7 +215,6 @@ internal fun OwnTVPlayer.pictureSign(): Flow<PictureSign> {
             shown != null -> shown
             plays && !loads -> PictureSign.MAYBE
             else -> PictureSign.NONE
->>>>>>> pretty/video
         }
     }
 }
