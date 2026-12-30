@@ -5,7 +5,9 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
+import android.view.Choreographer
 import android.view.Surface
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -121,6 +123,15 @@ internal abstract class LookThread(name: String, hasMask: Boolean, private val o
         repeat(3) { if (!egl.isSize(width, height)) draw() }
     }
 
+    /** When the next picture of the screen comes. Everything that is drawn goes with those, or it would stutter. */
+    protected val screen: Choreographer by lazy { Choreographer.getInstance() }
+
+    /** [next] for the picture after the one at [last], when nothing is on its way: always as many pictures of the screen later. */
+    protected fun slowly(next: Choreographer.FrameCallback, last: Long) {
+        val now = SystemClock.uptimeMillis()
+        screen.postFrameCallbackDelayed(next, maxOf(last + PICTURE_MS - EARLY_MS, now + REST_MS) - now)
+    }
+
     protected fun post(work: () -> Unit) {
         handler.post { guarded(work) }
     }
@@ -131,7 +142,7 @@ internal abstract class LookThread(name: String, hasMask: Boolean, private val o
         post { if (!turns.isGone(turn)) work() }
     }
 
-    protected fun guarded(work: () -> Unit) {
+    protected inline fun guarded(work: () -> Unit) {
         if (isEnded) return
         try {
             work()
@@ -142,7 +153,7 @@ internal abstract class LookThread(name: String, hasMask: Boolean, private val o
         }
     }
 
-    private fun fail(e: Throwable) {
+    protected fun fail(e: Throwable) {
         // The surface went away under it. That says nothing about this device.
         if (windowTurn != 0 && turns.isGone(windowTurn)) {
             Log.i(LOOK_TAG, "the surface was gone: ${e.message}")
@@ -172,6 +183,9 @@ internal abstract class LookThread(name: String, hasMask: Boolean, private val o
     protected companion object {
         /** Fifteen pictures a second. The waves move about one pixel in that time. */
         const val PICTURE_MS = 1000L / 15
+
+        /** Half a picture of the screen: asked for this much earlier, it is the right one also when the clocks differ a little. */
+        const val EARLY_MS = 8L
 
         /** Free time after a picture, also when it took too long. */
         const val REST_MS = 15L

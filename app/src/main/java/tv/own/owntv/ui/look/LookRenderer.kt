@@ -65,10 +65,7 @@ internal class LookRenderer(
 
     /** What [stride] is about, for [LookPreferences.speedOf]. */
     private var device = ""
-    private val next = Runnable { guarded { move(SystemClock.uptimeMillis()) } }
-
-    // A change goes with the pictures of the screen itself, or it would stutter.
-    private val screen by lazy { Choreographer.getInstance() }
+    private val next = Choreographer.FrameCallback { nanos -> guarded { move(nanos / 1_000_000) } }
     private var isSkipped = false
     private val nextOfScreen = object : Choreographer.FrameCallback {
         override fun doFrame(nanos: Long) {
@@ -205,7 +202,7 @@ internal class LookRenderer(
         kit?.choose(shares)
         // Already on its way to something else: the next picture of the screen goes the new way.
         if (wasGliding) return@post
-        handler.removeCallbacks(next)
+        screen.removeFrameCallback(next)
         lastMs = SystemClock.uptimeMillis()
         isSkipped = false
         screen.postFrameCallback(nextOfScreen)
@@ -246,10 +243,10 @@ internal class LookRenderer(
     }
 
     private fun plan() {
-        handler.removeCallbacks(next)
+        screen.removeFrameCallback(next)
         if (!isShown || !tempo.isMoving(go) && !chip.tint.isMoving) return
         lastMs = SystemClock.uptimeMillis()
-        handler.postDelayed(next, PICTURE_MS)
+        slowly(next, lastMs)
     }
 
     private fun move(now: Long) {
@@ -272,7 +269,7 @@ internal class LookRenderer(
             spot?.let { main.post { onGlided(it) } }
             if (stride.decide()) kit?.let { preferences.keepSpeed(it.style.choice.pattern.name, device, stride.ms) }
         }
-        if (tempo.isMoving(go) || chip.tint.isMoving) handler.postAtTime(next, maxOf(now + PICTURE_MS, SystemClock.uptimeMillis() + REST_MS))
+        if (tempo.isMoving(go) || chip.tint.isMoving) slowly(next, now)
     }
 
     private fun draw() {
@@ -298,7 +295,7 @@ internal class LookRenderer(
     }
 
     override fun rest() {
-        handler.removeCallbacks(next)
+        screen.removeFrameCallback(next)
         screen.removeFrameCallback(nextOfScreen)
         isShown = false
     }

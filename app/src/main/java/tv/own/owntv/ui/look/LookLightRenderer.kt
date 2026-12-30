@@ -47,8 +47,7 @@ internal class LookLightRenderer(
     private var isSkipped = false
     private var lastMs = 0L
     private val stride = LookStride()
-    private val screen by lazy { Choreographer.getInstance() }
-    private val next = Runnable { guarded { picture(SystemClock.uptimeMillis()) } }
+    private val next = Choreographer.FrameCallback { nanos -> guarded { picture(nanos / 1_000_000) } }
     private val nextOfScreen = object : Choreographer.FrameCallback {
         override fun doFrame(nanos: Long) {
             // As in LookRenderer: half as many, evenly, when they take too long.
@@ -171,7 +170,7 @@ internal class LookLightRenderer(
         }
         if (isRunning) return
         isRunning = true
-        handler.removeCallbacks(next)
+        screen.removeFrameCallback(next)
         lastMs = SystemClock.uptimeMillis()
         isSkipped = false
         screen.postFrameCallback(nextOfScreen)
@@ -195,14 +194,14 @@ internal class LookLightRenderer(
             while (waiting.isNotEmpty()) waiting.removeFirst()()
             makeNext()
         }
-        if (tempo.isMoving(go)) handler.postAtTime(next, maxOf(now + PICTURE_MS, SystemClock.uptimeMillis() + REST_MS))
+        if (tempo.isMoving(go)) slowly(next, now)
     }
 
     private fun plan() {
-        handler.removeCallbacks(next)
+        screen.removeFrameCallback(next)
         if (!tempo.isMoving(go) || !isShown) return
         lastMs = SystemClock.uptimeMillis()
-        handler.postDelayed(next, PICTURE_MS)
+        slowly(next, lastMs)
     }
 
     private fun draw(passes: List<LookPass>, isFast: Boolean) {
@@ -211,7 +210,7 @@ internal class LookLightRenderer(
     }
 
     override fun rest() {
-        handler.removeCallbacks(next)
+        screen.removeFrameCallback(next)
         screen.removeFrameCallback(nextOfScreen)
         isShown = false
         isRunning = false
