@@ -338,12 +338,11 @@ internal fun BoxScope.HomeScene(stage: HomeStage) {
         val scene = Modifier.wrapContentSize(Alignment.TopEnd, unbounded = true).size(width, height)
         ScenePicture(stage.picture, scene, fadeMs)
         if (stage.hasVideo) PreviewTexture(
-            stage.engine,
-            scene.graphicsLayer {
-                // Not 0: a view that is never drawn never gets the surface the engine needs.
-                alpha = HIDDEN + (1f - HIDDEN) * stage.video
-                compositingStrategy = CompositingStrategy.ModulateAlpha
-            },
+            stage.engine, scene,
+            // Not 0: a view that is never drawn never gets the surface the engine needs.
+            seen = { HIDDEN + (1f - HIDDEN) * ((stage.video - EDGES_FIRST) / (1f - EDGES_FIRST)).coerceAtLeast(0f) },
+            // The edges are there before the picture. Coming together, half a video had none and lay over the page as a dark block.
+            edges = { (stage.video / EDGES_FIRST).coerceAtMost(1f) },
         )
         // The day and the clock stand on the picture.
         Box(
@@ -356,6 +355,7 @@ internal fun BoxScope.HomeScene(stage: HomeStage) {
 
 private const val FADE_MS = 400
 private const val HIDDEN = 0.01f
+private const val EDGES_FIRST = 0.25f
 
 /** The picture on the 1920 of the design, as wide as in the drawing of it. */
 private const val SCENE_WIDTH = 1640f
@@ -366,11 +366,11 @@ private const val SCENE_SEEN = 0.97f
 
 /** A TextureView and not a SurfaceView: only over a TextureView the edges can be drawn, and only that can fade. */
 @Composable
-private fun PreviewTexture(engine: HeroPreviewEngine, modifier: Modifier) {
+private fun PreviewTexture(engine: HeroPreviewEngine, modifier: Modifier, seen: () -> Float, edges: () -> Float) {
     val page = StageColors.Page
     Box(modifier) {
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = seen(); compositingStrategy = CompositingStrategy.ModulateAlpha },
             factory = { ctx ->
                 TextureView(ctx).apply {
                     surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -390,7 +390,7 @@ private fun PreviewTexture(engine: HeroPreviewEngine, modifier: Modifier) {
                 }
             },
         )
-        Box(Modifier.fillMaxSize().sceneEdges(page))
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = edges(); compositingStrategy = CompositingStrategy.ModulateAlpha }.sceneEdges(page))
     }
 }
 

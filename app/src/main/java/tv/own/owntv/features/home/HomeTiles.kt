@@ -264,14 +264,15 @@ internal fun ChannelCell(
         onLongClick = onLongClick,
         radius = 14.mpx,
         focusStyle = StageFocus.FX,
-        modifier = modifier.size(HomeSize.CELL.mpx, HomeSize.CELL_HEIGHT.mpx),
+        // Higher with large text, or the programme is cut in half.
+        modifier = modifier.width(HomeSize.CELL.mpx).heightIn(min = HomeSize.CELL_HEIGHT.mpx),
     ) { ChannelCellFace(channel.shownName(), line, favorite) { ChannelPlate(channel, it) } }
 }
 
 @Composable
 internal fun ChannelCellFace(name: String, line: String?, favorite: Boolean?, plate: @Composable (Modifier) -> Unit) {
     Row(
-        Modifier.fillMaxSize().padding(horizontal = 12.mpx),
+        Modifier.fillMaxWidth().heightIn(min = HomeSize.CELL_HEIGHT.mpx).padding(horizontal = 12.mpx, vertical = 4.mpx),
         horizontalArrangement = Arrangement.spacedBy(18.mpx),
         verticalAlignment = Alignment.CenterVertically,
     ) {
