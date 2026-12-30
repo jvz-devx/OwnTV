@@ -33,6 +33,7 @@ import tv.own.owntv.di.appModule
 import tv.own.owntv.di.playerModule
 import tv.own.owntv.ui.components.FailedPictures
 import tv.own.owntv.ui.components.FailedPicturesInterceptor
+import tv.own.owntv.ui.components.PictureSizeInterceptor
 import tv.own.owntv.ui.components.PictureTurnsInterceptor
 import tv.own.owntv.ui.components.pictureThreads
 import tv.own.owntv.ui.stage.forgetLightTitleArt
@@ -228,6 +229,8 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
             .components {
                 add(PictureTurnsInterceptor())
                 add(FailedPicturesInterceptor(failed, online = connectivity::isOnlineNow))
+                // Last, so it knows what the picture is drawn at and the others see the address as it was given.
+                add(PictureSizeInterceptor(failed, online = connectivity::isOnlineNow))
                 add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient }))
             }
             .memoryCache {
@@ -277,6 +280,7 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
                 forgetLightTitleArt()
                 tv.own.owntv.ui.stage.forgetScenes()
                 tv.own.owntv.core.files.AudioDetails.trim()
+                tv.own.owntv.features.files.forgetFilesMediaPreviews()
             }
             MemoryTrimAction.HALF -> {
                 runCatching {
@@ -284,6 +288,7 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
                         cache.trimToSize(cache.size / 2)
                     }
                 }
+                tv.own.owntv.features.files.forgetFilesMediaPreviews(half = true)
             }
             MemoryTrimAction.NONE -> Unit
         }
