@@ -34,7 +34,7 @@ internal class LookLightDrawing(context: Context) {
         if (style !in colors) colors[style] = DrawnColors(chip, paint)
         paint.noise?.takeIf { noise[0] == 0 }?.let {
             GLES30.glGenTextures(1, noise, 0)
-            chip.noise(noise[0], NOISE, it)
+            chip.noise(noise[0], LookChip.NOISE, it)
         }
         // Now and not in the first picture: the driver only makes a program when it is needed.
         shapes[style.cut]?.let { shape -> for (hasFront in listOf(false, true)) shape.program(hasFront).use() }
@@ -139,12 +139,12 @@ internal class LookLightDrawing(context: Context) {
         GLES30.glStencilOp(GLES30.GL_KEEP, GLES30.GL_KEEP, GLES30.GL_REPLACE)
         for (part in on.parts) if (part.panel < 1f && on.open(part, inFront = true)) pattern(on, part, hasFront = true)
         flat.use()
-        GLES30.glUniform1f(flat["side"], on.side)
+        GLES30.glUniform1f(flat.side, on.side)
         front(flat, on)
         for (part in on.parts) {
             if (!on.open(part, inFront = true)) continue
             val page = between(pass.page, pass.style?.let(colors::get)?.columnPage ?: pass.page, part.column)
-            GLES30.glUniform3f(flat["page"], red(page), green(page), blue(page))
+            GLES30.glUniform3f(flat.page, red(page), green(page), blue(page))
             panel(flat, pass, part)
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
         }
@@ -158,18 +158,15 @@ internal class LookLightDrawing(context: Context) {
         val program = shape.program(hasFront)
         program.use()
         (listOf(style) + pass.coats).forEachIndexed { i, look ->
-            LookChip.select(colors[look]?.texture ?: paint.texture, COLORS + i)
-            GLES30.glUniform1i(program[if (i == 0) "colors" else "colors$i"], COLORS + i)
+            LookChip.select(colors[look]?.texture ?: paint.texture, LookChip.COLORS + i)
         }
-        if (shape.isGlow) {
-            LookChip.select(noise[0], NOISE)
-            GLES30.glUniform1i(program["noise"], NOISE)
-        }
-        chip.waves(program, LookFrame(style, on.tempo, on.side, on.width, on.height))
-        val (times, plus) = LookChip.rows(paint.tables, shape.isGlow, 0)
-        val (columnTimes, columnPlus) = LookChip.rows(paint.tables, shape.isGlow, paint.tables - 1)
-        GLES30.glUniform4f(program["rows"], times, plus, columnTimes, columnPlus)
-        GLES30.glUniform1f(program["column"], part.column)
+        if (shape.isGlow) LookChip.select(noise[0], LookChip.NOISE)
+        val frame = LookFrame(style, on.tempo, on.side, on.width, on.height)
+        chip.surface(program, frame)
+        chip.waves(program, frame)
+        val times = LookChip.timesOf(paint.tables, shape.isGlow)
+        GLES30.glUniform4f(program.rows, times, LookChip.plusOf(paint.tables, 0), times, LookChip.plusOf(paint.tables, paint.tables - 1))
+        GLES30.glUniform1f(program.column, part.column)
         if (hasFront) front(program, on)
         panel(program, pass, part)
         shape.draw(program, pass)
@@ -180,15 +177,15 @@ internal class LookLightDrawing(context: Context) {
         val count = pass.coats.size + 1
         // What is at the back is everywhere already.
         val isWhole = pass.isWhole
-        GLES30.glUniform4fv(program["fronts"], count, if (isWhole) pass.fronts.copyOf().also { it[2] = EVERYWHERE; it[3] = 1f } else pass.fronts, 0)
-        GLES30.glUniform2fv(program["crests"], count, if (isWhole) pass.crests.copyOf().also { it[0] = 0f; it[1] = 0f } else pass.crests, 0)
-        GLES30.glUniform1i(program["coats"], pass.coats.size)
-        GLES30.glUniform1f(program["much"], pass.much)
-        GLES30.glUniform4f(program["dawn"], red(pass.edge), green(pass.edge), blue(pass.edge), if (pass.edge == 0) 0f else 1f)
+        GLES30.glUniform4fv(program.fronts, count, if (isWhole) pass.fronts.copyOf().also { it[2] = EVERYWHERE; it[3] = 1f } else pass.fronts, 0)
+        GLES30.glUniform2fv(program.crests, count, if (isWhole) pass.crests.copyOf().also { it[0] = 0f; it[1] = 0f } else pass.crests, 0)
+        GLES30.glUniform1i(program.coats, pass.coats.size)
+        GLES30.glUniform1f(program.much, pass.much)
+        GLES30.glUniform4f(program.dawn, red(pass.edge), green(pass.edge), blue(pass.edge), if (pass.edge == 0) 0f else 1f)
     }
 
     private fun panel(program: LookProgram, pass: LookPass, part: Canvas.Part) =
-        GLES30.glUniform4f(program["panel"], red(pass.panelColor), green(pass.panelColor), blue(pass.panelColor), part.panel)
+        GLES30.glUniform4f(program.panel, red(pass.panelColor), green(pass.panelColor), blue(pass.panelColor), part.panel)
 
     private fun clear(argb: Int) {
         GLES30.glClearColor(red(argb), green(argb), blue(argb), 1f)
@@ -208,9 +205,6 @@ internal class LookLightDrawing(context: Context) {
     }
 
     private companion object {
-        /** The patterns have the first four units. */
-        const val COLORS = LookShares.MOST
-        const val NOISE = COLORS + 1 + LookLight.MOST_COATS
         const val EVERYWHERE = 1e5f
         const val TIMES = 4
         const val SMALL_WIDTH = 192
@@ -273,8 +267,8 @@ private class DrawnShape(private val chip: LookChip, kit: LookKit) {
     }
 
     fun draw(program: LookProgram, pass: LookPass) {
-        GLES30.glUniform4f(program["area"], 0f, 0f, SCREEN_WIDTH.toFloat(), SCREEN_HEIGHT.toFloat())
-        GLES30.glUniform1f(program["page"], page)
+        GLES30.glUniform4f(program.area, 0f, 0f, SCREEN_WIDTH.toFloat(), SCREEN_HEIGHT.toFloat())
+        GLES30.glUniform1f(program.page, page)
         val mesh = if (isRibbed) ribbed(program, pass) else glides(program, pass)
         GLES30.glBindVertexArray(mesh.list)
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.count, GLES30.GL_UNSIGNED_SHORT, 0)
@@ -288,13 +282,12 @@ private class DrawnShape(private val chip: LookChip, kit: LookKit) {
         val all = used.sumOf { pass.shares[it].toDouble() }.toFloat()
         mesh.slots.forEachIndexed { i, at ->
             LookChip.select(textures[places[at].texture], i)
-            GLES30.glUniform1i(program["pattern$i"], i)
         }
         fun share(i: Int) = if (i < mesh.used) pass.shares[mesh.slots[i]] / all else 0f
-        GLES30.glUniform4f(program["shares"], share(0), share(1), share(2), share(3))
+        GLES30.glUniform4f(program.shares, share(0), share(1), share(2), share(3))
         places(program, mesh.slots.map(places::get))
         // Silk hangs in from the side of the screen, but not when it is large: then it lies across it, as the glow does.
-        if (isGlow || pass.open > 0f) GLES30.glUniform2f(program["edge"], -9000f, -8000f) else GLES30.glUniform2f(program["edge"], 750f, 1450f)
+        if (isGlow || pass.open > 0f) GLES30.glUniform2f(program.edge, -9000f, -8000f) else GLES30.glUniform2f(program.edge, 750f, 1450f)
         return mesh
     }
 
@@ -304,11 +297,10 @@ private class DrawnShape(private val chip: LookChip, kit: LookKit) {
         val whole = places.indexOfFirst { it.spot.picture.pieces.size == 1 }
         for ((i, at) in listOf(menu, whole).withIndex()) {
             LookChip.select(textures[places[at].texture], i)
-            GLES30.glUniform1i(program["pattern$i"], i)
         }
-        GLES30.glUniform1f(program["share"], places.indices.filter { it != menu }.sumOf { pass.shares[it].toDouble() }.toFloat())
-        GLES30.glUniform1f(program["lift"], LIFT * pass.shares[places.lastIndex])
-        GLES30.glUniform1f(program["across"], 1f)
+        GLES30.glUniform1f(program.share, places.indices.filter { it != menu }.sumOf { pass.shares[it].toDouble() }.toFloat())
+        GLES30.glUniform1f(program.lift, LIFT * pass.shares[places.lastIndex])
+        GLES30.glUniform1f(program.across, 1f)
         places(program, listOf(places[menu], places[whole]))
         return meshes.getOrPut(0) {
             val (points, triangles) = wholeScreen(columnFrom, places[menu].spot.picture)
@@ -319,8 +311,8 @@ private class DrawnShape(private val chip: LookChip, kit: LookKit) {
 
     private fun places(program: LookProgram, of: List<LookPlace>) {
         val pictures = of.flatMap { it.spot.run { listOf(picture.left, top, picture.width, picture.height) } }.map { it.toFloat() }.toFloatArray()
-        GLES30.glUniform4fv(program["pictures"], of.size, pictures, 0)
-        GLES30.glUniform4fv(program["toPatterns"], of.size, of.flatMap { it.toPattern.asList() }.toFloatArray(), 0)
+        GLES30.glUniform4fv(program.pictures, of.size, pictures, 0)
+        GLES30.glUniform4fv(program.toPatterns, of.size, of.flatMap { it.toPattern.asList() }.toFloatArray(), 0)
     }
 
     private fun mesh(used: List<Int>): Mesh {
