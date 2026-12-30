@@ -172,6 +172,14 @@ private class LivePreviewView(context: Context, private val engine: LivePreviewE
     init {
         overLook()
         holder.addCallback(this)
+        // Between the pane and the whole screen a surface that takes the size of its view has to be made again: the pane
+        // was black for a few frames, and on the way up the video lay large over the page before that was drawn. One
+        // that keeps the size of the screen is only scaled, in the same frame as the page. The video fills it either way.
+        // Android 8 and 9 keep what they had: it was not tried there.
+        if (place != null && android.os.Build.VERSION.SDK_INT >= 29) {
+            val screen = context.resources.displayMetrics
+            holder.setFixedSize(screen.widthPixels, screen.heightPixels)
+        }
     }
 
     /** The view Compose wraps this one in, and the one that holds all of those. Both take their child out. */
