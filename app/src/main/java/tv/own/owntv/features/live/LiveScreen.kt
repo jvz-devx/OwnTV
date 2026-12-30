@@ -731,8 +731,8 @@ fun LiveScreen(
                 modifier = Modifier.padding(start = StageFrame.RowInset),
             )
             val listModifier = Modifier.padding(top = StageFrame.BodyTop, bottom = StageFrame.BodyBottom).width(listWidth).fillMaxHeight()
-            // The channels of the group before go softly, and those of the open one come.
-            ChangingList(listKey) {
+            // The channels of the group before go softly, and those of the open one come, also when they come later than the page.
+            ChangingList(listKey to (channels.itemCount == 0 || sealed)) {
             if (channels.itemCount == 0 || sealed) {
                 // Not before the list is read: a group that is being opened is not empty.
                 if (!nothingHere) RowsAreComing() else Box(listModifier.padding(start = StageFrame.RowInset, top = 24.mpx)) {

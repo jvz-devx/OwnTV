@@ -344,6 +344,8 @@ private fun TurningPage(page: Any?, place: Int, fullMs: Int, out: Float, modifie
     // Here and not in an effect: the first frame of the new page is drawn right after this. A key that is held brings
     // the next page before this one is there, so then it just changes.
     if (shown.page != page && ms > 0 && !shown.isOpening && !(HeldKeys.isHeld && HeldKeys.quietMs < PageMotion.HELD_MS)) Snapshot.withoutReadObservation {
+        // Nobody sees the page around it yet, so what changes on it now is simply there.
+        if (parent?.wholeAlpha == 0f) return@withoutReadObservation
         // The page on its way in has hardly been seen yet: the one before it is still the old one, and goes on.
         val goesOn = arrival.isUnderWay && arrival.alpha < 0.5f && drawings.leaving != null
         arrival.begin(place.compareTo(shown.place), leaves = !goesOn && drawings.keep(arrival))
