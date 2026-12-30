@@ -84,8 +84,12 @@ internal fun FavoritesPage(
     onPlayMovie: (Long) -> Unit,
     onOpenSeries: (Long) -> Unit,
 ) {
-    val counts by vm.favorites.collectAsStateWithLifecycle()
-    val stored by vm.favouriteLists.collectAsStateWithLifecycle()
+    val activeScope by vm.activeScope.collectAsStateWithLifecycle()
+    val rawCounts by vm.favorites.collectAsStateWithLifecycle()
+    val rawStored by vm.favouriteLists.collectAsStateWithLifecycle()
+    // Refuse snapshots from another profile or an older lock state before the first composition paints them.
+    val counts = if (rawCounts.matches(activeScope)) rawCounts else TypeCounts()
+    val stored = if (rawStored.matches(activeScope)) rawStored else FavouriteLists()
     val move by vm.move.collectAsStateWithLifecycle()
     val place = vm.place.favorites
     val filter = place.tab
@@ -94,10 +98,11 @@ internal fun FavoritesPage(
     val rows = rememberRowFocus(place, list)
 
     // Touched here means its heart was pressed since this tab opened: it stays listed whatever the heart says.
-    var touched by remember(filter) { mutableStateOf(emptySet<FavouriteKey>()) }
-    var removed by remember(filter) { mutableStateOf(emptySet<FavouriteKey>()) }
-    val shown = remember(filter) { arrayOf(stored) }
-    val lists = remember(stored, touched, filter) {
+    // Keyed on activeScope as well so a profile switch or category relock drops retained rows immediately.
+    var touched by remember(filter, activeScope) { mutableStateOf(emptySet<FavouriteKey>()) }
+    var removed by remember(filter, activeScope) { mutableStateOf(emptySet<FavouriteKey>()) }
+    val shown = remember(filter, activeScope) { arrayOf(stored) }
+    val lists = remember(stored, touched, filter, activeScope) {
         fun ids(type: MediaType) = touched.filter { it.first == type }.mapTo(HashSet()) { it.second }
         stored.copy(
             live = keepListed(shown[0].live, stored.live, ids(MediaType.LIVE)) { it.id },

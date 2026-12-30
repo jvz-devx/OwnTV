@@ -64,8 +64,12 @@ internal fun HistoryPage(
     onPlayEpisode: (Long, Long, Long) -> Unit,
     onOpenSeries: (Long) -> Unit,
 ) {
-    val counts by vm.history.collectAsStateWithLifecycle()
-    val lists by vm.historyLists.collectAsStateWithLifecycle()
+    val activeScope by vm.activeScope.collectAsStateWithLifecycle()
+    val rawCounts by vm.history.collectAsStateWithLifecycle()
+    val rawLists by vm.historyLists.collectAsStateWithLifecycle()
+    // Refuse snapshots from another profile or an older lock state before the first composition paints them.
+    val counts = if (rawCounts.matches(activeScope)) rawCounts else TypeCounts()
+    val lists = if (rawLists.matches(activeScope)) rawLists else HistoryLists()
     val place = vm.place.history
     val tab = place.tab
     val entries = remember(lists, tab) {
