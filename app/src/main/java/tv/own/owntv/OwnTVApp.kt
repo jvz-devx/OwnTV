@@ -13,6 +13,7 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowRgb565
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -35,6 +36,7 @@ import tv.own.owntv.ui.components.FailedPicturesInterceptor
 import tv.own.owntv.ui.components.PictureTurnsInterceptor
 import tv.own.owntv.ui.components.pictureThreads
 import tv.own.owntv.ui.stage.forgetLightTitleArt
+import tv.own.owntv.ui.theme.asComposeFamily
 import tv.own.owntv.ui.theme.subtitleFontResource
 
 class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Configuration.Provider {
@@ -115,6 +117,13 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         // The auto-start wake listener's process stays this bare (see AutoStart.isAutoStartProcess).
         if (tv.own.owntv.features.autostart.AutoStart.isAutoStartProcess(this)) return
         isLowRam = getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
+        // Warm Compose's process-wide typeface caches off the main thread before first composition.
+        appScope.launch {
+            runCatching {
+                androidx.compose.ui.text.font.createFontFamilyResolver(this@OwnTVApp)
+                    .preload(tv.own.owntv.core.theme.AppFontFamily.PLUS_JAKARTA_SANS.asComposeFamily())
+            }
+        }
         // Core has its own BuildConfig, which carries none of this: a library gets no version at all,
         // and the edge key and the maintainer switch are the app's build inputs. Hand them over before
         // the first reader — CrashRecorder, two lines down (see CoreBuildInfo).
@@ -164,7 +173,17 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         // on at 50%, the Stage background; Movies & Series keep an update's layout.
         appScope.launch {
             runCatching {
-                GlobalContext.get().get<tv.own.owntv.core.settings.SettingsRepository>().applyStageDefaults()
+                val settings = GlobalContext.get().get<tv.own.owntv.core.settings.SettingsRepository>()
+                settings.applyStageDefaults()
+                val font = settings.fontCustomization.first()
+                val defaultFont = tv.own.owntv.core.theme.AppFontFamily.PLUS_JAKARTA_SANS
+                if (font.mainFamily != defaultFont || font.popupFamily != defaultFont) {
+                    val resolver = androidx.compose.ui.text.font.createFontFamilyResolver(this@OwnTVApp)
+                    if (font.mainFamily != defaultFont) resolver.preload(font.mainFamily.asComposeFamily())
+                    if (font.popupFamily != font.mainFamily && font.popupFamily != defaultFont) {
+                        resolver.preload(font.popupFamily.asComposeFamily())
+                    }
+                }
             }
         }
         // Sports: core decides from Auto rebuild whether the stored board is due ("on every app start",
