@@ -1,8 +1,10 @@
 package tv.own.owntv.features.home
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.MovieEntity
@@ -55,5 +57,22 @@ class HomeStageTest {
         assertEquals("http://example.invalid/b.jpg", info?.backdropUrl)
         assertEquals(2014, info?.year)
         assertEquals("A plot.", info?.plot)
+    }
+
+    @Test
+    fun logoCacheIsBoundedAndEvictsLeastRecentlyUsed() {
+        val cache = BoundedLogoUrls(limit = 3)
+        cache.add("u1")
+        cache.add("u2")
+        cache.add("u3")
+        // Touch u1 so u2 becomes the oldest.
+        assertTrue("u1" in cache)
+        cache.add("u4")
+
+        assertEquals(3, cache.size)
+        assertTrue("u1" in cache)
+        assertFalse("u2" in cache)
+        assertTrue("u3" in cache)
+        assertTrue("u4" in cache)
     }
 }

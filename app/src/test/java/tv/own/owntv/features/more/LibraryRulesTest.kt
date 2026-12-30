@@ -8,7 +8,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.database.entity.EpisodeEntity
+import tv.own.owntv.core.live.GuideSlot
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.features.shell.MainSection
 
@@ -114,10 +116,38 @@ class LibraryRulesTest {
     }
 
     @Test
-    fun `row and cell focus modifiers are kept per key`() {
+    fun `row and cell focus modifiers are kept per key and pruned when keys leave`() {
         val rows = RowFocus(ListPlace<String>(), list = null, scope = CoroutineScope(EmptyCoroutineContext))
-        assertSame(rows.modifier("a"), rows.modifier("a"))
-        assertSame(rows.cellModifier("a"), rows.cellModifier("a"))
+        val modA = rows.modifier("a")
+        val cellA = rows.cellModifier("a")
+        rows.modifier("b")
+        rows.cellModifier("b")
+        assertSame(modA, rows.modifier("a"))
+        assertSame(cellA, rows.cellModifier("a"))
+        assertEquals(2, rows.cachedKeyCount)
+
+        rows.prune(setOf("a"))
+        assertEquals(1, rows.cachedKeyCount)
+        assertSame(modA, rows.modifier("a"))
+        assertTrue(rows.modifier("b") !== rows.modifier("a"))
+    }
+
+    @Test
+    fun `mergeFavouriteOnNow clears ended programmes on current channels while keeping retained removed rows`() {
+        fun slot(id: Long, title: String) = GuideSlot(
+            now = EpgProgrammeEntity(id = id, sourceId = 1L, epgChannelId = "epg-$id", startMs = 0L, stopMs = 1_000L, title = title),
+            next = null,
+        )
+        val previous = mapOf(1L to slot(1L, "Ended"), 2L to slot(2L, "Removed"), 3L to slot(3L, "Old"))
+        val fresh = mapOf(3L to slot(3L, "New"))
+
+        val merged = mergeFavouriteOnNow(previous, fresh, retainedRemovedLiveIds = setOf(2L))
+        assertNull("ended programme on current channel must clear", merged[1L])
+        assertEquals("Removed", merged[2L]?.now?.title)
+        assertEquals("New", merged[3L]?.now?.title)
+
+        // When no channels are retained as removed, returns fresh directly.
+        assertSame(fresh, mergeFavouriteOnNow(previous, fresh, retainedRemovedLiveIds = emptySet()))
     }
 
     @Test

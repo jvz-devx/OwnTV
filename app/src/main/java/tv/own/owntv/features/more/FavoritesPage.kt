@@ -38,6 +38,7 @@ import tv.own.owntv.core.database.entity.MovieEntity
 import tv.own.owntv.core.database.entity.SeriesEntity
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
+import tv.own.owntv.core.live.GuideSlot
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.features.episodes.newEpisodesLabel
 import tv.own.owntv.features.home.ChannelPlate
@@ -102,13 +103,14 @@ internal fun FavoritesPage(
     var touched by remember(filter, activeScope) { mutableStateOf(emptySet<FavouriteKey>()) }
     var removed by remember(filter, activeScope) { mutableStateOf(emptySet<FavouriteKey>()) }
     val shown = remember(filter, activeScope) { arrayOf(stored) }
-    val lists = remember(stored, touched, filter, activeScope) {
+    val lists = remember(stored, touched, removed, filter, activeScope) {
         fun ids(type: MediaType) = touched.filter { it.first == type }.mapTo(HashSet()) { it.second }
+        val retainedRemovedLive = removed.filter { it.first == MediaType.LIVE }.mapTo(HashSet()) { it.second }
         stored.copy(
             live = keepListed(shown[0].live, stored.live, ids(MediaType.LIVE)) { it.id },
             movies = keepListed(shown[0].movies, stored.movies, ids(MediaType.MOVIE)) { it.id },
             series = keepListed(shown[0].series, stored.series, ids(MediaType.SERIES)) { it.id },
-            onNow = shown[0].onNow + stored.onNow,
+            onNow = mergeFavouriteOnNow(shown[0].onNow, stored.onNow, retainedRemovedLive),
         )
     }
     SideEffect { shown[0] = lists }
@@ -268,6 +270,27 @@ internal fun FavoritesPage(
 }
 
 private const val ON_NOW_REFRESH_MS = 60_000L
+
+/**
+ * Uses [fresh] guide slots for every current channel so ended programmes clear when [GuideReader]
+ * omits them, keeping [previous] slots only for channels deliberately retained after unfavoriting.
+ */
+internal fun mergeFavouriteOnNow(
+    previous: Map<Long, GuideSlot>,
+    fresh: Map<Long, GuideSlot>,
+    retainedRemovedLiveIds: Set<Long>,
+): Map<Long, GuideSlot> {
+    if (retainedRemovedLiveIds.isEmpty() || previous.isEmpty()) return fresh
+    var merged: HashMap<Long, GuideSlot>? = null
+    for (id in retainedRemovedLiveIds) {
+        if (id !in fresh) {
+            val kept = previous[id] ?: continue
+            if (merged == null) merged = HashMap(fresh)
+            merged[id] = kept
+        }
+    }
+    return merged ?: fresh
+}
 
 private fun posterOf(movie: MovieEntity, titles: ShownTitles) = PosterItem(MediaType.MOVIE to movie.id, titles.of(movie.name), movie.posterUrl)
 private fun posterOf(series: SeriesEntity, titles: ShownTitles) = PosterItem(MediaType.SERIES to series.id, titles.of(series.name), series.posterUrl)
