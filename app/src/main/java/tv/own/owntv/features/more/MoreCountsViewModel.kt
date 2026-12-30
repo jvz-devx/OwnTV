@@ -19,9 +19,11 @@ import tv.own.owntv.core.companion.CompanionServerState
 import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.database.dao.ChannelDao
+import tv.own.owntv.core.database.dao.ChannelWithWatchedAt
 import tv.own.owntv.core.database.dao.ContentOrderDao
 import tv.own.owntv.core.database.dao.HistoryDao
 import tv.own.owntv.core.database.dao.FavoriteDao
+import tv.own.owntv.core.database.dao.LatestEpisode
 import tv.own.owntv.core.database.dao.MovieDao
 import tv.own.owntv.core.database.dao.ProgressDao
 import tv.own.owntv.core.database.dao.SeriesDao
@@ -31,7 +33,9 @@ import tv.own.owntv.core.database.entity.ContentOrderEntity
 import tv.own.owntv.core.database.entity.EpisodeEntity
 import tv.own.owntv.core.database.entity.FavoriteEntity
 import tv.own.owntv.core.database.entity.MovieEntity
+import tv.own.owntv.core.database.entity.PlaybackProgressEntity
 import tv.own.owntv.core.database.entity.SeriesEntity
+import tv.own.owntv.core.database.entity.WatchHistoryEntity
 import tv.own.owntv.core.live.GuideReader
 import tv.own.owntv.core.live.GuideSlot
 import tv.own.owntv.core.live.ProviderTags
@@ -241,38 +245,17 @@ class MoreCountsViewModel(
         c: ActiveProfileSources,
         visible: Map<MediaType, SectionCustomizations>,
         libScope: LibraryScope,
-    ): HistoryLists {
-        val pid = c.profileId
-        if (pid < 0) return HistoryLists()
-        val sealed = LibrarySealed(visible)
-        fun watched(type: MediaType) = suspend { historyDao.getForProfileType(pid, type).associate { it.itemId to it.watchedAt } }
-        val live = channelDao.recentlyWatchedWithTimestampFiltered(pid, ids(c, MediaType.LIVE), LIST_LIMIT).first()
-            .filterNot { sealed.holds(MediaType.LIVE, it.channel.categoryId) }.map {
-            HistoryEntry(MediaType.LIVE, it.channel.id, ProviderTags.parse(sealed.named(it.channel).name).name, null, it.channel, null, null, it.watchedAt, 0L, 0L)
-        }
-        val movieAt = watched(MediaType.MOVIE)()
-        val movieProgress = progressDao.getForProfileType(pid, MediaType.MOVIE).associateBy { it.itemId }
-        val movies = movieDao.recentlyWatchedSnapshot(pid, ids(c, MediaType.MOVIE), LIST_LIMIT)
-            .filterNot { sealed.holds(MediaType.MOVIE, it.categoryId) }.map(sealed::named).map { m ->
-            val p = movieProgress[m.id]
-            HistoryEntry(
-                MediaType.MOVIE, m.id, m.name, m.backdropUrl ?: m.posterUrl, null, m.year ?: m.parsedYear, null,
-                movieAt[m.id] ?: 0L, p?.positionMs ?: 0L, p?.durationMs ?: 0L,
-            )
-        }
-        val seriesAt = watched(MediaType.SERIES)()
-        // One query gives each show's last watched episode with its saved progress, replacing up to 1,000 per-series reads.
-        val lastBySeries = seriesDao.latestEpisodes(pid).associateBy { it.episode.seriesId }
-        val series = seriesDao.recentlyWatchedSnapshot(pid, ids(c, MediaType.SERIES), LIST_LIMIT)
-            .filterNot { sealed.holds(MediaType.SERIES, it.categoryId) }.map(sealed::named).map { s ->
-            val latest = lastBySeries[s.id]
-            HistoryEntry(
-                MediaType.SERIES, s.id, s.name, s.backdropUrl ?: s.posterUrl, null, s.year ?: s.parsedYear, latest?.episode,
-                seriesAt[s.id] ?: 0L, latest?.progress?.positionMs ?: 0L, latest?.progress?.durationMs ?: 0L,
-            )
-        }
-        return HistoryLists(live, movies, series, scope = libScope)
-    }
+    ): HistoryLists = buildHistoryLists(
+        profileId = c.profileId,
+        libScope = libScope,
+        visible = visible,
+        loadLive = { channelDao.recentlyWatchedWithTimestampFiltered(c.profileId, ids(c, MediaType.LIVE), LIST_LIMIT).first() },
+        loadMovies = { movieDao.recentlyWatchedSnapshot(c.profileId, ids(c, MediaType.MOVIE), LIST_LIMIT) },
+        loadSeries = { seriesDao.recentlyWatchedSnapshot(c.profileId, ids(c, MediaType.SERIES), LIST_LIMIT) },
+        loadWatched = { type -> historyDao.getForProfileType(c.profileId, type) },
+        loadMovieProgress = { progressDao.getForProfileType(c.profileId, MediaType.MOVIE) },
+        loadLatestEpisodes = { seriesDao.latestEpisodes(c.profileId) },
+    )
 
     fun removeFavourite(type: MediaType, id: Long) {
         val pid = feeds.activeProfileId.value.takeIf { it >= 0 } ?: return
@@ -342,4 +325,65 @@ class MoreCountsViewModel(
         /** Enough for any real list, bounded so a runaway history cannot load the whole catalogue. */
         const val LIST_LIMIT = 500
     }
+}
+
+/**
+ * Reads bounded visible movies and series before fetching whole-profile timestamps, movie progress, or
+ * ranked latest-episode rows, skipping those auxiliary queries whenever no visible items survive.
+ */
+internal suspend fun buildHistoryLists(
+    profileId: Long,
+    libScope: LibraryScope,
+    visible: Map<MediaType, SectionCustomizations>,
+    loadLive: suspend () -> List<ChannelWithWatchedAt>,
+    loadMovies: suspend () -> List<MovieEntity>,
+    loadSeries: suspend () -> List<SeriesEntity>,
+    loadWatched: suspend (MediaType) -> List<WatchHistoryEntity>,
+    loadMovieProgress: suspend () -> List<PlaybackProgressEntity>,
+    loadLatestEpisodes: suspend () -> List<LatestEpisode>,
+): HistoryLists {
+    if (profileId < 0L) return HistoryLists()
+    val sealed = LibrarySealed(visible)
+    val live = loadLive()
+        .filterNot { sealed.holds(MediaType.LIVE, it.channel.categoryId) }
+        .map {
+            HistoryEntry(
+                MediaType.LIVE, it.channel.id, ProviderTags.parse(sealed.named(it.channel).name).name,
+                null, it.channel, null, null, it.watchedAt, 0L, 0L,
+            )
+        }
+    val visibleMovies = loadMovies()
+        .filterNot { sealed.holds(MediaType.MOVIE, it.categoryId) }
+        .map(sealed::named)
+    val movies = if (visibleMovies.isEmpty()) {
+        emptyList()
+    } else {
+        val movieAt = loadWatched(MediaType.MOVIE).associate { it.itemId to it.watchedAt }
+        val movieProgress = loadMovieProgress().associateBy { it.itemId }
+        visibleMovies.map { m ->
+            val p = movieProgress[m.id]
+            HistoryEntry(
+                MediaType.MOVIE, m.id, m.name, m.backdropUrl ?: m.posterUrl, null, m.year ?: m.parsedYear, null,
+                movieAt[m.id] ?: 0L, p?.positionMs ?: 0L, p?.durationMs ?: 0L,
+            )
+        }
+    }
+    val visibleSeries = loadSeries()
+        .filterNot { sealed.holds(MediaType.SERIES, it.categoryId) }
+        .map(sealed::named)
+    val series = if (visibleSeries.isEmpty()) {
+        emptyList()
+    } else {
+        val seriesAt = loadWatched(MediaType.SERIES).associate { it.itemId to it.watchedAt }
+        // One query gives each show's last watched episode with its saved progress, replacing up to 1,000 per-series reads.
+        val lastBySeries = loadLatestEpisodes().associateBy { it.episode.seriesId }
+        visibleSeries.map { s ->
+            val latest = lastBySeries[s.id]
+            HistoryEntry(
+                MediaType.SERIES, s.id, s.name, s.backdropUrl ?: s.posterUrl, null, s.year ?: s.parsedYear, latest?.episode,
+                seriesAt[s.id] ?: 0L, latest?.progress?.positionMs ?: 0L, latest?.progress?.durationMs ?: 0L,
+            )
+        }
+    }
+    return HistoryLists(live, movies, series, scope = libScope)
 }

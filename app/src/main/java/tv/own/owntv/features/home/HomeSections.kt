@@ -53,7 +53,7 @@ import tv.own.owntv.features.sports.MatchCard
 import tv.own.owntv.features.vod.FoundPosterArt
 import tv.own.owntv.features.vod.VodPosterArt
 import tv.own.owntv.ui.components.OwnTVIcon
-import tv.own.owntv.ui.components.rememberShownTitles
+import tv.own.owntv.ui.components.ShownTitles
 import tv.own.owntv.ui.stage.PosterLabel
 import tv.own.owntv.ui.stage.StagePoster
 import tv.own.owntv.ui.stage.inTurns
@@ -64,6 +64,9 @@ import java.util.Locale
 internal sealed class HomeSection(val id: String) {
     abstract val keys: List<String>
 
+    /** True only for sections that read live channel facts or the minute clock. */
+    open val usesFacts: Boolean get() = false
+
     /** In place of the favourites, while there are none. */
     class Welcome : HomeSection(HomeRow.FAVORITE_CHANNELS.name) {
         override val keys = listOf("choose")
@@ -72,42 +75,46 @@ internal sealed class HomeSection(val id: String) {
     }
 
     data class Channels(val row: HomeRow, val channels: List<ChannelEntity>, val withProgramme: Boolean) : HomeSection(row.name) {
-        override val keys = channels.map { it.id.toString() }
+        override val usesFacts: Boolean get() = true
+        override val keys: List<String> by lazy { channels.map { it.id.toString() } }
     }
 
     data class Group(val shown: HomeGroupChannels, val channels: List<ChannelEntity>) : HomeSection("GROUP") {
-        override val keys = channels.map { it.id.toString() }
+        override val usesFacts: Boolean get() = true
+        override val keys: List<String> by lazy { channels.map { it.id.toString() } }
     }
 
     data class KeepWatching(val items: List<HeroItem>) : HomeSection(HomeRow.HERO.name) {
-        override val keys = items.map { it.homeKey }
+        override val usesFacts: Boolean get() = true
+        override val keys: List<String> by lazy { items.map { it.homeKey } }
     }
 
     /** Series the user follows that have a new episode. Not a row of core, so it has a name of its own. */
     data class NewEpisodes(val items: List<SeriesNews>) : HomeSection("NEW_EPISODES") {
-        override val keys = items.map { it.series.id.toString() }
+        override val keys: List<String> by lazy { items.map { it.series.id.toString() } }
     }
 
     data class Sports(val matches: List<Match>) : HomeSection(HomeRow.LIVE_SPORTS.name) {
-        override val keys = matches.map { it.key }
+        override val usesFacts: Boolean get() = true
+        override val keys: List<String> by lazy { matches.map { it.key } }
     }
 
     data class Continue(val row: HomeRow, val items: List<LauncherContinuationItem>) : HomeSection(row.name) {
-        override val keys = items.map { it.stableKey }
+        override val keys: List<String> by lazy { items.map { it.stableKey } }
     }
 
     data class Movies(val items: List<MovieEntity>) : HomeSection(HomeRow.FAVORITE_MOVIES.name) {
-        override val keys = items.map { it.id.toString() }
+        override val keys: List<String> by lazy { items.map { it.id.toString() } }
     }
 
     /** [fresh]: how many new episodes a series has. */
     data class Series(val items: List<SeriesEntity>, val fresh: Map<Long, Int>) : HomeSection(HomeRow.FAVORITE_SERIES.name) {
-        override val keys = items.map { it.id.toString() }
+        override val keys: List<String> by lazy { items.map { it.id.toString() } }
     }
 
     /** Trending and the other lists of TMDB. */
     data class Titles(val row: HomeRow, val items: List<TrendingHomeItem>) : HomeSection(row.name) {
-        override val keys = items.map { it.stableKey }
+        override val keys: List<String> by lazy { items.map { it.stableKey } }
     }
 }
 
@@ -278,7 +285,8 @@ internal fun HomeSectionView(
     section: HomeSection,
     focus: HomeFocus,
     actions: HomeActions,
-    facts: HomeChannelFacts,
+    facts: HomeChannelFacts?,
+    titles: ShownTitles,
     backdrops: State<Map<String, String>>,
     sportsConfig: SportsConfig,
     favoriteTitles: (TrendingHomeItem) -> Boolean,
@@ -296,7 +304,6 @@ internal fun HomeSectionView(
         return if (isLast) base.focusRequester(first) else base
     }
 
-    val titles = rememberShownTitles()
     Column(Modifier.fillMaxWidth().padding(bottom = HomeSize.SECTION_GAP.mpx)) {
         when (section) {
             is HomeSection.Welcome -> {
@@ -307,27 +314,29 @@ internal fun HomeSectionView(
                 )
             }
             is HomeSection.Channels -> {
+                val channelFacts = checkNotNull(facts)
                 HomeHeading(
                     if (section.row == HomeRow.FAVORITE_CHANNELS && section.withProgramme) stringResource(R.string.home_favorites_on_now)
                     else section.row.displayTitle(),
                 )
                 val key = if (section.row == HomeRow.FAVORITE_CHANNELS) LiveKey.Favorites else LiveKey.History
                 HomeItemRow(section, line, section.channels) { i, channel ->
-                    val programme = if (section.withProgramme) facts.onNow(channel) else null
+                    val programme = if (section.withProgramme) channelFacts.onNow(channel) else null
                     val menu = { actions.onChannelMenu(channel, section.channels, key) }
                     ChannelTile(
                         channel = channel,
                         line = programme?.title,
-                        progress = programme?.progress(facts.now),
+                        progress = programme?.progress(channelFacts.now),
                         onClick = { actions.onWatch(channel, section.channels, key) },
                         onLongClick = menu,
                         // In the row of favourites only the exception needs a mark.
-                        favorite = if (section.row == HomeRow.FAVORITE_CHANNELS) false.takeIf { channel.id in facts.removed } else true.takeIf { channel.id in facts.favorites },
+                        favorite = if (section.row == HomeRow.FAVORITE_CHANNELS) false.takeIf { channel.id in channelFacts.removed } else true.takeIf { channel.id in channelFacts.favorites },
                         modifier = item(i).menuKey(menu),
                     )
                 }
             }
             is HomeSection.Group -> {
+                val channelFacts = checkNotNull(facts)
                 HomeHeading(groupTitle.orEmpty())
                 Column(verticalArrangement = Arrangement.spacedBy(HomeSize.CELL_LINE_GAP.mpx)) {
                     section.channels.chunked(GRID_COLUMNS).forEachIndexed { r, cells ->
@@ -336,8 +345,8 @@ internal fun HomeSectionView(
                                 val menu = { actions.onChannelMenu(channel, section.shown.all, section.shown.group) }
                                 ChannelCell(
                                     channel = channel,
-                                    line = facts.onNow(channel)?.title,
-                                    favorite = true.takeIf { channel.id in facts.favorites },
+                                    line = channelFacts.onNow(channel)?.title,
+                                    favorite = true.takeIf { channel.id in channelFacts.favorites },
                                     onClick = { actions.onWatch(channel, section.shown.all, section.shown.group) },
                                     onLongClick = menu,
                                     modifier = item(r * GRID_COLUMNS + c).menuKey(menu),
@@ -348,6 +357,7 @@ internal fun HomeSectionView(
                 }
             }
             is HomeSection.KeepWatching -> {
+                val channelFacts = checkNotNull(facts)
                 HomeHeading(HomeRow.HERO.displayTitle())
                 HomeItemRow(section, line, section.items) { i, item ->
                     HomeTile(
@@ -356,7 +366,7 @@ internal fun HomeSectionView(
                             is HeroItem.SeriesHero -> titles.headline(item.series.name).withoutYear()
                             is HeroItem.LiveHero -> item.channel.shownName()
                         },
-                        line = keepWatchingLine(item, facts.now),
+                        line = keepWatchingLine(item, channelFacts.now),
                         progress = item.durationMs.takeIf { it > 0 }?.let { item.positionMs.toFloat() / it },
                         onClick = { actions.onKeepWatching(item) },
                         modifier = item(i),
@@ -374,11 +384,12 @@ internal fun HomeSectionView(
                 }
             }
             is HomeSection.Sports -> {
+                val channelFacts = checkNotNull(facts)
                 HomeHeading(HomeRow.LIVE_SPORTS.displayTitle())
                 HomeItemRow(section, line, section.matches) { i, match ->
                     val open = { actions.onMatch(match) }
                     MatchCard(
-                        match, featured = false, config = sportsConfig, now = facts.now, reminded = false,
+                        match, featured = false, config = sportsConfig, now = channelFacts.now, reminded = false,
                         onClick = open, onPlay = open, onHold = open, modifier = item(i),
                     )
                 }

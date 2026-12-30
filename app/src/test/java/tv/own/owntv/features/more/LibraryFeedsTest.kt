@@ -30,6 +30,7 @@ import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.database.entity.MovieEntity
+import tv.own.owntv.core.database.entity.SeriesEntity
 import tv.own.owntv.core.database.entity.SourceEntity
 import tv.own.owntv.core.live.GuideSlot
 import tv.own.owntv.core.model.MediaType
@@ -548,5 +549,47 @@ class LibraryFeedsTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun `history skips auxiliary timestamp, progress, and latest-episode queries when no visible movies or series survive`() = runBlocking {
+        val watchedCalls = AtomicInteger(0)
+        val movieProgressCalls = AtomicInteger(0)
+        val latestEpisodesCalls = AtomicInteger(0)
+
+        val sealedAll = mapOf(
+            MediaType.LIVE to SectionCustomizations(),
+            MediaType.MOVIE to SectionCustomizations(
+                lockedCategories = setOf("1:10"),
+                sealedCategories = setOf("1:10"),
+                sealedCategoryIds = setOf(10L),
+            ),
+            MediaType.SERIES to SectionCustomizations(
+                lockedCategories = setOf("1:20"),
+                sealedCategories = setOf("1:20"),
+                sealedCategoryIds = setOf(20L),
+            ),
+        )
+        val scope = scopeOf(ActiveProfileSources(1L, listOf(source(1L))), sealedAll)
+        val lockedMovie = MovieEntity(id = 1L, sourceId = 1L, categoryId = 10L, name = "Locked Film", streamUrl = "")
+        val lockedSeries = SeriesEntity(id = 2L, sourceId = 1L, categoryId = 20L, name = "Locked Show")
+
+        val result = buildHistoryLists(
+            profileId = 1L,
+            libScope = scope,
+            visible = sealedAll,
+            loadLive = { emptyList() },
+            loadMovies = { listOf(lockedMovie) },
+            loadSeries = { listOf(lockedSeries) },
+            loadWatched = { watchedCalls.incrementAndGet(); emptyList() },
+            loadMovieProgress = { movieProgressCalls.incrementAndGet(); emptyList() },
+            loadLatestEpisodes = { latestEpisodesCalls.incrementAndGet(); emptyList() },
+        )
+
+        assertTrue(result.movies.isEmpty())
+        assertTrue(result.series.isEmpty())
+        assertEquals(0, watchedCalls.get())
+        assertEquals(0, movieProgressCalls.get())
+        assertEquals(0, latestEpisodesCalls.get())
     }
 }
