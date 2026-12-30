@@ -405,24 +405,31 @@ class EpgViewModel(
      * Keyed by channel id, shift and guide id: two channels can share one guide channel, the same channel
      * at two offsets is two different rows, and so is a channel whose match was made, changed or cleared.
      */
-    private val rowCache = object : LinkedHashMap<String, List<EpgProgrammeEntity>>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<EpgProgrammeEntity>>?) =
-            size > MAX_CACHED_ROWS
+    private val rowCache = GuideRowCache(MAX_CACHED_ROWS, MAX_CACHED_PROGRAMMES)
+
+    /** Lower the programme ceiling on low-memory devices; trims cached off-screen rows at once. */
+    fun setLowMemory(lowMemory: Boolean) {
+        rowCache.setMaxProgrammes(if (lowMemory) LOW_MEM_CACHED_PROGRAMMES else MAX_CACHED_PROGRAMMES)
+    }
+
+    /** Channels currently visible in the grid: never evicted while on screen. */
+    fun setVisibleChannels(channelIds: LongArray) {
+        rowCache.setVisibleChannels(channelIds)
     }
 
     private fun cacheKey(channel: ChannelEntity, shift: Int) = "${channel.id}|$shift|${currentEpgMatch(channel) ?: channel.epgChannelId.orEmpty()}"
 
-    private fun cachedRow(key: String): List<EpgProgrammeEntity>? = synchronized(rowCache) { rowCache[key] }
+    private fun cachedRow(key: String): List<EpgProgrammeEntity>? = rowCache.get(key)
 
-    private fun putRow(key: String, rows: List<EpgProgrammeEntity>) {
-        synchronized(rowCache) { rowCache[key] = rows }
+    private fun putRow(key: String, channelId: Long, rows: List<EpgProgrammeEntity>) {
+        rowCache.put(key, channelId, rows)
     }
 
     private fun clearRows() {
-        synchronized(rowCache) { rowCache.clear() }
+        rowCache.clear()
     }
 
-    private fun cachedRowCount(): Int = synchronized(rowCache) { rowCache.size }
+    private fun cachedRowCount(): Int = rowCache.rowCount()
 
     /**
      * Ask for the past days a catch-up [channel]'s guide feed lacks, from its provider's archive, for Watch back. Called
@@ -491,7 +498,7 @@ class EpgViewModel(
         val list = guideReader.row(channel, custom.value, epgOffset.value, s.windowStart, s.windowEnd)
         // An empty answer is not kept: while many rows load at once the provider fallback can still be
         // on its way, and a cached empty row stayed blank until something else re-read it.
-        if (list.isNotEmpty()) putRow(key, list)
+        if (list.isNotEmpty()) putRow(key, channel.id, list)
         prefetchAfter(channel, index)
         return list
     }
@@ -515,7 +522,7 @@ class EpgViewModel(
                 val key = cacheKey(ahead, shiftFor(ahead))
                 if (cachedRow(key) != null) continue
                 guideReader.row(ahead, custom.value, epgOffset.value, s.windowStart, s.windowEnd)
-                    .takeIf { it.isNotEmpty() }?.let { putRow(key, it) }
+                    .takeIf { it.isNotEmpty() }?.let { putRow(key, ahead.id, it) }
             }
         }
     }
@@ -1338,10 +1345,11 @@ class EpgViewModel(
         private const val GUIDE_COUNT_START_MS = 3_000L
         private const val HALF_HOUR_MS = 30L * 60 * 1000
         private const val GUIDE_VISIBLE_PAST_MS = 2L * 60 * 60 * 1000
-        // How many guide rows to keep read. A screen shows ~8; this is generous enough that scrolling
-        // back never re-reads, and small enough that the grid's memory does not grow with the
-        // catalogue. ~100 programmes a row, so a few megabytes at the cap.
+        // How many guide rows and programmes to keep read. A screen shows ~8 rows; the row cap handles
+        // sparse channels and the programme cap prevents 7-day catch-up channels from holding 100k+ rows.
         private const val MAX_CACHED_ROWS = 240
+        private const val MAX_CACHED_PROGRAMMES = 25_000
+        private const val LOW_MEM_CACHED_PROGRAMMES = 12_000
         // Rows read ahead of the one that came into view. Roughly a screen's worth on a television,
         // measure before making it two screens; do not raise it on a hunch.
         private const val PREFETCH_AHEAD = 10

@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -46,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -158,6 +160,11 @@ fun EpgScreen(
     onEntryHook: (((() -> Boolean)?) -> Unit)? = null,
 ) {
     val vm: EpgViewModel = koinViewModel()
+    val context = LocalContext.current
+    remember(vm, context) {
+        vm.setLowMemory(tv.own.owntv.core.player.PlayerBudget.of(context).lowSpec)
+        true
+    }
     // Live TV's view model: its preview player (no second decoder), its category list and playlist marks.
     val liveVm: LiveViewModel = koinViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
@@ -246,6 +253,18 @@ fun EpgScreen(
     /** After a menu or a popup: its window can hold on to the focus for a moment. */
     fun focusSoon(target: () -> Boolean) {
         scope.launch { for (attempt in 0 until 3) { withFrameNanos { }; if (focusOn(target)) break } }
+    }
+
+    // Keep the row cache aware of the channels on screen so eviction never drops visible rows.
+    LaunchedEffect(vm, grid) {
+        snapshotFlow {
+            val list = grid.channels
+            val start = grid.firstRow.coerceIn(0, list.size)
+            val end = (start + grid.visibleRows).coerceAtMost(list.size)
+            LongArray(end - start) { i -> list[start + i].id }
+        }
+            .distinctUntilChanged { a, b -> a.contentEquals(b) }
+            .collect { vm.setVisibleChannels(it) }
     }
 
     // Back from the player: the row of the channel that was playing, zapped-to included, once the reload has
