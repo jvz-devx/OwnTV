@@ -251,4 +251,46 @@ class GuideLoadingTest {
             assertEquals(group, left.category)
         }
     }
+
+    // --- Row cache memory limits ---
+
+    private fun programmes(count: Int) = (1..count).map {
+        tv.own.owntv.core.database.entity.EpgProgrammeEntity(
+            id = it.toLong(), sourceId = 1, epgChannelId = "g", startMs = it * 1_000L, stopMs = (it + 1) * 1_000L, title = "P$it",
+        )
+    }
+
+    @Test
+    fun `guide row cache caps total programmes as well as rows and lowers on low memory`() {
+        val cache = GuideRowCache(maxRows = 240, maxProgrammes = 25_000)
+        for (i in 1..300) {
+            cache.put("$i|0|g$i", i.toLong(), programmes(500))
+        }
+        assertTrue(cache.programmeCount() <= 25_000)
+        assertTrue(cache.rowCount() <= 50)
+        cache.setMaxProgrammes(12_000)
+        assertTrue(cache.programmeCount() <= 12_000)
+        assertTrue(cache.rowCount() <= 24)
+    }
+
+    @Test
+    fun `guide row cache never evicts rows currently on screen`() {
+        val cache = GuideRowCache(maxRows = 10, maxProgrammes = 500)
+        cache.setVisibleChannels(longArrayOf(1L, 2L))
+        // Two visible rows alone exceed the 500-programme cap; neither may be evicted while on screen.
+        cache.put("1|0|g1", 1L, programmes(300))
+        cache.put("2|0|g2", 2L, programmes(300))
+        // Add off-screen rows that push further past the limit; off-screen rows are evicted first.
+        cache.put("3|0|g3", 3L, programmes(200))
+        cache.put("4|0|g4", 4L, programmes(200))
+        assertEquals(300, cache.get("1|0|g1")?.size)
+        assertEquals(300, cache.get("2|0|g2")?.size)
+        assertNull(cache.get("3|0|g3"))
+        assertNull(cache.get("4|0|g4"))
+        // Once row 1 scrolls off screen, trimming evicts it to return under the limit.
+        cache.setVisibleChannels(longArrayOf(2L))
+        assertNull(cache.get("1|0|g1"))
+        assertEquals(300, cache.get("2|0|g2")?.size)
+        assertTrue(cache.programmeCount() <= 500)
+    }
 }
