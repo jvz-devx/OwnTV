@@ -66,4 +66,7 @@
     <string name="settings_switch_source">Switch to a working source by itself</string>
     <string name="settings_switch_source_line">When a channel or film does not work</string>
     <string name="settings_switch_source_help">When a channel does not open or keeps stopping, the app goes to the same channel in another quality, group or playlist. A film that does not open goes to another version of the same film. The language always stays the same. Your lists, favorites and history do not change.</string>
+
+    <!-- Under a guide that failed because its address is only the server's, such as https://tv.example.org. -->
+    <string name="settings_epg_server_only">This is only the server\'s address. The guide needs the full address, such as https://…/xmltv.php with the login.</string>
 </resources>

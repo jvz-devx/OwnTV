@@ -159,7 +159,8 @@ private fun epgSourceStatus(
         }
         source.lastError != null && !(held != null && syncState.isActive) -> stringResource(
             R.string.settings_epg_sources_error,
-            classifySyncFailure(source.lastError, online = true).displayText(),
+            if (isServerOnly(source.url)) stringResource(R.string.settings_epg_server_only)
+            else classifySyncFailure(source.lastError, online = true).displayText(),
         )
         held != null -> held
         source.lastSyncAt != null -> catchupNote?.let {

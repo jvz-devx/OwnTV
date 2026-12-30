@@ -58,7 +58,7 @@ class EpgSourcesViewModel(
 
     fun add(name: String, url: String, userAgent: String? = null, autoRefresh: EpgRefresh = EpgRefresh.OFF, useLogos: Boolean = false) {
         viewModelScope.launch {
-            val source = store.add(name, url, userAgent)
+            val source = store.add(name, url, userAgent).withFullAddress()
             settings.setEpgAutoRefresh(source.id, autoRefresh)
             if (useLogos) settings.setEpgUseLogos(source.id, true)
             epgSyncScheduler.enqueueSync(source.id, "add")
@@ -77,8 +77,16 @@ class EpgSourcesViewModel(
         }
     }
 
+    /** This guide as it is in the list after an address that is only a server's was completed ([repairAddresses]). */
+    private suspend fun EpgSource.withFullAddress(): EpgSource {
+        val pid = settings.activeProfileId.first()
+        if (pid < 0 || !isServerOnly(url)) return this
+        return store.repairAddresses(sourceRepository.observeSources(pid).first(), epgRepository).firstOrNull { it.id == id } ?: this
+    }
+
     fun resync(source: EpgSource) {
         viewModelScope.launch {
+            source.withFullAddress()
             val base = epgDao.countForSources(listOf(source.id))
             epgSyncScheduler.enqueueSync(source.id, "manual_resync", base)
         }
@@ -88,6 +96,7 @@ class EpgSourcesViewModel(
         viewModelScope.launch {
             val updated = source.copy(name = name.trim().ifBlank { source.name }, url = url.trim(), userAgent = userAgent?.trim()?.takeIf { it.isNotBlank() })
             store.update(updated)
+            updated.withFullAddress()
             val base = epgDao.countForSources(listOf(updated.id))
             epgSyncScheduler.enqueueSync(updated.id, "update", base)
         }
@@ -141,7 +150,7 @@ class EpgSourcesViewModel(
         if (pid < 0) return emptyList()
         return sourceRepository.observeSources(pid).first()
             // A comma-separated url-tvg names several feeds; offer each one on its own.
-            .flatMap { src -> epgRepository.guideUrls(src).map { PlaylistEpg(src.name, it) } }
+            .flatMap { src -> epgRepository.fullGuideUrls(src).map { PlaylistEpg(src.name, it) } }
 
     }
 }

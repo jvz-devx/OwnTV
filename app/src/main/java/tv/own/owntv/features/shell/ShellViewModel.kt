@@ -25,6 +25,8 @@ import tv.own.owntv.core.nav.MainSection
 import tv.own.owntv.core.network.ConnectivityObserver
 import tv.own.owntv.core.weather.WeatherInfo
 import tv.own.owntv.features.profiles.onProfileSwitch
+import tv.own.owntv.features.settings.isServerOnly
+import tv.own.owntv.features.settings.repairAddresses
 import tv.own.owntv.core.weather.WeatherRepository
 import tv.own.owntv.core.database.dao.resolveExistingProfileId
 import tv.own.owntv.core.repository.SourceRepository
@@ -53,6 +55,9 @@ class ShellViewModel(
     private val importFinalizer: tv.own.owntv.core.sync.ImportFinalizer,
     private val categoryUnlocks: CategoryUnlockSession,
     private val customize: CustomizationStore,
+    private val epgSources: tv.own.owntv.core.epg.EpgSourceStore,
+    private val epgRepository: tv.own.owntv.core.repository.EpgRepository,
+    private val epgSyncScheduler: tv.own.owntv.core.sync.work.EpgSyncScheduler,
 ) : ViewModel() {
 
     companion object {
@@ -123,7 +128,20 @@ class ShellViewModel(
 
     /** The Auto refresh settings — core's [tv.own.owntv.core.sync.AutoRefresh], shared with the phone. */
     fun checkAutoRefresh(includeStartup: Boolean) {
-        viewModelScope.launch { autoRefresh.check(includeStartup) }
+        viewModelScope.launch {
+            if (includeStartup) runCatching { fetchRepairedGuides() }
+            autoRefresh.check(includeStartup)
+        }
+    }
+
+    /** A guide that had only its server's address could never come in. With its full address it is fetched once. */
+    private suspend fun fetchRepairedGuides() {
+        if (epgSources.getAll().none { isServerOnly(it.url) }) return
+        val pid = settings.activeProfileId.first()
+        if (pid < 0) return
+        epgSources.repairAddresses(sourceRepository.observeSources(pid).first(), epgRepository).forEach {
+            epgSyncScheduler.enqueueSync(it.id, reason = tv.own.owntv.core.sync.AutoRefresh.REASON)
+        }
     }
 
     /**

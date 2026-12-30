@@ -21,7 +21,7 @@ suspend fun runSemiAutoEpgSync(
 ) {
     // A playlist header may advertise several feeds in one comma-separated url-tvg; each is its own
     // EPG source, since only one address can be downloaded at a time.
-    val urls = epgRepository.guideUrls(source)
+    val urls = epgRepository.fullGuideUrls(source)
     if (urls.isEmpty()) { setState(EpgSyncUi.Done); return }
     setState(EpgSyncUi.Syncing(0))
     var total = 0
