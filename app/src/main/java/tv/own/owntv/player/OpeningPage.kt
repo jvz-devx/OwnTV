@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
-import android.view.SurfaceView
+import android.view.Surface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.Text
 import java.lang.ref.WeakReference
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -252,24 +253,87 @@ internal suspend fun Flow<PictureSign>.awaitPicture(
     }.first()
 }
 
-/** The video view of mpv, which has no word for its first picture. */
-internal var mpvView = WeakReference<SurfaceView>(null)
+/**
+ * Tracks the currently attached mpv surface with a monotonic generation token so a copy that
+ * finishes after destruction or replacement cannot dismiss the opening page.
+ * All mutations and checks run on the main thread.
+ */
+internal class SurfaceSlot<T : Any> {
+    internal data class Snapshot<T : Any>(val surface: T, val generation: Long)
 
-/** Looks at [mpvView] a few times a second until there is something in it. Protected video cannot be looked at. */
-private suspend fun awaitSeen() = withContext(Dispatchers.IO) {
-    // Run off the main thread: before Android 14 PixelCopy.request copies on the calling thread while
-    // the opening page animates. One Handler is reused across polls.
+    private var currentRef: WeakReference<T>? = null
+    private var generation = 0L
+
+    fun attach(surface: T) {
+        generation++
+        currentRef = WeakReference(surface)
+    }
+
+    fun detach(surface: T?) {
+        val current = currentRef?.get()
+        if (surface == null || current === surface || current == null) {
+            generation++
+            currentRef = null
+        }
+    }
+
+    fun snapshot(): Snapshot<T>? {
+        val surface = currentRef?.get() ?: return null
+        return Snapshot(surface, generation)
+    }
+
+    fun isCurrent(generation: Long): Boolean = this.generation == generation && currentRef?.get() != null
+}
+
+/** The video surface of mpv, which has no word for its first picture. */
+internal val mpvSurface = SurfaceSlot<Surface>()
+
+/** Looks at [mpvSurface] a few times a second until there is something in it. Protected video cannot be looked at. */
+private suspend fun awaitSeen() {
+    // Capture the Surface and generation on Main, run PixelCopy on IO with one reused Handler
+    // (before Android 14 PixelCopy copies on the calling thread while the opening page animates),
+    // and accept the sample on Main only if that generation is still attached and valid.
     val small = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888)
     val pixels = IntArray(16 * 9)
     val handler = Handler(Looper.getMainLooper())
-    while (true) {
-        val view = mpvView.get()
-        if (view != null && view.holder.surface?.isValid == true && copy(view, small, handler)) {
+    awaitSurfaceSeen(
+        slot = mpvSurface,
+        isValid = { it.isValid },
+        copyOnWorker = { surface -> copy(surface, small, handler) },
+        hasPicture = {
             small.getPixels(pixels, 0, 16, 0, 0, 16, 9)
-            // Before the first picture it can be black.
-            if (hasLitPixel(pixels)) return@withContext
+            hasLitPixel(pixels)
+        },
+        mainDispatcher = Dispatchers.Main.immediate,
+        workerDispatcher = Dispatchers.IO,
+    )
+}
+
+internal suspend fun <T : Any> awaitSurfaceSeen(
+    slot: SurfaceSlot<T>,
+    isValid: (T) -> Boolean,
+    copyOnWorker: suspend (T) -> Boolean,
+    hasPicture: () -> Boolean,
+    mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    workerDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    pollDelayMs: Long = LOOK_AGAIN_MS,
+) {
+    while (true) {
+        val snap = withContext(mainDispatcher) {
+            slot.snapshot()?.takeIf { isValid(it.surface) }
         }
-        delay(LOOK_AGAIN_MS)
+        if (snap != null) {
+            val lit = withContext(workerDispatcher) {
+                copyOnWorker(snap.surface) && hasPicture()
+            }
+            if (lit) {
+                val accepted = withContext(mainDispatcher) {
+                    slot.isCurrent(snap.generation) && isValid(snap.surface)
+                }
+                if (accepted) return
+            }
+        }
+        delay(pollDelayMs)
     }
 }
 
@@ -280,9 +344,9 @@ internal fun hasLitPixel(pixels: IntArray): Boolean {
     return false
 }
 
-private suspend fun copy(view: SurfaceView, to: Bitmap, handler: Handler): Boolean = suspendCancellableCoroutine { next ->
+private suspend fun copy(surface: Surface, to: Bitmap, handler: Handler): Boolean = suspendCancellableCoroutine { next ->
     runCatching {
-        PixelCopy.request(view, to, { if (next.isActive) next.resume(it == PixelCopy.SUCCESS) }, handler)
+        PixelCopy.request(surface, to, { if (next.isActive) next.resume(it == PixelCopy.SUCCESS) }, handler)
     }.onFailure { if (next.isActive) next.resume(false) }
 }
 
