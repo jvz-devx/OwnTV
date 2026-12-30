@@ -52,7 +52,7 @@ private fun CacheDrawScope.cover(name: String, tint: NameTint, style: TextStyle,
         close()
     }
     val letters = min(size.width * 0.17f, size.height * 0.27f)
-    if (letters < 20.mpx.toPx()) {
+    if (letters < 23.mpx.toPx()) {
         val text = measurer.measure(initials(name), style.copy(fontSize = min(size.width * 0.42f, size.height * 0.42f).coerceAtLeast(1f).toSp(), color = tint.ink), maxLines = 1, softWrap = false)
         return onDrawBehind {
             drawRect(tint.fill)
