@@ -194,10 +194,11 @@ internal fun TrendingHomeItem.toDetailsUi(meta: MetadataCacheEntity?, tmdbWins: 
         is TrendingHomeItem.Series -> series.plot?.takeIf { it.isNotBlank() }
     }
     val tmdbPlot = meta?.overview?.takeIf { it.isNotBlank() } ?: snapshot.overview
+    val backdrop = MetadataImages.backdrop(meta?.backdropPath ?: snapshot.backdropPath, size = "w1280") ?: providerBackdrop?.takeIf { it.isNotBlank() }
     return MediaDetailsUi(
         title = rememberShownTitles().of(name),
         subtitle = stringResource(if (this is TrendingHomeItem.Movie) R.string.home_trending_movie else R.string.home_trending_series),
-        backdropUrl = MetadataImages.backdrop(meta?.backdropPath ?: snapshot.backdropPath, size = "w1280") ?: providerBackdrop,
+        backdropUrl = backdrop,
         posterUrl = if (tmdbWins) {
             MetadataImages.poster(meta?.posterPath ?: snapshot.posterPath, size = "w500") ?: poster
         } else {
@@ -207,6 +208,8 @@ internal fun TrendingHomeItem.toDetailsUi(meta: MetadataCacheEntity?, tmdbWins: 
         genres = trendingJsonList(meta?.genresJson),
         plot = if (tmdbWins) tmdbPlot ?: providerPlot else providerPlot ?: tmdbPlot,
         cast = MetadataCast.parse(meta?.castJson),
+        logoUrl = MetadataImages.logo(meta?.logoPath),
+        asScene = backdrop != null,
     )
 }
 

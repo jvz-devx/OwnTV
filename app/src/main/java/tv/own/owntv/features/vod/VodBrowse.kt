@@ -40,6 +40,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -97,12 +98,14 @@ import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.holdFocus
 import tv.own.owntv.ui.components.onDpadLeft
 import tv.own.owntv.ui.components.rememberShownTitles
+import tv.own.owntv.ui.stage.PosterSpot
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeader
 import tv.own.owntv.ui.stage.StageHintLine
 import tv.own.owntv.ui.stage.StagePoster
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StageTool
+import tv.own.owntv.ui.stage.fetchAhead
 import tv.own.owntv.ui.stage.leaveRoom
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
@@ -437,9 +440,9 @@ internal fun <T : Any> VodBrowse(
                 inFavourites = shownKey == LiveKey.Favorites,
                 onFocused = { title, index -> vm.onTitleFocused(title); vm.places[shownKey] = VodPlace(vm.card(title).id, index) },
                 onLeave = { if (it == GridMove.Up) runCatching { listTool.requestFocus() } else column.focus(); true },
-                onOpen = { onOpen?.invoke(it) ?: run { window = VodWindow.Details(it) } },
+                onOpen = { title, poster -> onOpen?.invoke(title) ?: run { window = VodWindow.Details(title, poster) } },
                 onMenu = { window = VodWindow.Menu(it) },
-                onDetails = { window = VodWindow.Details(it) },
+                onDetails = { title, poster -> window = VodWindow.Details(title, poster) },
                 modifier = body
                     .onFocusChanged { focus.hasFocus = it.hasFocus }
                     .chNavPaging(
@@ -624,6 +627,9 @@ private fun VodSearchTool(onClick: () -> Unit, modifier: Modifier) {
     )
 }
 
+/** How long a title has the focus before the pictures of its page are fetched. */
+private const val REST_MS = 700L
+
 /** The one line about the title in focus. Apart from the screen, because it changes with every step. */
 @Composable
 private fun <T : Any> VodSelectedLine(vm: VodBrowseModel<T>, kind: VodKind<T>, modifier: Modifier) {
@@ -633,7 +639,15 @@ private fun <T : Any> VodSelectedLine(vm: VodBrowseModel<T>, kind: VodKind<T>, m
     val title = selected ?: return
     val known = meta?.takeIf { it.titleId == vm.card(title).id }?.cache
     // Reads the stored genres and cast of TMDB, so not again for the same title.
-    VodTitleLine(remember(title, known, mode.tmdbWins) { kind.info(title, known, mode.tmdbWins) }, modifier)
+    val info = remember(title, known, mode.tmdbWins) { kind.info(title, known, mode.tmdbWins) }
+    val context = LocalContext.current
+    // Who looks at a title for a moment may open its page: what is large there is then no longer far away.
+    LaunchedEffect(info.logoUrl, info.backdropUrl) {
+        delay(REST_MS)
+        fetchAhead(context, info.logoUrl)
+        fetchAhead(context, info.backdropUrl)
+    }
+    VodTitleLine(info, modifier)
 }
 
 /** The keys of whatever has the focus. Apart from the screen, because those of the column change with every row. */
@@ -696,9 +710,10 @@ private fun <T : Any> VodTitles(
     inFavourites: Boolean,
     onFocused: (T, Int) -> Unit,
     onLeave: (GridMove) -> Boolean,
-    onOpen: (T) -> Unit,
+    /** With the poster that was pressed. Null in the list view, where it is too small to fly. */
+    onOpen: (T, PosterSpot?) -> Unit,
     onMenu: (T) -> Unit,
-    onDetails: (T) -> Unit,
+    onDetails: (T, PosterSpot?) -> Unit,
     modifier: Modifier,
 ) {
     val favourites by vm.favoriteIds.collectAsStateWithLifecycle()
@@ -730,19 +745,20 @@ private fun <T : Any> VodTitles(
                 val favourite = card.id in favourites
                 val seen = progress[card.id]
                 val label = newEpisodesLabel(newEpisodes[card.id])
+                val spot = if (asList) null else remember(card.id) { PosterSpot() }
                 val item = Modifier
                     .gridItem(
                         focus, index, titles.itemCount,
                         onFocused = { onFocused(title, index) },
                         onLeave = onLeave,
                         onMenu = { onMenu(title) },
-                        onInfo = { onDetails(title) },
+                        onInfo = { onDetails(title, spot) },
                     )
                 if (asList) {
                     VodListRow(
                         card = card, name = name, posterUrl = poster, onPosterFailed = { vm.onPosterFailed(title) }, placeholder = kind.icon, progress = seen, mark = marks[card.sourceId],
                         heart = favourite.takeIf { favourite || inFavourites },
-                        onClick = { onOpen(title) }, onLongClick = { onMenu(title) }, modifier = item, label = label,
+                        onClick = { onOpen(title, null) }, onLongClick = { onMenu(title) }, modifier = item, label = label,
                     )
                 } else {
                     StagePoster(
@@ -750,9 +766,9 @@ private fun <T : Any> VodTitles(
                         rating = card.rating?.takeIf { it > 0 }?.let(::vodRating),
                         width = posters.width.mpx, height = posters.height.mpx,
                         progress = seen?.fraction, watched = seen?.finished == true, favorite = favourite, label = label,
-                        onClick = { onOpen(title) }, onLongClick = { onMenu(title) }, modifier = item,
+                        onClick = { onOpen(title, spot) }, onLongClick = { onMenu(title) }, modifier = item,
                     ) {
-                        VodPosterArt(poster, kind.icon) { vm.onPosterFailed(title) }
+                        VodPosterArt(poster, kind.icon, spot) { vm.onPosterFailed(title) }
                         if (inFavourites && !favourite) RemovedHeart()
                     }
                 }

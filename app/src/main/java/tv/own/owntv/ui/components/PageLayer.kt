@@ -26,6 +26,9 @@ import androidx.core.view.ViewCompat
  */
 class PageLayer(private val activity: ComponentActivity) {
     private val pages = mutableListOf<OpenPage>()
+
+    /** Those on their way out. */
+    private val leaving = mutableListOf<OpenPage>()
     private var view: LayerView? = null
 
     /** The keys that went down in the app and are not up yet. */
@@ -56,6 +59,7 @@ class PageLayer(private val activity: ComponentActivity) {
             activity.addContentView(it, ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
         releaseKeys()
+        leaving.forEach(OpenPage::hurry)
         pages += page
         page.make(checkNotNull(parent), activity)
         update()
@@ -65,14 +69,16 @@ class PageLayer(private val activity: ComponentActivity) {
 
     internal fun close(page: OpenPage) {
         pages -= page
+        leaving += page
         update()
         page.leave()
         giveKeyboardBack()
     }
 
-    /** [page] is in its place, or gone. */
+    /** [page] covers the app now, or is gone. */
     internal fun moved(page: OpenPage) {
         if (page in pages) return update()
+        leaving -= page
         view?.removeView(page.frame)
         giveKeyboardBack()
     }
@@ -105,8 +111,8 @@ class PageLayer(private val activity: ComponentActivity) {
     private fun update() {
         val top = pages.lastOrNull()
         app?.apply {
-            // Nobody sees it under a page that is in its place, so it is not drawn either.
-            alpha = if (top?.isInPlace == true && !isHidden) 0f else 1f
+            // Nobody sees it under a page that covers it, so it is not drawn either.
+            alpha = if (top?.isCovering == true && !isHidden) 0f else 1f
             importantForAccessibility = readable(top == null)
         }
         pages.forEach { it.frame.importantForAccessibility = readable(it === top) }
