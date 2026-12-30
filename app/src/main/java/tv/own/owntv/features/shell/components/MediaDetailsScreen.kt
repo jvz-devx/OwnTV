@@ -55,6 +55,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -256,7 +257,7 @@ private fun SceneHead(details: MediaDetailsUi) {
     val fade = animateFloatAsState(if (hasArt) 1f else 0f, ownTvTween(180), label = "title art")
     // Until there is something of the lettering: without animations there would be a frame without a title.
     val isText by remember(fade) { derivedStateOf { fade.value == 0f } }
-    Box(Modifier.padding(top = 76.mpx).heightIn(min = 190.mpx).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+    Box(Modifier.padding(top = 68.mpx).heightIn(min = 190.mpx).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
         if (isText) {
             Text(details.title, style = stageText(60, 700, (-1.2).mpxSp).copy(lineHeight = 68.mpxSp), color = StageColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 940.mpx))
         }
@@ -319,15 +320,16 @@ private fun LateCast(cast: List<tv.own.owntv.core.metadata.CastMember>, scene: P
     LaunchedEffect(Unit) { isThere = true }
     val fade = animateFloatAsState(if (isThere) 1f else 0f, ownTvTween(200), label = "cast")
     Column(Modifier.appears { fade.value }) {
-        DetailsLabel(stringResource(R.string.content_media_cast))
+        // Close to the text: with a plot of five lines the first row of names is then still whole.
+        DetailsLabel(stringResource(R.string.content_media_cast), top = 22.mpx)
         CastGrid(cast)
     }
 }
 
 /** A label above a part of the page ("Cast"). */
 @Composable
-private fun DetailsLabel(text: String) {
-    Text(text, style = stageText(26, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 36.mpx, bottom = 14.mpx))
+private fun DetailsLabel(text: String, top: Dp) {
+    Text(text, style = stageText(26, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = top, bottom = 14.mpx))
 }
 
 /**

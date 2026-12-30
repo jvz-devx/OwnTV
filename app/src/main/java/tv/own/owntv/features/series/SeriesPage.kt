@@ -561,7 +561,7 @@ internal fun SeriesPage(
                 onMenu = { openEpisodeWindow(EpisodeWindow.Menu(it), it) },
                 // The room for the still in focus comes out of that around the grid.
                 modifier = Modifier
-                    .padding(start = StageFrame.Main - StageFrame.RowInset, end = StageFrame.End - StageFrame.RowInset, top = 388.mpx + StageFrame.RowInset - StageFrame.PosterInset, bottom = StageFrame.BodyBottom + StageFrame.RowInset - StageFrame.PosterInset)
+                    .padding(start = StageFrame.Main - StageFrame.RowInset, end = StageFrame.End - StageFrame.RowInset, top = EpisodesTop + StageFrame.RowInset - StageFrame.PosterInset, bottom = StageFrame.BodyBottom + StageFrame.RowInset - StageFrame.PosterInset)
                     .fillMaxSize()
                     .onFocusChanged { episodeFocus.hasFocus = it.hasFocus }
                     .chNavPaging(
