@@ -337,8 +337,8 @@ internal fun HomeSectionView(
                 HomeItemRow(section, line, section.items) { i, item ->
                     HomeTile(
                         name = when (item) {
-                            is HeroItem.MovieHero -> titles.of(item.item.title)
-                            is HeroItem.SeriesHero -> titles.of(item.series.name)
+                            is HeroItem.MovieHero -> titles.headline(item.item.title)
+                            is HeroItem.SeriesHero -> titles.headline(item.series.name)
                             is HeroItem.LiveHero -> item.channel.shownName()
                         },
                         line = keepWatchingLine(item, facts.now),

@@ -65,6 +65,9 @@ internal class VodListFocus(private val scope: CoroutineScope, private val count
     private val requesters = HashMap<Int, FocusRequester>()
     private var job: Job? = null
 
+    /** The glide to the row in focus. It goes on when the focus leaves the grid, or a row would stay cut in half. */
+    private var gliding: Job? = null
+
     /** What the grid looks like now. The screen keeps these up to date. */
     var grid = LazyGridState()
     var columns = 1
@@ -96,11 +99,13 @@ internal class VodListFocus(private val scope: CoroutineScope, private val count
         if (last < 0) return
         val wanted = i.coerceIn(0, last)
         job?.cancel()
+        gliding?.cancel()
         target = wanted
         job = scope.launch {
             // One row further it glides, and the focus is on the item as soon as that comes in. A next move takes over.
             val way = if (glideMs > 0 && !HeldKeys.isHeld) wayTo(wanted) else null
-            val glide = if (way != null && way != 0 && abs(way) <= 2 * pitch()) launch { grid.glideBy(way.toFloat(), glideMs) } else null
+            val glide = if (way != null && way != 0 && abs(way) <= 2 * pitch()) scope.launch { grid.glideBy(way.toFloat(), glideMs) } else null
+            gliding = glide
             if (glide == null) show(wanted)
             for (frame in 0 until WAIT_FRAMES) {
                 if (loaded(wanted) && runCatching { requester(wanted).requestFocus() }.getOrDefault(false)) break
