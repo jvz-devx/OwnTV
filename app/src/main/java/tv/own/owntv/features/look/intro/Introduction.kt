@@ -610,18 +610,16 @@ internal class Introduction(
     }
 
     fun cornerOf(page: IntroPage) = when (page) {
-        IntroPage.HOME -> 16f
-        IntroPage.HOME_PLAIN -> 14f
+        IntroPage.HOME, IntroPage.HOME_PLAIN -> 16f
         else -> 12f
     }
 
     fun goal(page: IntroPage): IntroBox = goals[page]?.invoke() ?: when (page) {
-        IntroPage.HOME_PLAIN -> IntroBox(624f, 175f, 410.6f, 78f, 14f)
         IntroPage.LIVE -> IntroBox(624f, 140f, 736f, 78f, 12f)
         IntroPage.PROFILES, IntroPage.REAL_PROFILES -> IntroBox(566f, 445f, 236f, 236f, 28f)
         IntroPage.REAL_SETUP -> IntroBox(624f, 182f, 740f, 92f, 12f)
         IntroPage.REAL_SETTINGS -> IntroBox(624f, 428f, 764f, 92f, 12f)
-        else -> IntroBox(624f, 173f, 296f, 206f, 16f)
+        else -> IntroBox(624f, 580f, 328f, 230f, 16f)
     }
 
     /** The outline is there. */

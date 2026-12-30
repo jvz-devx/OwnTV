@@ -189,7 +189,8 @@ internal val HomeSection.shape: HomeShape
             HomeShape(id, keys, width, gap, HomeSize.HEADING + height + HomeSize.SECTION_GAP, lead = lead)
         return when (this) {
             is HomeSection.Welcome -> row(HomeSize.TILE, 0f, HomeSize.WELCOME + 8f)
-            is HomeSection.Channels, is HomeSection.KeepWatching -> row(HomeSize.TILE, HomeSize.TILE_GAP, HomeSize.TILE_HEIGHT)
+            is HomeSection.KeepWatching -> row(HomeSize.TILE, HomeSize.TILE_GAP, HomeSize.TILE_HEIGHT)
+            is HomeSection.Channels -> row(HomeSize.TILE, HomeSize.TILE_GAP, HomeSize.CHANNEL_HEIGHT)
             is HomeSection.Group -> {
                 val lines = (keys.size + GRID_COLUMNS - 1) / GRID_COLUMNS
                 row(HomeSize.CELL, HomeSize.CELL_GAP, lines * (HomeSize.CELL_HEIGHT + HomeSize.CELL_LINE_GAP)).copy(columns = GRID_COLUMNS)
@@ -266,7 +267,6 @@ internal fun HomeSectionView(
     actions: HomeActions,
     facts: HomeChannelFacts,
     backdrops: State<Map<String, String>>,
-    preview: HomePreview,
     sportsConfig: SportsConfig,
     favoriteTitles: (TrendingHomeItem) -> Boolean,
     group: String?,
@@ -298,8 +298,8 @@ internal fun HomeSectionView(
                 HomeItemRow(section, line, section.channels) { i, channel ->
                     val programme = if (section.withProgramme) facts.onNow(channel) else null
                     val menu = { actions.onChannelMenu(channel, section.channels, key) }
-                    HomeTile(
-                        name = channel.shownName(),
+                    ChannelTile(
+                        channel = channel,
                         line = programme?.title,
                         progress = programme?.progress(facts.now),
                         onClick = { actions.onWatch(channel, section.channels, key) },
@@ -307,7 +307,7 @@ internal fun HomeSectionView(
                         // In the row of favourites only the exception needs a mark.
                         favorite = if (section.row == HomeRow.FAVORITE_CHANNELS) false.takeIf { channel.id in facts.removed } else true.takeIf { channel.id in facts.favorites },
                         modifier = item(i).menuKey(menu),
-                    ) { ChannelPicture(channel) }
+                    )
                 }
             }
             is HomeSection.Group -> {
@@ -343,7 +343,7 @@ internal fun HomeSectionView(
                         progress = item.durationMs.takeIf { it > 0 }?.let { item.positionMs.toFloat() / it },
                         onClick = { actions.onKeepWatching(item) },
                         modifier = item(i),
-                    ) { KeepWatchingPicture(item, backdrops.value[item.homeKey], preview) }
+                    ) { KeepWatchingPicture(item, backdrops.value[item.homeKey]) }
                 }
             }
             is HomeSection.NewEpisodes -> {

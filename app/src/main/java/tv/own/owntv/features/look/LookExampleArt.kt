@@ -42,8 +42,8 @@ internal class ExampleDrawing(@get:DrawableRes val id: Int, private val width: F
     val shape: Float get() = width / height
 }
 
-private fun logo(@DrawableRes id: Int) = ExampleDrawing(id, 118.4f, 74f)
-private fun scene(@DrawableRes id: Int) = ExampleDrawing(id, 272f, 153f)
+private fun logo(@DrawableRes id: Int) = ExampleDrawing(id, 176f, 110f)
+private fun scene(@DrawableRes id: Int) = ExampleDrawing(id, 304f, 171f)
 
 internal object ExampleDrawings {
     val kanaal1 = logo(R.drawable.look_logo_kanaal_1)

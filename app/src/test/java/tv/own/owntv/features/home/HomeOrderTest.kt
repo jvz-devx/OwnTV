@@ -23,10 +23,10 @@ class HomeOrderTest {
     }
 
     @Test
-    fun favouritesOpenHomeAndTrendingComesAfterFilmsAndSeries() {
+    fun keepWatchingOpensHomeAndTrendingComesAfterFilmsAndSeries() {
         val rows = homeRowOrder(HomeConfig(hidden = emptySet()))
-        assertEquals(HomeRow.FAVORITE_CHANNELS, rows.first())
-        assertEquals(HomeRow.HERO, rows[1])
+        assertEquals(HomeRow.HERO, rows.first())
+        assertEquals(HomeRow.FAVORITE_CHANNELS, rows[1])
         assertEquals(rows.indexOf(HomeRow.FAVORITE_SERIES) + 1, rows.indexOf(HomeRow.TRENDING))
         assertEquals(HomeRow.entries.toSet(), rows.toSet())
         assertEquals(HomeRow.entries.size, rows.size)

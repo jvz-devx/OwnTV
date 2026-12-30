@@ -35,6 +35,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import org.koin.androidx.compose.koinViewModel
@@ -45,7 +46,6 @@ import tv.own.owntv.core.database.entity.MovieEntity
 import tv.own.owntv.core.database.entity.SeriesEntity
 import tv.own.owntv.core.home.HeroItem
 import tv.own.owntv.core.home.TrendingHomeItem
-import tv.own.owntv.core.home.homeKey
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.core.live.LiveKey
@@ -87,9 +87,9 @@ import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageText
 
 /**
- * Home: the groups of Live TV in the column, and beside them what is on now on the user's own channels, what
- * they were watching, then films and series. Up and Down go from heading to heading ([HomeFocus]); Left from the
- * start of a row and Back go to the groups.
+ * Home: the groups of Live TV in the column, and beside them a stage ([HomeStage]) that shows what has the focus
+ * large. Under it are the rows: what the user was watching, what is on now on their channels, then films and series.
+ * Up and Down go from heading to heading ([HomeFocus]); Left from the start of a row and Back go to the groups.
  */
 @Composable
 fun HomeScreen(
@@ -175,7 +175,15 @@ fun HomeScreen(
         if (state.isLoading) emptyList() else homeSections(state, favourites, groupChannels, matches, hidden)
     }
     val channels = remember(sections) {
-        sections.flatMap { if (it is HomeSection.Channels && it.withProgramme) it.channels else if (it is HomeSection.Group) it.channels else emptyList() }.distinctBy { it.id }
+        // Also those of a row without programmes: the stage says what is on.
+        sections.flatMap { section ->
+            when (section) {
+                is HomeSection.Channels -> section.channels
+                is HomeSection.Group -> section.channels
+                is HomeSection.KeepWatching -> section.items.mapNotNull { (it as? HeroItem.LiveHero)?.channel }
+                else -> emptyList()
+            }
+        }.distinctBy { it.id }
     }
     LaunchedEffect(channels, now) { liveVm.ensureNowPlaying(channels) }
     val programmes by liveVm.nowProgrammes.collectAsStateWithLifecycle()
@@ -230,9 +238,18 @@ fun HomeScreen(
     }
 
     LaunchedEffect(previewEnabled) { vm.setPreviewEnabled(previewEnabled) }
-    // Read by the preview itself, so a step along the row does not draw the whole screen again.
-    val preview = rememberHomePreview(vm, enabled = !covered) {
-        focus.spot?.takeIf { focus.inContent && it.section == HomeRow.HERO.name }?.let { spot -> state.heroItems.firstOrNull { it.homeKey == spot.key } }
+    // Somebody new has the welcome card at the top, and nothing to show large yet.
+    val hasStage = sections.isNotEmpty() && sections.first() !is HomeSection.Welcome
+    // Read by the stage itself, so a step along a row does not draw the whole screen again.
+    val stage = rememberHomeStage(vm, enabled = !covered, plays = { focus.inContent }) {
+        val spot = focus.spot
+        when {
+            !hasStage -> null
+            focus.inContent && spot != null -> sections.firstOrNull { it.id == spot.section }?.let { it.stageItem(it.keys.indexOf(spot.key)) }
+            // The focus comes back to where it was.
+            covered || restore -> null
+            else -> sections.first().stageItem(0)
+        }
     }
 
     val unavailable = stringResource(R.string.home_trending_unavailable)
@@ -270,16 +287,18 @@ fun HomeScreen(
     val groupTitle = remember(rail, groupChannels?.group) { rail.firstOrNull { it.key == groupChannels?.group } }?.let { homeGroupTitle(it) }
 
     Box(modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onChildFocused() }) {
+        if (hasStage) HomeScene(stage)
         HomeGroupColumn(
             vm = liveVm, column = column, groups = rail, counted = !state.isLoading,
             onOpenGroup = onOpenGroup, onRight = { focus.enter() }, toast = toast,
         )
         HomeHeader(vm, Modifier.padding(start = StageFrame.Main))
+        if (hasStage) HomeStageText(stage, facts, Modifier.padding(start = StageFrame.Main))
         when {
-            sections.isNotEmpty() -> HomePage(focus, onStart = { column.focus() }) {
+            sections.isNotEmpty() -> HomePage(focus, top = if (hasStage) homeRowsTop() else StageFrame.BodyTop - 4.mpx, onStart = { column.focus() }) {
                 itemsIndexed(sections, key = { _, section -> section.id }, contentType = { _, section -> section::class }) { i, section ->
                     HomeSectionView(
-                        section, focus, actions, facts, backdrops, preview, sportsConfig, favoriteTitle,
+                        section, focus, actions, facts, backdrops, sportsConfig, favoriteTitle,
                         group = startName,
                         groupTitle = groupTitle,
                         first = firstRowFocusRequester.takeIf { i == 0 },
@@ -360,7 +379,7 @@ private fun HomeHeader(vm: HomeViewModel, modifier: Modifier) {
 /** The scrolling part. It starts left of the headings by the room the focus fill of a tile takes. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HomePage(focus: HomeFocus, onStart: () -> Unit, content: LazyListScope.() -> Unit) {
+private fun HomePage(focus: HomeFocus, top: Dp, onStart: () -> Unit, content: LazyListScope.() -> Unit) {
     val direction = LocalLayoutDirection.current
     // Home can go while an item has the focus; then nothing in it has.
     DisposableEffect(focus) { onDispose { focus.inContent = false } }
@@ -369,7 +388,7 @@ private fun HomePage(focus: HomeFocus, onStart: () -> Unit, content: LazyListSco
             state = focus.list,
             contentPadding = PaddingValues(bottom = HomeFocus.AFTER_LAST.mpx),
             modifier = Modifier
-                .padding(start = StageFrame.Main - StageFrame.RowInset, top = StageFrame.BodyTop - 4.mpx, bottom = StageFrame.BodyBottom + 4.mpx)
+                .padding(start = StageFrame.Main - StageFrame.RowInset, top = top, bottom = StageFrame.BodyBottom)
                 .fillMaxSize()
                 .onFocusChanged { focus.inContent = it.hasFocus }
                 .onPreviewKeyEvent { focus.onKey(it, direction, onStart) }

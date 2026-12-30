@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,22 +20,36 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.epg.displayLogoUrl
+import tv.own.owntv.core.home.HeroItem
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.features.shell.LocalShowChannelNumbers
 import tv.own.owntv.ui.components.ChannelLogoTile
+import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.format.providerName
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StageFocus
@@ -44,6 +59,7 @@ import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.stageStillBack
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StagePalette
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.mpxSp
@@ -54,12 +70,14 @@ import tv.own.owntv.ui.theme.stageTone
 internal object HomeSize {
     const val HEADING = 38f
     const val SECTION_GAP = 14f
-    const val TILE = 296f
-    const val TILE_HEIGHT = 206f
+    const val TILE = 328f
     const val TILE_GAP = 4f
 
-    /** From the top of a tile to its name. */
-    const val TILE_TO_NAME = PICTURE_TOP + PICTURE_HEIGHT + PICTURE_GAP
+    /** A tile with a wide picture and its name. */
+    const val TILE_HEIGHT = 230f
+
+    /** A channel: its logo, name and programme, and how far that is. */
+    const val CHANNEL_HEIGHT = 110f
     const val CELL = 410.6f
     const val CELL_HEIGHT = 78f
     const val CELL_GAP = 6f
@@ -70,8 +88,8 @@ internal object HomeSize {
 
     /** A poster with its title, and the room its focus fill takes round it. */
     const val POSTER_HEIGHT = 336f
-    const val MATCH = 324f
-    const val MATCH_HEIGHT = 204f
+    const val MATCH = 380f
+    const val MATCH_HEIGHT = 240f
     const val MATCH_GAP = 14f
     const val WELCOME = 228f
 
@@ -110,20 +128,66 @@ private fun QuietLine(text: String, modifier: Modifier = Modifier) = Text(
     text, style = stageText(24, 500).copy(lineHeight = 30.mpxSp), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier,
 )
 
-/**
- * The tile of a channel that is on now and of a title to go on with: a low picture, the name, one line and how
- * far it is. The text keeps its place when there is no [line] or [progress], so a row stays level.
- */
+/** The tile of something to go on with: a wide picture with how far it is, and the name. The stage says the rest. */
 @Composable
 internal fun HomeTile(
     name: String,
+    /** Said by a screen reader after the name. */
     line: String?,
     progress: Float?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
-    favorite: Boolean? = null,
     picture: @Composable BoxScope.() -> Unit,
+) {
+    StageSurface(
+        onClick = onClick,
+        radius = 16.mpx,
+        focusStyle = StageFocus.FX,
+        contentAlignment = Alignment.TopStart,
+        modifier = modifier.width(HomeSize.TILE.mpx).heightIn(min = HomeSize.TILE_HEIGHT.mpx).semantics { if (line != null) stateDescription = line },
+    ) { HomeTileFace(name, progress, picture = picture) }
+}
+
+@Composable
+internal fun HomeTileFace(name: String, progress: Float?, nameModifier: Modifier = Modifier, picture: @Composable BoxScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(start = 12.mpx, end = 12.mpx, top = 10.mpx, bottom = 6.mpx)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(StageRadii.Poster))) {
+            picture()
+            if (progress != null && progress > 0f) PictureProgress(progress)
+        }
+        Spacer(Modifier.height(6.mpx))
+        NameLine(name, null, nameModifier)
+    }
+}
+
+/** How far a title is, on its picture: light on a dark bar in both themes, because the picture is what is behind it. */
+@Composable
+private fun BoxScope.PictureProgress(progress: Float) {
+    val fill = StagePalette.Dark.text
+    Box(
+        Modifier.align(Alignment.BottomStart).padding(horizontal = 14.mpx, vertical = 12.mpx).fillMaxWidth().height(6.mpx).drawBehind {
+            val round = CornerRadius(size.height / 2f)
+            drawRoundRect(Color.Black.copy(alpha = 0.55f), cornerRadius = round)
+            val width = size.width * progress.coerceIn(0f, 1f)
+            val start = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+            drawRoundRect(fill, topLeft = Offset(start, 0f), size = Size(width, size.height), cornerRadius = round)
+        },
+    )
+}
+
+/**
+ * A channel in its row: low, because the stage shows it large. The text keeps its place when there is no [line] or
+ * [progress], so a row stays level.
+ */
+@Composable
+internal fun ChannelTile(
+    channel: ChannelEntity,
+    line: String?,
+    progress: Float?,
+    favorite: Boolean?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     StageSurface(
         onClick = onClick,
@@ -131,21 +195,46 @@ internal fun HomeTile(
         radius = 16.mpx,
         focusStyle = StageFocus.FX,
         contentAlignment = Alignment.TopStart,
-        modifier = modifier.size(HomeSize.TILE.mpx, HomeSize.TILE_HEIGHT.mpx),
-    ) { HomeTileFace(name, line, progress, favorite, picture = picture) }
+        modifier = modifier.width(HomeSize.TILE.mpx).heightIn(min = HomeSize.CHANNEL_HEIGHT.mpx),
+    ) { ChannelTileFace(channel.shownName(), line, progress, favorite) { ChannelPlate(channel, it) } }
 }
 
-/** [lineModifier] goes on what is under the name: the line and how far it is. */
 @Composable
-internal fun HomeTileFace(name: String, line: String?, progress: Float?, favorite: Boolean?, lineModifier: Modifier = Modifier, picture: @Composable BoxScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().padding(start = 12.mpx, end = 12.mpx, top = PICTURE_TOP.mpx, bottom = 11.mpx)) {
-        Box(Modifier.fillMaxWidth().height(PICTURE_HEIGHT.mpx).clip(RoundedCornerShape(StageRadii.Poster)), content = picture)
-        Spacer(Modifier.height(PICTURE_GAP.mpx))
-        NameLine(name, favorite)
-        if (line != null) QuietLine(line, lineModifier)
+internal fun ChannelTileFace(name: String, line: String?, progress: Float?, favorite: Boolean?, plate: @Composable (Modifier) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(start = 12.mpx, end = 12.mpx, top = 10.mpx, bottom = 9.mpx)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(18.mpx), verticalAlignment = Alignment.CenterVertically) {
+            plate(Modifier.size(112.mpx, 76.mpx))
+            Column(Modifier.weight(1f)) {
+                NameLine(name, favorite)
+                if (line != null) QuietLine(line)
+            }
+        }
         if (progress != null) {
-            Spacer(Modifier.height(8.mpx))
-            StageProgress(progress, lineModifier.fillMaxWidth(), flat = true)
+            Spacer(Modifier.height(10.mpx))
+            StageProgress(progress, Modifier.fillMaxWidth(), flat = true)
+        }
+    }
+}
+
+/** The picture of a Keep watching tile, the best there is. One that cannot be loaded makes place for the next. */
+@Composable
+internal fun BoxScope.KeepWatchingPicture(item: HeroItem, backdrop: String?) {
+    val (provider, poster) = when (item) {
+        is HeroItem.LiveHero -> return ChannelPicture(item.channel)
+        is HeroItem.MovieHero -> item.movie.backdropUrl to item.movie.posterUrl
+        is HeroItem.SeriesHero -> item.series.backdropUrl to item.series.posterUrl
+    }
+    var failed by remember(backdrop, provider, poster) { mutableStateOf(emptySet<String>()) }
+    fun String?.orNull() = takeIf { it !in failed }
+    val still = homeStill(backdrop.orNull(), provider.orNull(), poster.orNull())
+    if (still != null) {
+        AsyncImage(
+            model = still, contentDescription = null, contentScale = ContentScale.Crop, onError = { failed = failed + still },
+            modifier = Modifier.fillMaxSize().background(stageStillBack),
+        )
+    } else {
+        Box(Modifier.fillMaxSize().background(stageStillBack), contentAlignment = Alignment.Center) {
+            OwnTVIcon(OwnTVIcon.PLAY_CIRCLE, tint = StageColors.Dim, modifier = Modifier.size(56.mpx))
         }
     }
 }
@@ -156,9 +245,9 @@ internal fun ChannelPicture(channel: ChannelEntity, modifier: Modifier = Modifie
     ChannelLogoTile(
         logoUrl = channel.displayLogoUrl,
         modifier = modifier.fillMaxSize(),
-        imageModifier = Modifier.fillMaxSize().padding(horizontal = 20.mpx, vertical = 12.mpx),
+        imageModifier = Modifier.fillMaxSize().padding(horizontal = 48.mpx, vertical = 32.mpx),
         fill = stageStillBack,
-    ) { ChannelInitial(channel, 40) }
+    ) { ChannelInitial(channel, 56) }
 }
 
 @Composable
@@ -301,9 +390,3 @@ private fun ExampleKey(key: String) {
         contentAlignment = Alignment.Center,
     ) { Text(key, style = stageText(22, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
-
-/** The low picture of a tile. A still of 16:9 fills its width and is cut at the top and bottom. */
-internal const val PICTURE_HEIGHT = 98f
-private const val PICTURE_TOP = 10f
-private const val PICTURE_GAP = 8f
-internal const val PICTURE_WIDTH = HomeSize.TILE - 24f

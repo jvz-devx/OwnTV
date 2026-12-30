@@ -153,7 +153,7 @@ internal open class ExampleLayers {
     /** False when the menu is drawn by who shows the example, because it stays when the page changes. */
     open val hasMenu: Boolean get() = true
 
-    /** False for Home of somebody who has no favorites: the next row is the first one then. */
+    /** False for Home of somebody who has no favorites: a group stands in their place then. */
     open val hasFavorites: Boolean get() = true
 
     /** The text of the first item is that of the focus; the fill under it is drawn by who shows the example. */

@@ -64,8 +64,10 @@ import tv.own.owntv.core.sync.LibraryLoading
 import tv.own.owntv.features.episodes.NewEpisodes
 import tv.own.owntv.features.episodes.ShownNews
 import tv.own.owntv.features.groups.GroupPreferencesStore
+import tv.own.owntv.features.shell.components.VodTitleInfo
 import tv.own.owntv.features.vod.lookUp
 import tv.own.owntv.player.HeroPreviewEngine
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The channels of one group, for "on now" under the favourites: [channels] in the order to show them, those with
@@ -290,10 +292,14 @@ class HomeViewModel(
     private val _previewEnabled = MutableStateFlow(true)
     private val resolvingHeroKeys = mutableSetOf<String>()
 
+    /** What TMDB said of the titles of Home, by [StageItem.Title.about], for as long as the app runs. */
+    private val metas = ConcurrentHashMap<String, MetadataCacheEntity>()
+    @Volatile private var tmdbWins = false
+
     /** Where the D-pad was on Home, so it is there again after the player or another screen. */
     internal var spot: HomeSpot? = null
 
-    /** Whether a Keep watching tile may play its preview now. */
+    /** Whether the stage may play what is on it now. */
     val previewsOn: StateFlow<Boolean> = combine(_previewEnabled, settings.heroPreviewEnabled) { enabled, setting -> enabled && setting }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
@@ -406,6 +412,43 @@ class HomeViewModel(
         heroPreviewEngine.stop()
     }
 
+    /** What the stage can say of [title] at once. */
+    internal fun knownInfo(title: StageItem.Title): VodTitleInfo? = title.info(metas[title.about], tmdbWins)
+
+    /** Whether TMDB was asked about [title] already. */
+    internal fun isKnown(title: StageItem.Title): Boolean = title.about in metas
+
+    /** The same with what TMDB knows of it. Null when the film or show is gone. */
+    internal suspend fun findInfo(title: StageItem.Title): VodTitleInfo? {
+        val whole = withContext(Dispatchers.IO) { runCatching { title.withEntity() }.getOrDefault(title) }
+        val meta = metaOf(whole.about) {
+            val movie = whole.movie
+            val series = whole.series
+            val id = whole.listed?.snapshot?.tmdbId
+            when {
+                movie != null -> if (id != null) metadata.resolveKnownMovie(movie, id) else metadata.lookUp(movie)
+                series != null -> if (id != null) metadata.resolveKnownSeries(series, id) else metadata.lookUp(series)
+                else -> null
+            }
+        }
+        return whole.info(meta, tmdbWins)
+    }
+
+    /** A title to go on with only has the number of its film or episode. */
+    private suspend fun StageItem.Title.withEntity(): StageItem.Title = when {
+        movie != null || series != null || item == null -> this
+        item.kind == LauncherContinuationKind.MOVIE -> copy(movie = movieDao.getById(item.sourceItemId))
+        else -> copy(series = seriesDao.getEpisodeById(item.targetItemId)?.let { seriesDao.getSeriesById(it.seriesId) })
+    }
+
+    /** Asked again every time, because what was found is read from the database then and the user can have put it right. */
+    private suspend fun metaOf(about: String, ask: suspend () -> MetadataCacheEntity?): MetadataCacheEntity? {
+        val found = withContext(Dispatchers.IO) { runCatching { ask() } }
+        if (found.isFailure) return metas[about]
+        if (metas.size > MOST_METAS) metas.clear()
+        return found.getOrNull().also { if (it == null) metas.remove(about) else metas[about] = it }
+    }
+
     /**
      * Start the hero preview for [hero] with the SAME request identity the player would use: the
      * playlist's User-Agent plus the item's own headers. Without them a source that needs a custom UA or
@@ -438,6 +481,7 @@ class HomeViewModel(
      */
     private suspend fun loadHomeData(profileId: Long) {
         val data = feed.load(profileId)
+        tmdbWins = settings.metadataConfig().mode.tmdbWins
         val suggested = suggestions.fitting(profileId, data.tmdbRows + (HomeRow.TRENDING to data.trendingItems))
         val favoriteLive = inFavoritesOrder(profileId, data.favoriteLive)
         val heroItems = heroItemsOf(data)
@@ -517,8 +561,8 @@ class HomeViewModel(
 
     /** The picture TMDB has for a film, or for a show and else for the episode. */
     private suspend fun backdropOf(item: HeroItem): String? = when (item) {
-        is HeroItem.MovieHero -> MetadataImages.backdrop(metadata.lookUp(item.movie)?.backdropPath)
-        is HeroItem.SeriesHero -> MetadataImages.backdrop(metadata.lookUp(item.series)?.backdropPath)
+        is HeroItem.MovieHero -> MetadataImages.backdrop(metaOf(aboutMovie(item.movie.id)) { metadata.lookUp(item.movie) }?.backdropPath)
+        is HeroItem.SeriesHero -> MetadataImages.backdrop(metaOf(aboutSeries(item.series.id)) { metadata.lookUp(item.series) }?.backdropPath)
             ?: metadata.resolveEpisode(item.series, item.episode)?.let { MetadataImages.backdrop(it.backdropPath ?: it.posterPath) }
         is HeroItem.LiveHero -> null
     }
@@ -531,5 +575,6 @@ class HomeViewModel(
     private companion object {
         /** The channels read from a group: enough to zap through, few enough to look up in the guide at once. */
         const val GROUP_CHANNELS = 200
+        const val MOST_METAS = 300
     }
 }
