@@ -76,6 +76,7 @@ import tv.own.owntv.features.live.okAction
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.shell.components.RailCategoryMenu
 import tv.own.owntv.player.shownChannelName
+import tv.own.owntv.ui.components.HeldKeys
 import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.MoveOrderOverlay
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -843,9 +844,16 @@ private fun GuideCursorBand(
 ) {
     val channel = grid.channel
     val programme = grid.programme
-    // Of the programme before for a moment, which [shown] does not take.
+    // Of the programme before for a moment, which [shown] does not take. While a key is held,
+    // wait for it to settle so rapid stepping does not fire a DB lookup per cell.
     val full by produceState<EpgProgrammeEntity?>(null, programme?.id) {
-        value = programme?.id?.takeIf { it > 0 }?.let { vm.programmeFull(it) }
+        val id = programme?.id?.takeIf { it > 0 } ?: run { value = null; return@produceState }
+        if (HeldKeys.isHeld) {
+            while (HeldKeys.isHeld && HeldKeys.quietMs < DESCRIPTION_WAIT_MS) {
+                delay((DESCRIPTION_WAIT_MS - HeldKeys.quietMs).coerceAtLeast(1L))
+            }
+        }
+        value = vm.programmeFull(id)
     }
     fun channelLine(ch: ChannelEntity) = listOfNotNull(ch.number?.takeIf { showChannelNumbers }?.toString(), providerName(ch.name).name).joinToString(" ")
     var spoken = nothing
@@ -933,6 +941,9 @@ private const val TIMES_GAP = 13f
 
 /** How far two lines about Auto-match reach over and under the hint line. */
 private const val MATCH_OUT = 8f
+
+/** How long a held key must go quiet before the cursor band reads the full programme description. */
+private const val DESCRIPTION_WAIT_MS = 120L
 
 /** How wide those lines can be. */
 private const val MATCH_WIDTH = 620f
