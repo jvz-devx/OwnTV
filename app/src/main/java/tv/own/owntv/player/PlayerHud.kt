@@ -36,6 +36,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -230,15 +231,16 @@ fun PlayerHud(
     holdError: Boolean = false,
 ) {
     // Nothing that ticks is read in this root scope: with the controls hidden it used to recompose
-    // the whole HUD once a second for a position nobody could see. The offset, the archive clock and the
-    // position are handed down as lambdas and read by the piece that draws them.
-    val timeshiftOffset: () -> Int? = { timeshiftOffsetSec?.invoke() }
+    // the whole HUD once a second for a position or duration nobody could see. The offset, the archive
+    // clock, the position and the duration are handed down as lambdas and read by the piece that draws them.
+    val timeshiftOffset = remember(timeshiftOffsetSec) { { timeshiftOffsetSec?.invoke() } }
     val layoutDirection = LocalLayoutDirection.current
     // Kept here and not with the buttons, so their labels are not measured again each time the controls come up.
     val measurer = rememberTextMeasurer(cacheSize = 32)
     val isPlaying by player.isPlaying.collectAsStateWithLifecycle()
     val position = player.position.collectAsStateWithLifecycle()
-    val duration by player.duration.collectAsStateWithLifecycle()
+    val duration = player.duration.collectAsStateWithLifecycle()
+    val hasDuration by remember(duration) { derivedStateOf { duration.value > 0L } }
     val engineError by player.error.collectAsStateWithLifecycle()
     val error = engineError?.takeUnless { holdError }
     val engineBuffering by player.buffering.collectAsStateWithLifecycle()
@@ -298,10 +300,10 @@ fun PlayerHud(
     var autoNextDismissed by remember { mutableStateOf(false) }
     // Re-arm when the queued next episode changes (i.e. after an advance to a new item).
     LaunchedEffect(nextUpTitle, nav.hasNext) { autoNextDismissed = false }
-    // Derived, so the root recomposes when the card appears or goes, not on every position tick.
-    val msToAdvance: () -> Long = { if (!isLive && duration > 0L) upNext.advanceAtMs - position.value else Long.MAX_VALUE }
-    val nextCardDue by remember(isLive, duration, upNext) {
-        derivedStateOf { !isLive && duration > 0L && position.value >= upNext.cardAtMs && msToAdvance() >= 0L }
+    // Derived, so the root recomposes when the card appears or goes, not on every position or duration tick.
+    val msToAdvance: () -> Long = { if (!isLive && hasDuration) upNext.advanceAtMs - position.value else Long.MAX_VALUE }
+    val nextCardDue by remember(isLive, hasDuration, upNext, position) {
+        derivedStateOf { !isLive && hasDuration && position.value >= upNext.cardAtMs && msToAdvance() >= 0L }
     }
     val nextDue = !isLive && error == null && nav.hasNext && nextUpTitle != null && !stopsAtItemEnd &&
         nextCardDue && !autoNextDismissed
@@ -480,9 +482,14 @@ fun PlayerHud(
         player.setBitrateTrackingEnabled(showInfo)
         onDispose { player.setBitrateTrackingEnabled(false) }
     }
-    LaunchedEffect(controlsVisible, wakeTick, forceShow, inert) {
+    LaunchedEffect(controlsVisible, forceShow, inert) {
         // Don't auto-hide under an overlay — hiding is what triggers the catch-all focus grab below.
-        if (controlsVisible && !forceShow && !inert) { delay(4500); controlsVisible = false }
+        // Observing wakeTick in snapshotFlow restarts the timer without recomposing the HUD on each key.
+        if (!controlsVisible || forceShow || inert) return@LaunchedEffect
+        snapshotFlow { wakeTick }.collectLatest {
+            delay(4500)
+            controlsVisible = false
+        }
     }
     // Keyed on the button only while the controls are hidden: with them up, the button appearing or going
     // must not move focus — it would pull a scrub on the timeline back to Play.
@@ -678,7 +685,7 @@ fun PlayerHud(
                 // even while rewound (when the engine is playing a file and calls it not live), so that
                 // is what the keys scrub; only without one does a film's seek bar apply.
                 !controlsVisible && error == null && (e.key == Key.DirectionLeft || e.key == Key.DirectionRight) &&
-                    (if (onScrubLive != null) liveLeftRightRewinds else !isLive && duration > 0L) -> {
+                    (if (onScrubLive != null) liveLeftRightRewinds else !isLive && hasDuration) -> {
                     val back = e.key == Key.DirectionLeft
                     if (onScrubLive != null) {
                         onScrubLive(if (back) LIVE_SCRUB_STEP_SEC else -LIVE_SCRUB_STEP_SEC)
@@ -792,7 +799,7 @@ fun PlayerHud(
                     // written from a coroutine while the message answers the press at once.
                     val meta = player.currentMeta.value
                     val at = tv.own.owntv.ui.components.formatTimestamp(reportResources, position.value)
-                    val total = duration.takeIf { it > 0 }?.let { tv.own.owntv.ui.components.formatTimestamp(reportResources, it) }
+                    val total = duration.value.takeIf { it > 0 }?.let { tv.own.owntv.ui.components.formatTimestamp(reportResources, it) }
                     hudScope.launch {
                         val snapshot = buildString {
                             appendLine(player.streamInfo().joinToString("\n") { (k, v) -> "  $k: $v" })
@@ -816,15 +823,24 @@ fun PlayerHud(
             )
             val layout = rememberHudLayout(buttons, measurer)
             val guide = if (isChannel) rememberWatchedGuide() else null
+            val positionMs = remember(position) { { position.value } }
+            val durationMs = remember(duration) { { duration.value } }
+            val watchingMs = remember(watchingWallMs) { { watchingWallMs?.invoke() } }
+            val chips = remember(engineChip, streamChips, videoRes) {
+                listOfNotNull(engineChip) + streamChips.ifEmpty { listOfNotNull(videoRes) }
+            }
+            val timeline = remember(positionMs, durationMs, timeshiftOffset, goLive, onScrubLive, liveProgrammes, liveGaps) {
+                HudTimeline(
+                    positionMs = positionMs, durationMs = durationMs, offsetSec = timeshiftOffset, goLive = goLive,
+                    onScrubLive = onScrubLive, programmes = liveProgrammes, gaps = liveGaps,
+                )
+            }
             HudSheet(
                 player = player, isChannel = isChannel, isLive = isLive,
-                chips = listOfNotNull(engineChip) + streamChips.ifEmpty { listOfNotNull(videoRes) },
+                chips = chips,
                 guide = guide,
-                timeline = HudTimeline(
-                    positionMs = { position.value }, durationMs = duration, offsetSec = timeshiftOffset, goLive = goLive,
-                    onScrubLive = onScrubLive, programmes = liveProgrammes, gaps = liveGaps,
-                ),
-                watchingMs = { watchingWallMs?.invoke() },
+                timeline = timeline,
+                watchingMs = watchingMs,
                 buttons = buttons, layout = layout, focus = hudFocus,
                 ownsFocus = !inert && dialog == HudDialog.NONE && !showNextCard,
                 skipFocus = if (showSkipPill) skipFocus else null,
