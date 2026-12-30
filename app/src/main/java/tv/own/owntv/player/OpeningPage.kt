@@ -208,12 +208,14 @@ internal fun OwnTVPlayer.pictureSign(): Flow<PictureSign> {
     val shows = combine(playbackStarted, exoActiveState, videoSize, buffering) { started, onExo, size, loads ->
         if (size == null) null else if (onExo) PictureSign.THERE.takeIf { !loads } else PictureSign.SOON.takeIf { started } ?: PictureSign.MAYBE.takeIf { !loads }
     }
-    return combine(shows, isPlaying, buffering, audioOnlyMedia, error) { shown, plays, loads, isSound, failed ->
+    val couldShow = combine(isPlaying, videoSize, buffering) { plays, size, loads -> !loads && (plays || size != null) }
+    return combine(shows, couldShow, audioOnlyMedia, error) { shown, could, isSound, failed ->
         when {
             failed != null -> PictureSign.FAILED
             isSound -> PictureSign.THERE
             shown != null -> shown
-            plays && !loads -> PictureSign.MAYBE
+            // A film that comes back paused after Home has a picture too, and never says that it started.
+            could -> PictureSign.MAYBE
             else -> PictureSign.NONE
         }
     }
