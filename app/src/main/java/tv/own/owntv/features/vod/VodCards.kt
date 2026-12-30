@@ -169,8 +169,10 @@ internal fun VodListRow(
     modifier: Modifier = Modifier,
     label: PosterLabel? = null,
 ) {
-    StageRow(onClick = onClick, onLongClick = onLongClick, height = VodRowHeight, horizontalPadding = 12.mpx, gap = 20.mpx, modifier = modifier.fillMaxWidth()) {
-        Box(Modifier.size(66.mpx, 94.mpx).clip(RoundedCornerShape(StageRadii.Plate))) { VodPosterArt(posterUrl, placeholder, title = name, onFailed = onPosterFailed) }
+    StageRow(
+        onClick = onClick, onLongClick = onLongClick, height = VodRowHeight, horizontalPadding = 12.mpx, gap = 20.mpx, modifier = modifier.fillMaxWidth(),
+        picture = { Box(Modifier.size(66.mpx, 94.mpx).clip(RoundedCornerShape(StageRadii.Plate))) { VodPosterArt(posterUrl, placeholder, title = name, onFailed = onPosterFailed) } },
+    ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.mpx)) {
             Text(name, style = stageText(28, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val line = factParts(card.year, card.runtimeSecs, card.rating).joinToString(" · ")

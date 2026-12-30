@@ -130,6 +130,8 @@ fun StageSurface(
     highlighted: Boolean = false,
     /** The focus colours; the player's chrome passes its own. */
     accent: StageAccent = stageAccent,
+    /** When false, [content] wraps its own texts in [StageFocusPalette] so pictures stay outside the provider. */
+    providePalette: Boolean = true,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     // From the focus itself and not from an interaction source, which takes a coroutine for each surface on screen.
@@ -144,10 +146,24 @@ fun StageSurface(
             .stageClickable(enabled, onClick, onLongClick),
         contentAlignment = contentAlignment,
     ) {
-        CompositionLocalProvider(
-            LocalStagePalette provides if (focused && focusStyle != StageFocus.POSTER) palette.onFocus else palette,
-        ) { content(focused) }
+        if (providePalette) {
+            CompositionLocalProvider(
+                LocalStagePalette provides if (focused && focusStyle != StageFocus.POSTER) palette.onFocus else palette,
+            ) { content(focused) }
+        } else {
+            content(focused)
+        }
     }
+}
+
+/** Provides the focus palette around texts inside a [StageSurface] whose picture sits outside it. */
+@Composable
+fun StageFocusPalette(focused: Boolean, content: @Composable () -> Unit) {
+    val palette = LocalStagePalette.current
+    CompositionLocalProvider(
+        LocalStagePalette provides if (focused) palette.onFocus else palette,
+        content = content,
+    )
 }
 
 private fun Modifier.stageClickable(
@@ -474,6 +490,8 @@ fun StageRow(
     onLongClick: (() -> Unit)? = null,
     /** The episode list's `.dl` rows are 24. */
     radius: Dp = StageRadii.Row,
+    /** Leading artwork kept outside the focus palette provider so focus steps do not recompose it. */
+    picture: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable RowScope.(focused: Boolean) -> Unit,
 ) {
     StageSurface(
@@ -482,12 +500,20 @@ fun StageRow(
         modifier = modifier.height(height),
         focusStyle = StageFocus.FX,
         onLongClick = onLongClick,
+        providePalette = picture == null,
     ) { focused ->
         Row(
             Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalAlignment = Alignment.CenterVertically,
-        ) { content(focused) }
+        ) {
+            if (picture == null) {
+                content(focused)
+            } else {
+                picture()
+                StageFocusPalette(focused) { content(focused) }
+            }
+        }
     }
 }
 
@@ -728,8 +754,8 @@ private val CardSide = 20.mpx
 
 /**
  * The base of every picture card: the focus fill lies behind the picture and its title as one card. In focus the
- * picture comes forward and the fill with it; the title stands still. [height] is that of the picture, and [content]
- * gets the modifier that cuts it to its shape and moves it.
+ * picture comes forward and the fill with it; the title stands still. [picture] and [overlay] sit outside the focus
+ * palette provider so focus moves recompose only the texts below the picture, not the artwork.
  */
 @Composable
 private fun PictureCard(
@@ -739,18 +765,21 @@ private fun PictureCard(
     height: Dp,
     modifier: Modifier,
     side: Dp = CardSide,
-    content: @Composable ColumnScope.(picture: Modifier, lift: PictureLift) -> Unit,
+    picture: @Composable BoxScope.() -> Unit,
+    overlay: (@Composable BoxScope.(focused: Boolean, lift: PictureLift) -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val lift = rememberPictureLift(focused)
     // One layer for both, and round the picture as a whole: the rating, the heart and the bar come along.
-    val picture = remember(lift) {
+    val frame = remember(lift) {
+        val cardShape = RoundedCornerShape(StageRadii.Poster)
         Modifier.graphicsLayer {
             val scale = 1f + PictureLift.GROWS * lift.up
             scaleX = scale
             scaleY = scale
             transformOrigin = TransformOrigin(0.5f, PictureLift.STILL)
-            shape = RoundedCornerShape(StageRadii.Poster)
+            shape = cardShape
             clip = true
         }
     }
@@ -773,7 +802,11 @@ private fun PictureCard(
             .onFocusChanged { focused = it.isFocused }
             .stageClickable(true, onClick, onLongClick),
     ) {
-        CompositionLocalProvider(LocalStagePalette provides if (focused) palette.onFocus else palette) { content(picture, lift) }
+        Box(Modifier.size(width, height).then(frame)) {
+            picture()
+            overlay?.invoke(this, focused, lift)
+        }
+        CompositionLocalProvider(LocalStagePalette provides if (focused) palette.onFocus else palette) { content() }
     }
 }
 
@@ -834,19 +867,21 @@ fun StagePoster(
     artwork: @Composable BoxScope.() -> Unit,
 ) {
     val accent = stageAccent.accent
-    PictureCard(onClick, onLongClick, width, height, modifier, side = if (compact) SmallCardSide else CardSide) { picture, lift ->
-        // A title that gets its heart in the menu it was opened from, not one that comes in with it.
-        val heart = Modifier.popsWith(favorite, plays = lift.isTouched)
-        Box(Modifier.size(width, height).then(picture)) {
-            artwork()
+    PictureCard(
+        onClick, onLongClick, width, height, modifier, side = if (compact) SmallCardSide else CardSide,
+        picture = artwork,
+        overlay = { focused, lift ->
+            // A title that gets its heart in the menu it was opened from, not one that comes in with it.
+            val heart = Modifier.popsWith(favorite, plays = lift.isTouched)
             // Only on the one in focus: on all of them the numbers are louder than the pictures.
-            if (rating != null && LocalStagePalette.current.focused) StageRatingChip(rating, Modifier.padding(8.mpx), small = compact)
+            if (rating != null) StageRatingChip(rating, Modifier.padding(8.mpx), small = compact, focused = focused)
             if (watched) PictureWatched(accent, Modifier.align(Alignment.TopEnd).padding(8.mpx))
             if (favorite) PictureHeart(Modifier.align(Alignment.BottomEnd).padding(start = 8.mpx, top = 8.mpx, end = 8.mpx, bottom = 14.mpx).then(heart))
             // It leaves the heart its corner, also with large text.
             if (label != null) StagePosterLabel(label, Modifier.align(Alignment.BottomStart).padding(start = 8.mpx, end = if (favorite) 60.mpx else 8.mpx, bottom = 14.mpx))
             if (!watched) PictureProgress(progress, accent)
-        }
+        },
+    ) {
         Spacer(Modifier.height(10.mpx))
         val lines = if (line == null) 2 else 1
         Text(
@@ -889,8 +924,9 @@ fun StageEpisode(
     artwork: @Composable BoxScope.(ColorFilter?) -> Unit,
 ) {
     val accent = stageAccent.accent
-    PictureCard(onClick, onLongClick, width, height, modifier) { picture, _ ->
-        Box(Modifier.size(width, height).then(picture)) {
+    PictureCard(
+        onClick, onLongClick, width, height, modifier,
+        picture = {
             artwork(if (watched) WatchedFilter else null)
             Text(
                 number,
@@ -908,7 +944,8 @@ fun StageEpisode(
                     .wrapContentHeight(Alignment.CenterVertically),
             )
             if (watched) PictureWatched(accent, Modifier.align(Alignment.TopEnd).padding(8.mpx)) else PictureProgress(progress, accent)
-        }
+        },
+    ) {
         Spacer(Modifier.height(10.mpx))
         Text(title, style = stageText(26, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (line != null) Text(line, style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -954,9 +991,10 @@ fun StageMenuChoice(
     }
 }
 
-/** "★ 7.8" on near-black in the poster's top corner. */
+/** "★ 7.8" on near-black in the poster's top corner. Shown only while [focused]. */
 @Composable
-fun StageRatingChip(rating: String, modifier: Modifier = Modifier, small: Boolean = false) {
+fun StageRatingChip(rating: String, modifier: Modifier = Modifier, small: Boolean = false, focused: Boolean = true) {
+    if (!focused) return
     Row(
         modifier
             .height(if (small) 32.mpx else 36.mpx)

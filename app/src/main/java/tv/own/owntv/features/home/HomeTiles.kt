@@ -53,6 +53,7 @@ import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.format.providerName
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StageFocus
+import tv.own.owntv.ui.stage.StageFocusPalette
 import tv.own.owntv.ui.stage.StageHeart
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageSurface
@@ -145,18 +146,19 @@ internal fun HomeTile(
         focusStyle = StageFocus.FX,
         contentAlignment = Alignment.TopStart,
         modifier = modifier.width(HomeSize.TILE.mpx).heightIn(min = HomeSize.TILE_HEIGHT.mpx).semantics { if (line != null) stateDescription = line },
-    ) { HomeTileFace(name, progress, picture = picture) }
+        providePalette = false,
+    ) { focused -> HomeTileFace(name, progress, focused = focused, picture = picture) }
 }
 
 @Composable
-internal fun HomeTileFace(name: String, progress: Float?, nameModifier: Modifier = Modifier, picture: @Composable BoxScope.() -> Unit) {
+internal fun HomeTileFace(name: String, progress: Float?, nameModifier: Modifier = Modifier, focused: Boolean = false, picture: @Composable BoxScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = 12.mpx, end = 12.mpx, top = 10.mpx, bottom = 6.mpx)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(StageRadii.Poster))) {
             picture()
             if (progress != null && progress > 0f) PictureProgress(progress)
         }
         Spacer(Modifier.height(6.mpx))
-        NameLine(name, null, nameModifier)
+        StageFocusPalette(focused) { NameLine(name, null, nameModifier) }
     }
 }
 
@@ -189,6 +191,8 @@ internal fun ChannelTile(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val name = channel.shownName()
+    val plate: @Composable (Modifier) -> Unit = { ChannelPlate(channel, it) }
     StageSurface(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -196,22 +200,27 @@ internal fun ChannelTile(
         focusStyle = StageFocus.FX,
         contentAlignment = Alignment.TopStart,
         modifier = modifier.width(HomeSize.TILE.mpx).heightIn(min = HomeSize.CHANNEL_HEIGHT.mpx),
-    ) { ChannelTileFace(channel.shownName(), line, progress, favorite) { ChannelPlate(channel, it) } }
+        providePalette = false,
+    ) { focused -> ChannelTileFace(name, line, progress, favorite, focused = focused, plate = plate) }
 }
 
 @Composable
-internal fun ChannelTileFace(name: String, line: String?, progress: Float?, favorite: Boolean?, plate: @Composable (Modifier) -> Unit) {
+internal fun ChannelTileFace(name: String, line: String?, progress: Float?, favorite: Boolean?, focused: Boolean = false, plate: @Composable (Modifier) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = 12.mpx, end = 12.mpx, top = 10.mpx, bottom = 9.mpx)) {
         Row(horizontalArrangement = Arrangement.spacedBy(18.mpx), verticalAlignment = Alignment.CenterVertically) {
             plate(Modifier.size(112.mpx, 76.mpx))
             Column(Modifier.weight(1f)) {
-                NameLine(name, favorite)
-                if (line != null) QuietLine(line)
+                StageFocusPalette(focused) {
+                    NameLine(name, favorite)
+                    if (line != null) QuietLine(line)
+                }
             }
         }
         if (progress != null) {
-            Spacer(Modifier.height(10.mpx))
-            StageProgress(progress, Modifier.fillMaxWidth(), flat = true)
+            StageFocusPalette(focused) {
+                Spacer(Modifier.height(10.mpx))
+                StageProgress(progress, Modifier.fillMaxWidth(), flat = true)
+            }
         }
     }
 }
@@ -259,6 +268,8 @@ internal fun ChannelCell(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val name = channel.shownName()
+    val plate: @Composable (Modifier) -> Unit = { ChannelPlate(channel, it) }
     StageSurface(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -266,11 +277,12 @@ internal fun ChannelCell(
         focusStyle = StageFocus.FX,
         // Higher with large text, or the programme is cut in half.
         modifier = modifier.width(HomeSize.CELL.mpx).heightIn(min = HomeSize.CELL_HEIGHT.mpx),
-    ) { ChannelCellFace(channel.shownName(), line, favorite) { ChannelPlate(channel, it) } }
+        providePalette = false,
+    ) { focused -> ChannelCellFace(name, line, favorite, focused = focused, plate = plate) }
 }
 
 @Composable
-internal fun ChannelCellFace(name: String, line: String?, favorite: Boolean?, plate: @Composable (Modifier) -> Unit) {
+internal fun ChannelCellFace(name: String, line: String?, favorite: Boolean?, focused: Boolean = false, plate: @Composable (Modifier) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = HomeSize.CELL_HEIGHT.mpx).padding(horizontal = 12.mpx, vertical = 4.mpx),
         horizontalArrangement = Arrangement.spacedBy(18.mpx),
@@ -278,8 +290,10 @@ internal fun ChannelCellFace(name: String, line: String?, favorite: Boolean?, pl
     ) {
         plate(Modifier.size(96.mpx, 60.mpx))
         Column(Modifier.weight(1f)) {
-            NameLine(name, favorite)
-            if (line != null) QuietLine(line)
+            StageFocusPalette(focused) {
+                NameLine(name, favorite)
+                if (line != null) QuietLine(line)
+            }
         }
     }
 }

@@ -44,6 +44,7 @@ import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.features.settings.LocalBesideSettingsColumn
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.longPressMenuGuard
+import tv.own.owntv.ui.stage.StageFocusPalette
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeader
 import tv.own.owntv.ui.stage.StageHintLine
@@ -184,6 +185,8 @@ fun LibraryRow(
     /** On the row itself, not on the cell. */
     rowModifier: Modifier = Modifier,
     cell: (@Composable RowScope.(rowFocused: Boolean) -> Unit)? = null,
+    /** Leading artwork kept outside the focus palette provider so focus steps do not recompose it. */
+    picture: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable RowScope.(focused: Boolean) -> Unit,
 ) {
     var hasFocus by remember { mutableStateOf(false) }
@@ -194,12 +197,20 @@ fun LibraryRow(
         StageSurface(
             onClick = onClick, radius = StageRadii.Row, onLongClick = onLongClick,
             modifier = rowModifier.weight(1f).fillMaxHeight(),
+            providePalette = picture == null,
         ) { focused ->
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = StageFrame.RowInset),
                 horizontalArrangement = Arrangement.spacedBy(20.mpx),
                 verticalAlignment = Alignment.CenterVertically,
-            ) { content(focused) }
+            ) {
+                if (picture == null) {
+                    content(focused)
+                } else {
+                    picture()
+                    StageFocusPalette(focused) { content(focused) }
+                }
+            }
         }
         cell?.invoke(this, hasFocus)
     }

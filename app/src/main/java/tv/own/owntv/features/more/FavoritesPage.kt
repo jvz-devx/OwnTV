@@ -287,8 +287,11 @@ private fun ChannelRow(
     heart: @Composable (rowFocused: Boolean) -> Unit,
 ) {
     val programme = lists.onNow[channel.id]?.now
-    LibraryRow(onClick = { onPlay(channel.id) }, onLongClick = onLongClick, rowModifier = rowModifier, cell = { heart(it) }) {
-        ChannelPlate(channel, Modifier.size(96.mpx, 60.mpx))
+    LibraryRow(
+        onClick = { onPlay(channel.id) }, onLongClick = onLongClick, rowModifier = rowModifier,
+        picture = { ChannelPlate(channel, Modifier.size(96.mpx, 60.mpx)) },
+        cell = { heart(it) },
+    ) {
         LibraryRowText(
             name,
             programme?.title ?: stringResource(R.string.library_nothing_on),

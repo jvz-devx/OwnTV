@@ -149,6 +149,7 @@ internal fun HistoryPage(
                     onClick = { play(e) },
                     height = HistoryRowHeight,
                     rowModifier = rows.modifier(rowKey(e)),
+                    picture = { HistoryArt(e, titles) },
                     cell = { rowFocused ->
                         LibraryCell(OwnTVIcon.CLOSE, remove, visible = rowFocused, modifier = rows.cellModifier(rowKey(e)), onClick = {
                             // The removed row takes its focus with it, so the one beside it gets it first.
@@ -160,7 +161,6 @@ internal fun HistoryPage(
                         })
                     },
                 ) {
-                    HistoryArt(e, titles)
                     LibraryRowText(if (e.type == MediaType.LIVE) e.title else titles.of(e.title), historyLine(e, titles))
                     if (e.durationMs > 0 && e.positionMs > 0) {
                         StageProgress((e.positionMs.toFloat() / e.durationMs).coerceIn(0f, 1f), Modifier.width(150.mpx), flat = true)
