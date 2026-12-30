@@ -91,6 +91,26 @@ private const val RECONNECT_NOTICE_AFTER_MS = 10_000L
 
 internal enum class HudDialog { NONE, AUDIO, SUBS, SPEED, ZOOM, QUALITY, VOLUME, JUMP_BACK, SLEEP_TIMER, SOURCES, MORE }
 
+/** Which next-episode prompt, if any, is currently due. */
+internal enum class NextPrompt { NONE, CARD, NOTICE }
+
+/**
+ * Evaluates next-episode prompt visibility, deferring [upNext] and [position] reads until a next
+ * episode can actually advance so growing durations (recordings, live TV) never recompose the HUD root.
+ */
+internal fun resolveNextPrompt(
+    canAdvance: Boolean,
+    hasDuration: Boolean,
+    position: () -> Long,
+    upNext: () -> UpNext,
+): NextPrompt {
+    if (!canAdvance || !hasDuration) return NextPrompt.NONE
+    val next = upNext()
+    val pos = position()
+    if (pos < next.cardAtMs || next.advanceAtMs - pos < 0L) return NextPrompt.NONE
+    return if (next.notice) NextPrompt.NOTICE else NextPrompt.CARD
+}
+
 /** One version of a channel or film in "Sources"; [onPick] in [HudSources] gets its [id]. */
 class HudSource(val id: Long, val name: String, val group: String?, val playlist: String?, val tags: List<String>)
 
@@ -289,7 +309,7 @@ fun PlayerHud(
     // Skip intro & credits: core decides what the button does and when the episode moves on.
     val skip = org.koin.compose.koinInject<tv.own.owntv.player.SkipSegmentController>()
     val activeSkip by skip.active.collectAsStateWithLifecycle()
-    val upNext by skip.upNext.collectAsStateWithLifecycle()
+    val upNextState = skip.upNext.collectAsStateWithLifecycle()
     val skipButtonShow by skip.buttonShow.collectAsStateWithLifecycle()
     val skipFocus = remember { FocusRequester() }
 
@@ -300,15 +320,14 @@ fun PlayerHud(
     var autoNextDismissed by remember { mutableStateOf(false) }
     // Re-arm when the queued next episode changes (i.e. after an advance to a new item).
     LaunchedEffect(nextUpTitle, nav.hasNext) { autoNextDismissed = false }
-    // Derived, so the root recomposes when the card appears or goes, not on every position or duration tick.
-    val msToAdvance: () -> Long = { if (!isLive && hasDuration) upNext.advanceAtMs - position.value else Long.MAX_VALUE }
-    val nextCardDue by remember(isLive, hasDuration, upNext, position) {
-        derivedStateOf { !isLive && hasDuration && position.value >= upNext.cardAtMs && msToAdvance() >= 0L }
+    // Keep upNextState out of root composition: core combines every duration into upNext even with no next episode.
+    val canAdvance = !isLive && error == null && nav.hasNext && nextUpTitle != null && !stopsAtItemEnd && !autoNextDismissed
+    val msToAdvance: () -> Long = { if (!isLive && hasDuration) upNextState.value.advanceAtMs - position.value else Long.MAX_VALUE }
+    val nextPrompt by remember(canAdvance, hasDuration, upNextState, position) {
+        derivedStateOf { resolveNextPrompt(canAdvance, hasDuration, { position.value }, { upNextState.value }) }
     }
-    val nextDue = !isLive && error == null && nav.hasNext && nextUpTitle != null && !stopsAtItemEnd &&
-        nextCardDue && !autoNextDismissed
-    val showNextCard = nextDue && !upNext.notice
-    val showNextNotice = nextDue && upNext.notice
+    val showNextCard = nextPrompt == NextPrompt.CARD
+    val showNextNotice = nextPrompt == NextPrompt.NOTICE
 
     var controlsVisible by remember { mutableStateOf(true) }
     var showInfo by remember { mutableStateOf(false) } // stream technical-info overlay
@@ -874,7 +893,7 @@ fun PlayerHud(
                 onPlayNow = { autoNextDismissed = true; player.next() },
                 onCancel = { autoNextDismissed = true; player.cancelAutoNext() },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = StageFrame.End, bottom = ABOVE_SHEET),
-                atCredits = upNext.coreAdvances,
+                atCredits = upNextState.value.coreAdvances,
             )
         }
         if (showNextNotice) {
