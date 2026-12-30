@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -46,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -55,7 +57,6 @@ import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.model.MediaType
-import tv.own.owntv.core.model.RecordingStatus
 import tv.own.owntv.features.categorylock.CategoryLockPrompts
 import tv.own.owntv.features.categorylock.CategoryLockViewModel
 import tv.own.owntv.features.groups.GroupColumn
@@ -75,6 +76,7 @@ import tv.own.owntv.features.live.okAction
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.shell.components.RailCategoryMenu
 import tv.own.owntv.player.shownChannelName
+import tv.own.owntv.ui.components.HeldKeys
 import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.MoveOrderOverlay
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -159,6 +161,11 @@ fun EpgScreen(
     onEntryHook: (((() -> Boolean)?) -> Unit)? = null,
 ) {
     val vm: EpgViewModel = koinViewModel()
+    val context = LocalContext.current
+    remember(vm, context) {
+        vm.setLowMemory(tv.own.owntv.core.player.PlayerBudget.of(context).lowSpec)
+        true
+    }
     // Live TV's view model: its preview player (no second decoder), its category list and playlist marks.
     val liveVm: LiveViewModel = koinViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
@@ -175,7 +182,7 @@ fun EpgScreen(
     val matchSummary by vm.matchSummary.collectAsStateWithLifecycle()
     val sortGuide by vm.sortGuide.collectAsStateWithLifecycle()
     val categoryFilter by vm.categoryFilter.collectAsStateWithLifecycle()
-    val recordingRows by vm.recordingRows.collectAsStateWithLifecycle()
+    val recordingsByChannel by vm.recordingsByChannel.collectAsStateWithLifecycle()
     val reminderRows by vm.reminderRows.collectAsStateWithLifecycle()
     val leadMinutes by vm.reminderLeadMinutes.collectAsStateWithLifecycle()
     val railItems by liveVm.railItems.collectAsStateWithLifecycle()
@@ -247,6 +254,18 @@ fun EpgScreen(
     /** After a menu or a popup: its window can hold on to the focus for a moment. */
     fun focusSoon(target: () -> Boolean) {
         scope.launch { for (attempt in 0 until 3) { withFrameNanos { }; if (focusOn(target)) break } }
+    }
+
+    // Keep the row cache aware of the channels on screen so eviction never drops visible rows.
+    LaunchedEffect(vm, grid) {
+        snapshotFlow {
+            val list = grid.channels
+            val start = grid.firstRow.coerceIn(0, list.size)
+            val end = (start + grid.visibleRows).coerceAtMost(list.size)
+            LongArray(end - start) { i -> list[start + i].id }
+        }
+            .distinctUntilChanged { a, b -> a.contentEquals(b) }
+            .collect { vm.setVisibleChannels(it) }
     }
 
     // Back from the player: the row of the channel that was playing, zapped-to included, once the reload has
@@ -437,10 +456,6 @@ fun EpgScreen(
     val ownName = categoryKey is LiveKey.Folder || categoryKey is LiveKey.Custom
     val groupName = if (ownName) providerName(rawGroupName).name else rawGroupName
     val remindersByChannel = remember(reminderRows) { reminderRows.groupBy({ it.channelId }, { it.startMs }).mapValues { it.value.toSet() } }
-    val recordingsByChannel = remember(recordingRows) {
-        recordingRows.filter { it.status != RecordingStatus.CANCELLED }
-            .groupBy({ it.channelId }, { it.programmeStartMs }).mapValues { it.value.toSet() }
-    }
 
     val tools = remember { GuideTools() }
     LaunchedEffect(tools.searchOpen) { if (tools.searchOpen) { withFrameNanos { }; focusOn { tools.searchField.requestFocus() } } }
@@ -829,9 +844,16 @@ private fun GuideCursorBand(
 ) {
     val channel = grid.channel
     val programme = grid.programme
-    // Of the programme before for a moment, which [shown] does not take.
+    // Of the programme before for a moment, which [shown] does not take. While a key is held,
+    // wait for it to settle so rapid stepping does not fire a DB lookup per cell.
     val full by produceState<EpgProgrammeEntity?>(null, programme?.id) {
-        value = programme?.id?.takeIf { it > 0 }?.let { vm.programmeFull(it) }
+        val id = programme?.id?.takeIf { it > 0 } ?: run { value = null; return@produceState }
+        if (HeldKeys.isHeld) {
+            while (HeldKeys.isHeld && HeldKeys.quietMs < DESCRIPTION_WAIT_MS) {
+                delay((DESCRIPTION_WAIT_MS - HeldKeys.quietMs).coerceAtLeast(1L))
+            }
+        }
+        value = vm.programmeFull(id)
     }
     fun channelLine(ch: ChannelEntity) = listOfNotNull(ch.number?.takeIf { showChannelNumbers }?.toString(), providerName(ch.name).name).joinToString(" ")
     var spoken = nothing
@@ -919,6 +941,9 @@ private const val TIMES_GAP = 13f
 
 /** How far two lines about Auto-match reach over and under the hint line. */
 private const val MATCH_OUT = 8f
+
+/** How long a held key must go quiet before the cursor band reads the full programme description. */
+private const val DESCRIPTION_WAIT_MS = 120L
 
 /** How wide those lines can be. */
 private const val MATCH_WIDTH = 620f

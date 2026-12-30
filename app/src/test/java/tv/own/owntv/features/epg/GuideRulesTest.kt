@@ -58,4 +58,29 @@ class GuideRulesTest {
     fun `the time line starts after the channel cell`() {
         assertEquals(8f, GuideSize.CHANNEL + GuideSize.CHANNEL_OUT - GuideSize.CHANNEL_CELL, 0f)
     }
+
+    @Test
+    fun `recording marks ignore byte updates and exclude cancelled rows from channel starts`() {
+        fun row(id: Long, ch: Long, start: Long, status: RecordingStatus, bytes: Long) =
+            tv.own.owntv.core.database.entity.RecordingEntity(
+                id = id, profileId = 1, sourceId = 1, channelId = ch, channelName = "C$ch",
+                streamUrl = "http://x/$ch.ts", title = "Show", programmeStartMs = start,
+                programmeStopMs = start + hour, startMs = start, stopMs = start + hour,
+                status = status, bytes = bytes, updatedAt = bytes,
+            )
+        val first = listOf(
+            row(1, 10, 1_000, RecordingStatus.RECORDING, 100),
+            row(2, 10, 2_000, RecordingStatus.CANCELLED, 0),
+            row(3, 20, 3_000, RecordingStatus.SCHEDULED, 0),
+        )
+        val nextTick = listOf(
+            row(1, 10, 1_000, RecordingStatus.RECORDING, 999_999),
+            row(2, 10, 2_000, RecordingStatus.CANCELLED, 0),
+            row(3, 20, 3_000, RecordingStatus.SCHEDULED, 0),
+        )
+        val marksA = recordingMarksOf(first)
+        val marksB = recordingMarksOf(nextTick)
+        assertEquals(marksA, marksB)
+        assertEquals(mapOf(10L to setOf(1_000L), 20L to setOf(3_000L)), recordingStartsByChannel(marksA))
+    }
 }

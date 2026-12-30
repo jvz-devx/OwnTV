@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -97,16 +98,23 @@ internal fun progressOf(p: XtEpgEntry, nowMs: Long = System.currentTimeMillis())
 }
 
 /**
+ * The wall clock as a [State], ticking on each minute boundary. Callers that only pass it down to
+ * rows avoid recomposing the whole screen on every minute tick.
+ */
+@Composable
+internal fun rememberMinuteClockState(): State<Long> {
+    val nowMs = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    OnEachMinute { nowMs.longValue = System.currentTimeMillis() }
+    return nowMs
+}
+
+/**
  * The wall clock, ticking on each minute boundary. A row's time left and progress read the clock only
  * when it recomposes, and a row whose programme has not changed is skipped — so without a ticking
  * input they freeze at the moment the list was drawn.
  */
 @Composable
-internal fun rememberMinuteClock(): Long {
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    OnEachMinute { nowMs = System.currentTimeMillis() }
-    return nowMs
-}
+internal fun rememberMinuteClock(): Long = rememberMinuteClockState().value
 
 /** Runs [block] at the start of each minute. Not under the full-screen player: then once, when the page is back. */
 @Composable

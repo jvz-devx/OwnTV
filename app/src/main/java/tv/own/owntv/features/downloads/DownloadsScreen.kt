@@ -58,6 +58,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import java.text.NumberFormat
 import kotlin.math.ceil
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.R
@@ -137,7 +140,6 @@ fun DownloadsScreen(
     val loadedDownloads by vm.listed.collectAsStateWithLifecycle()
     val downloads = loadedDownloads.orEmpty()
     val details by vm.details.collectAsStateWithLifecycle()
-    val active by vm.active.collectAsStateWithLifecycle()
     // Never mount the in-app player (it spins up mpv) when playback is handed to an external app.
     val externalPlayerOn by vm.externalPlayerOn.collectAsStateWithLifecycle()
     val localStorage by vm.storage.collectAsStateWithLifecycle()
@@ -155,7 +157,7 @@ fun DownloadsScreen(
     // Which tab holds which kind is core's rule: an episode download is EPISODE, which files under Series.
     val movies = remember(downloads) { downloads.filter { MediaFolders.folderFor(it.mediaType) == MediaFolders.MOVIES } }
     val series = remember(downloads) { downloads.filter { MediaFolders.folderFor(it.mediaType) == MediaFolders.SERIES } }
-    val recorded = recordings.count { it.status == RecordingStatus.COMPLETED || it.status == RecordingStatus.RECORDING }
+    val recorded = remember(recordings) { recordings.count { it.status == RecordingStatus.COMPLETED || it.status == RecordingStatus.RECORDING } }
     val shown = if (tab == DownloadsTab.SERIES) series else movies
     // DOWNLOADING in queue order (the running one first, so "starts after" reads downwards), then ON THIS TV.
     val downloading = remember(shown) {
@@ -167,8 +169,10 @@ fun DownloadsScreen(
         shown.filter { it.status == DownloadStatus.COMPLETED }.partition { tv.own.owntv.core.download.isServerDownload(it.filePath) }
     }
     // The ids in the list, top to bottom, for focus: entry, restore after playing, the neighbour after a delete.
-    val listIds: List<Long> = if (tab == DownloadsTab.RECORDINGS) recordingIdsInOrder(recordings, seriesRules)
+    val listIds: List<Long> = remember(tab, recordings, seriesRules, downloading, onTv, onServer) {
+        if (tab == DownloadsTab.RECORDINGS) recordingIdsInOrder(recordings, seriesRules)
         else downloading.map { it.id } + onTv.map { it.id } + onServer.map { it.id }
+    }
     val loaded = if (tab == DownloadsTab.RECORDINGS) loadedRecordings != null && loadedRules != null else loadedDownloads != null
 
     val rowFocus = remember { HashMap<Long, FocusRequester>() }
@@ -377,7 +381,7 @@ fun DownloadsScreen(
                         }
                         val row: @Composable (DownloadEntity) -> Unit = { d ->
                             DownloadItem(
-                                d, details[d.id], active?.takeIf { it.id == d.id }, downloading, vm, onFullscreen, externalPlayerOn,
+                                d, details[d.id], vm.active, downloading, vm, onFullscreen, externalPlayerOn,
                                 focusOf(d.id), askDelete, rowFocused, wentExternal, gone = d.filePath in missing,
                             )
                         }
@@ -478,7 +482,7 @@ internal fun StageListLabel(text: String, first: Boolean) = LibraryHeading(text,
 private fun DownloadItem(
     d: DownloadEntity,
     info: DownloadDetails?,
-    live: DownloadActivityTracker.ActiveDownload?,
+    active: StateFlow<DownloadActivityTracker.ActiveDownload?>,
     queue: List<DownloadEntity>,
     vm: DownloadsViewModel,
     onFullscreen: () -> Unit,
@@ -490,6 +494,8 @@ private fun DownloadItem(
     /** Its file (finished or partial) is no longer on the drive. Finished: only Delete; stopped: Resume/Retry start over. */
     gone: Boolean = false,
 ) {
+    val titles = rememberShownTitles()
+    val shownTitle = titles.of(info?.title ?: d.title)
     val delete = StageAction(stringResource(R.string.common_delete), OwnTVIcon.TRASH) { onDelete(d) }
     val server = tv.own.owntv.core.download.isServerDownload(d.filePath)
     val actions = if ((gone || server) && d.status == DownloadStatus.COMPLETED) listOf(delete) else when (d.status) {
@@ -499,7 +505,7 @@ private fun DownloadItem(
         DownloadStatus.RUNNING, DownloadStatus.QUEUED -> listOf(StageAction(stringResource(R.string.content_downloads_pause), OwnTVIcon.PAUSE) { vm.pause(d) }, delete)
     }
     StageDownloadRow(
-        title = rememberShownTitles().of(info?.title ?: d.title),
+        title = shownTitle,
         line = downloadLine(d, info),
         // A server download's stored path is a sealed reference, not a place anyone can read.
         path = d.filePath.takeUnless { server },
@@ -512,10 +518,10 @@ private fun DownloadItem(
             if (!externalPlayerOn || tv.own.owntv.core.jellyfin.isJellyfinCatalogItem(d.streamUrl)) onFullscreen() else wentExternal()
         }) else null,
         art = {
-            VodPosterArt(info?.artUrl?.takeIf { it.isNotBlank() } ?: d.posterUrl, OwnTVIcon.MOVIES, title = rememberShownTitles().of(info?.title ?: d.title))
+            VodPosterArt(info?.artUrl?.takeIf { it.isNotBlank() } ?: d.posterUrl, OwnTVIcon.MOVIES, title = shownTitle)
         },
     ) {
-        if (gone) StatusLine(stringResource(R.string.content_downloads_file_missing), StageColors.Danger) else DownloadStatusText(d, live, queue)
+        if (gone) StatusLine(stringResource(R.string.content_downloads_file_missing), StageColors.Danger) else DownloadStatusText(d, active, queue)
     }
 }
 
@@ -532,7 +538,11 @@ private fun downloadLine(d: DownloadEntity, info: DownloadDetails?): String = bu
 
 /** What a row says at its end: how far the download is, what it waits for, that it is ready, or why it failed. */
 @Composable
-private fun DownloadStatusText(d: DownloadEntity, live: DownloadActivityTracker.ActiveDownload?, queue: List<DownloadEntity>) {
+private fun DownloadStatusText(
+    d: DownloadEntity,
+    active: StateFlow<DownloadActivityTracker.ActiveDownload?>,
+    queue: List<DownloadEntity>,
+) {
     val titles = rememberShownTitles()
     val sep = stringResource(R.string.content_epg_bits_separator)
     // Why it failed, waits or was paused: core's wording, the same on the phone.
@@ -550,6 +560,11 @@ private fun DownloadStatusText(d: DownloadEntity, live: DownloadActivityTracker.
                 ?: stringResource(R.string.content_downloads_queued),
         )
         DownloadStatus.RUNNING, DownloadStatus.PAUSED -> {
+            // Read live tracker bytes only in the running row, so 500 ms transfer ticks never recompose the page.
+            val live = if (d.status == DownloadStatus.RUNNING) {
+                val flow = remember(active, d.id) { active.map { it?.takeIf { a -> a.id == d.id } }.distinctUntilChanged() }
+                flow.collectAsStateWithLifecycle(initialValue = active.value?.takeIf { it.id == d.id }).value
+            } else null
             val done = live?.downloadedBytes ?: d.downloadedBytes
             val total = live?.totalBytes?.takeIf { it > 0 } ?: d.totalBytes
             val fraction = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
@@ -704,10 +719,18 @@ internal fun fileSize(bytes: Long): String =
 
 private fun gigabytes(bytes: Long): String = decimal(bytes.coerceAtLeast(0) / 1_073_741_824.0)
 
-private fun decimal(value: Double): String = NumberFormat.getNumberInstance().apply {
-    minimumFractionDigits = 1
-    maximumFractionDigits = 1
-}.format(value)
+private val decimalFormatCache = ThreadLocal<Pair<java.util.Locale, NumberFormat>>()
+
+private fun decimal(value: Double): String {
+    val locale = java.util.Locale.getDefault()
+    val cached = decimalFormatCache.get()
+    val format = if (cached != null && cached.first == locale) cached.second
+    else NumberFormat.getNumberInstance(locale).apply {
+        minimumFractionDigits = 1
+        maximumFractionDigits = 1
+    }.also { decimalFormatCache.set(locale to it) }
+    return format.format(value)
+}
 
 /**
  * The volume's own name as Android words it, in the user's language, "USB drive", "Internal shared

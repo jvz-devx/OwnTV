@@ -22,6 +22,7 @@ import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.customize.seals
 import tv.own.owntv.core.customize.sealsItemIn
 import tv.own.owntv.core.database.entity.ChannelEntity
+import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.live.LiveKey
 import java.util.IdentityHashMap
 
@@ -159,5 +160,75 @@ internal fun EpgUiState.withoutLocked(cust: SectionCustomizations): EpgUiState {
         left.size == channels.size -> this
         left.isEmpty() -> copy(channels = left, loading = true, message = null)
         else -> copy(channels = left)
+    }
+}
+
+/**
+ * Access-ordered LRU cache for guide rows bounded by BOTH row count and total programme count.
+ * Rows currently on screen ([setVisibleChannels]) are never evicted, even while prefetching ahead
+ * on a low-memory box.
+ */
+internal class GuideRowCache(
+    private val maxRows: Int,
+    maxProgrammes: Int,
+) {
+    private class Entry(val channelId: Long, val rows: List<EpgProgrammeEntity>)
+
+    private var programmeLimit: Int = maxProgrammes
+    private var totalProgrammes: Int = 0
+    private var visibleIds: LongArray = LongArray(0)
+    private val map = LinkedHashMap<String, Entry>(64, 0.75f, true)
+
+    fun get(key: String): List<EpgProgrammeEntity>? = synchronized(this) { map[key]?.rows }
+
+    fun put(key: String, channelId: Long, rows: List<EpgProgrammeEntity>) {
+        synchronized(this) {
+            val prev = map.put(key, Entry(channelId, rows))
+            if (prev != null) totalProgrammes -= prev.rows.size
+            totalProgrammes += rows.size
+            evictLocked()
+        }
+    }
+
+    fun setMaxProgrammes(limit: Int) {
+        synchronized(this) {
+            if (programmeLimit == limit) return
+            programmeLimit = limit
+            evictLocked()
+        }
+    }
+
+    fun setVisibleChannels(ids: LongArray) {
+        synchronized(this) {
+            visibleIds = ids
+            evictLocked()
+        }
+    }
+
+    fun clear() {
+        synchronized(this) {
+            map.clear()
+            totalProgrammes = 0
+        }
+    }
+
+    fun rowCount(): Int = synchronized(this) { map.size }
+
+    fun programmeCount(): Int = synchronized(this) { totalProgrammes }
+
+    private fun evictLocked() {
+        if (map.size <= maxRows && totalProgrammes <= programmeLimit) return
+        val it = map.entries.iterator()
+        while (it.hasNext() && (map.size > maxRows || totalProgrammes > programmeLimit)) {
+            val entry = it.next().value
+            if (isVisibleLocked(entry.channelId)) continue
+            totalProgrammes -= entry.rows.size
+            it.remove()
+        }
+    }
+
+    private fun isVisibleLocked(channelId: Long): Boolean {
+        for (id in visibleIds) if (id == channelId) return true
+        return false
     }
 }
