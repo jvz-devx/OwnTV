@@ -225,27 +225,139 @@ data class LeagueCardsState(val cards: List<LeagueCard>, val board: SportsBoard)
  * months around today, which hold its fixtures and results.
  */
 data class LeagueView(val league: League, val board: SportsBoard, val months: List<CalendarMonth>) {
-    private val all: List<Match> by lazy {
-        (months.flatMap { it.days.values.flatten() } + board.matches.filter { it.feed == league.key }).associateBy { it.key }.values.toList()
+    private val allLazy = lazy {
+        val byKey = LinkedHashMap<String, Match>()
+        for (i in 0 until months.size) {
+            for (dayList in months[i].days.values) {
+                for (j in 0 until dayList.size) {
+                    val m = dayList[j]
+                    byKey[m.key] = m
+                }
+            }
+        }
+        val seenBoard = HashSet<String>()
+        for (list in board.today.values) {
+            for (i in 0 until list.size) {
+                val m = list[i]
+                if (m.feed == league.key && seenBoard.add(m.key)) byKey[m.key] = m
+            }
+        }
+        for (list in board.tomorrow.values) {
+            for (i in 0 until list.size) {
+                val m = list[i]
+                if (m.feed == league.key && seenBoard.add(m.key)) byKey[m.key] = m
+            }
+        }
+        ArrayList(byKey.values)
+    }
+
+    private val all: List<Match> get() = allLazy.value
+
+    private val fixturesLazy = lazy {
+        val src = all
+        val out = ArrayList<Match>()
+        for (i in 0 until src.size) {
+            val m = src[i]
+            if (m.state != MatchState.POST) out.add(m)
+        }
+        if (out.size > 1) out.sortBy { it.startMs }
+        out
     }
 
     /** Still to be played (live first, then the soonest). */
-    val fixtures: List<Match> by lazy { all.filter { it.state != MatchState.POST }.sortedBy { it.startMs } }
+    val fixtures: List<Match> get() = fixturesLazy.value
+
+    private val resultsLazy = lazy {
+        val src = all
+        val out = ArrayList<Match>()
+        for (i in 0 until src.size) {
+            val m = src[i]
+            if (m.state == MatchState.POST) out.add(m)
+        }
+        if (out.size > 1) out.sortByDescending { it.startMs }
+        out
+    }
 
     /** Played, latest first. */
-    val results: List<Match> by lazy { all.filter { it.state == MatchState.POST }.sortedByDescending { it.startMs } }
+    val results: List<Match> get() = resultsLazy.value
+
+    private val onBoardLazy = lazy {
+        val todayList = board.today[league.key].orEmpty()
+        val tomorrowList = board.tomorrow[league.key].orEmpty()
+        if (todayList.isEmpty() && tomorrowList.isEmpty()) return@lazy emptyList()
+        val seen = HashSet<String>((todayList.size + tomorrowList.size) * 2)
+        val out = ArrayList<Match>(todayList.size + tomorrowList.size)
+        for (i in 0 until todayList.size) {
+            val m = todayList[i]
+            if (seen.add(m.key)) out.add(m)
+        }
+        for (i in 0 until tomorrowList.size) {
+            val m = tomorrowList[i]
+            if (seen.add(m.key)) out.add(m)
+        }
+        if (out.size > 1) out.sortBy { it.startMs }
+        out
+    }
 
     /** Today's and tomorrow's matches on the board, live kept fresh: "This matchday". */
-    val onBoard: List<Match> by lazy { (board.today[league.key].orEmpty() + board.tomorrow[league.key].orEmpty()).distinctBy { it.key }.sortedBy { it.startMs } }
+    val onBoard: List<Match> get() = onBoardLazy.value
 
-    /** Every match key shown on any pane of this league, for focus recovery. */
-    val matchKeys: Set<String> by lazy {
-        HashSet<String>((all.size + onBoard.size) * 2).apply {
-            for (i in 0 until all.size) add(all[i].key)
-            for (i in 0 until onBoard.size) add(onBoard[i].key)
+    private val matchKeysLazy = lazy {
+        val keys = HashSet<String>()
+        for (i in 0 until months.size) {
+            for (dayList in months[i].days.values) {
+                for (j in 0 until dayList.size) keys.add(dayList[j].key)
+            }
         }
+        board.today[league.key]?.let { list ->
+            for (i in 0 until list.size) keys.add(list[i].key)
+        }
+        board.tomorrow[league.key]?.let { list ->
+            for (i in 0 until list.size) keys.add(list[i].key)
+        }
+        for ((k, list) in board.today) {
+            if (k == league.key) continue
+            for (i in 0 until list.size) {
+                val m = list[i]
+                if (m.feed == league.key) keys.add(m.key)
+            }
+        }
+        for ((k, list) in board.tomorrow) {
+            if (k == league.key) continue
+            for (i in 0 until list.size) {
+                val m = list[i]
+                if (m.feed == league.key) keys.add(m.key)
+            }
+        }
+        keys
     }
+
+    /** Every match key shown on any pane of this league, built without sorting for focus recovery. */
+    val matchKeys: Set<String> get() = matchKeysLazy.value
+
+    internal val hasComputedAll: Boolean get() = allLazy.isInitialized()
+    internal val hasComputedOnBoard: Boolean get() = onBoardLazy.isInitialized()
+    internal val hasComputedMatchKeys: Boolean get() = matchKeysLazy.isInitialized()
 }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun leagueViewFlow(
+    league: League,
+    board: Flow<SportsBoard>,
+    previousMonth: Flow<CalendarMonth>,
+    currentMonth: Flow<CalendarMonth>,
+    nextMonth: Flow<CalendarMonth>,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+): Flow<LeagueView> = combine(board, previousMonth, currentMonth, nextMonth) { b, m0, m1, m2 ->
+    LeagueView(league, b, listOf(m0, m1, m2))
+}.mapLatest { view ->
+    // Precompute membership keys and sorted lists on the worker dispatcher so LeaguePage never flattens or sorts on Main.
+    view.matchKeys
+    view.onBoard
+    view.fixtures
+    view.results
+    view
+}.flowOn(dispatcher)
 
 /** Pre-filtered and ranked lists for the Scores tab, built off the main thread once per board, filter, config and minute. */
 internal data class SportsHubLists(
@@ -692,13 +804,14 @@ class SportsViewModel(
         val league = key?.let(SportsCatalog::league) ?: return@flatMapLatest flowOf(null)
         val now = YearMonth.now()
         val keys = setOf(key)
-        combine(
-            repository.observe(Demand.LeaguePage(key)),
-            calendar.month(keys, now.minusMonths(1)),
-            calendar.month(keys, now),
-            calendar.month(keys, now.plusMonths(1)),
-        ) { b, m0, m1, m2 -> LeagueView(league, b, listOf(m0, m1, m2)) }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        leagueViewFlow(
+            league = league,
+            board = repository.observe(Demand.LeaguePage(key)),
+            previousMonth = calendar.month(keys, now.minusMonths(1)),
+            currentMonth = calendar.month(keys, now),
+            nextMonth = calendar.month(keys, now.plusMonths(1)),
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // --- The team page -------------------------------------------------------------------------------
 

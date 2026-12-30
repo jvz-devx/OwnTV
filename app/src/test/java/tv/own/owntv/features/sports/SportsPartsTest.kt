@@ -7,6 +7,7 @@ import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
@@ -295,5 +296,53 @@ class SportsPartsTest {
         assertEquals(LocalDate.of(2026, 10, 25), localDate(m1.startMs, west))
         assertEquals(LocalDate.of(2026, 10, 27) to LocalDate.of(2026, 10, 27), roundDaySpan(westRounds[1], west))
         assertEquals(LocalDate.of(2026, 10, 27), localDate(m2.startMs, west))
+    }
+
+    @Test fun leagueMatchKeysAvoidSortingAndLeagueViewFlowBuildsOffMain() = runBlocking {
+        val league = League(Sport.SOCCER, "eng.1", "Premier League")
+        val live = match("live1", startMs = 2_000, state = MatchState.IN)
+        val finished = match("live1", startMs = 2_000, state = MatchState.POST)
+        val monthMatch = match("m1", startMs = 1_000, state = MatchState.PRE)
+        val tomorrowMatch = match("t1", startMs = 3_000, state = MatchState.PRE)
+        val month = CalendarMonth(
+            month = YearMonth.of(2026, 10),
+            days = mapOf(LocalDate.of(2026, 10, 24) to listOf(monthMatch)),
+            seasonStart = null,
+            status = CalendarStatus.Ready,
+        )
+        val emptyMonth = CalendarMonth(YearMonth.of(2026, 9), emptyMap(), null, CalendarStatus.Ready)
+        val liveBoard = SportsBoard(
+            today = mapOf(league.key to listOf(live)),
+            tomorrow = mapOf(league.key to listOf(tomorrowMatch)),
+        )
+        val finishedBoard = SportsBoard(
+            today = mapOf(league.key to listOf(finished)),
+            tomorrow = mapOf(league.key to listOf(tomorrowMatch)),
+        )
+
+        // Direct matchKeys read computes membership without forcing all/onBoard or sorting.
+        val direct = LeagueView(league, liveBoard, listOf(month))
+        val keys = direct.matchKeys
+        assertEquals(setOf(monthMatch.key, live.key, tomorrowMatch.key), keys)
+        assertFalse(direct.hasComputedAll)
+        assertFalse(direct.hasComputedOnBoard)
+
+        // Transitioning a live match to POST preserves its key for focus recovery.
+        val afterFinish = LeagueView(league, finishedBoard, listOf(month))
+        assertTrue(finished.key in afterFinish.matchKeys)
+
+        // leagueViewFlow precomputes keys and sorted lists on the worker dispatcher before emission.
+        val emitted = leagueViewFlow(
+            league = league,
+            board = flowOf(liveBoard),
+            previousMonth = flowOf(emptyMonth),
+            currentMonth = flowOf(month),
+            nextMonth = flowOf(emptyMonth),
+            dispatcher = Dispatchers.Default,
+        ).first()
+        assertTrue(emitted.hasComputedMatchKeys)
+        assertTrue(emitted.hasComputedAll)
+        assertTrue(emitted.hasComputedOnBoard)
+        assertEquals(listOf(monthMatch.key, live.key, tomorrowMatch.key), emitted.fixtures.map { it.key })
     }
 }
