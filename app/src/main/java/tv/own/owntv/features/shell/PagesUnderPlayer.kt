@@ -163,8 +163,13 @@ private fun WhenMemoryIsShort(onShort: () -> Unit) {
     val latest by rememberUpdatedState(onShort)
     DisposableEffect(context) {
         val callbacks = object : ComponentCallbacks2 {
+            // UI_HIDDEN (every Home press) is not memory pressure; keep the page under the player until real pressure arrives.
             @Suppress("DEPRECATION") // Android 14 and later only send the levels above it.
-            override fun onTrimMemory(level: Int) { if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) latest() }
+            override fun onTrimMemory(level: Int) {
+                if (level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW until ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+                    level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+                ) latest()
+            }
             @Deprecated("Deprecated in Java")
             override fun onLowMemory() = latest()
             override fun onConfigurationChanged(newConfig: Configuration) = Unit

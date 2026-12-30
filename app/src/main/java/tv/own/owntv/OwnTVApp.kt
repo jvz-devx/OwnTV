@@ -1,6 +1,7 @@
 package tv.own.owntv
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -51,6 +52,9 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         /** New episodes: from here on it listens to what changes. It asks a provider only minutes later. */
         private const val EPISODES_START_DELAY_MS = 20_000L
     }
+
+    /** Cached once on start so memory trims do not query ActivityManager again. */
+    private var isLowRam = false
 
     /** Application-lifetime scope for small fire-and-forget IO that must not touch the launch path. */
     private val appScope = kotlinx.coroutines.CoroutineScope(
@@ -110,6 +114,7 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         if (tv.own.owntv.core.brand.AppIconSwitcher.isRestartProcess(this)) return
         // The auto-start wake listener's process stays this bare (see AutoStart.isAutoStartProcess).
         if (tv.own.owntv.features.autostart.AutoStart.isAutoStartProcess(this)) return
+        isLowRam = getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
         // Core has its own BuildConfig, which carries none of this: a library gets no version at all,
         // and the edge key and the maintainer switch are the app's build inputs. Hand them over before
         // the first reader — CrashRecorder, two lines down (see CoreBuildInfo).
@@ -247,18 +252,40 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
      */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        // TRIM_MEMORY_RUNNING_LOW is deprecated on API 34+ but still the only signal on TV devices
-        // running older Android, so keep honouring it.
-        @Suppress("DEPRECATION")
-        if (level >= TRIM_MEMORY_RUNNING_LOW) {
-            runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
-            forgetLightTitleArt()
-            tv.own.owntv.ui.stage.forgetScenes()
+        when (memoryTrimAction(level, isLowRam)) {
+            MemoryTrimAction.CLEAR -> {
+                runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
+                forgetLightTitleArt()
+                tv.own.owntv.ui.stage.forgetScenes()
+                tv.own.owntv.core.files.AudioDetails.trim()
+            }
+            MemoryTrimAction.HALF -> {
+                runCatching {
+                    SingletonImageLoader.get(this).memoryCache?.let { cache ->
+                        cache.trimToSize(cache.size / 2)
+                    }
+                }
+            }
+            MemoryTrimAction.NONE -> Unit
         }
         // The engines judge the level themselves: UI_HIDDEN (every Home press) is not pressure for them,
         // and used to leave mpv on a trimmed cache for the rest of the session.
         runCatching { GlobalContext.getOrNull()?.getOrNull<tv.own.owntv.player.PlaybackEngines>()?.onTrimMemory(level) }
     }
+}
+
+internal enum class MemoryTrimAction { NONE, HALF, CLEAR }
+
+/**
+ * UI_HIDDEN (20) fires on every press of Home, not under memory pressure. Keep clearing on
+ * RUNNING_LOW..19 and from BACKGROUND (40) up; on UI_HIDDEN only low-RAM devices trim to half.
+ */
+@Suppress("DEPRECATION")
+internal fun memoryTrimAction(level: Int, lowRam: Boolean): MemoryTrimAction = when {
+    level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> if (lowRam) MemoryTrimAction.HALF else MemoryTrimAction.NONE
+    level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW until ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> MemoryTrimAction.CLEAR
+    level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> MemoryTrimAction.CLEAR
+    else -> MemoryTrimAction.NONE
 }
 
 /** 15% of the heap, capped at 64 MB; low-RAM devices keep 10%. */
