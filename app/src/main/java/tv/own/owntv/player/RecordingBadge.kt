@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -19,6 +20,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.recording.RecordingActivityTracker
@@ -49,9 +52,13 @@ import tv.own.owntv.ui.theme.stageText
 @Composable
 fun RecordingBadge(modifier: Modifier = Modifier) {
     val tracker: RecordingActivityTracker = koinInject()
+    // Only whether anything is recording: byte counts tick twice a second and the badge never shows them.
+    val recording by remember(tracker) {
+        tracker.active.map { it.isNotEmpty() }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = tracker.active.value.isNotEmpty())
+    if (!recording) return
+
     val settings: SettingsRepository = koinInject()
-    val active by tracker.active.collectAsStateWithLifecycle()
-    if (active.isEmpty()) return
 
     val animation by settings.animationLevel.collectAsStateWithLifecycle(initialValue = AnimationLevel.FULL)
 

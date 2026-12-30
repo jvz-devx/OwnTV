@@ -11,6 +11,8 @@ import tv.own.owntv.core.database.dao.RecordingDao
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 
@@ -38,15 +40,18 @@ class RecordingConflict internal constructor(
  */
 @Composable
 fun rememberRecordingConflict(error: PlaybackFailure?): RecordingConflict? {
+    if (error == null || !isSessionLimitFailure(error)) return null
     val tracker: RecordingActivityTracker = koinInject()
     val manager: RecordingManager = koinInject()
     val recordingDao: RecordingDao = koinInject()
-    val active by tracker.active.collectAsStateWithLifecycle()
-    if (active.isEmpty() || error == null) return null
-    if (!isSessionLimitFailure(error)) return null
+    // Only the running recording ids matter here, not their 500 ms byte updates.
+    val activeIds by remember(tracker) {
+        tracker.active.map { it.keys }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = tracker.active.value.keys)
+    if (activeIds.isEmpty()) return null
 
     val scope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
-    val ids = active.keys.toList()
+    val ids = remember(activeIds) { activeIds.toList() }
     return remember(ids) {
         RecordingConflict { retry ->
             // Stop every running recording, not merely the first: the user asked to watch, and

@@ -1,5 +1,8 @@
 package tv.own.owntv.player
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -51,5 +54,44 @@ class PlayerHudGuideTest {
         assertEquals(0.25f, programme.progressAt(now + 10 * minute), 0.001f)
         assertEquals(1f, programme.progressAt(now + 90 * minute), 0f)
         assertEquals(1f, HudProgramme("", now, now).progressAt(now + minute), 0f)
+    }
+
+    @Test
+    fun growingDurationDoesNotReadUpNextWhenNoNextEpisodeCanAdvance() {
+        var upNextReads = 0
+        var positionReads = 0
+        val upNext = mutableStateOf(UpNext(cardAtMs = 70_000L, advanceAtMs = 100_000L, notice = false, coreAdvances = false))
+        val pos = mutableLongStateOf(10_000L)
+        val prompt = derivedStateOf {
+            resolveNextPrompt(
+                canAdvance = false,
+                hasDuration = true,
+                position = { positionReads++; pos.longValue },
+                upNext = { upNextReads++; upNext.value },
+            )
+        }
+        assertEquals(NextPrompt.NONE, prompt.value)
+        // Simulating a growing recording updating upNext every second.
+        upNext.value = UpNext(cardAtMs = 71_000L, advanceAtMs = 101_000L, notice = false, coreAdvances = false)
+        pos.longValue = 11_000L
+        assertEquals(NextPrompt.NONE, prompt.value)
+        assertEquals(0, upNextReads)
+        assertEquals(0, positionReads)
+    }
+
+    @Test
+    fun queuedEpisodeTransitionsBetweenNoneCardAndNotice() {
+        val pos = mutableLongStateOf(60_000L)
+        val upNext = mutableStateOf(UpNext(cardAtMs = 70_000L, advanceAtMs = 100_000L, notice = false, coreAdvances = false))
+        val prompt = derivedStateOf {
+            resolveNextPrompt(canAdvance = true, hasDuration = true, position = { pos.longValue }, upNext = { upNext.value })
+        }
+        assertEquals(NextPrompt.NONE, prompt.value)
+        pos.longValue = 70_000L
+        assertEquals(NextPrompt.CARD, prompt.value)
+        upNext.value = UpNext(cardAtMs = 70_000L, advanceAtMs = 100_000L, notice = true, coreAdvances = true)
+        assertEquals(NextPrompt.NOTICE, prompt.value)
+        pos.longValue = 100_001L
+        assertEquals(NextPrompt.NONE, prompt.value)
     }
 }

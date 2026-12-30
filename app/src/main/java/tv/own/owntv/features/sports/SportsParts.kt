@@ -14,10 +14,14 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -54,13 +58,38 @@ internal val SportsStar: Color
 internal val SportsLive = Color(0xFFFF4D4D)
 
 /**
+ * Requesters and cached focus modifiers per item key, plus the key that currently holds focus.
+ * Keeping one modifier per key lets rows and cards skip recomposition, and reading [focused]
+ * without snapshot observation keeps focus moves from recomposing the screen.
+ */
+internal class KeyFocus {
+    private val requesters = HashMap<String, FocusRequester>()
+    private val requesterModifiers = HashMap<String, Modifier>()
+    private val trackingModifiers = HashMap<String, Modifier>()
+    var focused: String? = null
+        private set
+
+    fun requester(key: String): FocusRequester = requesters.getOrPut(key) { FocusRequester() }
+
+    fun requesterModifier(key: String): Modifier =
+        requesterModifiers.getOrPut(key) { Modifier.focusRequester(requester(key)) }
+
+    fun trackingModifier(key: String): Modifier = trackingModifiers.getOrPut(key) {
+        Modifier.focusRequester(requester(key)).onFocusChanged {
+            if (it.isFocused) focused = key else if (focused == key) focused = null
+        }
+    }
+}
+
+/**
  * New scores can take the card under the focus away ([focusedKey] is not in [keys] any more). [refocus] then
  * gives the focus a new place, before it falls back to the menu.
  */
 @Composable
-internal fun RefocusWhenGone(focusedKey: String?, keys: List<String>, refocus: () -> Unit) {
-    // Read while the new list is composed: by the time the card is gone, nothing knows it had the focus.
-    val gone = remember(keys) { focusedKey?.takeIf { it !in keys } }
+internal fun RefocusWhenGone(focusedKey: () -> String?, keys: Collection<String>, refocus: () -> Unit) {
+    // Read while the new list is composed without subscribing to focus moves: by the time the card
+    // is gone, nothing knows it had the focus.
+    val gone = remember(keys) { Snapshot.withoutReadObservation { focusedKey()?.takeIf { it !in keys } } }
     val latest by rememberUpdatedState(refocus)
     LaunchedEffect(gone, keys) {
         if (gone == null) return@LaunchedEffect
@@ -242,12 +271,46 @@ internal fun clockText(m: Match): String {
 @Composable
 internal fun timeText(ms: Long): String = tv.own.owntv.ui.format.rememberSystemTimeFormatter()(ms)
 
+private data class SportsFormatterKey(val skeleton: String, val locale: Locale, val literal: Boolean)
+
+private val sportsFormatters = object : LinkedHashMap<SportsFormatterKey, DateTimeFormatter>(32, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<SportsFormatterKey, DateTimeFormatter>) = size > 32
+}
+
+/** One immutable [DateTimeFormatter] per pattern and locale, avoiding ICU pattern lookups per row. */
+internal fun sportsDateFormatter(skeleton: String, locale: Locale, literal: Boolean = false): DateTimeFormatter {
+    val key = SportsFormatterKey(skeleton, locale, literal)
+    synchronized(sportsFormatters) {
+        sportsFormatters[key]?.let { return it }
+    }
+    val pattern = if (literal) skeleton else android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton)
+    val created = DateTimeFormatter.ofPattern(pattern, locale)
+    return synchronized(sportsFormatters) {
+        sportsFormatters.getOrPut(key) { created }
+    }
+}
+
+/** One [LocalDate] instance for the whole calendar day so screens passing [today] can skip. */
+@Composable
+internal fun rememberToday(minuteMs: Long): LocalDate {
+    val kept = remember { arrayOfNulls<LocalDate>(1) }
+    return remember(minuteMs) {
+        val now = Instant.ofEpochMilli(minuteMs).atZone(ZoneId.systemDefault()).toLocalDate()
+        val prev = kept[0]
+        if (prev != null && prev == now) prev else now.also { kept[0] = it }
+    }
+}
+
 /** The day a match falls on, when it is not today: "Sat" within a week, "Fri 23" beyond it. Null for today. */
 internal fun dayOf(ms: Long, locale: Locale, today: LocalDate = LocalDate.now()): String? {
     val date = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
     if (date == today) return null
-    val pattern = if (date.isBefore(today.plusDays(7))) "EEE" else android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEd")
-    return DateTimeFormatter.ofPattern(pattern, locale).format(date)
+    val fmt = if (date.isBefore(today.plusDays(7))) {
+        sportsDateFormatter("EEE", locale, literal = true)
+    } else {
+        sportsDateFormatter("EEEd", locale)
+    }
+    return fmt.format(date)
 }
 
 internal fun isToday(ms: Long): Boolean = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate() == LocalDate.now()

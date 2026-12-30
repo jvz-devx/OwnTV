@@ -17,10 +17,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -110,10 +112,10 @@ internal class HudFocus {
     }
 }
 
-/** What the timeline needs. The position and the offset are read by the bar alone, so only it redraws. */
+/** What the timeline needs. Position, duration and offset are read by the bar alone, so only it redraws. */
 internal class HudTimeline(
     val positionMs: () -> Long,
-    val durationMs: Long,
+    val durationMs: () -> Long,
     val offsetSec: () -> Int?,
     val goLive: HudGoLive?,
     val onScrubLive: ((Int) -> Unit)?,
@@ -157,10 +159,11 @@ internal fun BoxScope.HudSheet(
             Spacer(Modifier.height(22.mpx))
             HudButtonRow(buttons, layout, timeline, behindLive, focus, ownsFocus, onMore)
         }
+        val spot = remember(focus) { { focus.spot } }
         Box(
             Modifier.align(Alignment.BottomStart).padding(start = SHEET_MAIN, bottom = StageFrame.HintBottom).width(SHEET_MAIN_WIDTH.mpx).height(StageFrame.HintHeight),
             contentAlignment = Alignment.CenterStart,
-        ) { HudHints(focus.spot, buttons) }
+        ) { HudHints(spot, buttons) }
     }
 }
 
@@ -176,7 +179,7 @@ private fun HudWho(
     player: PlaybackEngine,
     isChannel: Boolean,
     chips: List<String>,
-    durationMs: Long,
+    durationMs: () -> Long,
     guide: EpgNowNext?,
     matchLine: (@Composable () -> Unit)?,
 ) {
@@ -224,11 +227,15 @@ private fun HudWho(
         } else {
             Spacer(Modifier.height(14.mpx))
         }
+        // Channels never show duration, and growing recordings only change the minute figure once a minute.
+        val durationMin by remember(isChannel, durationMs) {
+            derivedStateOf { if (isChannel) 0L else durationMs() / 60_000L }
+        }
         val facts = buildList {
             if (!isChannel) {
                 meta.seasonNumber?.let { add(stringResource(R.string.player_season_number, it)) }
                 meta.year?.takeIf { it.isNotBlank() }?.let(::add)
-                (durationMs / 60_000).takeIf { it > 0 }?.let { add(stringResource(R.string.player_duration_minutes, it)) }
+                durationMin.takeIf { it > 0 }?.let { add(stringResource(R.string.player_duration_minutes, it)) }
             }
             addAll(chips)
             // The dot stays with what is before it, so a second line does not start with one.
@@ -278,8 +285,8 @@ private fun HudTimelineRow(
     skipFocus: FocusRequester?,
 ) {
     val formatClock = rememberSystemTimeFormatter()
-    val onFocused = { focus.spot = HudSpot.Timeline }
-    val play = focus.requester(HudSpot.Button(HudAction.PLAY_PAUSE))
+    val onFocused = remember(focus) { { focus.spot = HudSpot.Timeline } }
+    val play = remember(focus) { focus.requester(HudSpot.Button(HudAction.PLAY_PAUSE)) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.mpx), verticalAlignment = Alignment.CenterVertically) {
         when {
             timeline.onScrubLive != null -> {
@@ -293,17 +300,18 @@ private fun HudTimelineRow(
                 )
                 LiveDelayBadge(offset, behindLive)
             }
-            !isLive && timeline.durationMs > 0 -> {
+            !isLive && timeline.durationMs() > 0 -> {
+                val duration = timeline.durationMs()
                 val seekStep by player.seekStepMs.collectAsStateWithLifecycle()
                 val buffered by player.bufferedMs.collectAsStateWithLifecycle()
                 val position = timeline.positionMs()
                 HudTime(formatTime(position))
                 SeekBar(
-                    positionMs = position, durationMs = timeline.durationMs, bufferedMs = buffered, stepMs = seekStep,
+                    positionMs = position, durationMs = duration, bufferedMs = buffered, stepMs = seekStep,
                     onSeek = { player.seekBy(it) }, focusRequester = focus.timeline, onFocused = onFocused,
                     modifier = Modifier.weight(1f), upFocus = skipFocus, downFocus = play,
                 )
-                HudTime(stringResource(R.string.player_time_remaining, formatTime((timeline.durationMs - position).coerceAtLeast(0))))
+                HudTime(stringResource(R.string.player_time_remaining, formatTime((duration - position).coerceAtLeast(0))))
             }
             isLive -> {
                 val nowMs = rememberHudClock()
@@ -365,32 +373,42 @@ private fun HudButtonRow(
     val goLiveShown = rememberGoLiveShown(timeline.offsetSec, behindLive) {
         if (focus.spot == HudSpot.Button(HudAction.GO_LIVE)) focus.toPlay()
     }
-    val drawn = layout.split.bar.filter { it != HudAction.GO_LIVE || goLiveShown }
+    val drawn = remember(layout, goLiveShown) { layout.split.bar.filter { it != HudAction.GO_LIVE || goLiveShown } }
     // A button can go while it has the focus, when the channel stops offering what it does.
-    val spot = focus.spot
-    LaunchedEffect(drawn, spot, ownsFocus) {
-        if (ownsFocus && spot is HudSpot.Button && spot.action !in drawn) focus.toPlay()
+    // Watched in snapshotFlow so moving focus across buttons does not recompose the row.
+    LaunchedEffect(drawn, ownsFocus, focus) {
+        if (!ownsFocus) return@LaunchedEffect
+        snapshotFlow { focus.spot }.collect { spot ->
+            if (spot is HudSpot.Button && spot.action !in drawn) focus.toPlay()
+        }
     }
     val used = drawn.sumOf { layout.widths.getValue(it) } + layout.moreWidth + layout.gap * drawn.size
     val stretch = with(density) { ((layout.room - used).coerceAtLeast(0) / (drawn.size + 1)).toDp() }.coerceAtMost(BUTTON_MAX_STRETCH.mpx)
+    val moreModifier = remember(focus) {
+        Modifier.focusRequester(focus.requester(HudSpot.More)).onFocusChanged { if (it.isFocused) focus.spot = HudSpot.More }
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP.mpx)) {
         drawn.forEach { action ->
             val button = buttons.getValue(action)
             androidx.compose.runtime.key(action) {
+                val buttonModifier = remember(focus, action) {
+                    val spot = HudSpot.Button(action)
+                    Modifier.focusRequester(focus.requester(spot))
+                        .onFocusChanged { if (it.isFocused) focus.spot = spot }
+                }
                 HudBarButton(
                     label = button.label, icon = button.icon, width = with(density) { layout.widths.getValue(action).toDp() } + stretch,
                     favorite = action == HudAction.FAVOURITE && button.active,
                     live = action == HudAction.GO_LIVE,
                     onClick = button.onClick, onHold = onMore,
-                    modifier = Modifier.focusRequester(focus.requester(HudSpot.Button(action)))
-                        .onFocusChanged { if (it.isFocused) focus.spot = HudSpot.Button(action) },
+                    modifier = buttonModifier,
                 )
             }
         }
         HudBarButton(
             label = stringResource(R.string.common_nav_more), icon = OwnTVIcon.MORE, width = with(density) { layout.moreWidth.toDp() } + stretch,
             onClick = onMore, onHold = onMore,
-            modifier = Modifier.focusRequester(focus.requester(HudSpot.More)).onFocusChanged { if (it.isFocused) focus.spot = HudSpot.More },
+            modifier = moreModifier,
         )
     }
 }
@@ -430,22 +448,25 @@ internal fun HudBarButton(
 
 /** What the remote does right now: OK by the button in focus, or the arrows on the timeline. */
 @Composable
-private fun HudHints(spot: HudSpot, buttons: Map<HudAction, HudButton>) {
+private fun HudHints(spot: () -> HudSpot, buttons: Map<HudAction, HudButton>) {
+    val current = spot()
     val ok = stringResource(R.string.common_ok)
     val more = stringResource(R.string.player_bar_more_options)
-    val first = when (spot) {
+    val first = when (current) {
         HudSpot.Timeline -> stringResource(R.string.player_hint_arrows) to stringResource(R.string.player_hint_seek)
         HudSpot.More -> ok to more
-        is HudSpot.Button -> ok to buttons[spot.action]?.hint.orEmpty()
+        is HudSpot.Button -> ok to buttons[current.action]?.hint.orEmpty()
     }
     StageKeyHints(
         listOfNotNull(
             first,
-            (stringResource(R.string.content_key_hold_ok) to more).takeIf { spot is HudSpot.Button },
+            (stringResource(R.string.content_key_hold_ok) to more).takeIf { current is HudSpot.Button },
             stringResource(R.string.common_back) to stringResource(R.string.content_close),
         ),
     )
 }
+
+private val ZERO_MS: () -> Long = { 0L }
 
 /**
  * The same sheet when playing failed: what went wrong in place of the title, and the answers in place of the
@@ -463,7 +484,7 @@ internal fun BoxScope.HudErrorSheet(
 ) {
     val meta by player.currentMeta.collectAsStateWithLifecycle()
     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().heightIn(min = HUD_SHEET_HEIGHT).lookBackdrop(LookScreen.PLAYER)) {
-        HudWho(meta, player, isChannel, emptyList(), 0L, null, null)
+        HudWho(meta, player, isChannel, emptyList(), ZERO_MS, null, null)
         Column(Modifier.padding(start = SHEET_MAIN, top = 28.mpx, bottom = StageFrame.HintBottom).width(SHEET_MAIN_WIDTH.mpx)) {
             Text(title, style = stageText(40, 700, (-0.6).mpxSp), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             lines.forEach {

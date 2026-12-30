@@ -2,6 +2,7 @@ package tv.own.owntv.features.sports
 
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -224,7 +225,7 @@ internal fun SportsTabFrame(
     frame: TabFrame,
     filter: ChipFilter,
     modifier: Modifier,
-    hints: List<Pair<String, String>>,
+    hints: @Composable () -> List<Pair<String, String>>,
     subtitle: @Composable () -> Unit,
     /** Back, when the tab has a step of its own to undo first; null returns to Scores. */
     onBack: (() -> Unit)? = null,
@@ -243,6 +244,17 @@ internal fun SportsTabFrame(
             SportsChipRows(vm, filter, frame.contentStart, frame.tabFocus, chipFocus)
             body()
         }
-        StageHintLine(tabHints(frame.tab, tabFocused) ?: hints, Modifier.padding(start = frame.contentStart))
+        SportsTabHints(frame.tab, { tabFocused }, frame.contentStart, hints)
     }
+}
+
+/** Own scope so moving focus across the header tabs or rows only redraws the hint line. */
+@Composable
+private fun BoxScope.SportsTabHints(
+    tab: SportsTab,
+    tabFocused: () -> SportsTab?,
+    contentStart: Dp,
+    hints: @Composable () -> List<Pair<String, String>>,
+) {
+    StageHintLine(tabHints(tab, tabFocused()) ?: hints(), Modifier.padding(start = contentStart))
 }

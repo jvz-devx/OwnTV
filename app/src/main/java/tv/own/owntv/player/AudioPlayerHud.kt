@@ -51,12 +51,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.files.AudioDetails
@@ -75,6 +77,7 @@ import tv.own.owntv.ui.theme.OwnTVTheme
 import tv.own.owntv.ui.theme.StagePalette
 import tv.own.owntv.ui.theme.animationsOn
 import kotlin.math.PI
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val HudText = StagePalette.Dark.text
@@ -101,7 +104,7 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
     val queue by player.audioQueue.collectAsStateWithLifecycle()
     val shuffle by player.audioShuffle.collectAsStateWithLifecycle()
     val repeat by player.audioRepeat.collectAsStateWithLifecycle()
-    val position by player.position.collectAsStateWithLifecycle()
+    val position = player.position.collectAsStateWithLifecycle()
     val duration by player.duration.collectAsStateWithLifecycle()
     val playing by player.isPlaying.collectAsStateWithLifecycle()
     val playRequested = rememberPlayRequested(remember(player) { MpvPlaybackEngine(player) })
@@ -109,7 +112,8 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
     val failure by player.errorInfo.collectAsStateWithLifecycle()
     val speed by player.speed.collectAsStateWithLifecycle()
     val sleepTimer = koinInject<SleepTimer>()
-    val sleepRemaining by sleepTimer.remainingMs.collectAsStateWithLifecycle()
+    val sleepRemaining = sleepTimer.remainingMs.collectAsStateWithLifecycle()
+    val sleepRunning by remember(sleepRemaining) { derivedStateOf { sleepRemaining.value != null } }
     val context = LocalContext.current
     val resources = LocalResources.current
     val settings = koinInject<SettingsRepository>()
@@ -135,7 +139,12 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
         file?.let { value = AudioWaveform.load(context, it) }
     }
     val accent = OwnTVTheme.colors.accentOnVideo
-    val currentLine = lyrics?.currentLine(position) ?: -1
+    // Derived and read only in the lyrics views, so position ticks do not recompose the page root.
+    val currentLineState = remember(lyrics, position) {
+        derivedStateOf { lyrics?.currentLine(position.value) ?: -1 }
+    }
+    val positionMs = remember(position) { { position.value } }
+    val currentLine = remember(currentLineState) { { currentLineState.value } }
     val title = tags?.title ?: meta.title.orEmpty()
     var chosenTab by remember(file) { mutableStateOf<AudioTab?>(null) }
     val tab = chosenTab ?: if (lyrics != null) AudioTab.LYRICS else AudioTab.QUEUE
@@ -163,13 +172,17 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
     val speedFocus = remember { FocusRequester() }
     val timerFocus = remember { FocusRequester() }
     val tabFocus = remember { AudioTab.entries.associateWith { FocusRequester() } }
-    LaunchedEffect(activity, playing, dialog) {
+    LaunchedEffect(playing, dialog) {
         quiet = false
         if (!playing || dialog != HudDialog.NONE) return@LaunchedEffect
-        delay(5_000)
-        quiet = true
-        delay(55_000)
-        ambient = true
+        // Observe activity in snapshotFlow so key presses restart the timer without recomposing the page.
+        snapshotFlow { activity }.collectLatest {
+            quiet = false
+            delay(5_000)
+            quiet = true
+            delay(55_000)
+            ambient = true
+        }
     }
     LaunchedEffect(ambient, dialog) {
         if (ambient) ambientFocus.requestFocus()
@@ -215,7 +228,7 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
                 if (ambient) {
                     AudioAmbient(
                         title, tags?.artist, artwork, accent, lyrics, currentLine,
-                        position, duration, Modifier.focusRequester(ambientFocus).focusable(),
+                        positionMs, duration, Modifier.focusRequester(ambientFocus).focusable(),
                     )
                 } else {
                     val controlAlpha by animateFloatAsState(if (quiet) 0.62f else 1f, tween(400))
@@ -274,7 +287,7 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
                                     }
                                 }
                                 if (failure != null) HudLabel(stringResource(R.string.player_playback_error), 14, color = StagePalette.Dark.danger)
-                                AudioSeek(position, duration, waveform, accent, player::seekBy,
+                                AudioSeek(positionMs, duration, waveform, accent, player::seekBy,
                                     modifier = Modifier.fillMaxWidth(0.94f),
                                     focusModifier = Modifier.focusRequester(seekFocus).focusProperties {
                                         up = minimizeFocus
@@ -310,7 +323,7 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
                                             dialog = HudDialog.SPEED
                                         })
                                     AudioRoundControl(stringResource(R.string.player_sleep_timer), OwnTVIcon.BEDTIME, 34.dp,
-                                        modifier = Modifier.focusRequester(timerFocus), mark = accent.takeIf { sleepRemaining != null }, onClick = {
+                                        modifier = Modifier.focusRequester(timerFocus), mark = accent.takeIf { sleepRunning }, onClick = {
                                             dialogReturnFocus = timerFocus
                                             dialog = HudDialog.SLEEP_TIMER
                                         })
@@ -469,10 +482,9 @@ private fun AudioPanelTab(label: String, selected: Boolean, accent: Color, modif
 
 @Composable
 private fun AudioSeek(
-    position: Long, duration: Long, waveform: List<Float>, accent: Color,
+    positionMs: () -> Long, duration: Long, waveform: List<Float>, accent: Color,
     onSeekBy: (Long) -> Unit, modifier: Modifier = Modifier, focusModifier: Modifier = Modifier,
 ) {
-    val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     var focus by remember { mutableStateOf(false) }
     Column(modifier) {
         Canvas(
@@ -488,6 +500,7 @@ private fun AudioSeek(
                 }
                 .focusable(),
         ) {
+            val fraction = if (duration > 0) (positionMs().toFloat() / duration).coerceIn(0f, 1f) else 0f
             if (waveform.isEmpty()) {
                 val thickness = 5.dp.toPx()
                 val top = center.y - thickness / 2
@@ -511,22 +524,28 @@ private fun AudioSeek(
             )
         }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            HudLabel(formatTimestamp(position), 14, color = HudMuted)
+            AudioPositionLabel(positionMs)
             HudLabel(formatTimestamp(duration), 14, color = HudMuted)
         }
     }
 }
 
 @Composable
-private fun ColumnScope.LyricsPanel(lyrics: AudioLyrics?, currentLine: Int, onSeek: (Long) -> Unit) {
+private fun AudioPositionLabel(positionMs: () -> Long) {
+    HudLabel(formatTimestamp(positionMs()), 14, color = HudMuted)
+}
+
+@Composable
+private fun ColumnScope.LyricsPanel(lyrics: AudioLyrics?, currentLine: () -> Int, onSeek: (Long) -> Unit) {
     if (lyrics == null) {
         HudLabel(stringResource(R.string.audio_no_lyrics), 15, color = HudMuted)
         return
     }
+    val lineIndex = currentLine()
     val scroll = rememberLazyListState()
     var manualFocus by remember { mutableStateOf(false) }
-    LaunchedEffect(lyrics, currentLine, manualFocus) {
-        if (currentLine >= 0 && !manualFocus) scroll.animateScrollToItem((currentLine - 3).coerceAtLeast(0))
+    LaunchedEffect(lyrics, lineIndex, manualFocus) {
+        if (lineIndex >= 0 && !manualFocus) scroll.animateScrollToItem((lineIndex - 3).coerceAtLeast(0))
     }
     LazyColumn(
         Modifier.weight(1f).fillMaxWidth().onFocusChanged { manualFocus = it.hasFocus }.focusGroup(),
@@ -538,13 +557,13 @@ private fun ColumnScope.LyricsPanel(lyrics: AudioLyrics?, currentLine: Int, onSe
             var focus by remember { mutableStateOf(false) }
             val color = when {
                 focus -> HudFocusInk
-                index == currentLine -> HudText
-                currentLine >= 0 && index < currentLine -> HudDim
+                index == lineIndex -> HudText
+                lineIndex >= 0 && index < lineIndex -> HudDim
                 time != null -> HudMuted
                 else -> HudBody
             }
             HudLabel(
-                line.text, if (index == currentLine) 22 else 17, color = color, weight = FontWeight.SemiBold, maxLines = 3,
+                line.text, if (index == lineIndex) 22 else 17, color = color, weight = FontWeight.SemiBold, maxLines = 3,
                 modifier = Modifier.fillMaxWidth().onFocusChanged { focus = it.isFocused }
                     .clip(RowShape)
                     .then(if (focus) Modifier.background(HudFocusFill) else Modifier)
@@ -556,19 +575,43 @@ private fun ColumnScope.LyricsPanel(lyrics: AudioLyrics?, currentLine: Int, onSe
     HudLabel(stringResource(lyrics.source.labelRes), 13, color = HudDim, modifier = Modifier.padding(top = 10.dp))
 }
 
+private const val QUEUE_COVER_MIN_PX = 200
+
+/**
+ * Target decode limit for queue thumbnails. Because [AudioDetails] halves by powers of two on the
+ * long edge, requesting at least twice the rendered square keeps square covers sharp, while
+ * [needsLargerQueueCover] detects rectangular artwork whose cropped short edge came out smaller
+ * than the square and falls back to the full cover limit.
+ */
+internal fun queueCoverRequestPx(targetPx: Int): Int =
+    (targetPx * 2).coerceIn(QUEUE_COVER_MIN_PX, AudioDetails.COVER_PX)
+
+internal fun needsLargerQueueCover(width: Int, height: Int, targetPx: Int, requestedPx: Int): Boolean =
+    requestedPx < AudioDetails.COVER_PX && minOf(width, height) < targetPx
+
 @Composable
 private fun AudioQueuePanel(queue: AudioQueue, artwork: Bitmap?, accent: Color, playing: Boolean, onPlay: (Int) -> Unit) {
     val context = LocalContext.current
+    val targetPx = with(LocalDensity.current) { 30.dp.roundToPx() }
+    val requestPx = queueCoverRequestPx(targetPx)
     val scroll = rememberLazyListState()
     LaunchedEffect(queue.index, queue.items) {
         if (queue.items.isNotEmpty()) scroll.scrollToItem((queue.index - 2).coerceAtLeast(0))
     }
     LazyColumn(state = scroll) {
         itemsIndexed(queue.items) { index, item ->
-            val details by produceState<AudioTags?>(null, item.localFile) {
-                value = item.localFile?.let { AudioDetails.tags(context, it) }
+            val details by produceState<AudioTags?>(null, item.localFile, targetPx) {
+                val file = item.localFile ?: return@produceState
+                val initial = AudioDetails.tags(context, file, coverPx = requestPx)
+                val art = initial.artwork
+                value = if (art != null && needsLargerQueueCover(art.width, art.height, targetPx, requestPx)) {
+                    AudioDetails.tags(context, file)
+                } else {
+                    initial
+                }
             }
             val thumbnail = details?.artwork ?: artwork
+            val thumbImage = remember(thumbnail) { thumbnail?.asImageBitmap() }
             val selected = index == queue.index
             var focus by remember { mutableStateOf(false) }
             val second = if (focus) HudFocusInk2 else HudDim
@@ -582,7 +625,7 @@ private fun AudioQueuePanel(queue: AudioQueue, artwork: Bitmap?, accent: Color, 
                 HudLabel((index + 1).toString(), 13, color = second, modifier = Modifier.widthIn(min = 18.dp))
                 Box(Modifier.size(30.dp).clip(RoundedCornerShape(5.dp)).background(HudLine),
                     contentAlignment = Alignment.Center) {
-                    if (thumbnail != null) Image(thumbnail.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    if (thumbImage != null) Image(thumbImage, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     else OwnTVIcon(OwnTVIcon.AUDIO, HudMuted, Modifier.size(15.dp))
                 }
                 HudLabel(details?.title ?: item.title.orEmpty(), 15, color = if (focus) HudFocusInk else if (selected) accent else HudBody,
@@ -619,8 +662,8 @@ private const val DRIFT_STEP_MS = 500L
 
 @Composable
 private fun AudioAmbient(
-    title: String, artist: String?, artwork: Bitmap?, accent: Color, lyrics: AudioLyrics?, line: Int,
-    position: Long, duration: Long, modifier: Modifier,
+    title: String, artist: String?, artwork: Bitmap?, accent: Color, lyrics: AudioLyrics?, line: () -> Int,
+    positionMs: () -> Long, duration: Long, modifier: Modifier,
 ) {
     // The text and cover wander about a pixel a second, so two steps a second look the same. They keep doing so
     // with Animations off: this page stays up for hours, and it must not burn into the screen.
@@ -646,17 +689,41 @@ private fun AudioAmbient(
                     HudLabel(label, if (lyrics != null) 16 else 30, color = HudBody, modifier = Modifier.weight(1f, fill = false), maxLines = 2)
                     AudioEqualizer(accent, true)
                 }
-                lyrics?.lines?.getOrNull(line)?.text?.takeIf(String::isNotBlank)?.let {
-                    HudLabel(it, 44, weight = FontWeight.ExtraBold, maxLines = 2, letterSpacing = -0.5f)
-                }
-                lyrics?.lines?.getOrNull(line + 1)?.text?.takeIf(String::isNotBlank)?.let {
-                    HudLabel(it, 24, color = HudDim, weight = FontWeight.Bold, maxLines = 2)
-                }
+                AmbientLyrics(lyrics, line)
             }
         }
-        val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
-        Box(Modifier.align(Alignment.BottomCenter).height(4.dp).fillMaxWidth().background(HudLine)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(accent))
-        }
+        Box(
+            Modifier.align(Alignment.BottomCenter).height(4.dp).fillMaxWidth().drawBehind {
+                drawRect(HudLine)
+                val filled = ambientProgressWidthPx(size.width, positionMs(), duration)
+                if (filled > 0f) {
+                    val x = ambientProgressStartX(size.width, filled, layoutDirection == LayoutDirection.Rtl)
+                    drawRect(accent, topLeft = Offset(x, 0f), size = Size(filled, size.height))
+                }
+            },
+        )
+    }
+}
+
+/** Whole-pixel filled width matching Modifier.fillMaxWidth(fraction) without layout invalidation. */
+internal fun ambientProgressWidthPx(widthPx: Float, positionMs: Long, durationMs: Long): Float {
+    if (durationMs <= 0L || widthPx <= 0f) return 0f
+    val fraction = (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    return (widthPx * fraction).roundToInt().coerceIn(0, widthPx.roundToInt()).toFloat()
+}
+
+/** Horizontal origin matching Box's Start alignment: left edge in LTR, right edge in RTL. */
+internal fun ambientProgressStartX(widthPx: Float, filledWidthPx: Float, rtl: Boolean): Float =
+    if (rtl) widthPx - filledWidthPx else 0f
+
+@Composable
+private fun AmbientLyrics(lyrics: AudioLyrics?, line: () -> Int) {
+    if (lyrics == null) return
+    val current = line()
+    lyrics.lines.getOrNull(current)?.text?.takeIf(String::isNotBlank)?.let {
+        HudLabel(it, 44, weight = FontWeight.ExtraBold, maxLines = 2, letterSpacing = -0.5f)
+    }
+    lyrics.lines.getOrNull(current + 1)?.text?.takeIf(String::isNotBlank)?.let {
+        HudLabel(it, 24, color = HudDim, weight = FontWeight.Bold, maxLines = 2)
     }
 }

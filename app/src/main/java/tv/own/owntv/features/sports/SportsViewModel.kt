@@ -59,8 +59,10 @@ import tv.own.owntv.core.sports.model.MatchSummary
 import tv.own.owntv.core.sports.model.StandingsTable
 import tv.own.owntv.core.sports.model.Sport
 import tv.own.owntv.core.sports.model.Team
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 import java.util.Locale
 
 /** Where a match page's Find channels stands (channels are searched only when asked). */
@@ -82,45 +84,86 @@ internal sealed interface HubChip {
     data class One(val sport: Sport) : HubChip
 }
 
+/** O(1) sport and league ranks for one [SportsConfig], avoiding linear indexOf and Pair boxing in sorts. */
+internal class RankTable(config: SportsConfig) {
+    private val sportRanks = IntArray(Sport.entries.size) { i -> config.sportOrder.size + i }.apply {
+        for (i in config.sportOrder.lastIndex downTo 0) this[config.sportOrder[i].ordinal] = i
+    }
+    private val leagueRanks = HashMap<String, Int>(config.leagues.size * 2).apply {
+        config.leagues.forEachIndexed { i, key -> putIfAbsent(key, i) }
+    }
+
+    fun sportRank(sport: Sport): Int = sportRanks[sport.ordinal]
+
+    fun leagueRank(leagueKey: String): Int = leagueRanks[leagueKey] ?: Int.MAX_VALUE
+
+    fun compare(aSport: Sport, aFeed: String, bSport: Sport, bFeed: String): Int {
+        val s = sportRank(aSport).compareTo(sportRank(bSport))
+        return if (s != 0) s else leagueRank(aFeed).compareTo(leagueRank(bFeed))
+    }
+}
+
 /**
  * What the two chip rows let through, the same on every tab. Row 1: a match passes when no chip is
  * chosen, or its sport is chosen, or My teams is chosen and it is one of theirs. Row 2: a chosen sport
  * with leagues chosen keeps only those leagues.
  */
 internal class ChipFilter(val config: SportsConfig, val chips: Set<HubChip>, leagues: Set<String>) {
-    private val chosenSports = chips.filterIsInstance<HubChip.One>().map { it.sport }.toSet()
-    private val myTeamKeys = config.teams.map { it.key }.toSet()
+    val ranks = RankTable(config)
+    private val chosenSports = chips.filterIsInstance<HubChip.One>().mapTo(HashSet()) { it.sport }
+    private val myTeamsBySport: Array<Set<String>?> = arrayOfNulls<Set<String>>(Sport.entries.size).apply {
+        for (t in config.teams) {
+            val set = (this[t.sport.ordinal] as? HashSet<String>) ?: HashSet<String>().also { this[t.sport.ordinal] = it }
+            set.add(t.id)
+        }
+    }
 
     /** The followed leagues of the chosen sports, in the profile's order: the second chip row. */
     val sportLeagues: List<League> = config.followedLeagues().mapNotNull(SportsCatalog::league).filter { it.sport in chosenSports }
-        .sortedWith(compareBy({ config.rankOf(it.sport, it.key).first }, { config.rankOf(it.sport, it.key).second }))
+        .sortedWith { a, b -> ranks.compare(a.sport, a.key, b.sport, b.key) }
 
     /** The chosen leagues; a remembered league the profile no longer follows filters nothing. */
     val activeLeagues: Set<String> = leagues.filterTo(HashSet()) { k -> sportLeagues.any { it.key == k } }
+
+    private val activeLeaguesBySport: Array<Set<String>?> = arrayOfNulls<Set<String>>(Sport.entries.size).apply {
+        if (activeLeagues.isNotEmpty()) {
+            for (l in sportLeagues) {
+                if (l.key in activeLeagues) {
+                    val set = (this[l.sport.ordinal] as? HashSet<String>) ?: HashSet<String>().also { this[l.sport.ordinal] = it }
+                    set.add(l.key)
+                }
+            }
+        }
+    }
 
     val myTeams: Boolean get() = HubChip.MyTeams in chips
 
     /** The one sport chosen, if exactly one is. */
     val oneSport: Sport? get() = chosenSports.singleOrNull()
 
-    fun isMine(m: Match): Boolean = m.competitors.any { FollowedTeam(m.sport, it.team.id, it.team.name).key in myTeamKeys }
+    fun isMine(m: Match): Boolean {
+        val ids = myTeamsBySport[m.sport.ordinal] ?: return false
+        val competitors = m.competitors
+        for (i in 0 until competitors.size) {
+            if (competitors[i].team.id in ids) return true
+        }
+        return false
+    }
 
     fun passes(m: Match): Boolean {
         if (chips.isEmpty()) return true
-        val bySport = m.sport in chosenSports && leaguesOf(m.sport).let { mine -> mine.isEmpty() || m.feed in mine }
+        val bySport = m.sport in chosenSports && activeLeaguesBySport[m.sport.ordinal].let { mine -> mine == null || m.feed in mine }
         return bySport || (myTeams && isMine(m))
     }
-
-    private fun leaguesOf(sport: Sport) = activeLeagues.filterTo(HashSet()) { k -> sportLeagues.any { it.key == k && it.sport == sport } }
 
     /** The followed leagues whose matches can pass, in the profile's order. */
     val leagueKeys: List<String> by lazy {
         val followed = config.followedLeagues().mapNotNull(SportsCatalog::league)
-            .sortedWith(compareBy({ config.rankOf(it.sport, it.key).first }, { config.rankOf(it.sport, it.key).second }))
+            .sortedWith { a, b -> ranks.compare(a.sport, a.key, b.sport, b.key) }
         if (chips.isEmpty()) return@lazy followed.map { it.key }
         val teamSports = config.teams.mapTo(HashSet()) { it.sport }
         followed.filter { l ->
-            (l.sport in chosenSports && leaguesOf(l.sport).let { it.isEmpty() || l.key in it }) || (myTeams && l.sport in teamSports)
+            (l.sport in chosenSports && activeLeaguesBySport[l.sport.ordinal].let { it == null || l.key in it }) || (myTeams && l.sport in teamSports)
         }.map { it.key }
     }
 }
@@ -174,13 +217,87 @@ data class LeagueView(val league: League, val board: SportsBoard, val months: Li
     }
 
     /** Still to be played (live first, then the soonest). */
-    val fixtures: List<Match> get() = all.filter { it.state != MatchState.POST }.sortedBy { it.startMs }
+    val fixtures: List<Match> by lazy { all.filter { it.state != MatchState.POST }.sortedBy { it.startMs } }
 
     /** Played, latest first. */
-    val results: List<Match> get() = all.filter { it.state == MatchState.POST }.sortedByDescending { it.startMs }
+    val results: List<Match> by lazy { all.filter { it.state == MatchState.POST }.sortedByDescending { it.startMs } }
 
     /** Today's and tomorrow's matches on the board, live kept fresh: "This matchday". */
-    val onBoard: List<Match> get() = (board.today[league.key].orEmpty() + board.tomorrow[league.key].orEmpty()).distinctBy { it.key }.sortedBy { it.startMs }
+    val onBoard: List<Match> by lazy { (board.today[league.key].orEmpty() + board.tomorrow[league.key].orEmpty()).distinctBy { it.key }.sortedBy { it.startMs } }
+
+    /** Every match key shown on any pane of this league, for focus recovery. */
+    val matchKeys: Set<String> by lazy {
+        HashSet<String>((all.size + onBoard.size) * 2).apply {
+            for (i in 0 until all.size) add(all[i].key)
+            for (i in 0 until onBoard.size) add(onBoard[i].key)
+        }
+    }
+}
+
+/** Pre-filtered and ranked lists for the Scores tab, built off the main thread once per board, filter, config and minute. */
+internal data class SportsHubLists(
+    val todayCount: Int = 0,
+    val liveCount: Int = 0,
+    val live: List<Match> = emptyList(),
+    val soon: List<Match> = emptyList(),
+    val cardKeys: Set<String> = emptySet(),
+)
+
+internal fun buildHubLists(
+    board: SportsBoard,
+    filter: ChipFilter,
+    nowMs: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): SportsHubLists {
+    // ESPN's tennis and golf feeds list a whole tournament; "today" is what is live or starts today.
+    val todayDate = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+    val startOfDayMs = todayDate.atStartOfDay(zone).toInstant().toEpochMilli()
+    val endOfDayMs = todayDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    val seen = HashSet<String>()
+    var todayCount = 0
+    val live = ArrayList<Match>()
+    for (list in board.today.values) {
+        for (i in 0 until list.size) {
+            val m = list[i]
+            if (!seen.add(m.key)) continue
+            if (!m.isLive && m.startMs !in startOfDayMs until endOfDayMs) continue
+            if (!filter.passes(m)) continue
+            todayCount++
+            if (m.isLive) live.add(m)
+        }
+    }
+    val ranks = filter.ranks
+    if (live.size > 1) {
+        live.sortWith { a, b ->
+            val r = ranks.compare(a.sport, a.feed, b.sport, b.feed)
+            if (r != 0) return@sortWith r
+            val aMine = filter.isMine(a)
+            val bMine = filter.isMine(b)
+            if (aMine != bMine) return@sortWith if (aMine) -1 else 1
+            a.startMs.compareTo(b.startMs)
+        }
+    }
+    val soonAll = board.startingSoon(nowMs) { filter.passes(it) }
+    val soon = if (soonAll.isEmpty()) emptyList() else {
+        val sorted = ArrayList(soonAll)
+        if (sorted.size > 1) {
+            sorted.sortWith { a, b ->
+                val r = ranks.compare(a.sport, a.feed, b.sport, b.feed)
+                if (r != 0) r else a.startMs.compareTo(b.startMs)
+            }
+        }
+        if (sorted.size > 12) sorted.subList(0, 12).toList() else sorted
+    }
+    val cardKeys = HashSet<String>((live.size + soon.size) * 2)
+    for (i in 0 until live.size) cardKeys.add(live[i].key)
+    for (i in 0 until soon.size) cardKeys.add(soon[i].key)
+    return SportsHubLists(
+        todayCount = todayCount,
+        liveCount = live.size,
+        live = live,
+        soon = soon,
+        cardKeys = cardKeys,
+    )
 }
 
 /**
@@ -195,6 +312,12 @@ data class SportsHubState(
     val rebuilding: Boolean = false,
     /** Start times of the profile's programme reminders, keyed `start|title`, so a card can show "Reminder". */
     val reminders: Set<String> = emptySet(),
+    val nowMs: Long = System.currentTimeMillis(),
+    val todayCount: Int = 0,
+    val liveCount: Int = 0,
+    val live: List<Match> = emptyList(),
+    val soon: List<Match> = emptyList(),
+    val cardKeys: Set<String> = emptySet(),
 )
 
 /**
@@ -250,16 +373,14 @@ class SportsViewModel(
         if (pid < 0) flowOf(emptySet()) else reminders.observe(pid).map { list -> list.map { reminderKey(it.startMs, it.title) }.toSet() }
     }
 
-    val hub: StateFlow<SportsHubState> = combine(board, config, onNow, hasPlaylist, repository.rebuild) { b, c, n, has, r ->
-        SportsHubState(b, c, n, has, rebuilding = r is RebuildState.Running)
-    }.combine(reminderKeys) { s, r -> s.copy(reminders = r) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsHubState())
-
-    /** The profile's programme reminders, keyed `start|title` ([reminderKey]), so a row can show its bell. */
-    val reminderSet: StateFlow<Set<String>> = reminderKeys.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-
-    /** The profile's sports settings alone — no scores are asked for by reading it. */
-    val sportsConfig: StateFlow<SportsConfig> = config.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsConfig())
+    /** One minute clock shared by the Sports tabs; stops when no Sports screen is shown. */
+    val minuteMs: StateFlow<Long> = flow {
+        while (true) {
+            val now = System.currentTimeMillis()
+            emit(now)
+            delay(60_000L - (now % 60_000L))
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), System.currentTimeMillis())
 
     // --- The chips, shared by the three tabs ---------------------------------------------------------
 
@@ -269,6 +390,35 @@ class SportsViewModel(
     /** Both chip rows are multi-select: nothing chosen = All. Kept while the app runs (in [SportsPlayback]). */
     internal val chips: StateFlow<Set<HubChip>> = _chips.asStateFlow()
     val leagues: StateFlow<Set<String>> = _leagues.asStateFlow()
+
+    private class HubSnapshot(val board: SportsBoard, val config: SportsConfig, val nowMs: Long, val lists: SportsHubLists)
+
+    private val hubBoard: Flow<HubSnapshot> = combine(board, config, _chips, _leagues, minuteMs) { b, c, ch, l, now ->
+        HubSnapshot(b, c, now, buildHubLists(b, ChipFilter(c, ch, l), now))
+    }.flowOn(Dispatchers.Default)
+
+    val hub: StateFlow<SportsHubState> = combine(hubBoard, onNow, hasPlaylist, repository.rebuild, reminderKeys) { snap, n, has, r, rem ->
+        SportsHubState(
+            board = snap.board,
+            config = snap.config,
+            onNow = n,
+            hasPlaylist = has,
+            rebuilding = r is RebuildState.Running,
+            reminders = rem,
+            nowMs = snap.nowMs,
+            todayCount = snap.lists.todayCount,
+            liveCount = snap.lists.liveCount,
+            live = snap.lists.live,
+            soon = snap.lists.soon,
+            cardKeys = snap.lists.cardKeys,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsHubState())
+
+    /** The profile's programme reminders, keyed `start|title` ([reminderKey]), so a row can show its bell. */
+    val reminderSet: StateFlow<Set<String>> = reminderKeys.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    /** The profile's sports settings alone — no scores are asked for by reading it. */
+    val sportsConfig: StateFlow<SportsConfig> = config.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsConfig())
 
     internal fun setChips(chips: Set<HubChip>, leagues: Set<String>) {
         _chips.value = chips
@@ -328,8 +478,14 @@ class SportsViewModel(
         emitAll(
             // In the user's order (Settings → Sports and leagues), live first within it, then by kick-off.
             combine(repository.observe(Demand.HomeRow), config) { b, c ->
+                val ranks = RankTable(c)
                 SportsHomeRow.items(b, c, c.leagues.toSet(), System.currentTimeMillis())
-                    .sortedWith(compareBy<Match>({ c.rankOf(it.sport, it.feed).first }, { c.rankOf(it.sport, it.feed).second }, { !it.isLive }, { it.startMs }))
+                    .sortedWith { a, m ->
+                        var cmp = ranks.compare(a.sport, a.feed, m.sport, m.feed)
+                        if (cmp == 0) cmp = (!a.isLive).compareTo(!m.isLive)
+                        if (cmp == 0) cmp = a.startMs.compareTo(m.startMs)
+                        cmp
+                    }
             },
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
