@@ -351,7 +351,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
     var menuChannels by remember { mutableStateOf<List<WatchOption>>(emptyList()) }
     LaunchedEffect(menuFor) { menuChannels = menuFor?.let { vm.channelsFound(it) }.orEmpty() }
     val revealed = remember { mutableStateListOf<String>() }
-    val rowFocus = remember { KeyFocus() }
+    val rowFocus = remember(league.key) { KeyFocus() }
     // Back from a match lands on the row it was opened from.
     LaunchedEffect(restoreKey, view != null) {
         val key = restoreKey ?: return@LaunchedEffect
@@ -362,14 +362,31 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
         }
         runCatching { paneFocus.requestFocus() }
     }
+    LaunchedEffect(view, restoreKey, rowFocus) {
+        val v = view ?: return@LaunchedEffect
+        val groups = v.board.standings[league.key]?.groups
+        val keep = if (groups.isNullOrEmpty()) {
+            v.matchKeys
+        } else {
+            HashSet<String>(v.matchKeys.size + 32).apply {
+                addAll(v.matchKeys)
+                for (i in 0 until groups.size) {
+                    val rows = groups[i].rows
+                    for (j in 0 until rows.size) add(teamKey(rows[j].team.id))
+                }
+            }
+        }
+        rowFocus.retain(keep, restoreKey)
+    }
     RefocusWhenGone({ rowFocus.focused }, view?.matchKeys ?: emptySet()) { runCatching { paneFocus.requestFocus() } }
     val rowOf: @Composable (Match, Boolean) -> Unit = { m, withDay ->
         val hidden = config.spoilerFree && m.state == MatchState.POST && m.key !in revealed
+        val rowMod = remember(rowFocus, m.key) { rowFocus.trackingModifier(m.key) }
         LeagueMatchRow(
             m = m, locale = locale, withDay = withDay, hidden = hidden, mine = filter.isMine(m),
             onClick = { if (hidden) revealed.add(m.key) else onOpenMatch(m) },
             onHold = { menuFor = m },
-            modifier = rowFocus.trackingModifier(m.key),
+            modifier = rowMod,
             zone = zone,
         )
     }
@@ -420,9 +437,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
                         items(g.rows, key = { "t:${g.name}:${it.team.id}" }) { r ->
                             val mine = r.team.id in myTeamIds
                             val ref = teamRefOf(league, r.team)
+                            val key = teamKey(r.team.id)
+                            val rowMod = remember(rowFocus, key) { rowFocus.requesterModifier(key) }
                             StandingsLine(
-                                r, league.sport, highlight = mine, star = mine, modifier = rowFocus.requesterModifier(teamKey(r.team.id)),
-                                onClick = ref?.let { { onOpenTeam(it.copy(from = teamKey(r.team.id))) } },
+                                r, league.sport, highlight = mine, star = mine, modifier = rowMod,
+                                onClick = ref?.let { { onOpenTeam(it.copy(from = key)) } },
                             )
                         }
                     }
@@ -470,7 +489,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
                     items(rows, key = { "r:${it.rank}:${it.team.id}" }) { r -> RankingLine(r, rows.first().points) }
                 }
                 if (league.sport == Sport.RACING) {
-                    NextRaceWeekend(right, view, locale, zone, rowModifier = rowFocus::requesterModifier, onOpenMatch = onOpenMatch, onHold = { menuFor = it })
+                    NextRaceWeekend(right, view, locale, zone, rowFocus = rowFocus, onOpenMatch = onOpenMatch, onHold = { menuFor = it })
                 } else {
                     val today = view.onBoard
                     SidePanel(right, stringResource(R.string.content_epg_today) + stringResource(R.string.content_epg_bits_separator) + league.name, null) {
@@ -484,7 +503,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
                 val state = rememberLazyListState(events.indexOfFirst { it.main.key == restoreKey }.coerceAtLeast(0))
                 LazyColumn(left.focusRestorer().focusGroup(), state = state, contentPadding = PaddingValues(bottom = 24.mpx)) {
                     items(events, key = { "e:${it.name}:${it.sessions.first().key}" }) { e ->
-                        RaceRow(e, isNext = e === next, locale = locale, zone = zone, onClick = { onOpenMatch(e.main) }, modifier = rowFocus.requesterModifier(e.main.key))
+                        val raceMod = remember(rowFocus, e.main.key) { rowFocus.requesterModifier(e.main.key) }
+                        RaceRow(e, isNext = e === next, locale = locale, zone = zone, onClick = { onOpenMatch(e.main) }, modifier = raceMod)
                     }
                 }
             }
@@ -622,7 +642,7 @@ private fun RaceRow(e: RaceWeekend, isNext: Boolean, locale: Locale, zone: ZoneI
 
 /** The right of Drivers / Constructors: the next race weekend with every session in local time, then the three after it. */
 @Composable
-private fun NextRaceWeekend(modifier: Modifier, view: LeagueView, locale: Locale, zone: ZoneId, rowModifier: (String) -> Modifier, onOpenMatch: (Match) -> Unit, onHold: (Match) -> Unit) {
+private fun NextRaceWeekend(modifier: Modifier, view: LeagueView, locale: Locale, zone: ZoneId, rowFocus: KeyFocus, onOpenMatch: (Match) -> Unit, onHold: (Match) -> Unit) {
     val events = remember(view) { raceWeekends(view.fixtures + view.results) }
     val nextIndex = remember(events) { events.indexOfFirst { e -> e.sessions.any { it.state != MatchState.POST } } }
     val next = events.getOrNull(nextIndex)
@@ -636,7 +656,10 @@ private fun NextRaceWeekend(modifier: Modifier, view: LeagueView, locale: Locale
             }
         }
         items(next.sessions, key = { "s:${it.key}" }) { s ->
-            StageSurface(onClick = { onOpenMatch(s) }, onLongClick = { onHold(s) }, radius = StageRadii.Row, modifier = Modifier.fillMaxWidth().height(64.mpx).then(rowModifier(s.key))) { focused ->
+            val sessionMod = remember(rowFocus, s.key) {
+                Modifier.fillMaxWidth().height(64.mpx).then(rowFocus.requesterModifier(s.key))
+            }
+            StageSurface(onClick = { onOpenMatch(s) }, onLongClick = { onHold(s) }, radius = StageRadii.Row, modifier = sessionMod) { focused ->
                 val color = if (focused) stageAccent.onAccent else StageColors.Text
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.mpx), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
                     Text(dateText(s.startMs, locale, zone), style = stageText(22, 600), color = if (focused) color else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.mpx))

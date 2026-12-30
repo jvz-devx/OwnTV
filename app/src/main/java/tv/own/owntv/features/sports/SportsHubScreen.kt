@@ -174,6 +174,9 @@ fun SportsHubScreen(
         // The match has left the lists since.
         enter()
     }
+    androidx.compose.runtime.LaunchedEffect(ready, cardKeys, restoreKey) {
+        if (ready) cardFocus.retain(cardKeys, restoreKey)
+    }
     RefocusWhenGone({ cardFocus.focused }, cardKeys) { enter() }
     Box(modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onChildFocused() }) {
         Column(Modifier.fillMaxSize().padding(bottom = StageFrame.BodyBottom).focusGroup()) {
@@ -214,7 +217,7 @@ fun SportsHubScreen(
                                             Modifier.focusRequester(featuredFocus).then(cardFocus.trackingModifier(m.key))
                                         }
                                     } else {
-                                        cardFocus.trackingModifier(m.key)
+                                        remember(cardFocus, m.key) { cardFocus.trackingModifier(m.key) }
                                     }
                                     MatchCard(
                                         m, featured = i == 0, config = config, now = 0L,
@@ -263,11 +266,12 @@ fun SportsHubScreen(
                                 horizontalArrangement = Arrangement.spacedBy(18.mpx),
                             ) {
                                 items(soon, key = { it.key }) { m ->
+                                    val cardMod = remember(cardFocus, m.key) { cardFocus.trackingModifier(m.key) }
                                     MatchCard(
                                         m, featured = false, config = config, now = 0L,
                                         reminded = SportsViewModel.reminderKey(m.startMs, MatchNotifications.pair(context, m)) in state.reminders,
                                         onClick = { onOpenMatch(m) }, onPlay = { onOpenMatch(m) }, onHold = { menuFor = m },
-                                        modifier = cardFocus.trackingModifier(m.key),
+                                        modifier = cardMod,
                                         today = state.today,
                                         zone = state.zone,
                                         followed = filter.isMine(m),

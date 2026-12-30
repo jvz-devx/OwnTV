@@ -110,19 +110,20 @@ private class CalendarFocusState {
     var lastRow: String? = null
 }
 
-/** Cached requesters and modifiers per match key so rows skip when the day list recomposes. */
+/** Focus requesters per match key for one open day; modifiers live in keyed item composition. */
 private class CalendarRowFocus(
     private val gridFocus: FocusRequester,
     private val focusState: CalendarFocusState,
 ) {
-    private val requesters = HashMap<String, FocusRequester>()
-    private val modifiers = HashMap<String, Modifier>()
+    private val keys = KeyFocus()
 
-    fun requester(key: String): FocusRequester = requesters.getOrPut(key) { FocusRequester() }
+    fun requester(key: String): FocusRequester = keys.requester(key)
 
-    fun modifier(key: String): Modifier = modifiers.getOrPut(key) {
+    fun retain(activeKeys: Set<String>, keep: String? = null) = keys.retain(activeKeys, keep)
+
+    fun modifier(key: String): Modifier =
         Modifier
-            .focusRequester(requester(key))
+            .focusRequester(keys.requester(key))
             .focusProperties { start = gridFocus }
             .onFocusChanged {
                 if (it.isFocused) {
@@ -134,7 +135,6 @@ private class CalendarRowFocus(
                     focusState.focusedKey = null
                 }
             }
-    }
 }
 
 /**
@@ -197,7 +197,8 @@ internal fun SportsCalendarScreen(
     var menuChannels by remember { mutableStateOf<List<WatchOption>>(emptyList()) }
     LaunchedEffect(menuFor) { menuChannels = menuFor?.let { vm.channelsFound(it) }.orEmpty() }
     val gridFocus = remember { FocusRequester() }
-    val rowFocus = remember(gridFocus, focusState) { CalendarRowFocus(gridFocus, focusState) }
+    // Scoped to the chosen day so browsing across days drops previous days' focus requesters.
+    val rowFocus = remember(day, gridFocus, focusState) { CalendarRowFocus(gridFocus, focusState) }
     // Back from a match lands on the row it was opened from.
     LaunchedEffect(restoreKey) {
         val key = restoreKey ?: return@LaunchedEffect
@@ -211,6 +212,9 @@ internal fun SportsCalendarScreen(
     val calLayoutDirection = LocalLayoutDirection.current
     val dayMatches = days[day].orEmpty()
     val dayMatchKeys = remember(dayMatches) { dayMatches.mapTo(HashSet(dayMatches.size * 2)) { it.key } }
+    LaunchedEffect(rowFocus, dayMatchKeys, restoreKey) {
+        rowFocus.retain(dayMatchKeys, restoreKey)
+    }
     val dayGroups = remember(dayMatches, filter) {
         dayMatches.groupBy { it.feed }.toList()
             .sortedWith { a, b -> filter.ranks.compare(a.second.first().sport, a.first, b.second.first().sport, b.first) }
@@ -286,12 +290,13 @@ internal fun SportsCalendarScreen(
                 onOpenLeague = onOpenLeague, gridFocus = gridFocus, openAt = restoreKey,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             ) { m ->
+                val rowMod = remember(rowFocus, m.key) { rowFocus.modifier(m.key) }
                 CalendarRow(
                     m = m, filter = filter, reminders = reminders,
                     hidden = spoilerHidden(m),
                     onClick = { if (spoilerHidden(m)) revealed.add(m.key) else onOpenMatch(m) },
                     onHold = { menuFor = m },
-                    modifier = rowFocus.modifier(m.key),
+                    modifier = rowMod,
                 )
             }
         }

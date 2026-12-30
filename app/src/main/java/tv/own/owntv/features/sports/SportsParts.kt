@@ -70,25 +70,46 @@ internal val SportsStar: Color
 internal val SportsLive = Color(0xFFFF4D4D)
 
 /**
- * Requesters and cached focus modifiers per item key, plus the key that currently holds focus.
- * Keeping one modifier per key lets rows and cards skip recomposition, and reading [focused]
- * without snapshot observation keeps focus moves from recomposing the screen.
+ * Focus requesters per item key plus the currently focused key (read without snapshot observation so
+ * focus moves do not recompose the screen). Row modifiers live inside keyed item composition so
+ * departing lazy rows release them, and [retain] prunes stale requesters.
  */
 internal class KeyFocus {
     private val requesters = HashMap<String, FocusRequester>()
-    private val requesterModifiers = HashMap<String, Modifier>()
-    private val trackingModifiers = HashMap<String, Modifier>()
+    private var focusedOwner: Any? = null
     var focused: String? = null
         private set
 
+    internal val requesterCount: Int get() = requesters.size
+
     fun requester(key: String): FocusRequester = requesters.getOrPut(key) { FocusRequester() }
 
-    fun requesterModifier(key: String): Modifier =
-        requesterModifiers.getOrPut(key) { Modifier.focusRequester(requester(key)) }
+    fun requesterModifier(key: String): Modifier = Modifier.focusRequester(requester(key))
 
-    fun trackingModifier(key: String): Modifier = trackingModifiers.getOrPut(key) {
-        Modifier.focusRequester(requester(key)).onFocusChanged {
-            if (it.isFocused) focused = key else if (focused == key) focused = null
+    internal fun onItemFocusChanged(key: String, owner: Any, isFocused: Boolean) {
+        if (isFocused) {
+            focused = key
+            focusedOwner = owner
+        } else if (focusedOwner === owner) {
+            focused = null
+            focusedOwner = null
+        }
+    }
+
+    fun trackingModifier(key: String): Modifier {
+        val owner = Any()
+        return Modifier.focusRequester(requester(key)).onFocusChanged {
+            onItemFocusChanged(key, owner, it.isFocused)
+        }
+    }
+
+    /** Drops requesters no longer in [keys], keeping [keep] while focus restoration is pending. */
+    fun retain(keys: Set<String>, keep: String? = null) {
+        if (requesters.isEmpty()) return
+        val it = requesters.entries.iterator()
+        while (it.hasNext()) {
+            val k = it.next().key
+            if (k != keep && k !in keys) it.remove()
         }
     }
 }

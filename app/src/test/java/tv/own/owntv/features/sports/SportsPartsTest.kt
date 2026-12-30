@@ -15,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -344,5 +345,32 @@ class SportsPartsTest {
         assertTrue(emitted.hasComputedAll)
         assertTrue(emitted.hasComputedOnBoard)
         assertEquals(listOf(monthMatch.key, live.key, tomorrowMatch.key), emitted.fixtures.map { it.key })
+    }
+
+    @Test fun keyFocusRetainsActiveAndPendingRequestersAndPreservesSimultaneousAppearanceFocus() {
+        val focus = KeyFocus()
+        val reqA = focus.requester("m1")
+        val reqB = focus.requester("m2")
+        val reqRestore = focus.requester("m3")
+        assertEquals(3, focus.requesterCount)
+
+        // Retain only m1 plus pending restore m3: m2 is pruned while m1 and m3 keep their instances.
+        focus.retain(setOf("m1"), keep = "m3")
+        assertEquals(2, focus.requesterCount)
+        assertSame(reqA, focus.requester("m1"))
+        assertSame(reqRestore, focus.requester("m3"))
+        assertNotSame(reqB, focus.requester("m2"))
+
+        // Same key shown simultaneously in Fixtures and My teams: focus moving from left to right
+        // keeps focused set even if the new row reports focus before the old row clears it.
+        val leftOwner = Any()
+        val rightOwner = Any()
+        focus.onItemFocusChanged("m1", leftOwner, isFocused = true)
+        assertEquals("m1", focus.focused)
+        focus.onItemFocusChanged("m1", rightOwner, isFocused = true)
+        focus.onItemFocusChanged("m1", leftOwner, isFocused = false)
+        assertEquals("m1", focus.focused)
+        focus.onItemFocusChanged("m1", rightOwner, isFocused = false)
+        assertNull(focus.focused)
     }
 }
