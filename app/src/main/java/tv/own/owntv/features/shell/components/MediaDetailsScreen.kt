@@ -198,7 +198,7 @@ fun MediaDetailsScreen(
                                 Text(
                                     details.plot, style = stageText(28, 400).copy(lineHeight = 42.mpxSp), color = StageColors.Body,
                                     // Short lines, so that they end where the picture is still faint.
-                                    modifier = if (isScene) Modifier.widthIn(max = 880.mpx) else Modifier,
+                                    modifier = if (isScene) Modifier.widthIn(max = 940.mpx) else Modifier,
                                 )
                             }
                             if (details.cast.isNotEmpty()) LateCast(details.cast, scene)
@@ -251,7 +251,7 @@ private fun PlainHead(details: MediaDetailsUi) {
 private fun SceneHead(details: MediaDetailsUi) {
     var hasArt by remember(details.logoUrl) { mutableStateOf(false) }
     var failed by remember(details.logoUrl) { mutableStateOf(false) }
-    Box(Modifier.padding(top = 96.mpx).heightIn(min = 190.mpx).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+    Box(Modifier.padding(top = 76.mpx).heightIn(min = 190.mpx).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
         if (!hasArt) {
             Text(details.title, style = stageText(60, 700, (-1.2).mpxSp).copy(lineHeight = 68.mpxSp), color = StageColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 940.mpx))
         }

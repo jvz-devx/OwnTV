@@ -197,6 +197,7 @@ internal class OpenPage(
                 scene.text = PageMotion.Ease.transform(partOf(ms, PageScene.TEXT_FROM, PageScene.TEXT))
                 scene.rise = 1f - scene.text
                 val flying = up
+                flying?.leaveCard(ms)
                 if (flying == null) {
                     scene.art = scene.text
                 } else if (flying.isUp) {
@@ -226,6 +227,7 @@ internal class OpenPage(
         val art = scene.art
         val home = flight?.takeIf { scene.goesBack && it.toCard(scene.place) }
         if (home == null) flight?.drop()
+        val card = home?.card ?: 1f
         val out = PageScene.COVER_OUT_FROM + PageScene.COVER_OUT
         val end = maxOf(out, home?.let { it.ms + PageScene.LAND } ?: 0f)
         steadily { ms ->
@@ -235,6 +237,7 @@ internal class OpenPage(
                 scene.art = art * (1f - partOf(ms, 0f, PageScene.COVER_OUT))
             } else {
                 scene.art = 0f
+                home.meetCard(ms, card)
                 if (home.isUp) {
                     home.at(PageMotion.Ease.transform(partOf(ms, 0f, home.ms)))
                     home.fade(1f - partOf(ms, home.ms, PageScene.LAND))

@@ -14,11 +14,14 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.util.lerp
@@ -45,6 +48,9 @@ class PosterSpot {
     /** It is in the air or on the page of its title, and not on the card. */
     internal var isAway by mutableStateOf(false)
 
+    /** How much there is of the card itself. Without its picture it is only an empty plate, so it goes along. */
+    internal var card by mutableFloatStateOf(1f)
+
     internal fun loaded(url: String?, state: AsyncImagePainter.State.Success) {
         this.url = url
         picture = (state.result.image as? BitmapImage)?.bitmap
@@ -59,6 +65,12 @@ class PosterSpot {
 /** This is the picture of [spot]. */
 internal fun Modifier.posterSpot(spot: PosterSpot): Modifier =
     onPlaced { spot.place = it }.drawWithContent { if (!spot.isAway) drawContent() }
+
+/** This is the card [spot] is on, with its title and the fill of the focus. */
+internal fun Modifier.posterCard(spot: PosterSpot): Modifier = graphicsLayer {
+    alpha = spot.card
+    compositingStrategy = CompositingStrategy.ModulateAlpha
+}
 
 /** Where this is in the window, in pixels. Null when it is not on the screen any more. */
 internal fun LayoutCoordinates.inWindow(): RectF? {
@@ -129,6 +141,19 @@ internal class PosterFlight(context: Context, private val spot: PosterSpot) {
         view.show(now)
     }
 
+    /** [ms] after the start from the card: that is gone before the place where it was is noticed. */
+    fun leaveCard(ms: Float) {
+        spot.card = 1f - (ms / CARD).coerceIn(0f, 1f)
+    }
+
+    /** [ms] after the start from the page: the card is there again when the poster lands on it. */
+    fun meetCard(ms: Float, before: Float) {
+        spot.card = max(before, ((ms - this.ms + CARD_BACK) / CARD_BACK).coerceIn(0f, 1f))
+    }
+
+    /** How much of the card there is now. */
+    val card: Float get() = spot.card
+
     /** Over the card, which has its picture again from the moment this is less than 1. */
     fun fade(alpha: Float) {
         if (alpha < 1f) spot.isAway = false
@@ -146,6 +171,7 @@ internal class PosterFlight(context: Context, private val spot: PosterSpot) {
     fun drop() {
         isUp = false
         spot.isAway = false
+        spot.card = 1f
         view.visibility = View.INVISIBLE
     }
 
@@ -153,6 +179,8 @@ internal class PosterFlight(context: Context, private val spot: PosterSpot) {
         const val SHORTEST = 280f
         const val LONGEST = 380f
         const val BACK = 240f
+        const val CARD = 70f
+        const val CARD_BACK = 110f
     }
 }
 
