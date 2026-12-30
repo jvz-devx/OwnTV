@@ -21,10 +21,13 @@ internal class NameTint(
     val accent: Color,
 )
 
+/** Yellow and lime are left out: dark enough for a quiet plate they are mud. */
+internal val NameHues = LookHue.entries - LookHue.YELLOW - LookHue.LIME
+
 /** The hue of [name]. The multiplier only spreads names that look alike ("npo", "rtl", "sbs") over the wheel. */
 internal fun hueOf(name: String): LookHue {
-    val hash = (name.hashCode() * 17).let { it xor (it ushr 15) }
-    return LookHue.entries[Math.floorMod(hash, LookHue.entries.size)]
+    val hash = (name.hashCode() * 351).let { it xor (it ushr 15) }
+    return NameHues[Math.floorMod(hash, NameHues.size)]
 }
 
 internal fun nameTint(name: String, isLight: Boolean): NameTint = (if (isLight) lightTints else darkTints)[hueOf(name).ordinal]
@@ -34,8 +37,8 @@ internal fun nameTint(name: String, isLight: Boolean): NameTint = (if (isLight) 
 @ReadOnlyComposable
 internal fun nameTint(name: String): NameTint = nameTint(name, LocalStagePalette.current.let { it.isLight != it.focused })
 
-private val darkTints by lazy { LookHue.entries.map { tintOf(it, 0.34, 0.40, 0.95, 0.76, 0.075) } }
-private val lightTints by lazy { LookHue.entries.map { tintOf(it, 0.87, 0.82, 0.32, 0.58, 0.055) } }
+private val darkTints by lazy { LookHue.entries.map { tintOf(it, 0.39, 0.45, 0.96, 0.78, 0.09) } }
+private val lightTints by lazy { LookHue.entries.map { tintOf(it, 0.87, 0.82, 0.32, 0.58, 0.065) } }
 
 private fun tintOf(hue: LookHue, fill: Double, second: Double, ink: Double, accent: Double, chroma: Double): NameTint {
     fun color(light: Double, chroma: Double) = Color(colorOf(light, chroma, hue.degrees.toDouble()).toArgb())

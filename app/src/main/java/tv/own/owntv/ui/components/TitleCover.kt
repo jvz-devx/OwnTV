@@ -62,10 +62,10 @@ private fun CacheDrawScope.cover(name: String, tint: NameTint, style: TextStyle,
     }
     val side = min(size.width, size.height) * 0.09f
     val room = (size.width - 2 * side).toInt().coerceAtLeast(1)
-    // Smaller until the longest word fits, so no word is broken; a word longer than that is.
-    val longest = name.split(' ').maxBy { it.length }
-    val asLarge = measurer.measure(longest, style.copy(fontSize = letters.toSp()), maxLines = 1, softWrap = false).size.width
-    val type = letters * (room / asLarge.coerceAtLeast(1).toFloat()).coerceIn(0.6f, 1f)
+    // Smaller until the widest word fits, so no word is broken; a word longer than that is. Not to the pixel: letters
+    // do not shrink quite evenly, and then the last one would stand on a line of its own.
+    val widest = measurer.measure(name.replace(' ', '\n'), style.copy(fontSize = letters.toSp()), softWrap = false).size.width
+    val type = letters * (room * 0.95f / widest.coerceAtLeast(1)).coerceIn(0.6f, 1f)
     val line = type * 1.14f
     val barHigh = 4.mpx.toPx()
     val barGap = type * 0.5f
