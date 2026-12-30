@@ -3,6 +3,7 @@ package tv.own.owntv.ui.stage
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -16,47 +17,82 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsContext
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import tv.own.owntv.ui.components.HeldKeys
 import tv.own.owntv.ui.look.LookPanelOnScreen
 import tv.own.owntv.ui.theme.LocalAnimationLevel
 import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
+import androidx.compose.ui.graphics.layer.CompositingStrategy as LayerCompositing
 
 /**
- * How one page follows another. The new page is there at once, a little see-through, and comes to its place in a
- * moment; the page before it is gone, because two pages at a time are too much for a slow television. The panel of
- * the column beside the menu slides in and out as one thing, and stands still between two pages that both have it.
+ * How one page follows another. The new page is there at once for the keys, the focus and what it loads, but the
+ * drawing of the page before it stays on screen until the new one has its first rows ([awaitRows]). Then the old one
+ * goes a little way in the direction of travel and is gone, while the new one comes to its place behind it.
  *
- * Everything moves as a layer, so a step composes, measures and draws nothing of a page again. It starts with
- * the first frame that shows the new page and never waits, so focus, keys and loading go on as without it.
+ * The old page is only that drawing: nothing of it is composed or measured any more, because two living pages are too
+ * much for a slow television. The column beside the menu stands still, and only its words change. Its panel slides in
+ * and out as one thing, and stays between two pages that both have it.
+ *
+ * Everything moves as a layer, so a step composes, measures and draws nothing of a page again.
  *
  * A page over the app comes in the same way and also goes softly, because the page under it is there all the time.
  */
 object PageMotion {
-    const val PAGE_MS = 220
+    const val PAGE_MS = 280
     const val COLUMN_MS = 260
+
+    /** Another list in the same place. */
+    const val LIST_MS = 200
+
+    /** The old page is gone after this part of a movement. */
+    internal const val PAGE_OUT = 110f / PAGE_MS
+    internal const val LIST_OUT = 100f / LIST_MS
+
+    /** A held key was let go when nothing came for so long. */
+    internal const val HELD_MS = 120L
+
+    /** The longest that an old page stays for the rows of the new one. */
+    internal const val WAIT_NANOS = 150_000_000L
 
     /** A page over the app, on its way in and out. */
     const val OVER_MS = 240
@@ -65,11 +101,15 @@ object PageMotion {
     /** A fast start and a soft end. */
     val Ease: Easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 
-    /** How visible a page is in its first frame. Not 0: that frame can stay for a while, and must not be empty. */
+    /** How visible a page without one before it is in its first frame. That can stay for a while, and must not be empty. */
     internal const val START = 0.35f
 
-    /** How far a page comes from, and the panel of the column. */
+    /** How far a page over the app comes from. */
     internal val Shift = 16.mpx
+
+    /** How far a page comes from, how much of that the old one goes, and the panel of the column. */
+    internal val Travel = 56.mpx
+    internal const val AWAY = 40f / 56f
     internal val ColumnSlide = 48.mpx
 
     /** Longer than this a frame does not count. A late one then makes the movement a little longer, and not a jump. */
@@ -119,11 +159,19 @@ class PageArrival internal constructor(private val parent: PageArrival?) {
     internal var alpha by mutableFloatStateOf(1f)
         private set
 
-    /** Where it is, in parts of [PageMotion.Shift]: 1 is below its place, -1 above it. */
+    /** Where it is, in parts of [PageMotion.Travel]: 1 is below its place, -1 above it. */
     internal var shift by mutableFloatStateOf(0f)
         private set
+
+    /** The same two for the drawing of the page before it. */
+    internal var oldAlpha by mutableFloatStateOf(0f)
+        private set
+    internal var oldShift by mutableFloatStateOf(0f)
+        private set
     private var isMoving by mutableStateOf(false)
-    private var isUnderWay = false
+    internal var isUnderWay = false
+        private set
+    private var direction = 0
 
     /** The same with that of the page around it, for something that does not go along. */
     internal val wholeShift: Float get() = shift + (parent?.wholeShift ?: 0f)
@@ -134,22 +182,56 @@ class PageArrival internal constructor(private val parent: PageArrival?) {
     /** False while this page or the one around it moves. A video surface waits for this: it cannot fade. */
     val isStill: Boolean get() = !isMoving && parent?.isStill != false
 
-    /** Another page. One that comes while the last is still moving goes on from there. */
-    internal fun begin(direction: Int) {
-        if (isUnderWay) return
-        isUnderWay = true
-        isMoving = true
-        alpha = PageMotion.START
-        shift = direction.toFloat()
+    /** The video on this page, which is a hole in it, on the screen. A drawing of the page cannot keep that. */
+    internal var hole: Rect? = null
+        private set
+    private var columns = 0
+    internal val hasColumn: Boolean get() = columns > 0
+
+    /** Those of a page inside another one are on that one too. */
+    internal fun cut(hole: Rect?) {
+        this.hole = hole
+        parent?.cut(hole)
     }
 
-    internal suspend fun play(ms: Int) {
+    internal fun column(isThere: Boolean) {
+        columns += if (isThere) 1 else -1
+        parent?.column(isThere)
+    }
+
+    /**
+     * Another page. With [leaves] the one that was here goes as a drawing, from where it is. Without it a page that
+     * comes while the last is still moving goes on from there.
+     */
+    internal fun begin(direction: Int, leaves: Boolean = false) {
+        this.direction = direction
+        if (leaves) {
+            oldAlpha = alpha
+            oldShift = shift
+            alpha = 0f
+        } else if (!isUnderWay) {
+            alpha = PageMotion.START
+        }
+        if (leaves || !isUnderWay || alpha == 0f) shift = direction.toFloat()
+        isUnderWay = true
+        isMoving = true
+    }
+
+    /** The old page is gone after [out] of the movement. */
+    internal suspend fun play(ms: Int, out: Float = PageMotion.PAGE_OUT) {
         if (!isUnderWay) return
         val fromAlpha = alpha
         val fromShift = shift
-        glide(ms) {
-            alpha = lerp(fromAlpha, 1f, it)
-            shift = lerp(fromShift, 0f, it)
+        val fromOldAlpha = oldAlpha
+        val fromOldShift = oldShift
+        val toOldShift = fromOldShift - direction * PageMotion.AWAY
+        glide(ms, LinearEasing) { time ->
+            val come = PageMotion.Ease.transform(time)
+            alpha = lerp(fromAlpha, 1f, come)
+            shift = lerp(fromShift, 0f, come)
+            val gone = (time / out).coerceAtMost(1f)
+            oldAlpha = lerp(fromOldAlpha, 0f, gone)
+            oldShift = lerp(fromOldShift, toOldShift, PageMotion.Ease.transform(gone))
         }
         isUnderWay = false
         isMoving = false
@@ -163,35 +245,156 @@ private class ShownPage(var page: Any?, var place: Int) {
     var isOpening = true
 }
 
+/** A page as it was drawn last: a list of drawing commands, and no picture of the screen. */
+private class PageDrawing(val layer: GraphicsLayer) {
+    var isDrawn = false
+
+    /** Of the page when it left: whether it had a column, how far that was moved back in it, and its [PageArrival.hole]. */
+    var hasColumn = false
+    var columnShift = 0f
+    var hole: Rect? = null
+}
+
+/** The drawing the page on screen is made through, and that of the page before it while it leaves. Never more than one. */
+@Stable
+private class PageDrawings(private val context: GraphicsContext) {
+    var current by mutableStateOf(new())
+        private set
+    var leaving by mutableStateOf<PageDrawing?>(null)
+        private set
+
+    /** Where the page is on the screen. */
+    var at = Offset.Zero
+
+    // Each part fades by itself, as with the page.
+    private fun new() = PageDrawing(context.createGraphicsLayer().apply { compositingStrategy = LayerCompositing.ModulateAlpha })
+
+    /** The page that is here now becomes the one that leaves. False when nothing of it was drawn. */
+    fun keep(page: PageArrival): Boolean {
+        if (!current.isDrawn) return false
+        drop()
+        leaving = current.also {
+            it.hasColumn = page.hasColumn
+            it.columnShift = page.shift
+            it.hole = page.hole?.translate(-at)
+        }
+        current = new()
+        return true
+    }
+
+    fun drop() {
+        leaving?.let { context.releaseGraphicsLayer(it.layer) }
+        leaving = null
+    }
+
+    fun release() {
+        drop()
+        context.releaseGraphicsLayer(current.layer)
+    }
+}
+
+/** The page before this one, on its way out. Its column stays where it is, and a flat [plate] stands for its video. */
+private fun DrawScope.drawLeaving(page: PageDrawing, arrival: PageArrival, plate: Color) {
+    val alpha = arrival.oldAlpha
+    if (alpha <= 0f) return
+    page.layer.alpha = alpha
+    val travel = PageMotion.Travel.toPx()
+    if (!page.hasColumn) return translate(top = arrival.oldShift * travel) { drawLeavingPage(page, alpha, plate) }
+    val column = StageFrame.Column.toPx()
+    val isRtl = layoutDirection == LayoutDirection.Rtl
+    clipRect(left = if (isRtl) size.width - column else 0f, right = if (isRtl) size.width else column) {
+        translate(top = page.columnShift * travel) { drawLayer(page.layer) }
+    }
+    clipRect(left = if (isRtl) 0f else column, right = if (isRtl) size.width - column else size.width) {
+        translate(top = arrival.oldShift * travel) { drawLeavingPage(page, alpha, plate) }
+    }
+}
+
+private fun DrawScope.drawLeavingPage(page: PageDrawing, alpha: Float, plate: Color) {
+    val hole = page.hole ?: return drawLayer(page.layer)
+    clipRect(hole.left, hole.top, hole.right, hole.bottom, ClipOp.Difference) { drawLayer(page.layer) }
+    drawRoundRect(plate, hole.topLeft, hole.size, CornerRadius(StageRadii.Row.toPx()), alpha = alpha)
+}
+
 /**
  * The place of a page. When [page] becomes another one, the new content comes in softly: from below when its [place]
  * is after that of the page before it, as with the next item of the menu, and from above when it is before it.
  * The page it opens with is simply there; so is everything when the browse screens come back after the player.
+ * Nothing in [content] outlives a change of [page].
  */
 @Composable
-fun ArrivingPage(page: Any?, place: Int, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+fun ArrivingPage(page: Any?, place: Int, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) =
+    TurningPage(page, place, PageMotion.PAGE_MS, PageMotion.PAGE_OUT, modifier, content)
+
+/** The place of a list, for when another one comes there: the old one goes and the new one comes without moving. */
+@Composable
+fun ChangingList(list: Any?, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    TurningPage(list, 0, PageMotion.LIST_MS, PageMotion.LIST_OUT, modifier) { content() }
+
+@Composable
+private fun TurningPage(page: Any?, place: Int, fullMs: Int, out: Float, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
     val parent = LocalPageArrival.current
+    val panel = LocalPageColumn.current
+    val turns = LocalPageTurns.current?.takeIf { it.owner === LocalView.current }
+    val context = LocalGraphicsContext.current
     val arrival = remember(parent) { PageArrival(parent) }
+    val drawings = remember(context) { PageDrawings(context) }
     val shown = remember { ShownPage(page, place) }
-    val ms = pageMotionMs(PageMotion.PAGE_MS)
-    // Here and not in an effect: the first frame of the new page is drawn right after this.
-    if (shown.page != page && ms > 0 && !shown.isOpening) arrival.begin(place.compareTo(shown.place))
+    val ms = pageMotionMs(fullMs)
+    // Here and not in an effect: the first frame of the new page is drawn right after this. A key that is held brings
+    // the next page before this one is there, so then it just changes.
+    if (shown.page != page && ms > 0 && !shown.isOpening && !(HeldKeys.isHeld && HeldKeys.quietMs < PageMotion.HELD_MS)) Snapshot.withoutReadObservation {
+        // The page on its way in has hardly been seen yet: the one before it is still the old one, and goes on.
+        val goesOn = arrival.isUnderWay && arrival.alpha < 0.5f && drawings.leaving != null
+        arrival.begin(place.compareTo(shown.place), leaves = !goesOn && drawings.keep(arrival))
+        panel?.waitFor(arrival)
+    }
     shown.page = page
     shown.place = place
     LaunchedEffect(shown) {
         repeat(PageMotion.OPENING_FRAMES) { withFrameNanos { } }
         shown.isOpening = false
     }
-    LaunchedEffect(arrival, page, ms) { arrival.play(ms) }
+    LaunchedEffect(arrival, page, ms) {
+        if (arrival.isUnderWay && arrival.alpha == 0f && ms > 0) turns?.awaitRows(PageMotion.WAIT_NANOS)
+        panel?.goOn(arrival)
+        arrival.play(ms, out)
+        drawings.drop()
+    }
+    DisposableEffect(arrival, panel) { onDispose { panel?.goOn(arrival) } }
+    DisposableEffect(drawings) { onDispose { drawings.release() } }
+    val plate = StageColors.Raised
     Box(
         modifier
-            .drawnAt { Offset(0f, arrival.shift * PageMotion.Shift.toPx()) }
+            .onGloballyPositioned { drawings.at = it.positionInRoot() }
+            .graphicsLayer { }
+            .drawWithContent {
+                drawings.leaving?.let { drawLeaving(it, arrival, plate) }
+                translate(top = arrival.shift * PageMotion.Travel.toPx()) { this@drawWithContent.drawContent() }
+            }
             .graphicsLayer {
                 alpha = arrival.alpha
                 // Each part fades by itself, so no picture of the whole page has to be made first.
                 compositingStrategy = CompositingStrategy.ModulateAlpha
+            }
+            .drawWithContent {
+                val drawing = drawings.current
+                drawing.layer.record { this@drawWithContent.drawContent() }
+                drawing.isDrawn = true
+                drawLayer(drawing.layer)
             },
-    ) { CompositionLocalProvider(LocalPageArrival provides arrival) { content() } }
+    ) {
+        // Nothing of the old page is used again for the new one: that would change its drawing too.
+        CompositionLocalProvider(LocalPageArrival provides arrival) { key(page) { content() } }
+    }
+}
+
+/** For a video surface: a hole in the page, which stays open however far the page is faded. */
+@Composable
+internal fun Modifier.holeInPage(): Modifier {
+    val arrival = LocalPageArrival.current ?: return this
+    DisposableEffect(arrival) { onDispose { arrival.cut(null) } }
+    return onGloballyPositioned { arrival.cut(it.boundsInRoot()) }
 }
 
 /** True once the page this is on stands still, and from then on. For a video surface, which cannot fade or move along. */
@@ -214,6 +417,9 @@ class PageColumn internal constructor(inPicture: Boolean) {
     private var isOpening = true
     private var ms = 0
 
+    /** The page whose rows are still awaited: the panel moves together with it. */
+    private var awaited by mutableStateOf<PageArrival?>(null)
+
     /** From 0, away, to 1, in its place. */
     internal var open by mutableFloatStateOf(0f)
         private set
@@ -234,8 +440,12 @@ class PageColumn internal constructor(inPicture: Boolean) {
         columns++
         if (open == 0f) paint = paintFor(inPicture)
         // A panel still on its way out turns around where it is.
-        if (isOpening || ms == 0) open = 1f else if (open == 0f) open = PageMotion.START
+        if (isOpening || ms == 0) open = 1f
     }
+
+    internal fun waitFor(page: PageArrival) { awaited = page }
+
+    internal fun goOn(page: PageArrival) { if (awaited === page) awaited = null }
 
     internal fun leave() {
         columns--
@@ -259,7 +469,9 @@ class PageColumn internal constructor(inPicture: Boolean) {
         repeat(PageMotion.OPENING_FRAMES) { withFrameNanos { } }
         isOpening = false
         // A page with a column after another page with one changes nothing here.
-        snapshotFlow { (columns > 0) to inPicture }.collectLatest { (isThere, inPicture) -> move(isThere, inPicture) }
+        snapshotFlow { Triple(columns > 0, inPicture, awaited != null) }.collectLatest { (isThere, inPicture, waits) ->
+            if (!waits) move(isThere, inPicture)
+        }
     }
 }
 
@@ -299,15 +511,19 @@ private fun ColumnPanel(inPicture: Boolean, content: @Composable () -> Unit) {
 
 /**
  * The fade of what is in the column, on top of that of the [page] it is on: together they are as visible as the panel
- * is [open], but never less than a page in its first frame.
+ * is [open], but never more than the page.
  */
-internal fun columnFade(open: Float, page: Float): Float = (open.coerceAtLeast(PageMotion.START) / page).coerceAtMost(1f)
+internal fun columnFade(open: Float, page: Float): Float = if (open >= page) 1f else open / page
 
 /** What is in the column goes in and out with its panel [on], and does not take part in the movement of the page. */
 @Composable
 internal fun Modifier.movesWithPanel(on: PageColumn?, inPicture: Boolean): Modifier {
     val arrival = LocalPageArrival.current
     if (on == null && arrival == null) return this
+    if (on != null && arrival != null) DisposableEffect(arrival) {
+        arrival.column(true)
+        onDispose { arrival.column(false) }
+    }
     if (on != null) DisposableEffect(on) {
         on.enter(inPicture)
         onDispose { on.leave() }
@@ -317,7 +533,7 @@ internal fun Modifier.movesWithPanel(on: PageColumn?, inPicture: Boolean): Modif
         .drawnAt {
             Offset(
                 if (on != null) (1f - on.open) * PageMotion.ColumnSlide.toPx() * toStart else 0f,
-                -(arrival?.wholeShift ?: 0f) * PageMotion.Shift.toPx(),
+                -(arrival?.wholeShift ?: 0f) * PageMotion.Travel.toPx(),
             )
         }
         .graphicsLayer {

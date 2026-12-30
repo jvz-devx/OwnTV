@@ -1,8 +1,6 @@
 package tv.own.owntv.features.shell.components
 
-import tv.own.owntv.ui.theme.StageColors
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +23,7 @@ import androidx.compose.ui.focus.focusRequester
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.SourceEntity
 import tv.own.owntv.ui.components.trapAllFocusExit
+import tv.own.owntv.ui.stage.stageWash
 
 /**
  * The Stage playlist switcher: the options-menu style, 620 wide under the playlist pill, over
@@ -63,7 +62,7 @@ fun StagePlaylistMenu(
     LaunchedEffect(Unit) { runCatching { selectedFocus.requestFocus() } }
     BackHandler { onDismiss() }
 
-    Box(Modifier.fillMaxSize().background(StageColors.Scrim)) {
+    Box(Modifier.fillMaxSize().stageWash()) {
         if (pillBounds != null) {
             val density = androidx.compose.ui.platform.LocalDensity.current
             with(density) {

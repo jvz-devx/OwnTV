@@ -45,10 +45,10 @@ class PageMotionTest {
     fun `on a slow device a movement still ends soon`() {
         // From the first frame that moves to the last one.
         fun took(ms: Int, frameMs: Long) = (steps(ms, frameMs).size - 1) * frameMs
-        assertEquals(300L, took(PageMotion.PAGE_MS, 50))
-        assertEquals(400L, took(PageMotion.PAGE_MS, 100))
-        assertEquals(500L, took(PageMotion.COLUMN_MS, 100))
-        assertEquals(600L, took(PageMotion.PAGE_MS, 200))
+        assertEquals(300L, took(220, 50))
+        assertEquals(400L, took(220, 100))
+        assertEquals(500L, took(260, 100))
+        assertEquals(600L, took(220, 200))
         assertEquals(1f, steps(PageMotion.PAGE_MS, 200).last(), 0f)
     }
 
@@ -70,6 +70,52 @@ class PageMotionTest {
         assertEquals(1f, page.alpha, 0f)
         assertEquals(0f, page.shift, 0f)
         assertTrue(page.isStill)
+    }
+
+    @Test
+    fun `the page before it leaves the other way and is gone first`() = runBlocking {
+        val page = PageArrival(null)
+        page.begin(direction = 1, leaves = true)
+        // Until the new one has its rows only the old one is seen.
+        assertEquals(0f, page.alpha, 0f)
+        assertEquals(1f, page.oldAlpha, 0f)
+        assertEquals(0f, page.oldShift, 0f)
+        val frames = Frames(16)
+        val play = launch(frames) { page.play(PageMotion.PAGE_MS) }
+        while (page.oldAlpha > 0f) yield()
+        assertTrue(page.alpha > 0.5f && page.alpha < 1f)
+        assertEquals(-PageMotion.AWAY, page.oldShift, 0.001f)
+        play.join()
+        assertEquals(1f, page.alpha, 0f)
+        assertEquals(0f, page.shift, 0f)
+    }
+
+    @Test
+    fun `a page that is nearly there leaves from where it is`() = runBlocking {
+        val page = PageArrival(null)
+        page.begin(direction = 1, leaves = true)
+        val frames = Frames(16)
+        val first = launch(frames) { page.play(PageMotion.PAGE_MS) }
+        while (page.alpha < 0.5f) yield()
+        first.cancel()
+        first.join()
+        val alpha = page.alpha
+        val shift = page.shift
+        page.begin(direction = -1, leaves = true)
+        assertEquals(alpha, page.oldAlpha, 0f)
+        assertEquals(shift, page.oldShift, 0f)
+        assertEquals(0f, page.alpha, 0f)
+        assertEquals(-1f, page.shift, 0f)
+    }
+
+    @Test
+    fun `a video and a column are also those of the page around it`() {
+        val outer = PageArrival(null)
+        val inner = PageArrival(outer)
+        inner.column(true)
+        assertTrue(outer.hasColumn)
+        inner.column(false)
+        assertFalse(outer.hasColumn)
     }
 
     @Test
@@ -136,7 +182,7 @@ class PageMotionTest {
         val column = column(isThere = false)
         assertEquals(0f, column.open, 0f)
         column.enter(inPicture = false)
-        assertEquals(PageMotion.START, column.open, 0f)
+        assertEquals(0f, column.open, 0f)
         column.moved(isThere = true)
         assertEquals(1f, column.open, 0f)
         column.leave()
@@ -171,9 +217,11 @@ class PageMotionTest {
         section.begin(direction = 1)
         column.enter(inPicture = false)
         fun visible() = page.wholeAlpha * columnFade(column.open, page.wholeAlpha)
-        assertEquals(PageMotion.START, visible(), 0.001f)
+        // Its panel is not there yet.
+        assertEquals(0f, visible(), 0f)
         // The page is there already and the panel comes later, or is nearly away.
-        assertEquals(PageMotion.START, columnFade(open = 0.05f, page = 1f), 0f)
+        assertEquals(0.05f, columnFade(open = 0.05f, page = 1f), 0f)
+        assertEquals(1f, columnFade(open = 0f, page = 0f), 0f)
         // Between two pages with a column only the page fades.
         assertEquals(1f, columnFade(open = 1f, page = 0.5f), 0f)
     }

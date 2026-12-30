@@ -78,6 +78,7 @@ import tv.own.owntv.ui.stage.StageSwitch
 import tv.own.owntv.ui.stage.StageTool
 import tv.own.owntv.ui.stage.stageFocusLook
 import tv.own.owntv.ui.stage.stageGlass
+import tv.own.owntv.ui.stage.stageWash
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -168,7 +169,7 @@ internal fun programmeDetailsLine(p: EpgProgrammeEntity): String? {
 internal fun GuideMenuHost(x: Float, top: Dp, width: Dp, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     BackHandler { onDismiss() }
     OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(StageColors.Scrim).longPressMenuGuard()) {
+        BoxWithConstraints(Modifier.fillMaxSize().stageWash().longPressMenuGuard()) {
             StageMenu(
                 Modifier
                     .padding(start = (maxWidth * (x / 1920f)).coerceAtMost(maxWidth - width), top = top, bottom = 24.mpx)
@@ -575,7 +576,7 @@ internal fun GuideReviewPopup(
         runCatching { (if (skipped) skipFocus(next) else acceptFocus(next)).requestFocus() }
     }
     OwnTVPopup(onDismissRequest = onDone, stageLayout = true) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(StageColors.Scrim)) {
+        BoxWithConstraints(Modifier.fillMaxSize().stageWash()) {
             Column(
                 Modifier
                     .padding(start = maxWidth * (420f / 1920f), top = 150.mpx, bottom = 24.mpx)
@@ -730,7 +731,7 @@ internal fun ReminderPrompt(
     BackHandler { onDismiss() }
     val eyebrow = reminderEyebrow(reminder)
     OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true) {
-        Box(Modifier.fillMaxSize().background(StageColors.Scrim), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().stageWash(), contentAlignment = Alignment.Center) {
             Column(
                 Modifier
                     .width(760.mpx)
