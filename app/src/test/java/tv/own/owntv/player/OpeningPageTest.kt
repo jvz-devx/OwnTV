@@ -18,8 +18,8 @@ class OpeningPageTest {
     }
 
     /** Not null when the page went within [ms]. */
-    private fun goes(signs: Flow<PictureSign>, ms: Long, lateMs: Long = 60_000, failedMs: Long = 60_000) =
-        runBlocking { withTimeoutOrNull(ms) { signs.awaitPicture(lateMs, failedMs) } }
+    private fun goes(signs: Flow<PictureSign>, ms: Long, oldMs: Long = 60_000, lateMs: Long = 60_000, failedMs: Long = 60_000) =
+        runBlocking { withTimeoutOrNull(ms) { signs.awaitPicture(oldMs, lateMs, failedMs) } }
 
     @Test
     fun `goes with the first picture`() = assertNotNull(goes(signs(PictureSign.NONE, PictureSign.MAYBE, PictureSign.THERE), 2_000))
@@ -29,7 +29,7 @@ class OpeningPageTest {
 
     @Test
     fun `never stays over a player that keeps playing`() {
-        assertNotNull(goes(MutableStateFlow(PictureSign.THERE), 2_000, lateMs = 20))
+        assertNotNull(goes(MutableStateFlow(PictureSign.THERE), 2_000, oldMs = 20))
         assertNotNull(goes(signs(PictureSign.NONE, PictureSign.MAYBE), 2_000, lateMs = 20))
     }
 

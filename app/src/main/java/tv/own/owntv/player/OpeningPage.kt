@@ -206,11 +206,12 @@ internal fun OwnTVPlayer.pictureSign(): Flow<PictureSign> {
 
 /**
  * Waits for the first picture of what is being opened. A player may still tell about what it played before, so a picture
- * only counts at once when there was none first. [lateMs] is the longest wait for a player that seems to play: a page
- * must never stay over a video. An error gets [failedMs], because another engine often takes over.
+ * only counts at once when there was none first, and otherwise after [oldMs]. [lateMs] is the longest wait for a player
+ * that seems to play: a page must never stay over a video, but a large film can take seconds to its first picture. An
+ * error gets [failedMs], because another engine often takes over.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-internal suspend fun Flow<PictureSign>.awaitPicture(lateMs: Long = LATE_MS, failedMs: Long = FAILED_MS) {
+internal suspend fun Flow<PictureSign>.awaitPicture(oldMs: Long = OLD_MS, lateMs: Long = LATE_MS, failedMs: Long = FAILED_MS) {
     var isNew = false
     distinctUntilChanged().transformLatest { sign ->
         when (sign) {
@@ -218,7 +219,7 @@ internal suspend fun Flow<PictureSign>.awaitPicture(lateMs: Long = LATE_MS, fail
                 isNew = true
                 return@transformLatest
             }
-            PictureSign.THERE -> if (!isNew) delay(lateMs)
+            PictureSign.THERE -> if (!isNew) delay(oldMs)
             PictureSign.MAYBE -> delay(lateMs)
             PictureSign.FAILED -> delay(failedMs)
         }
@@ -226,7 +227,8 @@ internal suspend fun Flow<PictureSign>.awaitPicture(lateMs: Long = LATE_MS, fail
     }.first()
 }
 
-private const val LATE_MS = 2_500L
+private const val OLD_MS = 2_500L
+private const val LATE_MS = 6_000L
 private const val FAILED_MS = 600L
 private const val GOES_MS = 180
 private const val PICTURE_MS = 240
