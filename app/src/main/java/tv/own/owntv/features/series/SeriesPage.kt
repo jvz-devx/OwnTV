@@ -948,7 +948,6 @@ private fun episodeDetails(episode: EpisodeEntity, names: EpisodeNames, meta: Me
     backdropUrl = MetadataImages.backdrop(meta?.backdropPath ?: meta?.posterPath) ?: episode.imageUrl?.takeIf { it.isNotBlank() },
     metaLine = listOfNotNull(airDateLabel(episode, meta)).plus(factParts(meta?.year.takeIf { airDateLabel(episode, meta) == null }, null, meta?.rating)).joinToString(" · "),
     plot = episodePlot(episode, meta, tmdbWins),
-    isEpisode = true,
 )
 
 /**

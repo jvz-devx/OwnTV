@@ -120,7 +120,7 @@ internal fun vodDetails(info: VodTitleInfo) = MediaDetailsUi(
     plot = info.plot,
     cast = info.cast,
     logoUrl = info.logoUrl,
-    asScene = info.backdropUrl != null,
+    asScene = true,
 )
 
 /** The strings of a stored JSON list, such as the genres. Empty when there is none or it cannot be read. */
