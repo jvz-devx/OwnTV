@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,7 +90,7 @@ internal fun LiveChannelRow(
     channel: ChannelEntity,
     name: ProviderName,
     now: XtEpgEntry?,
-    nowMs: Long,
+    nowMs: Long = 0L,
     favorite: Boolean,
     showNumber: Boolean,
     mark: PlaylistMark?,
@@ -105,6 +106,8 @@ internal fun LiveChannelRow(
     onToggleFavorite: (() -> Unit)?,
     playing: Boolean = false,
     trailing: String? = null,
+    /** Optional minute clock read inside the row only when a live programme needs time left / progress. */
+    clock: State<Long>? = null,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val rowFocus = remember { FocusRequester() }
@@ -147,14 +150,15 @@ internal fun LiveChannelRow(
                 },
         ) {
             val number = if (showNumber) channel.number?.toString().orEmpty() else null
+            val atMs = if (trailing == null && now != null) (clock?.value ?: nowMs) else 0L
             ChannelWords(
                 number = number,
                 name = name,
                 catchup = channel.catchup,
                 mark = mark,
                 now = now?.title,
-                end = trailing ?: now?.let { timeLeftInRowText(minutesLeft(it, nowMs)) },
-                progress = if (trailing == null && now != null) progressOf(now, nowMs) else null,
+                end = trailing ?: now?.let { timeLeftInRowText(minutesLeft(it, atMs)) },
+                progress = if (trailing == null && now != null) progressOf(now, atMs) else null,
                 marked = onHeart || playing,
                 endColor = if (trailing != null && playing) stageAccent.accent else StageColors.Muted,
             )

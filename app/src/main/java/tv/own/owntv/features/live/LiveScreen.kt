@@ -98,6 +98,8 @@ import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.player.shownChannelName
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.features.groups.GroupColumn
@@ -105,7 +107,6 @@ import tv.own.owntv.features.groups.GroupColumnState
 import tv.own.owntv.features.groups.groupColumnHints
 import tv.own.owntv.features.groups.groupColumnPaging
 import tv.own.owntv.features.groups.rememberGroupColumnState
-import tv.own.owntv.features.groups.rememberShownKey
 import tv.own.owntv.ui.stage.ChangingList
 import tv.own.owntv.ui.stage.FocusTrail
 import tv.own.owntv.ui.stage.InTurn
@@ -190,14 +191,21 @@ fun LiveScreen(
     // used to re-query every loaded channel on every append and again every 60 seconds, which deep
     // in a large category was a dozen chunked queries a minute to learn nothing new.
     val nowProgrammes by vm.nowProgrammes.collectAsStateWithLifecycle()
-    val loadedChannels = channels.itemSnapshotList.items.filterNotNull()
-    LaunchedEffect(loadedChannels.size, loadedChannels.firstOrNull()?.id, loadedChannels.lastOrNull()?.id) {
-        vm.ensureNowPlaying(loadedChannels)
+    // Read the paging snapshot inside snapshotFlow so every 80-row append never recomposes the page body.
+    LaunchedEffect(channels) {
+        snapshotFlow {
+            val items = channels.itemSnapshotList.items
+            Triple(items.size, items.firstOrNull()?.id, items.lastOrNull()?.id) to items
+        }
+            .distinctUntilChanged { a, b -> a.first == b.first }
+            .collect { (_, items) ->
+                if (items.isNotEmpty()) vm.ensureNowPlaying(items)
+            }
     }
     // Turnover happens on the minute, so wait for the next one rather than 60s from mount — otherwise
     // rows change late and at different instants from each other.
-    OnEachMinute { vm.refreshNowPlaying(channels.itemSnapshotList.items.filterNotNull()) }
-    val rowClockMs = rememberMinuteClock()
+    OnEachMinute { vm.refreshNowPlaying(channels.itemSnapshotList.items) }
+    val rowClock = rememberMinuteClockState()
     // Preview runs only when the player isn't busy (previewEnabled) AND the user hasn't turned it off.
     val effectivePreview = previewEnabled && livePreviewSetting
 
@@ -245,8 +253,24 @@ fun LiveScreen(
     // "Remember last item per category": ON → each category keeps its own scroll position via a per-category
     // state map (so A→B→A lands back where you were in A). OFF → reset the shared state to the top whenever
     // the category changes (fixes the cross-category scroll-leak bug). Both follow the list on screen
-    // ([listKey]), which stays the old one until the new group's channels are in.
-    val listKey = rememberShownKey(selectedKey, channels.itemSnapshotList, loading = channels.loadState.refresh is LoadState.Loading)
+    // ([listKey]), which stays the old one until the new group's channels are in — observed inside snapshotFlow
+    // only while switching groups so scrolling appends never recompose the page.
+    var listKey by remember { mutableStateOf(selectedKey) }
+    val snapshotBeforeSwitch = remember(selectedKey) {
+        Snapshot.withoutReadObservation { channels.itemSnapshotList }
+    }
+    LaunchedEffect(selectedKey, channels) {
+        if (listKey == selectedKey) return@LaunchedEffect
+        val arrived = withTimeoutOrNull(1_000L) {
+            snapshotFlow { channels.itemSnapshotList !== snapshotBeforeSwitch }.first { it }
+        } != null
+        if (!arrived) {
+            snapshotFlow {
+                channels.itemSnapshotList !== snapshotBeforeSwitch || channels.loadState.refresh !is LoadState.Loading
+            }.first { it }
+        }
+        listKey = selectedKey
+    }
     val latestListKey = androidx.compose.runtime.rememberUpdatedState(listKey)
     val perCategoryStates = remember { mutableStateMapOf<LiveKey, androidx.compose.foundation.lazy.LazyListState>() }
     val perCategoryChannelIds = remember { mutableStateMapOf<LiveKey, Long>() }
@@ -514,10 +538,12 @@ fun LiveScreen(
     }
     // Returning from fullscreen: scroll to and focus the channel you were watching (waits for the list to load).
     // Also used by "Startup → Live · Favorites": there's no remembered channel yet, so land on the first row
-    // (not the nav panel).
-    val nothingHere = sealed || (channels.itemCount == 0 && channels.loadState.refresh is LoadState.NotLoading)
+    // (not the nav panel). Derived booleans keep append loadState / itemCount changes from recomposing the page.
+    val hasItems by remember(channels) { derivedStateOf { channels.itemCount > 0 } }
+    val refreshNotLoading by remember(channels) { derivedStateOf { channels.loadState.refresh is LoadState.NotLoading } }
+    val nothingHere = sealed || (!hasItems && refreshNotLoading)
     val focusHeld = LocalFocusHeld.current
-    LaunchedEffect(restoreFocus, channels.itemCount, nothingHere, focusHeld) {
+    LaunchedEffect(restoreFocus, hasItems, nothingHere, focusHeld) {
         if (!restoreFocus || focusHeld) return@LaunchedEffect
         if (nothingHere) {
             // Wait for a list that is still being chosen, then settle for the groups.
@@ -526,7 +552,7 @@ fun LiveScreen(
             onRestored()
             return@LaunchedEffect
         }
-        if (channels.itemCount == 0) return@LaunchedEffect
+        if (!hasItems) return@LaunchedEffect
         if (!focusNear(0, channelId = previewChannel?.id)) column.focus()
         onRestored()
     }
@@ -582,13 +608,18 @@ fun LiveScreen(
             }
         }
     }
-    val listPin = rememberListPinFocus(if (sealed) 0 else channels.itemCount, firstItemFocus, { revealRow(0) }, firstItem = rowFocus(0)) { focusChannelList() }
+    val listPin = rememberListPinFocus(if (sealed || !hasItems) 0 else 1, firstItemFocus, { revealRow(0) }, firstItem = rowFocus(0)) { focusChannelList() }
     BackHandler(enabled = lockedKey == null && backToGroups && channelPaneFocused) { column.focus() }
 
     // The focused row left the list without the user going anywhere: a playlist was synced, or a channel
     // disappeared from the history. The focus goes to the row that is now on its place.
     val placeGone by remember(channels) {
-        derivedStateOf { place?.let { p -> channels.itemSnapshotList.items.none { it.id == p.id } } == true }
+        derivedStateOf {
+            place?.let { p ->
+                val snap = channels.itemSnapshotList
+                snap.getOrNull(p.index)?.id != p.id && snap.items.none { it.id == p.id }
+            } == true
+        }
     }
     // The focused row went to another place in the list, as in the history, where the channel just watched goes to the
     // top. The list keeps the rows on screen where they are, so that place can be outside it.
@@ -739,8 +770,8 @@ fun LiveScreen(
             )
             val listModifier = Modifier.padding(top = StageFrame.BodyTop, bottom = StageFrame.BodyBottom).width(listWidth).fillMaxHeight()
             // The channels of the group before go softly, and those of the open one come, also when they come later than the page.
-            ChangingList(listKey to (channels.itemCount == 0 || sealed)) {
-            if (channels.itemCount == 0 || sealed) {
+            ChangingList(listKey to (!hasItems || sealed)) {
+            if (!hasItems || sealed) {
                 // Not before the list is read: a group that is being opened is not empty.
                 if (!nothingHere) RowsAreComing() else Box(listModifier.padding(start = StageFrame.RowInset, top = 24.mpx)) {
                     if (selectedKey == LiveKey.Favorites && searchQuery.isBlank() && !sealed) NoFavorites()
@@ -787,7 +818,7 @@ fun LiveScreen(
                             val parsed = remember(channel.name) { providerName(channel.name) }
                             fun details() { contextChannelId = channel.id; if (channel.catchup) onWatchback(channel) else programmeDetails = channel }
                             LiveChannelRow(
-                                nowMs = rowClockMs,
+                                clock = rowClock,
                                 channel = channel,
                                 name = parsed,
                                 now = now,
@@ -837,7 +868,7 @@ fun LiveScreen(
                                     when (okAction(previewOnOk, effectivePreview, paneChannel?.id, channel.id)) {
                                         OkAction.PREVIEW -> vm.playPreview(channel)
                                         OkAction.WATCH -> {
-                                            vm.watchFullscreen(channel, channels.itemSnapshotList.items.filterNotNull())
+                                            vm.watchFullscreen(channel, channels.itemSnapshotList.items)
                                             if (vm.playsInApp(channel)) onFullscreenFromList()
                                         }
                                     }
