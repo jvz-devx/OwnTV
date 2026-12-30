@@ -1,5 +1,9 @@
 package tv.own.owntv.features.sports
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,11 +13,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -24,8 +31,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import java.time.Instant
@@ -290,20 +302,61 @@ internal fun sportsDateFormatter(skeleton: String, locale: Locale, literal: Bool
     }
 }
 
+/**
+ * Current device [ZoneId], refreshed on time-zone broadcasts and lifecycle resume so remembered
+ * day groupings, headings and rows always agree on the same local zone.
+ */
+@Composable
+internal fun rememberTimeZone(): ZoneId {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var zone by remember { mutableStateOf(ZoneId.systemDefault()) }
+    DisposableEffect(context, lifecycle) {
+        fun refresh() {
+            val now = ZoneId.systemDefault()
+            if (zone != now) zone = now
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) = refresh()
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(Intent.ACTION_TIMEZONE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        lifecycle.addObserver(observer)
+        refresh()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+    return zone
+}
+
 /** One [LocalDate] instance for the whole calendar day so screens passing [today] can skip. */
 @Composable
-internal fun rememberToday(refreshKey: Long): LocalDate {
+internal fun rememberToday(refreshKey: Long, zone: ZoneId = rememberTimeZone()): LocalDate {
     val kept = remember { arrayOfNulls<LocalDate>(1) }
-    return remember(refreshKey) {
-        val now = LocalDate.now()
+    return remember(refreshKey, zone) {
+        val now = LocalDate.now(zone)
         val prev = kept[0]
         if (prev != null && prev == now) prev else now.also { kept[0] = it }
     }
 }
 
 /** The day a match falls on, when it is not today: "Sat" within a week, "Fri 23" beyond it. Null for today. */
-internal fun dayOf(ms: Long, locale: Locale, today: LocalDate = LocalDate.now()): String? {
-    val date = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
+internal fun dayOf(
+    ms: Long,
+    locale: Locale,
+    today: LocalDate = LocalDate.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): String? {
+    val date = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
     if (date == today) return null
     val fmt = if (date.isBefore(today.plusDays(7))) {
         sportsDateFormatter("EEE", locale, literal = true)

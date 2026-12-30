@@ -313,11 +313,12 @@ internal fun buildHubLists(
     )
 }
 
-/** Worker output for the Scores tab: carries the exact [filter] and [today] used to compute [lists]. */
+/** Worker output for the Scores tab: carries the exact [filter], [today] and [zone] used to compute [lists]. */
 internal class HubSnapshot(
     val board: SportsBoard,
     val filter: ChipFilter,
     val today: LocalDate,
+    val zone: ZoneId,
     val lists: SportsHubLists,
 )
 
@@ -331,19 +332,18 @@ internal fun hubSnapshotsFlow(
     board: Flow<SportsBoard>,
     filter: Flow<ChipFilter>,
     minuteTick: Flow<Long>,
+    zoneFlow: Flow<ZoneId> = flowOf(ZoneId.systemDefault()),
     nowProvider: () -> Long = System::currentTimeMillis,
-    zoneProvider: () -> ZoneId = ZoneId::systemDefault,
     compute: suspend (SportsBoard, ChipFilter, Long, ZoneId) -> SportsHubLists = { b, f, now, z -> buildHubLists(b, f, now, z) },
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ): Flow<HubSnapshot> {
     var keptToday: LocalDate? = null
-    return combine(board, filter, minuteTick) { b, f, _ -> b to f }
-        .mapLatest { (b, f) ->
+    return combine(board, filter, minuteTick, zoneFlow) { b, f, _, z -> Triple(b, f, z) }
+        .mapLatest { (b, f, zone) ->
             val now = nowProvider()
-            val zone = zoneProvider()
             val computedToday = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
             val today = keptToday?.takeIf { it == computedToday } ?: computedToday.also { keptToday = it }
-            HubSnapshot(b, f, today, compute(b, f, now, zone))
+            HubSnapshot(b, f, today, zone, compute(b, f, now, zone))
         }
         .flowOn(dispatcher)
 }
@@ -373,6 +373,7 @@ data class SportsHubState(
     val reminders: Set<String> = emptySet(),
     internal val filter: ChipFilter = ChipFilter(SportsConfig(), ChipSelection()),
     val today: LocalDate = LocalDate.now(),
+    val zone: ZoneId = ZoneId.systemDefault(),
     val todayCount: Int = 0,
     val liveCount: Int = 0,
     val live: List<Match> = emptyList(),
@@ -456,7 +457,13 @@ class SportsViewModel(
         ChipFilter(c, s)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChipFilter(SportsConfig(), _selection.value))
 
-    private val hubBoard: Flow<HubSnapshot> = hubSnapshotsFlow(board, chipFilter, minuteTick)
+    private val _zone = MutableStateFlow(ZoneId.systemDefault())
+
+    internal fun syncTimeZone(zone: ZoneId) {
+        if (_zone.value != zone) _zone.value = zone
+    }
+
+    private val hubBoard: Flow<HubSnapshot> = hubSnapshotsFlow(board, chipFilter, minuteTick, _zone)
 
     val hub: StateFlow<SportsHubState> = combine(hubBoard, onNow, hasPlaylist, repository.rebuild, reminderKeys) { snap, n, has, r, rem ->
         SportsHubState(
@@ -468,6 +475,7 @@ class SportsViewModel(
             reminders = rem,
             filter = snap.filter,
             today = snap.today,
+            zone = snap.zone,
             todayCount = snap.lists.todayCount,
             liveCount = snap.lists.liveCount,
             live = snap.lists.live,

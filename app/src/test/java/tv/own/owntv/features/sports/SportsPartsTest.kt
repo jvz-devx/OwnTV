@@ -7,6 +7,7 @@ import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -193,8 +194,8 @@ class SportsPartsTest {
                 board = boardFlow,
                 filter = filterFlow,
                 minuteTick = tickFlow,
+                zoneFlow = flowOf(zone),
                 nowProvider = { nowMs },
-                zoneProvider = { zone },
                 compute = { b, f, now, z ->
                     if (f === soccerFilter) {
                         soccerStarted.complete(Unit)
@@ -248,8 +249,8 @@ class SportsPartsTest {
                 board = boardFlow,
                 filter = filterFlow,
                 minuteTick = tickFlow,
+                zoneFlow = flowOf(zone),
                 nowProvider = { wallClock },
-                zoneProvider = { zone },
                 dispatcher = Dispatchers.Default,
             ).take(2).collect { snapshots.add(it) }
         }
@@ -271,5 +272,28 @@ class SportsPartsTest {
         )
         assertTrue(canRemind(mSoon, listOf(ch), at1800))
         assertFalse(canRemind(mSoon, listOf(ch), at180045))
+    }
+
+    @Test fun leagueRoundGroupingAndRowDatesAgreeAcrossTimeZoneChanges() {
+        val utc = ZoneOffset.UTC
+        val west = ZoneOffset.ofHours(-5)
+        // 00:30 UTC Monday -> Sunday 19:30 in UTC-5.
+        val justAfterMidnightUtc = LocalDate.of(2026, 10, 26).atTime(0, 30).toInstant(utc).toEpochMilli()
+        // 20:00 UTC Tuesday -> Tuesday 15:00 in UTC-5 (gap from Sunday is 2 days, splitting into two rounds).
+        val tuesdayEveningUtc = LocalDate.of(2026, 10, 27).atTime(20, 0).toInstant(utc).toEpochMilli()
+        val m1 = match("m1", startMs = justAfterMidnightUtc)
+        val m2 = match("m2", startMs = tuesdayEveningUtc)
+
+        val utcRounds = groupRounds(listOf(m1, m2), utc)
+        assertEquals(1, utcRounds.size)
+        assertEquals(LocalDate.of(2026, 10, 26) to LocalDate.of(2026, 10, 27), roundDaySpan(utcRounds[0], utc))
+        assertEquals(LocalDate.of(2026, 10, 26), localDate(m1.startMs, utc))
+
+        val westRounds = groupRounds(listOf(m1, m2), west)
+        assertEquals(2, westRounds.size)
+        assertEquals(LocalDate.of(2026, 10, 25) to LocalDate.of(2026, 10, 25), roundDaySpan(westRounds[0], west))
+        assertEquals(LocalDate.of(2026, 10, 25), localDate(m1.startMs, west))
+        assertEquals(LocalDate.of(2026, 10, 27) to LocalDate.of(2026, 10, 27), roundDaySpan(westRounds[1], west))
+        assertEquals(LocalDate.of(2026, 10, 27), localDate(m2.startMs, west))
     }
 }

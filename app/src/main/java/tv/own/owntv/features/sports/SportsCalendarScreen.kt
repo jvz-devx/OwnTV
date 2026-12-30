@@ -160,7 +160,8 @@ internal fun SportsCalendarScreen(
     // Keep one YearMonth and one LocalDate instance while the month/day stays the same so MonthGrid can skip.
     val month = remember(day.year, day.monthValue) { YearMonth.from(day) }
     val minuteTick by vm.minuteTick.collectAsStateWithLifecycle()
-    val today = rememberToday(minuteTick)
+    val zone = rememberTimeZone()
+    val today = rememberToday(minuteTick, zone)
     val thisMonth = remember(today) { YearMonth.from(today) }
     val keys = filter.leagueKeys
     val cricket = keys.any { SportsCatalog.league(it)?.sport == Sport.CRICKET }
@@ -280,7 +281,7 @@ internal fun SportsCalendarScreen(
 
             // --- The chosen day ----------------------------------------------------------------------
             DayPanel(
-                day = day, today = today, matches = dayMatches, groups = dayGroups, cal = cal, filter = filter, locale = locale,
+                day = day, today = today, zone = zone, matches = dayMatches, groups = dayGroups, cal = cal, filter = filter, locale = locale,
                 nextAfter = nextAfter,
                 onOpenLeague = onOpenLeague, gridFocus = gridFocus, openAt = restoreKey,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -546,6 +547,7 @@ private fun code(t: tv.own.owntv.core.sports.model.Team): String =
 private fun DayPanel(
     day: LocalDate,
     today: LocalDate,
+    zone: ZoneId,
     matches: List<Match>,
     groups: List<Pair<String, List<Match>>>,
     cal: CalendarMonth?,
@@ -567,7 +569,7 @@ private fun DayPanel(
     ) {
         (cal?.status as? CalendarStatus.Offline)?.let { off ->
             Text(
-                stringResource(R.string.sports_offline_saved, savedText(off.savedAt, locale)),
+                stringResource(R.string.sports_offline_saved, savedText(off.savedAt, locale, zone)),
                 style = stageText(22, 500), color = StageColors.Warn, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.mpx).background(StageColors.Warn.copy(alpha = 0.12f), RoundedCornerShape(StageRadii.Row)).padding(horizontal = 16.mpx, vertical = 12.mpx),
             )
@@ -598,7 +600,7 @@ private fun DayPanel(
                 )
                 Text(stringResource(R.string.sports_change_leagues_hint), style = stageText(24, 500), color = StageColors.Muted, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 nextAfter?.let { n ->
-                    val what = (dayOf(n.startMs, locale, today) ?: stringResource(R.string.content_epg_today)) + stringResource(R.string.content_epg_bits_separator) + MatchNotifications.pair(LocalContext.current, n)
+                    val what = (dayOf(n.startMs, locale, today, zone) ?: stringResource(R.string.content_epg_today)) + stringResource(R.string.content_epg_bits_separator) + MatchNotifications.pair(LocalContext.current, n)
                     Text(stringResource(R.string.sports_next, what), style = stageText(24, 600), color = StageColors.Body, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -690,6 +692,6 @@ private fun monthTitle(month: YearMonth, locale: Locale): String =
     sportsDateFormatter("MMMMyyyy", locale).format(month)
 
 /** When an offline month was saved: "Fri 16 Oct, 21:00" in the user's language. */
-private fun savedText(ms: Long, locale: Locale): String =
+private fun savedText(ms: Long, locale: Locale, zone: ZoneId): String =
     sportsDateFormatter("EEEdMMMHHmm", locale)
-        .format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+        .format(Instant.ofEpochMilli(ms).atZone(zone))

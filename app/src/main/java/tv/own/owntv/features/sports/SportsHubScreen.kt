@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import java.time.LocalDate
+import java.time.ZoneId
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.sports.FollowedTeam
@@ -118,6 +119,8 @@ fun SportsHubScreen(
 ) {
     val state by vm.hub.collectAsStateWithLifecycle()
     val minuteTick by vm.minuteTick.collectAsStateWithLifecycle()
+    val zone = rememberTimeZone()
+    SideEffect { vm.syncTimeZone(zone) }
     val cardFocus = remember { KeyFocus() }
     var entrySettled by remember { mutableStateOf(state.filter.selection == vm.selection.value) }
     val pendingFilter = if (!entrySettled) rememberChipFilter(vm) else null
@@ -219,6 +222,7 @@ fun SportsHubScreen(
                                         onClick = { onOpenMatch(m) }, onPlay = { onOpenMatch(m) }, onHold = { menuFor = m },
                                         modifier = cardMod,
                                         today = state.today,
+                                        zone = state.zone,
                                         followed = filter.isMine(m),
                                     )
                                 }
@@ -265,6 +269,7 @@ fun SportsHubScreen(
                                         onClick = { onOpenMatch(m) }, onPlay = { onOpenMatch(m) }, onHold = { menuFor = m },
                                         modifier = cardFocus.trackingModifier(m.key),
                                         today = state.today,
+                                        zone = state.zone,
                                         followed = filter.isMine(m),
                                     )
                                 }
@@ -506,11 +511,12 @@ internal fun MatchCard(
     onHold: () -> Unit,
     modifier: Modifier = Modifier,
     today: LocalDate? = null,
+    zone: ZoneId = ZoneId.systemDefault(),
     followed: Boolean? = null,
 ) {
     val r = StageRadii.Row
     val locale = LocalConfiguration.current.locales[0]
-    val cardToday = today ?: rememberToday(now)
+    val cardToday = today ?: rememberToday(now, zone)
     StageSurface(
         onClick = onClick,
         onLongClick = onHold,
@@ -531,7 +537,7 @@ internal fun MatchCard(
         Column(Modifier.fillMaxSize().padding(horizontal = 20.mpx, vertical = 16.mpx)) {
             // League line · minute (red while live) or kick-off.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val day = if (m.isLive) null else dayOf(m.startMs, locale, cardToday)
+                val day = if (m.isLive) null else dayOf(m.startMs, locale, cardToday, zone)
                 val league = listOfNotNull(leagueName(m), m.subtitle?.takeIf { featured }, day).joinToString(stringResource(R.string.content_epg_bits_separator))
                 Text(league, style = stageText(22, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 val right = when {
