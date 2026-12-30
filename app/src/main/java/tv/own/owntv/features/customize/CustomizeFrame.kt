@@ -17,9 +17,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,14 +87,17 @@ internal fun CustomizeRow(
     rowModifier: Modifier = Modifier,
     cell: (@Composable RowScope.(rowFocused: Boolean) -> Unit)? = null,
 ) {
-    val content = CustomizePanelRow(title, line, actions, focus)
-    SideEffect { if (current) panel.shown = content }
-    val shape = RoundedCornerShape(StageRadii.Row)
+    val content = remember(title, line, actions, focus) { CustomizePanelRow(title, line, actions, focus) }
+    SideEffect { if (current && panel.shown !== content) panel.shown = content }
+    val latestFocused by rememberUpdatedState(onFocused)
+    val latestContent by rememberUpdatedState(content)
+    val focusTracker = remember(panel) {
+        Modifier.onFocusChanged { if (it.hasFocus) { latestFocused(); panel.shown = latestContent } }
+    }
     LibraryRow(
         onClick = onClick,
-        modifier = Modifier
-            .onFocusChanged { if (it.hasFocus) { onFocused(); panel.shown = content } }
-            .then(if (marked) Modifier.background(stageAccent.accent.copy(alpha = 0.16f), shape) else Modifier),
+        modifier = focusTracker
+            .then(if (marked) Modifier.background(stageAccent.accent.copy(alpha = 0.16f), RoundedCornerShape(StageRadii.Row)) else Modifier),
         rowModifier = Modifier.focusRequester(focus)
             .then(if (cell == null) Modifier.focusProperties { end = panel.firstAction } else Modifier)
             .then(rowModifier),
@@ -115,35 +118,88 @@ internal fun CustomizePanel(row: CustomizePanelRow, state: CustomizePanelState) 
         }
         Column(Modifier.padding(top = 18.mpx).focusGroup(), verticalArrangement = Arrangement.spacedBy(6.mpx)) {
             row.actions.forEachIndexed { i, action ->
-                var heldAt by remember { mutableLongStateOf(0L) }
-                StageSurface(
-                    // Letting go of a held OK is reported as a click as well.
-                    onClick = { if (SystemClock.uptimeMillis() - heldAt > HELD_CLICK_MS) action.onClick() },
-                    onLongClick = action.onLongClick?.let { held -> { heldAt = SystemClock.uptimeMillis(); held() } },
-                    radius = StageRadii.Button,
-                    idle = Modifier.stageControl(StageRadii.Button),
-                    modifier = Modifier
-                        .fillMaxWidth().height(56.mpx)
-                        .then(if (i == 0) Modifier.focusRequester(state.firstAction) else Modifier)
-                        .focusProperties { start = row.back }
-                        .onPreviewKeyEvent { e ->
-                            if (e.key != Key.Back) return@onPreviewKeyEvent false
-                            if (e.type == KeyEventType.KeyUp) runCatching { row.back.requestFocus() }
-                            true
-                        },
-                ) { focused ->
-                    val color = if (action.danger && !focused) StageColors.Danger else StageColors.Text
-                    Row(Modifier.padding(horizontal = 18.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx), verticalAlignment = Alignment.CenterVertically) {
-                        OwnTVIcon(action.icon, color, Modifier.size(26.mpx))
-                        Text(action.label, style = stageText(24, 600), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+                CustomizePanelButton(
+                    icon = action.icon,
+                    label = action.label,
+                    danger = action.danger,
+                    hasLongClick = action.onLongClick != null,
+                    firstAction = if (i == 0) state.firstAction else null,
+                    onClick = action.onClick,
+                    onLongClick = action.onLongClick,
+                    back = row.back,
+                )
             }
         }
         Text(
             stringResource(R.string.settings_span_help), style = stageText(22, 500), color = StageColors.Dim,
             maxLines = 8, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.mpx),
         )
+    }
+}
+
+/**
+ * Keeps the button's surface and modifiers stable while the focused row changes; only the row targets
+ * behind the remembered callbacks are swapped.
+ */
+@Composable
+private fun CustomizePanelButton(
+    icon: OwnTVIcon,
+    label: String,
+    danger: Boolean,
+    hasLongClick: Boolean,
+    firstAction: FocusRequester?,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    back: FocusRequester,
+) {
+    val latestClick by rememberUpdatedState(onClick)
+    val latestLongClick by rememberUpdatedState(onLongClick)
+    val latestBack by rememberUpdatedState(back)
+    val heldAt = remember { longArrayOf(0L) }
+    val click = remember {
+        // Letting go of a held OK is reported as a click as well.
+        { if (SystemClock.uptimeMillis() - heldAt[0] > HELD_CLICK_MS) latestClick() }
+    }
+    val longClick = remember(hasLongClick) {
+        if (hasLongClick) {
+            { heldAt[0] = SystemClock.uptimeMillis(); latestLongClick?.invoke(); Unit }
+        } else null
+    }
+    val modifier = remember(firstAction) {
+        Modifier
+            .fillMaxWidth().height(56.mpx)
+            .then(if (firstAction != null) Modifier.focusRequester(firstAction) else Modifier)
+            .focusProperties { start = latestBack }
+            .onPreviewKeyEvent { e ->
+                if (e.key != Key.Back) return@onPreviewKeyEvent false
+                if (e.type == KeyEventType.KeyUp) runCatching { latestBack.requestFocus() }
+                true
+            }
+    }
+    CustomizePanelSurface(icon, label, danger, click, longClick, modifier)
+}
+
+@Composable
+private fun CustomizePanelSurface(
+    icon: OwnTVIcon,
+    label: String,
+    danger: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    modifier: Modifier,
+) {
+    StageSurface(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        radius = StageRadii.Button,
+        idle = Modifier.stageControl(StageRadii.Button),
+        modifier = modifier,
+    ) { focused ->
+        val color = if (danger && !focused) StageColors.Danger else StageColors.Text
+        Row(Modifier.padding(horizontal = 18.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx), verticalAlignment = Alignment.CenterVertically) {
+            OwnTVIcon(icon, color, Modifier.size(26.mpx))
+            Text(label, style = stageText(24, 600), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

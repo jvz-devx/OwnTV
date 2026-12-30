@@ -15,9 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -149,17 +149,16 @@ fun CustomizeScreen(
     LaunchedEffect(section) {
         listState.scrollToItem(0)
     }
-    // The category that had focus last, and where it was. By key, so the panel stays with a category that moves.
-    var focusedKey by remember { mutableStateOf<String?>(null) }
-    var lastIndex by remember { mutableIntStateOf(0) }
-    val focusedCatIndex = rows.indexOfFirst { it.key == focusedKey }.coerceAtLeast(0)
+    // The category that had focus last, and where it was. Kept in a holder that this body does not read,
+    // so Up/Down recomposes only the two rows whose current flag flips.
+    val focusCursor = remember { CustomizeFocusCursor() }
     val heartFocusers = remember { mutableMapOf<String, FocusRequester>() }
     val rowFocusers = remember { mutableMapOf<String, FocusRequester>() }
     // LazyColumn items before the category rows (hidden-items header + hidden rows + "Categories"
     // header), the offset that maps a category index to its LazyColumn item index.
     val headerOffset = if (hiddenChannels.isNotEmpty()) hiddenChannels.size + 2 else 1
     val hiddenEntries = remember(hiddenChannels) { hiddenChannels.entries.sortedBy { it.value.lowercase() } }
-    val hiddenKeys = hiddenEntries.map { it.key }
+    val hiddenKeys = remember(hiddenEntries) { hiddenEntries.map { it.key } }
     val hiddenFocusers = remember { mutableMapOf<String, FocusRequester>() }
 
     LaunchedEffect(Unit) {
@@ -178,18 +177,20 @@ fun CustomizeScreen(
         }
     }
     LaunchedEffect(rows) {
-        val key = focusedKey ?: return@LaunchedEffect
+        val key = focusCursor.key ?: return@LaunchedEffect
         val index = rows.indexOfFirst { it.key == key }
         if (index >= 0) {
-            lastIndex = index
+            focusCursor.lastIndex = index
             // Moved out of view by an action in the panel: the list goes along.
             if (pageFocused && listState.layoutInfo.visibleItemsInfo.none { it.key == key }) listState.scrollToItem(headerOffset + index)
         } else if (pageFocused && selectedCategory == null) {
             // Deleted, or hidden while hidden ones are not shown: the one that took its place gets the focus.
-            val next = rows.getOrNull(lastIndex.coerceAtMost(rows.lastIndex))
-            focusedKey = next?.key
+            val next = rows.getOrNull(focusCursor.lastIndex.coerceAtMost(rows.lastIndex))
+            focusCursor.key = next?.key
             withFrameNanos { }
             if (next == null || !runCatching { rowFocusers[next.key]?.requestFocus() }.isSuccess) runCatching { firstFocus.requestFocus() }
+        } else if (selectedCategory == null) {
+            focusCursor.key = null
         }
     }
     // Restore focus to the row that opened a dialog (new-category picker / rename / new-category
@@ -224,7 +225,8 @@ fun CustomizeScreen(
     } else {
     SideEffect {
         setEntry?.invoke {
-            val row = rows.getOrNull(focusedCatIndex)?.let { rowFocusers[it.key] }
+            val focusedIndex = rows.indexOfFirst { it.key == focusCursor.key }.coerceAtLeast(0)
+            val row = rows.getOrNull(focusedIndex)?.let { rowFocusers[it.key] }
             runCatching { row?.requestFocus() == true }.getOrDefault(false) ||
                 rows.any { r -> runCatching { rowFocusers[r.key]?.requestFocus() == true }.getOrDefault(false) } ||
                 runCatching { firstFocus.requestFocus() }.getOrDefault(false)
@@ -249,7 +251,7 @@ fun CustomizeScreen(
                     LibraryTab(stringResource(R.string.settings_live_tv)), LibraryTab(stringResource(R.string.settings_movies)), LibraryTab(stringResource(R.string.settings_series)),
                 ),
                 selected = sections.indexOf(section),
-                onSelect = { focusedKey = null; panel.shown = null; vm.selectSection(sections[it]) },
+                onSelect = { focusCursor.key = null; panel.shown = null; vm.selectSection(sections[it]) },
                 focus = firstFocus,
             )
             Spacer(Modifier.weight(1f))
@@ -303,7 +305,7 @@ fun CustomizeScreen(
                             downSkip = chNavDownSkip,
                             isFocused = { listPaneFocused },
                             lastIndex = { rows.lastIndex },
-                            currentTargetIndex = { focusedCatIndex },
+                            currentTargetIndex = { rows.indexOfFirst { it.key == focusCursor.key }.coerceAtLeast(0) },
                             onJumpToIndex = { idx ->
                                 scope.jumpLazyListTo(listState, headerOffset + idx) {
                                     rows.getOrNull(idx)?.let { rowFocusers[it.key] }?.let { runCatching { it.requestFocus() } }
@@ -359,6 +361,12 @@ fun CustomizeScreen(
                         val inMoveRange = rangeAnchorKey != null && rangeMode == SpanSelector.Mode.MOVE
                         val inRenameRange = rangeAnchorKey != null && rangeMode == SpanSelector.Mode.RENAME
                         val isInSpan = row.key in rangeSelectedKeys || renaming?.key == row.key || deletingCategory?.key == row.key || linkingFolders?.key == row.key
+                        val current by remember(row.key, index) {
+                            derivedStateOf {
+                                val focused = focusCursor.key
+                                if (focused == null) index == 0 else row.key == focused
+                            }
+                        }
                         CategoryRow(
                             row = row,
                             inRangeMode = rangeAnchorKey != null && rangeMode == SpanSelector.Mode.HIDE,
@@ -368,8 +376,8 @@ fun CustomizeScreen(
                             upFocusRequester = firstFocus.takeIf { index == 0 && hiddenChannels.isEmpty() },
                             heartFocus = remember(row.key) { heartFocusers.getOrPut(row.key) { FocusRequester() } },
                             panel = panel,
-                            current = index == focusedCatIndex,
-                            onRowFocused = { focusedKey = row.key; lastIndex = index },
+                            current = current,
+                            onRowFocused = { focusCursor.key = row.key; focusCursor.lastIndex = index },
                             // The group moves between the favourites and the rest, but the focus keeps its place.
                             onToggleFavourite = {
                                 neighbourOf(rows, index)?.let { next -> runCatching { heartFocusers[next.key]?.requestFocus() } }
@@ -481,6 +489,7 @@ fun CustomizeScreen(
             ),
             selected = visibilityFilter.name,
             onSelect = { value ->
+                focusCursor.key = null
                 CustomizeVisibilityFilter.entries.firstOrNull { it.name == value }
                     ?.let(vm::setVisibilityFilter)
                 scope.launch { listState.scrollToItem(0) }
@@ -694,29 +703,44 @@ private fun CategoryRow(
     /** Set only for a custom category: the provider folders it follows. */
     onLinkFolders: (() -> Unit)?,
 ) {
-    val meta = listOfNotNull(
-        row.hidden.takeIf { it }?.let { stringResource(R.string.settings_customize_hidden) },
-        row.renamed.takeIf { it }?.let { stringResource(R.string.settings_customize_was, row.originalName) },
-        row.providerName,
-    ).joinToString(stringResource(R.string.settings_customize_metadata_separator))
+    val hiddenText = if (row.hidden) stringResource(R.string.settings_customize_hidden) else null
+    val wasText = if (row.renamed) stringResource(R.string.settings_customize_was, row.originalName) else null
+    val metaSep = stringResource(R.string.settings_customize_metadata_separator)
+    val meta = remember(hiddenText, wasText, row.providerName, metaSep) {
+        listOfNotNull(hiddenText, wasText, row.providerName).joinToString(metaSep)
+    }
+    val moveTopLabel = stringResource(R.string.settings_customize_move_top)
+    val moveUpLabel = stringResource(R.string.settings_row_menu_move_up)
+    val moveDownLabel = stringResource(R.string.settings_row_menu_move_down)
+    val moveBottomLabel = stringResource(R.string.settings_customize_move_bottom)
+    val renameLabel = stringResource(R.string.settings_customize_rename)
+    val hideLabel = stringResource(if (row.hidden) R.string.settings_customize_show else R.string.settings_customize_hide)
+    val linkedLabel = if (onLinkFolders != null) stringResource(R.string.settings_linked_folders) else null
+    val deleteLabel = if (onDelete != null) stringResource(R.string.common_delete) else null
     // A held OK on a Move, Rename or Hide action anchors a span; a normal press on a second row picks its end.
-    val actions = listOf(
-        CustomizeAction(OwnTVIcon.PAGE_TOWARD_FIRST, stringResource(R.string.settings_customize_move_top), onMoveTop, onMoveLongPress),
-        CustomizeAction(OwnTVIcon.CHEVRON_UP, stringResource(R.string.settings_row_menu_move_up), onMoveUp, onMoveLongPress),
-        CustomizeAction(OwnTVIcon.CHEVRON_DOWN, stringResource(R.string.settings_row_menu_move_down), onMoveDown, onMoveLongPress),
-        CustomizeAction(OwnTVIcon.PAGE_TOWARD_LAST, stringResource(R.string.settings_customize_move_bottom), onMoveBottom, onMoveLongPress),
-        CustomizeAction(OwnTVIcon.PENCIL, stringResource(R.string.settings_customize_rename), { if (inRenameRange) onPickRenameEnd() else onRename() }, onRenameLongPress),
-        CustomizeAction(
-            OwnTVIcon.EYE_OFF,
-            stringResource(if (row.hidden) R.string.settings_customize_show else R.string.settings_customize_hide),
-            { if (inRangeMode) onPickRangeEnd() else onToggleHidden() },
-            onHideLongPress,
-        ),
-    ) + listOfNotNull(
-        onLinkFolders?.let { CustomizeAction(OwnTVIcon.LAYERS, stringResource(R.string.settings_linked_folders), it) },
-        onDelete?.let { CustomizeAction(OwnTVIcon.TRASH, stringResource(R.string.common_delete), it, danger = true) },
-    )
-    val up = if (upFocusRequester != null) Modifier.upTo(upFocusRequester) else Modifier
+    val actions = remember(
+        row, inRangeMode, inRenameRange,
+        moveTopLabel, moveUpLabel, moveDownLabel, moveBottomLabel, renameLabel, hideLabel, linkedLabel, deleteLabel,
+        onMoveTop, onMoveUp, onMoveDown, onMoveBottom, onMoveLongPress,
+        onRename, onRenameLongPress, onPickRenameEnd,
+        onToggleHidden, onHideLongPress, onPickRangeEnd,
+        onLinkFolders, onDelete,
+    ) {
+        buildList(8) {
+            add(CustomizeAction(OwnTVIcon.PAGE_TOWARD_FIRST, moveTopLabel, onMoveTop, onMoveLongPress))
+            add(CustomizeAction(OwnTVIcon.CHEVRON_UP, moveUpLabel, onMoveUp, onMoveLongPress))
+            add(CustomizeAction(OwnTVIcon.CHEVRON_DOWN, moveDownLabel, onMoveDown, onMoveLongPress))
+            add(CustomizeAction(OwnTVIcon.PAGE_TOWARD_LAST, moveBottomLabel, onMoveBottom, onMoveLongPress))
+            add(CustomizeAction(OwnTVIcon.PENCIL, renameLabel, { if (inRenameRange) onPickRenameEnd() else onRename() }, onRenameLongPress))
+            add(CustomizeAction(OwnTVIcon.EYE_OFF, hideLabel, { if (inRangeMode) onPickRangeEnd() else onToggleHidden() }, onHideLongPress))
+            if (onLinkFolders != null && linkedLabel != null) add(CustomizeAction(OwnTVIcon.LAYERS, linkedLabel, onLinkFolders))
+            if (onDelete != null && deleteLabel != null) add(CustomizeAction(OwnTVIcon.TRASH, deleteLabel, onDelete, danger = true))
+        }
+    }
+    val up = remember(upFocusRequester) { if (upFocusRequester != null) Modifier.upTo(upFocusRequester) else Modifier }
+    val heartModifier = remember(heartFocus, panel, up) {
+        Modifier.focusRequester(heartFocus).focusProperties { end = panel.firstAction }.then(up)
+    }
     CustomizeRow(
         icon = OwnTVIcon.FOLDER,
         title = row.displayName,
@@ -734,10 +758,16 @@ private fun CategoryRow(
         StageHeartCell(
             row.favourite, stringResource(if (row.favourite) R.string.content_remove_favourite else R.string.content_add_favourite),
             onToggle = onToggleFavourite,
-            modifier = Modifier.focusRequester(heartFocus).focusProperties { end = panel.firstAction }.then(up),
+            modifier = heartModifier,
             visible = row.favourite || rowFocused,
         )
     }
+}
+
+/** Held outside composition reads of [CustomizeScreen] so Up/Down only invalidates the two rows whose current flag changes. */
+private class CustomizeFocusCursor {
+    var key by mutableStateOf<String?>(null)
+    var lastIndex = 0
 }
 
 /** PIN lock editing flow opened from the Customize header. */
