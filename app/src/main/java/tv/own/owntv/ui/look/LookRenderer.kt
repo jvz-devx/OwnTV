@@ -127,6 +127,15 @@ internal class LookRenderer(
         }
     }
 
+    /** Only what is needed for the picture at [spot] stays; the ways to other screens as well, those are for every screen. */
+    fun trim(spot: LookSpot?) {
+        kept.removeAll { it.fit.spot !== spot }
+        post {
+            drop { it.spot !== spot }
+            chip.trim()
+        }
+    }
+
     private inline fun drop(which: (DrawnScene) -> Boolean) {
         for (i in scenes.indices.reversed()) if (which(scenes[i])) scenes.removeAt(i).release()
     }
@@ -361,6 +370,15 @@ internal class LookChip(private val context: Context) {
         GLES30.glGenTextures(1, tables, i)
         select(tables[i], 0, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
         tenBits(LookScene.COLOR_WIDTH, rows)
+    }
+
+    /** Lets go of the tables that are not drawn with. They are made again for the next hue. */
+    fun trim() {
+        if (tint.isMoving) return
+        for (i in 1 until tables.size) if (i != tint.now) {
+            GLES30.glDeleteTextures(1, tables, i)
+            tables[i] = 0
+        }
     }
 
     private fun own(style: LookStyle, paint: LookPaint) {

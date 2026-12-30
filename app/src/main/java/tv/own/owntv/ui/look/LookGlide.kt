@@ -32,6 +32,10 @@ internal class LookShow(val claim: LookClaim, val isSmall: Boolean, val from: Lo
 internal class LookGlides(private val motion: LookMotion) {
     /** Outlives the surface: the pictures of a look stay on the graphics chip as long as something may move. */
     private var engine: LookRenderer? = null
+
+    /** There is an engine and no screen that has it: somebody is watching a film. It is kept for when he comes back. */
+    var isParked by mutableStateOf(false)
+        private set
     private var paint: Pair<LookStyle, LookPaint>? = null
     private var loaded: LookStyle? = null
 
@@ -52,10 +56,24 @@ internal class LookGlides(private val motion: LookMotion) {
     /** The picture changes with the screen: it is on its way, or the surface has yet to come for that. */
     val isChanging: Boolean get() = isGliding || motion.claim?.let { it.start != null && it.open == 0f && !it.isReady } == true
 
-    fun engine(context: Context): LookRenderer =
-        engine ?: LookRenderer(context, motion::shown, ::arrived, motion::failed).also { engine = it }
+    fun engine(context: Context): LookRenderer {
+        isParked = false
+        return engine ?: LookRenderer(context, motion::shown, ::arrived, motion::failed).also { engine = it }
+    }
+
+    /** No screen has a moving picture any more. */
+    fun park() {
+        isGliding = false
+        isParked = engine != null
+    }
+
+    /** Android needs memory. What the screen in front uses stays, or a picture that is moving would stop. */
+    fun trim() {
+        if (isParked) letGo() else engine?.trim(motion.claim?.fit?.spot)
+    }
 
     fun letGo() {
+        isParked = false
         engine?.release()
         engine = null
         paint = null

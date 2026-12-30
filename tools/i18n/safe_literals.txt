@@ -1481,6 +1481,8 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	nothing to draw
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	the light: ${pace ?: "not here"} (${if (isSmall) "" else "$whole and "}$half ms a picture)
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightStage.kt	the light takes too long
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	DEPRECATION
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	Deprecated in Java
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	moving picture: $step, then ${judge.step} ($pictureMs ms a picture)
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	no memory to move
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	nothing to move

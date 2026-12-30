@@ -2,9 +2,11 @@ package tv.own.owntv.ui.look
 
 import android.animation.ValueAnimator
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
@@ -47,6 +49,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -369,9 +372,48 @@ internal class LookMotion(private val preferences: LookPreferences) {
 fun LookMotionSurface() {
     val motion = koinInject<LookMotion>()
     val light = motion.light
+    LookMemory(motion)
     if (light != null) key(light) { LookLightSurface(motion, light) }
     if (motion.claim != null && light?.isLeft != false) MotionSurface(motion)
 }
+
+/**
+ * How long the pictures stay on the graphics chip: over a visit to the player, so the picture moves again as soon as that
+ * closes, but not longer than some minutes, and not when Android needs the memory or when nothing may move.
+ */
+@Composable
+private fun LookMemory(motion: LookMotion) {
+    val context = LocalContext.current
+    DisposableEffect(motion) {
+        val app = context.applicationContext
+        val callbacks = object : ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) {
+                @Suppress("DEPRECATION")
+                if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) motion.glides.trim()
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() = motion.glides.trim()
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit
+        }
+        app.registerComponentCallbacks(callbacks)
+        onDispose {
+            app.unregisterComponentCallbacks(callbacks)
+            motion.glides.letGo()
+        }
+    }
+    if (!motion.glides.isParked) return
+    val look = LocalLook.current
+    val isSmall = remember(context) { isSmallDevice(context) }
+    val comesBack = lookStillness() == null && lookIsSeen() && motion.light == null && look.pattern != LookPattern.NONE && (look.moves || !isSmall)
+    LaunchedEffect(comesBack) {
+        if (comesBack) delay(if (isSmall) KEPT_SMALL_MS else KEPT_MS)
+        motion.glides.letGo()
+    }
+}
+
+private const val KEPT_MS = 300_000L
+private const val KEPT_SMALL_MS = 60_000L
 
 /** Tells the movement that keys are pressed: it comes to rest until a second after the last one. Goes on the root. */
 @Composable
@@ -479,7 +521,13 @@ fun lookStillness(): LookStillness? {
 @Composable
 internal fun lookMayMove(motion: LookMotion): Boolean {
     val can = lookStillness() == null
-    // A television that is switched off while the app keeps running.
+    val visible = lookIsSeen()
+    return can && visible && motion.closed == 0 && !motion.standsForComparing
+}
+
+/** False when the television is switched off while the app keeps running, and when another app is in front. */
+@Composable
+private fun lookIsSeen(): Boolean {
     val visibility = koinInject<PlaybackVisibilityWatch>()
     var visible by remember { mutableStateOf(visibility.visible) }
     DisposableEffect(visibility) {
@@ -488,7 +536,7 @@ internal fun lookMayMove(motion: LookMotion): Boolean {
         visible = visibility.visible
         onDispose { visibility.removeListener(listener) }
     }
-    return can && visible && motion.closed == 0 && !motion.standsForComparing
+    return visible
 }
 
 @Composable
@@ -507,7 +555,7 @@ private fun MotionSurface(motion: LookMotion) {
     LaunchedEffect(watches) { if (!watches) motion.stopWatching() }
     DisposableEffect(motion) { onDispose { motion.allGone() } }
     if (!isPresent) return
-    DisposableEffect(motion) { onDispose { motion.glides.letGo() } }
+    DisposableEffect(motion) { onDispose { motion.glides.park() } }
 
     // Asked for once, before the first surface: changing it when that comes would show as a flash.
     LaunchedEffect(context) { context.findActivity()?.window?.setFormat(PixelFormat.TRANSLUCENT) }
