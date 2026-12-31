@@ -11,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
@@ -26,6 +27,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.own.owntv.core.customize.CustomizeKeys
 import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
@@ -40,11 +42,12 @@ import tv.own.owntv.core.repository.ActiveProfileSources
 @OptIn(ExperimentalCoroutinesApi::class)
 class LibraryFeedsTest {
 
-    private fun source(id: Long) = SourceEntity(
+    private fun source(id: Long, lastSyncAt: Long? = null) = SourceEntity(
         id = id,
         name = "Source $id",
         type = SourceType.M3U,
         url = "https://example.invalid/$id.m3u",
+        lastSyncAt = lastSyncAt,
     )
 
     private fun channel(id: Long, sourceId: Long, name: String, categoryId: Long? = null, epgId: String? = null) =
@@ -74,6 +77,43 @@ class LibraryFeedsTest {
             while (!check()) delay(5L)
         }
     }
+
+    private fun createFeeds(
+        scope: CoroutineScope,
+        activeProfileIds: Flow<Long>,
+        activeSources: Flow<ActiveProfileSources>,
+        observeVisibleSection: (profileId: Long, type: MediaType) -> Flow<SectionCustomizations> = { _, _ -> flowOf(SectionCustomizations()) },
+        countItems: (source: LibrarySourceKey, type: MediaType, favorites: Boolean, sealedIds: Set<Long>) -> Flow<Int>,
+        observeFavoriteOrder: (profileId: Long) -> Flow<Any?> = { flowOf(Unit) },
+        loadFavouriteLive: suspend (source: LibrarySourceKey, visible: Map<MediaType, SectionCustomizations>) -> Pair<List<ChannelEntity>, List<ChannelEntity>> = { _, _ -> emptyList<ChannelEntity>() to emptyList() },
+        loadFavouriteMovies: suspend (source: LibrarySourceKey, visible: Map<MediaType, SectionCustomizations>) -> List<MovieEntity> = { _, _ -> emptyList() },
+        loadFavouriteSeries: suspend (source: LibrarySourceKey, visible: Map<MediaType, SectionCustomizations>) -> List<SeriesEntity> = { _, _ -> emptyList() },
+        loadOnNow: suspend (profileId: Long, rawLive: List<ChannelEntity>, liveCust: SectionCustomizations, atMs: Long) -> Map<Long, GuideSlot> = { _, _, _, _ -> emptyMap() },
+        loadHistoryLive: suspend (source: LibrarySourceKey, visible: Map<MediaType, SectionCustomizations>) -> List<HistoryEntry> = { _, _ -> emptyList() },
+        loadHistoryMovies: suspend (source: LibrarySourceKey, visible: Map<MediaType, SectionCustomizations>) -> List<HistoryEntry> = { _, _ -> emptyList() },
+        loadHistorySeries: suspend (source: LibrarySourceKey, visible: Map<MediaType, SectionCustomizations>) -> List<HistoryEntry> = { _, _ -> emptyList() },
+        onProfileChanged: () -> Unit = {},
+        onScopeInvalidated: (LibraryScope) -> Unit = {},
+        stopTimeoutMs: Long = 5_000L,
+    ) = LibraryFeeds(
+        scope = scope,
+        activeProfileIds = activeProfileIds,
+        activeSources = activeSources,
+        observeVisibleSection = observeVisibleSection,
+        countItems = countItems,
+        observeFavoriteOrder = observeFavoriteOrder,
+        loadFavouriteLive = loadFavouriteLive,
+        loadFavouriteMovies = loadFavouriteMovies,
+        loadFavouriteSeries = loadFavouriteSeries,
+        loadOnNow = loadOnNow,
+        loadHistoryLive = loadHistoryLive,
+        loadHistoryMovies = loadHistoryMovies,
+        loadHistorySeries = loadHistorySeries,
+        onProfileChanged = onProfileChanged,
+        onScopeInvalidated = onScopeInvalidated,
+        ioDispatcher = Dispatchers.Default,
+        stopTimeoutMs = stopTimeoutMs,
+    )
 
     @Test
     fun `missing section visibility fails closed`() {
@@ -120,7 +160,7 @@ class LibraryFeedsTest {
                 sealedCategoryIds = setOf(99L),
             )
 
-            val feeds = LibraryFeeds(
+            val feeds = createFeeds(
                 scope = scope,
                 activeProfileIds = activeProfile,
                 activeSources = sourcesFlow,
@@ -131,18 +171,15 @@ class LibraryFeedsTest {
                     // Equal counts (1 live, 0 movies, 0 series) on both profiles.
                     flowOf(if (type == MediaType.LIVE) 1 else 0)
                 },
-                loadFavourites = { ctx, visible, libScope ->
+                loadFavouriteLive = { src, visible ->
                     val sealed = LibrarySealed(visible)
-                    val raw = if (ctx.profileId == 1L) listOf(aChan) else listOf(bOpen, bLocked)
+                    val raw = if (src.profileId == 1L) listOf(aChan) else listOf(bOpen, bLocked)
                     val kept = raw.filterNot { sealed.holds(MediaType.LIVE, it.categoryId) }
-                    LoadedFavourites(libScope, kept, visible.getValue(MediaType.LIVE), kept, emptyList(), emptyList())
+                    kept to kept
                 },
-                loadOnNow = { _, _, _, _ -> emptyMap() },
-                loadHistory = { ctx, _, libScope ->
-                    val entry = HistoryEntry(MediaType.LIVE, ctx.profileId, "History ${ctx.profileId}", null, null, null, null, 100L, 0L, 0L)
-                    HistoryLists(live = listOf(entry), scope = libScope)
+                loadHistoryLive = { src, _ ->
+                    listOf(HistoryEntry(MediaType.LIVE, src.profileId, "History ${src.profileId}", null, null, null, null, 100L, 0L, 0L))
                 },
-                ioDispatcher = Dispatchers.Default,
                 stopTimeoutMs = 40L,
             )
 
@@ -224,23 +261,22 @@ class LibraryFeedsTest {
 
             val aChan = channel(1L, 1L, "A Private", categoryId = 10L)
             val bChan = channel(2L, 2L, "B Safe", categoryId = 20L)
-            var guideCall = 0
+            val guideCall = AtomicInteger(0)
 
-            val feeds = LibraryFeeds(
+            val feeds = createFeeds(
                 scope = scope,
                 activeProfileIds = activeProfile,
                 activeSources = sourcesFlow,
-                observeVisibleSection = { _, _ -> flowOf(SectionCustomizations()) },
                 countItems = { _, type, _, _ ->
                     // Equal counts on A and B.
                     flowOf(if (type == MediaType.LIVE) 1 else 0)
                 },
-                loadFavourites = { ctx, visible, libScope ->
-                    val rows = if (ctx.profileId == 1L) listOf(aChan) else listOf(bChan)
-                    LoadedFavourites(libScope, rows, visible.getValue(MediaType.LIVE), rows, emptyList(), emptyList())
+                loadFavouriteLive = { src, _ ->
+                    val rows = if (src.profileId == 1L) listOf(aChan) else listOf(bChan)
+                    rows to rows
                 },
                 loadOnNow = { pid, _, _, _ ->
-                    val call = ++guideCall
+                    val call = guideCall.incrementAndGet()
                     if (pid == 1L && call == 2) {
                         aGuideStarted.complete(Unit)
                         try {
@@ -252,15 +288,10 @@ class LibraryFeedsTest {
                     }
                     emptyMap()
                 },
-                loadHistory = { ctx, _, libScope ->
-                    HistoryLists(
-                        live = listOf(HistoryEntry(MediaType.LIVE, ctx.profileId, "H-${ctx.profileId}", null, null, null, null, 1L, 0L, 0L)),
-                        scope = libScope,
-                    )
+                loadHistoryLive = { src, _ ->
+                    listOf(HistoryEntry(MediaType.LIVE, src.profileId, "H-${src.profileId}", null, null, null, null, 1L, 0L, 0L))
                 },
                 onProfileChanged = { profileChangedCount.incrementAndGet() },
-                ioDispatcher = Dispatchers.Default,
-                stopTimeoutMs = 5_000L,
             )
 
             val collectors = listOf(
@@ -310,7 +341,7 @@ class LibraryFeedsTest {
             val openChan = channel(1L, 1L, "News", categoryId = 1L)
             val adultChan = channel(2L, 1L, "Locked Show", categoryId = 99L)
 
-            val feeds = LibraryFeeds(
+            val feeds = createFeeds(
                 scope = scope,
                 activeProfileIds = activeProfile,
                 activeSources = flowOf(ActiveProfileSources(1L, listOf(source(1L)))),
@@ -321,15 +352,11 @@ class LibraryFeedsTest {
                         else listOf(openChan, adultChan).count { it.categoryId !in sealedIds },
                     )
                 },
-                loadFavourites = { _, visible, libScope ->
+                loadFavouriteLive = { _, visible ->
                     val sealed = LibrarySealed(visible)
                     val kept = listOf(openChan, adultChan).filterNot { sealed.holds(MediaType.LIVE, it.categoryId) }
-                    LoadedFavourites(libScope, kept, visible.getValue(MediaType.LIVE), kept, emptyList(), emptyList())
+                    kept to kept
                 },
-                loadOnNow = { _, _, _, _ -> emptyMap() },
-                loadHistory = { _, _, libScope -> HistoryLists(scope = libScope) },
-                ioDispatcher = Dispatchers.Default,
-                stopTimeoutMs = 5_000L,
             )
 
             val collectors = listOf(
@@ -369,11 +396,10 @@ class LibraryFeedsTest {
             val activeCountSubs = AtomicInteger(0)
             val favLoadCalls = AtomicInteger(0)
 
-            val feeds = LibraryFeeds(
+            val feeds = createFeeds(
                 scope = scope,
                 activeProfileIds = activeProfile,
                 activeSources = currentSources,
-                observeVisibleSection = { _, _ -> flowOf(SectionCustomizations()) },
                 countItems = { _, type, _, _ ->
                     if (type == MediaType.LIVE) {
                         liveCount
@@ -386,17 +412,15 @@ class LibraryFeedsTest {
                         flowOf(0)
                     }
                 },
-                loadFavourites = { ctx, visible, libScope ->
+                loadFavouriteLive = { src, _ ->
                     favLoadCalls.incrementAndGet()
                     val count = liveCount.value
-                    val rows = (1..count).map { idx -> channel(idx.toLong(), ctx.sources.first().id, "Ch $idx") }
-                    LoadedFavourites(libScope, rows, visible.getValue(MediaType.LIVE), rows, emptyList(), emptyList())
+                    val rows = (1..count).map { idx -> channel(idx.toLong(), src.live.first(), "Ch $idx") }
+                    rows to rows
                 },
                 loadOnNow = { _, rawLive, _, _ ->
                     rawLive.associate { it.id to slot(it.sourceId, "epg-${it.id}", "Now ${it.id}") }
                 },
-                loadHistory = { _, _, libScope -> HistoryLists(scope = libScope) },
-                ioDispatcher = Dispatchers.Default,
                 stopTimeoutMs = 250L,
             )
 
@@ -454,15 +478,15 @@ class LibraryFeedsTest {
 
             val currentChannels = AtomicReference(listOf(channel(1L, 1L, "Old News", epgId = "epg-old")))
             val currentMovies = AtomicReference(listOf(MovieEntity(id = 10L, sourceId = 1L, name = "Movie A", streamUrl = "https://example.invalid/m/10")))
-            val favLoadCalls = AtomicInteger(0)
+            val liveLoadCalls = AtomicInteger(0)
+            val movieLoadCalls = AtomicInteger(0)
             val onNowCalls = AtomicInteger(0)
             val seenEpgIds = mutableListOf<String?>()
 
-            val feeds = LibraryFeeds(
+            val feeds = createFeeds(
                 scope = scope,
                 activeProfileIds = activeProfile,
                 activeSources = flowOf(ActiveProfileSources(1L, listOf(source(1L)))),
-                observeVisibleSection = { _, _ -> flowOf(SectionCustomizations()) },
                 countItems = { _, type, _, _ ->
                     when (type) {
                         MediaType.LIVE -> liveCount
@@ -471,10 +495,14 @@ class LibraryFeedsTest {
                     }
                 },
                 observeFavoriteOrder = { orderUpdates },
-                loadFavourites = { _, visible, libScope ->
-                    favLoadCalls.incrementAndGet()
+                loadFavouriteLive = { _, _ ->
+                    liveLoadCalls.incrementAndGet()
                     val chs = currentChannels.get()
-                    LoadedFavourites(libScope, chs, visible.getValue(MediaType.LIVE), chs, currentMovies.get(), emptyList())
+                    chs to chs
+                },
+                loadFavouriteMovies = { _, _ ->
+                    movieLoadCalls.incrementAndGet()
+                    currentMovies.get()
                 },
                 loadOnNow = { _, rawLive, _, _ ->
                     onNowCalls.incrementAndGet()
@@ -484,9 +512,6 @@ class LibraryFeedsTest {
                         ch.id to slot(ch.sourceId, epg, "Prog-$epg")
                     }
                 },
-                loadHistory = { _, _, libScope -> HistoryLists(scope = libScope) },
-                ioDispatcher = Dispatchers.Default,
-                stopTimeoutMs = 5_000L,
             )
 
             val collector = scope.launch { feeds.favouriteLists.collect() }
@@ -497,10 +522,13 @@ class LibraryFeedsTest {
             }
             assertEquals(1, onNowCalls.get())
 
-            // 1. Same-count movie replacement (e.g. local sync swaps Movie A for Movie B).
+            // 1. Same-count movie replacement: updates movies without reloading live channels or guide.
+            val liveBeforeMovie = liveLoadCalls.get()
             currentMovies.set(listOf(MovieEntity(id = 11L, sourceId = 1L, name = "Movie B", streamUrl = "https://example.invalid/m/11")))
             movieCount.emit(1)
             awaitUntil { feeds.favouriteLists.value.movies.map { it.name } == listOf("Movie B") }
+            assertEquals("movie-only change must not reload live channels", liveBeforeMovie, liveLoadCalls.get())
+            assertEquals("movie-only change must not re-query the guide", 1, onNowCalls.get())
 
             // 2. Provider renames favorite channel and fixes its guide ID with count still 1.
             currentChannels.set(listOf(channel(1L, 1L, "Renamed News", epgId = "epg-fixed")))
@@ -521,9 +549,9 @@ class LibraryFeedsTest {
 
             // 4. Unrelated channel table write (favorite rows unchanged): loadOnNow must not re-run.
             val onNowBeforeUnrelated = onNowCalls.get()
-            val loadsBeforeUnrelated = favLoadCalls.get()
+            val loadsBeforeUnrelated = liveLoadCalls.get()
             liveCount.emit(1)
-            awaitUntil { favLoadCalls.get() > loadsBeforeUnrelated }
+            awaitUntil { liveLoadCalls.get() > loadsBeforeUnrelated }
             delay(40L)
             assertEquals("unchanged favorites must not re-query the guide", onNowBeforeUnrelated, onNowCalls.get())
 
@@ -538,14 +566,221 @@ class LibraryFeedsTest {
             awaitUntil { feeds.favouriteLists.value.live.map { it.id } == listOf(3L, 2L) }
 
             // 6. Minute tick refreshes only the guide, never the favorite snapshots.
-            val loadsBeforeTick = favLoadCalls.get()
+            val liveLoadsBeforeTick = liveLoadCalls.get()
+            val movieLoadsBeforeTick = movieLoadCalls.get()
             val onNowBeforeTick = onNowCalls.get()
             feeds.refreshOnNow()
             awaitUntil { onNowCalls.get() > onNowBeforeTick }
             delay(40L)
-            assertEquals("minute tick must not reload favorite snapshots", loadsBeforeTick, favLoadCalls.get())
+            assertEquals("minute tick must not reload live favorites", liveLoadsBeforeTick, liveLoadCalls.get())
+            assertEquals("minute tick must not reload movie favorites", movieLoadsBeforeTick, movieLoadCalls.get())
 
             collector.cancel()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `timestamp-only source update and same-scope display rename keep counts and rows intact`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val activeProfile = MutableStateFlow(1L)
+            val sources = MutableStateFlow(ActiveProfileSources(1L, listOf(source(1L, lastSyncAt = 100L))))
+            val liveVis = MutableStateFlow(SectionCustomizations())
+            val ch = channel(1L, 1L, "Provider Name", categoryId = 1L)
+            val visibilityStarts = AtomicInteger(0)
+            val countStarts = AtomicInteger(0)
+            val movieLoads = AtomicInteger(0)
+            val renameGate = CompletableDeferred<Unit>()
+            val delaySecondLiveLoad = AtomicBoolean(false)
+
+            val feeds = createFeeds(
+                scope = scope,
+                activeProfileIds = activeProfile,
+                activeSources = sources,
+                observeVisibleSection = { _, type ->
+                    if (type == MediaType.LIVE) {
+                        liveVis.onStart { visibilityStarts.incrementAndGet() }
+                    } else {
+                        flowOf(SectionCustomizations())
+                    }
+                },
+                countItems = { _, type, _, _ ->
+                    if (type == MediaType.LIVE) {
+                        flowOf(1).onStart { countStarts.incrementAndGet() }
+                    } else {
+                        flowOf(0)
+                    }
+                },
+                loadFavouriteLive = { _, visible ->
+                    if (delaySecondLiveLoad.get()) renameGate.await()
+                    val sealed = LibrarySealed(visible)
+                    listOf(ch) to listOf(sealed.named(ch))
+                },
+                loadFavouriteMovies = { _, _ ->
+                    movieLoads.incrementAndGet()
+                    emptyList()
+                },
+            )
+
+            val seenScopesReady = mutableListOf<Boolean>()
+            val seenCounts = mutableListOf<Int>()
+            val seenLiveSizes = mutableListOf<Int>()
+            val collectors = listOf(
+                scope.launch { feeds.activeScope.collect { synchronized(seenScopesReady) { seenScopesReady.add(it.ready) } } },
+                scope.launch { feeds.favorites.collect { synchronized(seenCounts) { seenCounts.add(it.live) } } },
+                scope.launch { feeds.favouriteLists.collect { synchronized(seenLiveSizes) { seenLiveSizes.add(it.live.size) } } },
+            )
+
+            awaitUntil { feeds.favouriteLists.value.live.map { it.name } == listOf("Provider Name") && feeds.favorites.value.live == 1 }
+            synchronized(seenScopesReady) { seenScopesReady.clear() }
+            synchronized(seenCounts) { seenCounts.clear() }
+            synchronized(seenLiveSizes) { seenLiveSizes.clear() }
+
+            // 1. Sync finishes and writes SourceEntity.lastSyncAt: must not restart visibility, counts, or empty lists.
+            sources.value = ActiveProfileSources(1L, listOf(source(1L, lastSyncAt = 200L)))
+            delay(50L)
+            assertEquals("lastSyncAt must not restart visibility", 1, visibilityStarts.get())
+            assertEquals("lastSyncAt must not restart counts", 1, countStarts.get())
+            assertTrue(feeds.activeScope.value.ready)
+            assertEquals(1, feeds.favorites.value.live)
+            assertEquals(listOf("Provider Name"), feeds.favouriteLists.value.live.map { it.name })
+
+            // 2. Same-scope display rename with delayed live load: old rows and counts stay intact while reloading.
+            delaySecondLiveLoad.set(true)
+            val moviesBeforeRename = movieLoads.get()
+            liveVis.value = SectionCustomizations(itemNames = mapOf(CustomizeKeys.channel(ch) to "Custom Name"))
+            delay(50L)
+            assertTrue("same-scope rename must keep activeScope ready", feeds.activeScope.value.ready)
+            assertEquals("same-scope rename must not clear counts", 1, feeds.favorites.value.live)
+            assertEquals("same-scope rename must keep valid rows until refresh finishes", listOf("Provider Name"), feeds.favouriteLists.value.live.map { it.name })
+            assertEquals("same-scope rename must not restart counts", 1, countStarts.get())
+
+            renameGate.complete(Unit)
+            awaitUntil { feeds.favouriteLists.value.live.map { it.name } == listOf("Custom Name") }
+            assertEquals("live-only rename must not reload movies", moviesBeforeRename, movieLoads.get())
+            assertFalse("scope must never drop to unready during lastSyncAt or display rename", synchronized(seenScopesReady) { false in seenScopesReady })
+            assertFalse("counts must never flash to zero", synchronized(seenCounts) { 0 in seenCounts })
+            assertFalse("rows must never flash empty", synchronized(seenLiveSizes) { 0 in seenLiveSizes })
+
+            collectors.forEach { it.cancel() }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `column badge skips content_order, unrelated catalog writes skip other types, and favorite bursts avoid repeated reads`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val activeProfile = MutableStateFlow(1L)
+            val favLiveCount = MutableSharedFlow<Int>(replay = 1).apply { tryEmit(1) }
+            val favMovieCount = MutableSharedFlow<Int>(replay = 1).apply { tryEmit(1) }
+            val favSeriesCount = MutableSharedFlow<Int>(replay = 1).apply { tryEmit(0) }
+            val histLiveCount = MutableSharedFlow<Int>(replay = 1).apply { tryEmit(1) }
+            val histMovieCount = MutableSharedFlow<Int>(replay = 1).apply { tryEmit(0) }
+            val histSeriesCount = MutableSharedFlow<Int>(replay = 1).apply { tryEmit(1) }
+            val orderUpdates = MutableSharedFlow<List<String>>(replay = 1).apply { tryEmit(listOf("favorites")) }
+
+            val orderSubStarts = AtomicInteger(0)
+            val favLiveLoads = AtomicInteger(0)
+            val favMovieLoads = AtomicInteger(0)
+            val favSeriesLoads = AtomicInteger(0)
+            val onNowCalls = AtomicInteger(0)
+            val histLiveLoads = AtomicInteger(0)
+            val histMovieLoads = AtomicInteger(0)
+            val histSeriesLoads = AtomicInteger(0)
+
+            val currentMovies = AtomicReference(listOf(MovieEntity(id = 10L, sourceId = 1L, name = "M1", streamUrl = "")))
+            val ch = channel(1L, 1L, "Ch1")
+            val histCh = HistoryEntry(MediaType.LIVE, 1L, "Ch1", null, ch, null, null, 100L, 0L, 0L)
+            val histSeries = HistoryEntry(MediaType.SERIES, 2L, "Show", null, null, null, null, 200L, 0L, 0L)
+
+            val feeds = createFeeds(
+                scope = scope,
+                activeProfileIds = activeProfile,
+                activeSources = flowOf(ActiveProfileSources(1L, listOf(source(1L)))),
+                countItems = { _, type, favorites, _ ->
+                    when {
+                        favorites && type == MediaType.LIVE -> favLiveCount
+                        favorites && type == MediaType.MOVIE -> favMovieCount
+                        favorites -> favSeriesCount
+                        type == MediaType.LIVE -> histLiveCount
+                        type == MediaType.MOVIE -> histMovieCount
+                        else -> histSeriesCount
+                    }
+                },
+                observeFavoriteOrder = { orderUpdates.onStart { orderSubStarts.incrementAndGet() } },
+                loadFavouriteLive = { _, _ -> favLiveLoads.incrementAndGet(); listOf(ch) to listOf(ch) },
+                loadFavouriteMovies = { _, _ -> favMovieLoads.incrementAndGet(); currentMovies.get() },
+                loadFavouriteSeries = { _, _ -> favSeriesLoads.incrementAndGet(); emptyList() },
+                loadOnNow = { _, _, _, _ -> onNowCalls.incrementAndGet(); emptyMap() },
+                loadHistoryLive = { _, _ -> histLiveLoads.incrementAndGet(); listOf(histCh) },
+                loadHistoryMovies = { _, _ -> histMovieLoads.incrementAndGet(); emptyList() },
+                loadHistorySeries = { _, _ -> histSeriesLoads.incrementAndGet(); listOf(histSeries) },
+            )
+
+            // 1. Column badge alone (feeds.favorites without feeds.favouriteLists): 0 content_order subscriptions.
+            val badgeJob = scope.launch { feeds.favorites.collect() }
+            awaitUntil { feeds.favorites.value.total == 2 }
+            delay(30L)
+            assertEquals("column badge alone must not observe content_order", 0, orderSubStarts.get())
+
+            // 2. Open History and trigger an unrelated movies table write: live and series loaders must not re-run.
+            val histEmissions = AtomicInteger(0)
+            val histJob = scope.launch { feeds.historyLists.collect { if (it.scope.ready) histEmissions.incrementAndGet() } }
+            awaitUntil { feeds.historyLists.value.series.size == 1 }
+            val histEmissionsBefore = histEmissions.get()
+
+            histMovieCount.emit(0)
+            awaitUntil { histMovieLoads.get() == 2 }
+            delay(40L)
+            assertEquals("unrelated movie write must not re-read history live", 1, histLiveLoads.get())
+            assertEquals("unrelated movie write must not re-read history series", 1, histSeriesLoads.get())
+            assertEquals("unchanged history must not emit to main thread", histEmissionsBefore, histEmissions.get())
+
+            // 3. Open Favorites and simulate one favorite-movie write invalidating all three favorite count queries separately.
+            val favJob = scope.launch { feeds.favouriteLists.collect() }
+            awaitUntil { feeds.favouriteLists.value.movies.map { it.name } == listOf("M1") }
+            assertEquals(1, orderSubStarts.get())
+            assertEquals(1, favLiveLoads.get())
+            assertEquals(1, favMovieLoads.get())
+            assertEquals(1, favSeriesLoads.get())
+            assertEquals(1, onNowCalls.get())
+
+            currentMovies.set(
+                listOf(
+                    MovieEntity(id = 10L, sourceId = 1L, name = "M1", streamUrl = ""),
+                    MovieEntity(id = 11L, sourceId = 1L, name = "M2", streamUrl = ""),
+                ),
+            )
+            // Room invalidates all three favorite count queries on a favorites table write.
+            favLiveCount.emit(1)
+            favMovieCount.emit(2)
+            favSeriesCount.emit(0)
+            awaitUntil { feeds.favouriteLists.value.movies.map { it.name } == listOf("M1", "M2") }
+            delay(40L)
+            assertTrue("live should reload at most once in the burst, got ${favLiveLoads.get()}", favLiveLoads.get() <= 2)
+            assertTrue("movies should reload at most once in the burst, got ${favMovieLoads.get()}", favMovieLoads.get() <= 2)
+            assertTrue("series should reload at most once in the burst, got ${favSeriesLoads.get()}", favSeriesLoads.get() <= 2)
+            assertEquals("unchanged live channels must not re-run loadOnNow", 1, onNowCalls.get())
+
+            // 4. Order-only edit reloads snapshots once without restarting count subscriptions.
+            val movieLoadsBeforeOrder = favMovieLoads.get()
+            currentMovies.set(
+                listOf(
+                    MovieEntity(id = 11L, sourceId = 1L, name = "M2", streamUrl = ""),
+                    MovieEntity(id = 10L, sourceId = 1L, name = "M1", streamUrl = ""),
+                ),
+            )
+            orderUpdates.emit(listOf("favorites"))
+            awaitUntil { feeds.favouriteLists.value.movies.map { it.name } == listOf("M2", "M1") }
+            assertEquals(movieLoadsBeforeOrder + 1, favMovieLoads.get())
+
+            badgeJob.cancel()
+            histJob.cancel()
+            favJob.cancel()
         } finally {
             scope.cancel()
         }
@@ -603,7 +838,7 @@ class LibraryFeedsTest {
             val lockedChan = channel(2L, 1L, "Secret Channel", categoryId = 99L)
             val moveState = AtomicReference<FavouriteMove?>(null)
 
-            val feeds = LibraryFeeds(
+            val feeds = createFeeds(
                 scope = scope,
                 activeProfileIds = activeProfile,
                 activeSources = flowOf(ActiveProfileSources(1L, listOf(source(1L)))),
@@ -614,19 +849,15 @@ class LibraryFeedsTest {
                         else listOf(openChan, lockedChan).count { it.categoryId !in sealedIds },
                     )
                 },
-                loadFavourites = { _, visible, libScope ->
+                loadFavouriteLive = { _, visible ->
                     val sealed = LibrarySealed(visible)
                     val kept = listOf(openChan, lockedChan).filterNot { sealed.holds(MediaType.LIVE, it.categoryId) }
-                    LoadedFavourites(libScope, kept, visible.getValue(MediaType.LIVE), kept, emptyList(), emptyList())
+                    kept to kept
                 },
-                loadOnNow = { _, _, _, _ -> emptyMap() },
-                loadHistory = { _, _, libScope -> HistoryLists(scope = libScope) },
                 onScopeInvalidated = { nextScope ->
                     val current = moveState.get()
                     if (current != null && !current.matches(nextScope)) moveState.set(null)
                 },
-                ioDispatcher = Dispatchers.Default,
-                stopTimeoutMs = 5_000L,
             )
 
             val collectors = listOf(

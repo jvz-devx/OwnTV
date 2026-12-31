@@ -91,7 +91,8 @@ internal fun FavoritesPage(
     val rawStored by vm.favouriteLists.collectAsStateWithLifecycle()
     // Refuse snapshots from another profile or an older lock state before the first composition paints them.
     val counts = if (rawCounts.matches(activeScope)) rawCounts else TypeCounts()
-    val stored = if (rawStored.matches(activeScope)) rawStored else FavouriteLists()
+    val loaded = rawStored.matches(activeScope)
+    val stored = if (loaded) rawStored else FavouriteLists()
     val move by vm.move.collectAsStateWithLifecycle()
     val place = vm.place.favorites
     val filter = place.tab
@@ -180,8 +181,8 @@ internal fun FavoritesPage(
         }
     }
     val toTabs: () -> Boolean = { runCatching { tabFocus.requestFocus() }.getOrDefault(false) }
-    rows.Follow(keys, toTabs) { favouriteItemOf(keys.indexOf(it), channels = live.size, perRow = POSTERS_PER_ROW) }
-    SideEffect { setEntry { rows.enter(keys, toTabs) } }
+    rows.Follow(keys, loaded = loaded, otherwise = toTabs) { favouriteItemOf(keys.indexOf(it), channels = live.size, perRow = POSTERS_PER_ROW) }
+    SideEffect { setEntry { rows.enter(keys, loaded = loaded, otherwise = toTabs) } }
     // Read only inside the hint line so moving to the heart cell and back does not recompose the page.
     val spot = remember(rows, filter) {
         derivedStateOf { rows.focused?.let { FavouriteSpot(it.first, rows.onCell, it in removed) } }
@@ -228,6 +229,7 @@ internal fun FavoritesPage(
             )
         },
     ) {
+        if (!loaded) return@LibraryPageFrame
         if (keys.isEmpty()) {
             LibraryNote(stringResource(R.string.more_fav_empty_title), stringResource(R.string.more_fav_empty_body))
             return@LibraryPageFrame

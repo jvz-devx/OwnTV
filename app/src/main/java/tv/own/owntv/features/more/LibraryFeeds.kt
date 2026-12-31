@@ -13,13 +13,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
@@ -43,18 +44,51 @@ data class LibraryScope(
     val ready: Boolean = false,
 )
 
+/**
+ * Profile id and ordered enabled source ids per section.
+ *
+ * Projected from [ActiveProfileSources] before observing visibility so source-row metadata writes such
+ * as `lastSyncAt` never restart Library queries or clear valid rows on screen.
+ */
+internal data class LibrarySourceKey(
+    val profileId: Long = -1L,
+    val live: List<Long> = emptyList(),
+    val movies: List<Long> = emptyList(),
+    val series: List<Long> = emptyList(),
+    val playlistCount: Int = 0,
+) {
+    fun sourceIdsFor(type: MediaType): List<Long> = when (type) {
+        MediaType.LIVE -> live
+        MediaType.MOVIE -> movies
+        MediaType.SERIES, MediaType.EPISODE -> series
+    }
+
+    val sectionSources: List<List<Long>> get() = listOf(live, movies, series)
+}
+
+internal fun ActiveProfileSources.toLibrarySourceKey(): LibrarySourceKey = LibrarySourceKey(
+    profileId = profileId,
+    live = liveSourceIds,
+    movies = movieSourceIds,
+    series = seriesSourceIds,
+    playlistCount = sources.size,
+)
+
 internal val LIBRARY_TYPES = listOf(MediaType.LIVE, MediaType.MOVIE, MediaType.SERIES)
 
-internal fun scopeOf(ctx: ActiveProfileSources, visible: Map<MediaType, SectionCustomizations>): LibraryScope =
+internal fun scopeOf(source: LibrarySourceKey, visible: Map<MediaType, SectionCustomizations>): LibraryScope =
     LibraryScope(
-        profileId = ctx.profileId,
-        sectionSources = LIBRARY_TYPES.map(ctx::sourceIdsFor),
+        profileId = source.profileId,
+        sectionSources = source.sectionSources,
         lockKey = LIBRARY_TYPES.map { type ->
             val section = visible[type]
             (section?.sealedCategories ?: emptySet()) to (section?.sealedCategoryIds ?: emptySet())
         },
-        ready = ctx.profileId >= 0L && LIBRARY_TYPES.all { it in visible },
+        ready = source.profileId >= 0L && LIBRARY_TYPES.all { it in visible },
     )
+
+internal fun scopeOf(ctx: ActiveProfileSources, visible: Map<MediaType, SectionCustomizations>): LibraryScope =
+    scopeOf(ctx.toLibrarySourceKey(), visible)
 
 /** Display renames and fail-closed lock checks derived from one profile's visibility snapshot. */
 internal class LibrarySealed(private val visible: Map<MediaType, SectionCustomizations>) {
@@ -69,24 +103,13 @@ internal class LibrarySealed(private val visible: Map<MediaType, SectionCustomiz
     fun named(s: SeriesEntity): SeriesEntity = visible[MediaType.SERIES]?.let { s.copy(name = it.displayName(s)) } ?: s
 }
 
-internal data class LoadedFavourites(
-    val scope: LibraryScope,
-    /** Original channel rows before display renames, for guide matching on minute refreshes. */
-    val rawLive: List<ChannelEntity>,
-    val liveCust: SectionCustomizations,
-    val live: List<ChannelEntity>,
-    val movies: List<MovieEntity>,
-    val series: List<SeriesEntity>,
-)
-
 /**
  * Profile-, source-, and lock-scoped flows for the Library's Favorites and History pages.
  *
- * Switching the active profile, playlist selection, or lock state cancels any in-flight reads immediately,
- * emits an empty state so old titles cannot linger, and stamps every published snapshot with the exact
- * [LibraryScope] it was filtered under. Leaving all collectors stops upstream queries after one shared
- * [stopTimeoutMs] grace period and clears retained values so a later profile or relocked session never sees
- * a warm replay.
+ * Switching the active profile, ordered section source selection, or lock state cancels any in-flight reads
+ * immediately, clears retained state, and notifies [onScopeInvalidated]. Non-access updates within the same
+ * scope (such as a sync finishing and writing `lastSyncAt`, or a display rename) keep valid rows on screen
+ * while refreshing only the affected type off the main thread.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class LibraryFeeds(
@@ -94,28 +117,46 @@ internal class LibraryFeeds(
     activeProfileIds: Flow<Long>,
     activeSources: Flow<ActiveProfileSources>,
     private val observeVisibleSection: (profileId: Long, type: MediaType) -> Flow<SectionCustomizations>,
-    private val countItems: (ctx: ActiveProfileSources, type: MediaType, favorites: Boolean, sealedIds: Set<Long>) -> Flow<Int>,
+    private val countItems: (source: LibrarySourceKey, type: MediaType, favorites: Boolean, sealedIds: Set<Long>) -> Flow<Int>,
     private val observeFavoriteOrder: (profileId: Long) -> Flow<Any?> = { flowOf(Unit) },
-    private val loadFavourites: suspend (ctx: ActiveProfileSources, visible: Map<MediaType, SectionCustomizations>, libScope: LibraryScope) -> LoadedFavourites,
+    private val loadFavouriteLive: suspend (source: LibrarySourceKey, visible: Map<MediaType, SectionCustomizations>) -> Pair<List<ChannelEntity>, List<ChannelEntity>>,
+    private val loadFavouriteMovies: suspend (source: LibrarySourceKey, visible: Map<MediaType, SectionCustomizations>) -> List<MovieEntity>,
+    private val loadFavouriteSeries: suspend (source: LibrarySourceKey, visible: Map<MediaType, SectionCustomizations>) -> List<SeriesEntity>,
     private val loadOnNow: suspend (profileId: Long, rawLive: List<ChannelEntity>, liveCust: SectionCustomizations, atMs: Long) -> Map<Long, GuideSlot>,
-    private val loadHistory: suspend (ctx: ActiveProfileSources, visible: Map<MediaType, SectionCustomizations>, libScope: LibraryScope) -> HistoryLists,
+    private val loadHistoryLive: suspend (source: LibrarySourceKey, visible: Map<MediaType, SectionCustomizations>) -> List<HistoryEntry>,
+    private val loadHistoryMovies: suspend (source: LibrarySourceKey, visible: Map<MediaType, SectionCustomizations>) -> List<HistoryEntry>,
+    private val loadHistorySeries: suspend (source: LibrarySourceKey, visible: Map<MediaType, SectionCustomizations>) -> List<HistoryEntry>,
     private val onProfileChanged: () -> Unit = {},
     private val onScopeInvalidated: (LibraryScope) -> Unit = {},
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val stopTimeoutMs: Long = 5_000L,
 ) {
+    private data class ScopeHeader(
+        val source: LibrarySourceKey,
+        val scope: LibraryScope,
+    )
+
     private data class ScopedVisibility(
-        val ctx: ActiveProfileSources,
+        val source: LibrarySourceKey,
         val visible: Map<MediaType, SectionCustomizations>,
         val scope: LibraryScope,
     )
 
     private data class ScopedCounts(
-        val ctx: ActiveProfileSources,
-        val visible: Map<MediaType, SectionCustomizations>,
+        val source: LibrarySourceKey,
+        val scope: LibraryScope,
         val counts: TypeCounts,
-        val revision: Long,
+        val liveTick: Long,
+        val movieTick: Long,
+        val seriesTick: Long,
+    )
+
+    private data class FavTrigger(
+        val counts: ScopedCounts,
+        val visible: Map<MediaType, SectionCustomizations>,
+        val orderTick: Long,
+        val guideTick: Int,
     )
 
     private val _activeProfileId = MutableStateFlow(-1L)
@@ -142,25 +183,27 @@ internal class LibraryFeeds(
     val playlistCount: StateFlow<Int> = _playlistCount.asStateFlow()
 
     // Stop immediately and drop replay when no leaf Library flow is active, avoiding chained 5 s tails.
-    private val sourceContext: SharedFlow<ActiveProfileSources> = activeSources
+    // Projecting to LibrarySourceKey ignores unrelated SourceEntity metadata writes such as lastSyncAt.
+    private val sourceContext: SharedFlow<LibrarySourceKey> = activeSources
+        .map { it.toLibrarySourceKey() }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 0L, replayExpirationMillis = 0L), replay = 1)
 
     // Never pair a profile id with another profile's source list; a mismatch immediately cancels downstream work.
-    private val scopedSources: Flow<ActiveProfileSources?> = combine(_activeProfileId, sourceContext) { pid, ctx ->
-        if (pid >= 0L && ctx.profileId == pid) ctx else null
+    private val scopedSources: Flow<LibrarySourceKey?> = combine(_activeProfileId, sourceContext) { pid, src ->
+        if (pid >= 0L && src.profileId == pid) src else null
     }.distinctUntilChanged()
 
     private val visibleFeed: SharedFlow<ScopedVisibility?> = scopedSources
-        .flatMapLatest { ctx ->
-            if (ctx == null) {
+        .flatMapLatest { src ->
+            if (src == null) {
                 flowOf<ScopedVisibility?>(null)
             } else {
-                observeVisibleAll(ctx.profileId)
+                observeVisibleAll(src.profileId)
                     .map<Map<MediaType, SectionCustomizations>, ScopedVisibility?> { visible ->
-                        ScopedVisibility(ctx, visible, scopeOf(ctx, visible))
+                        ScopedVisibility(src, visible, scopeOf(src, visible))
                     }
-                    // Emit null on every profile or source change so downstream queries cancel at once.
+                    // Emit null on every profile or ordered-source change so downstream queries cancel at once.
                     .onStart { emit(null) }
             }
         }
@@ -170,7 +213,7 @@ internal class LibraryFeeds(
                 _activeScope.value = cleared
                 clearData()
                 onScopeInvalidated(cleared)
-            } else if (sv.ctx.profileId == _activeProfileId.value) {
+            } else if (sv.source.profileId == _activeProfileId.value) {
                 val prev = _activeScope.value
                 _activeScope.value = sv.scope
                 if (prev != sv.scope) {
@@ -184,6 +227,13 @@ internal class LibraryFeeds(
             _activeScope.value = cleared
             onScopeInvalidated(cleared)
         }
+        .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 0L, replayExpirationMillis = 0L), replay = 1)
+
+    // Emits only on access-scope transitions (profile, ordered section sources, or lock state); display renames
+    // keep the same ScopeHeader so count queries do not restart and valid rows stay on screen during refresh.
+    private val scopeFeed: SharedFlow<ScopeHeader?> = visibleFeed
+        .map { sv -> sv?.let { ScopeHeader(it.source, it.scope) } }
+        .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 0L, replayExpirationMillis = 0L), replay = 1)
 
     // One shared count subscription per page type so the column badge and the page body share Room queries.
@@ -212,13 +262,13 @@ internal class LibraryFeeds(
         bindScoped(
             state = _activeScope,
             empty = LibraryScope(),
-            upstream = visibleFeed.map { it?.scope ?: LibraryScope(profileId = _activeProfileId.value, ready = false) },
+            upstream = scopeFeed.map { it?.scope ?: LibraryScope(profileId = _activeProfileId.value, ready = false) },
             onStop = { _activeScope.value = LibraryScope(profileId = _activeProfileId.value, ready = false) },
         )
         bindScoped(
             state = _playlistCount,
             empty = 0,
-            upstream = scopedSources.map { it?.sources?.size ?: 0 },
+            upstream = scopedSources.map { it?.playlistCount ?: 0 },
         )
         bindScoped(
             state = _favorites,
@@ -235,55 +285,151 @@ internal class LibraryFeeds(
         bindScoped(
             state = _favouriteLists,
             empty = FavouriteLists(),
-            upstream = favoriteCountsFeed
-                .flatMapLatest { scoped ->
-                    if (scoped == null) {
-                        flowOf<LoadedFavourites?>(null)
-                    } else {
-                        flow<LoadedFavourites?> {
-                            emit(loadFavourites(scoped.ctx, scoped.visible, scoped.counts.scope))
-                        }.flowOn(ioDispatcher)
-                    }
+            upstream = scopeFeed.flatMapLatest { header ->
+                if (header == null || !header.scope.ready) {
+                    flowOf(FavouriteLists())
+                } else {
+                    flow {
+                        val libScope = header.scope
+                        val countsForScope = favoriteCountsFeed.mapNotNull { it?.takeIf { sc -> sc.scope == libScope } }
+                        val visibleForScope = visibleFeed.mapNotNull { it?.takeIf { sv -> sv.scope == libScope }?.visible }
+                        // Order is observed only while the Favorites page body is subscribed, never for the column badge.
+                        val orderTicks = observeFavoriteOrder(libScope.profileId).countedAny()
+
+                        var lastLiveTick = -1L
+                        var lastMovieTick = -1L
+                        var lastSeriesTick = -1L
+                        var lastOrderTick = -1L
+                        var lastVisible: Map<MediaType, SectionCustomizations>? = null
+                        var lastGuideTick = -1
+                        var rawLive: List<ChannelEntity> = emptyList()
+                        var live: List<ChannelEntity> = emptyList()
+                        var movies: List<MovieEntity> = emptyList()
+                        var series: List<SeriesEntity> = emptyList()
+                        var onNow: Map<Long, GuideSlot> = emptyMap()
+                        var now = 0L
+                        var hasEmitted = false
+                        var lastGuideRaw: List<ChannelEntity>? = null
+                        var lastGuideCust: SectionCustomizations? = null
+                        var lastPublished: FavouriteLists? = null
+
+                        combine(countsForScope, visibleForScope, orderTicks, onNowTick, ::FavTrigger)
+                            .conflate()
+                            .collect { (sc, vis, orderTick, guideTick) ->
+                                val orderChanged = lastOrderTick >= 0L && orderTick != lastOrderTick
+                                val liveVis = vis.getValue(MediaType.LIVE)
+                                val movieVis = vis.getValue(MediaType.MOVIE)
+                                val seriesVis = vis.getValue(MediaType.SERIES)
+
+                                if (!hasEmitted || sc.liveTick != lastLiveTick || orderChanged || liveVis != lastVisible?.get(MediaType.LIVE)) {
+                                    val loaded = loadFavouriteLive(sc.source, vis)
+                                    if (!hasEmitted || loaded.first != rawLive || loaded.second != live) {
+                                        rawLive = loaded.first
+                                        live = loaded.second
+                                    }
+                                    lastLiveTick = sc.liveTick
+                                }
+                                if (!hasEmitted || sc.movieTick != lastMovieTick || orderChanged || movieVis != lastVisible?.get(MediaType.MOVIE)) {
+                                    val loaded = loadFavouriteMovies(sc.source, vis)
+                                    if (!hasEmitted || loaded != movies) movies = loaded
+                                    lastMovieTick = sc.movieTick
+                                }
+                                if (!hasEmitted || sc.seriesTick != lastSeriesTick || orderChanged || seriesVis != lastVisible?.get(MediaType.SERIES)) {
+                                    val loaded = loadFavouriteSeries(sc.source, vis)
+                                    if (!hasEmitted || loaded != series) series = loaded
+                                    lastSeriesTick = sc.seriesTick
+                                }
+                                lastOrderTick = orderTick
+                                lastVisible = vis
+
+                                if (rawLive.isEmpty()) {
+                                    onNow = emptyMap()
+                                    if (!hasEmitted) now = nowMs()
+                                    lastGuideRaw = rawLive
+                                    lastGuideCust = liveVis
+                                    lastGuideTick = guideTick
+                                } else if (!hasEmitted || guideTick != lastGuideTick || rawLive != lastGuideRaw || liveVis != lastGuideCust) {
+                                    val at = nowMs()
+                                    onNow = loadOnNow(libScope.profileId, rawLive, liveVis, at)
+                                    now = at
+                                    lastGuideRaw = rawLive
+                                    lastGuideCust = liveVis
+                                    lastGuideTick = guideTick
+                                }
+
+                                val next = FavouriteLists(
+                                    live = live,
+                                    onNow = onNow,
+                                    movies = movies,
+                                    series = series,
+                                    now = now,
+                                    scope = libScope,
+                                )
+                                hasEmitted = true
+                                if (next != lastPublished) {
+                                    lastPublished = next
+                                    emit(next)
+                                }
+                            }
+                    }.flowOn(ioDispatcher)
                 }
-                .distinctUntilChanged()
-                .flatMapLatest { base ->
-                    if (base == null) {
-                        flowOf(FavouriteLists())
-                    } else if (base.rawLive.isEmpty()) {
-                        flowOf(
-                            FavouriteLists(
-                                live = base.live,
-                                movies = base.movies,
-                                series = base.series,
-                                now = nowMs(),
-                                scope = base.scope,
-                            ),
-                        )
-                    } else {
-                        onNowTick.mapLatest {
-                            val now = nowMs()
-                            FavouriteLists(
-                                live = base.live,
-                                onNow = loadOnNow(base.scope.profileId, base.rawLive, base.liveCust, now),
-                                movies = base.movies,
-                                series = base.series,
-                                now = now,
-                                scope = base.scope,
-                            )
-                        }.flowOn(ioDispatcher)
-                    }
-                },
+            },
             accept = { !it.scope.ready || it.scope == _activeScope.value },
         )
         bindScoped(
             state = _historyLists,
             empty = HistoryLists(),
-            upstream = historyCountsFeed.flatMapLatest { scoped ->
-                if (scoped == null) {
+            upstream = scopeFeed.flatMapLatest { header ->
+                if (header == null || !header.scope.ready) {
                     flowOf(HistoryLists())
                 } else {
-                    flow { emit(loadHistory(scoped.ctx, scoped.visible, scoped.counts.scope)) }
-                        .flowOn(ioDispatcher)
+                    flow {
+                        val libScope = header.scope
+                        val countsForScope = historyCountsFeed.mapNotNull { it?.takeIf { sc -> sc.scope == libScope } }
+                        val visibleForScope = visibleFeed.mapNotNull { it?.takeIf { sv -> sv.scope == libScope }?.visible }
+
+                        var lastLiveTick = -1L
+                        var lastMovieTick = -1L
+                        var lastSeriesTick = -1L
+                        var lastVisible: Map<MediaType, SectionCustomizations>? = null
+                        var live: List<HistoryEntry> = emptyList()
+                        var movies: List<HistoryEntry> = emptyList()
+                        var series: List<HistoryEntry> = emptyList()
+                        var hasEmitted = false
+                        var lastPublished: HistoryLists? = null
+
+                        combine(countsForScope, visibleForScope) { sc, vis -> sc to vis }
+                            .conflate()
+                            .collect { (sc, vis) ->
+                                val liveVis = vis.getValue(MediaType.LIVE)
+                                val movieVis = vis.getValue(MediaType.MOVIE)
+                                val seriesVis = vis.getValue(MediaType.SERIES)
+
+                                if (!hasEmitted || sc.liveTick != lastLiveTick || liveVis != lastVisible?.get(MediaType.LIVE)) {
+                                    val loaded = loadHistoryLive(sc.source, vis)
+                                    if (!hasEmitted || loaded != live) live = loaded
+                                    lastLiveTick = sc.liveTick
+                                }
+                                if (!hasEmitted || sc.movieTick != lastMovieTick || movieVis != lastVisible?.get(MediaType.MOVIE)) {
+                                    val loaded = loadHistoryMovies(sc.source, vis)
+                                    if (!hasEmitted || loaded != movies) movies = loaded
+                                    lastMovieTick = sc.movieTick
+                                }
+                                if (!hasEmitted || sc.seriesTick != lastSeriesTick || seriesVis != lastVisible?.get(MediaType.SERIES)) {
+                                    val loaded = loadHistorySeries(sc.source, vis)
+                                    if (!hasEmitted || loaded != series) series = loaded
+                                    lastSeriesTick = sc.seriesTick
+                                }
+                                lastVisible = vis
+
+                                val next = HistoryLists(live, movies, series, scope = libScope)
+                                hasEmitted = true
+                                if (next != lastPublished) {
+                                    lastPublished = next
+                                    emit(next)
+                                }
+                            }
+                    }.flowOn(ioDispatcher)
                 }
             },
             accept = { !it.scope.ready || it.scope == _activeScope.value },
@@ -318,43 +464,42 @@ internal class LibraryFeeds(
             .distinctUntilChanged()
             .flowOn(ioDispatcher)
 
-    private fun countsFeed(favorites: Boolean): SharedFlow<ScopedCounts?> = visibleFeed
-        .flatMapLatest { sv ->
-            if (sv == null || !sv.scope.ready) {
+    private fun countsFeed(favorites: Boolean): SharedFlow<ScopedCounts?> = scopeFeed
+        .flatMapLatest { header ->
+            if (header == null || !header.scope.ready) {
                 flowOf<ScopedCounts?>(null)
             } else {
-                var rev = 0L
-                val c = sv.ctx
-                val v = sv.visible
-                val live = countItems(c, MediaType.LIVE, favorites, v.getValue(MediaType.LIVE).sealedCategoryIds)
-                val movies = countItems(c, MediaType.MOVIE, favorites, v.getValue(MediaType.MOVIE).sealedCategoryIds)
-                val series = countItems(c, MediaType.SERIES, favorites, v.getValue(MediaType.SERIES).sealedCategoryIds)
+                val src = header.source
+                val sc = header.scope
                 // Room's count flows re-emit on every write to favorites/watch_history and their catalog tables,
-                // even when the total is unchanged. Including revision keeps same-count replacements and catalog
-                // field updates from being suppressed, while Favorites also watches content_order for reorders.
-                val combined: Flow<ScopedCounts?> = if (favorites) {
-                    combine(live, movies, series, observeFavoriteOrder(c.profileId)) { l, m, s, _ ->
-                        ScopedCounts(
-                            ctx = c,
-                            visible = v,
-                            counts = TypeCounts(l, m, s, scope = sv.scope),
-                            revision = ++rev,
-                        )
-                    }
-                } else {
-                    combine(live, movies, series) { l, m, s ->
-                        ScopedCounts(
-                            ctx = c,
-                            visible = v,
-                            counts = TypeCounts(l, m, s, scope = sv.scope),
-                            revision = ++rev,
-                        )
-                    }
+                // even when the total is unchanged. Per-type ticks let page loaders reload only the changed type.
+                val live = countItems(src, MediaType.LIVE, favorites, sc.lockKey[0].second).countedInt()
+                val movies = countItems(src, MediaType.MOVIE, favorites, sc.lockKey[1].second).countedInt()
+                val series = countItems(src, MediaType.SERIES, favorites, sc.lockKey[2].second).countedInt()
+                val combined: Flow<ScopedCounts?> = combine(live, movies, series) { l, m, sr ->
+                    ScopedCounts(
+                        source = src,
+                        scope = sc,
+                        counts = TypeCounts(l.first, m.first, sr.first, scope = sc),
+                        liveTick = l.second,
+                        movieTick = m.second,
+                        seriesTick = sr.second,
+                    )
                 }
                 combined.onStart { emit(null) }
             }
         }
         .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 0L, replayExpirationMillis = 0L), replay = 1)
+
+    private fun Flow<Int>.countedInt(): Flow<Pair<Int, Long>> = flow {
+        var tick = 0L
+        collect { value -> emit(value to ++tick) }
+    }
+
+    private fun Flow<Any?>.countedAny(): Flow<Long> = flow {
+        var tick = 0L
+        collect { emit(++tick) }
+    }
 
     private fun <T> bindScoped(
         state: MutableStateFlow<T>,

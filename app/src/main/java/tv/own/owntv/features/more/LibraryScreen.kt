@@ -119,6 +119,7 @@ fun LibraryScreen(
 
     val open: (LibraryPage) -> Unit = { item ->
         if (item != page) {
+            vm.place.cancelPendingEnter()
             pageEntry = null
             if (item.section() == MainSection.MORE) vm.place.page = item
             if (item.section() != section) onSection(item.section())
@@ -176,6 +177,7 @@ fun LibraryScreen(
     BackHandler(enabled = pageFocused) {
         // Back does not come past the page as a key on every version of Android.
         walkedOn[0] = true
+        vm.place.cancelPendingEnter()
         toColumn()
     }
 
@@ -194,7 +196,10 @@ fun LibraryScreen(
         modifier.fillMaxSize()
             .onFocusChanged { if (it.hasFocus) onChildFocused() }
             .onPreviewKeyEvent { e ->
-                if (e.type == KeyEventType.KeyDown) walkedOn[0] = true
+                if (e.type == KeyEventType.KeyDown) {
+                    walkedOn[0] = true
+                    vm.place.cancelPendingEnter()
+                }
                 false
             },
     ) {
