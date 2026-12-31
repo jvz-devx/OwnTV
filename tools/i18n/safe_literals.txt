@@ -1436,6 +1436,90 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/format/TimeFormat.kt	hHkKjJCmsabB
 1	technical	app/src/main/java/tv/own/owntv/ui/format/TimeFormat.kt	hm
 1	technical	app/src/main/java/tv/own/owntv/ui/format/TimeFormat.kt	yMMMd
+1	empty	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	\0
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	AIR
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	FIN
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	FLOW_LIVE
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	F[0]
+2	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	H[0]
+2	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	K
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	O[0]
+3	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	PG
+2	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	P[0]
+2	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	Q[0]
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	R
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	S[0]
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	T0
+2	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	U[0]
+2	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	Z
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	a
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	b
+3	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	colors
+2	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	ed
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	flow level 0 benchmark failed
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	flow level 0 measured: $ms0 ms
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	flow level 1 benchmark failed
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	flow level 1 measured: $ms1 ms
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	flow level chosen: $chosen
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	flow quality lowered: $level -> $next
+3	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	page
+5	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	px
+3	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	side
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowStillPainter.kt	flow-film
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowStillPainter.kt	flow-home
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowStillPainter.kt	flow-live
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowStillPainter.kt	flow-player
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowStillPainter.kt	flow-profiles
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowStillPainter.kt	no graphics memory
+1	empty	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	\0
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	C
+8	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	G
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	GLOW
+6	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	L
+4	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	N
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	Q
+6	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	S
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	T
+4	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	U[0]
+4	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	V
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	W
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	b
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	bump
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	bx
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	col
+3	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	colX
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	ct
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	dt
+6	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	eA[0]
+5	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	eB[0]
+6	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	eL
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	fade
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	far[0]
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	give
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	glow level 0 benchmark failed
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	glow level 0 measured: $ms0 ms
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	glow level 1 benchmark failed
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	glow level 1 measured: $ms1 ms
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	glow level chosen: $chosen
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	glow quality lowered: $level -> $next
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	halo
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	hr
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	k
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	kR[0]
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	lo
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	off
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	oldRest
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	outk
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	pan
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	puff
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	rail
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	rest
+7	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	side
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	stir
+4	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	t
+1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	turn
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	z1
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	z2
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookChoice.kt	hue
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookChoice.kt	movement
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookChoice.kt	pattern
@@ -1464,6 +1548,16 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	nothing to draw
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	the light: ${pace ?: "not here"} (${if (isSmall) "" else "$whole and "}$half ms a picture)
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightStage.kt	the light takes too long
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	${renderer}_${version}_${BuildConfig.VERSION_CODE}_${vRes}_${fRes}
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	EXT_color_buffer_float
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	EXT_color_buffer_half_float
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	link $info
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	look-bin
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	p_${Integer.toHexString(key)}.bin
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	program binary not saved: ${t.message}
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	shader $info
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	target ${width}x$height
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	timeOffscreen
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	DEPRECATION
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	Deprecated in Java
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	moving picture: $step, then ${judge.step} ($pictureMs ms a picture)
@@ -1488,11 +1582,19 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no memory for a picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	$ms $device
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	${level.name} $device
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	answered_for
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	introduction_seen
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	level_
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	owntv_look
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	speed_
 2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipe.kt	+
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipe.kt	flow-film
+4	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipe.kt	flow-home
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipe.kt	flow-list
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipe.kt	flow-live
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipe.kt	flow-player
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipe.kt	flow-profiles
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero-dark
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero-dark.look
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero-light
@@ -1547,7 +1649,7 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	dawn
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	dither
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	edge
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	first
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	first
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	frame
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	from
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	fronts
@@ -1555,6 +1657,8 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	hue
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	kit
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	lift
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	live
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	live look unavailable
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	look
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	much
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	no change with the screen
