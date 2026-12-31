@@ -737,8 +737,9 @@ fun OwnTVShell(
     var askCatchupPlayer by remember { mutableStateOf<Pair<ChannelEntity, EpgProgrammeEntity>?>(null) }
     // Watch back stays under the player: Back returns to the program that was picked.
     val playCatchupInApp: (ChannelEntity, EpgProgrammeEntity) -> Unit = { ch, prog ->
-        liveVm.playCatchupProgramme(ch, prog)
-        openFullscreen(MainSection.LIVE_TV, fromPage = selectedSection == MainSection.WATCH_BACK)
+        scope.launch {
+            if (liveVm.playCatchupProgramme(ch, prog)) openFullscreen(MainSection.LIVE_TV, fromPage = selectedSection == MainSection.WATCH_BACK)
+        }
     }
     val playCatchup: (ChannelEntity, EpgProgrammeEntity) -> Unit = { ch, prog ->
         scope.launch {
@@ -746,6 +747,7 @@ fun OwnTVShell(
                 tv.own.owntv.core.settings.SettingsRepository.CatchupPlayer.ASK -> askCatchupPlayer = ch to prog
                 tv.own.owntv.core.settings.SettingsRepository.CatchupPlayer.INTERNAL -> playCatchupInApp(ch, prog)
                 tv.own.owntv.core.settings.SettingsRepository.CatchupPlayer.EXTERNAL -> liveVm.playCatchupExternal(ch, prog)
+                null -> Unit // something else was picked meanwhile
             }
         }
     }
