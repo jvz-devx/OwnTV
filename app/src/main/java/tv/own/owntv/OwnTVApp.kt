@@ -62,6 +62,10 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
     /** Cached once on start so memory trims do not query ActivityManager again. */
     private var isLowRam = false
 
+    /** The client the pictures come in with, once there was one. Its connections are the shared client's too. */
+    @Volatile
+    private var pictureHttp: OkHttpClient? = null
+
     /** Application-lifetime scope for small fire-and-forget IO that must not touch the launch path. */
     private val appScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
@@ -232,6 +236,7 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         val imageHttpClient = pictureClient(GlobalContext.get().get())
         val connectivity = GlobalContext.get().get<ConnectivityObserver>()
         val failed = FailedPictures.shared.also { it.clearOnReconnect(this) }
+        pictureHttp = imageHttpClient
         return ImageLoader.Builder(context)
             // Everything is named below. What Coil looks up by itself is a second fetcher with a client of its own.
             .serviceLoaderEnabled(false)
@@ -300,6 +305,11 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
                 tv.own.owntv.features.files.forgetFilesMediaPreviews(half = true)
             }
             MemoryTrimAction.NONE -> Unit
+        }
+        // In the background only: with the app on the screen the next request would have to connect again. Off the main
+        // thread, because closing a secure connection still sends something.
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            pictureHttp?.let { http -> appScope.launch { runCatching { http.connectionPool.evictAll() } } }
         }
         // The engines judge the level themselves: UI_HIDDEN (every Home press) is not pressure for them,
         // and used to leave mpv on a trimmed cache for the rest of the session.
