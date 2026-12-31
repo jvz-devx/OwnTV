@@ -110,18 +110,18 @@ fun Modifier.lookLight(light: LookLight): Modifier {
     val shown = remember(light) { ShownLook(still?.let { now -> pictures.ready(now.request)?.let { ShownPicture(it, now.spot, now.ground) } }) }
     val launch = colorResource(R.color.owntv_window_bg)
     var night by remember(light) { mutableFloatStateOf(if (light.isDark) 1f else 0f) }
-    val isOn = light.state == LookLightState.ON
+    val onSurface = light.state == LookLightState.ON && light.choice.pattern != LookPattern.FLOW
     val animates = animationsOn
-    LaunchedEffect(light, still?.request, still?.spot, isOn) {
+    LaunchedEffect(light, still?.request, still?.spot, onSurface) {
         // Nobody sees it, and making it would take time from what is on its way.
-        if (isOn) return@LaunchedEffect
-        val fadeMs = if (light.state == LookLightState.STILL && night == 0f && animates) STILL_FADE_MS else 0
+        if (onSurface) return@LaunchedEffect
+        val fadeMs = if ((light.state == LookLightState.STILL || light.choice.pattern == LookPattern.FLOW) && night == 0f && animates) STILL_FADE_MS else 0
         if (still == null) return@LaunchedEffect shown.show(null, fadeMs)
         pictures.use(still.request, pictures.ready(still.request)) { image -> shown.show(image?.let { ShownPicture(it, still.spot, still.ground) }, fadeMs) }
     }
-    LaunchedEffect(light, light.isDark, isOn) {
+    LaunchedEffect(light, light.isDark, onSurface) {
         if (light.isDark || night == 0f) return@LaunchedEffect
-        if (!isOn && animates) {
+        if (!onSurface && animates) {
             // It comes out of the dark as a whole, not in two steps.
             if (still != null) withTimeoutOrNull(STILL_WAIT_MS) { snapshotFlow { shown.now }.first { it != null } }
             animate(1f, 0f, animationSpec = tween(NIGHT_FADE_MS)) { value, _ -> night = value }
@@ -130,8 +130,8 @@ fun Modifier.lookLight(light: LookLight): Modifier {
     }
     val menu = still?.fit?.menu ?: 0f
     return onSizeChanged { light.size = it }.drawBehind {
-        // The surface behind the window shows.
-        if (light.state == LookLightState.ON) return@drawBehind
+        // The surface behind the window shows (except for Flow, which uses its procedural still preview here).
+        if (onSurface) return@drawBehind
         if (night >= 1f) return@drawBehind drawRect(launch)
         mirrored {
             page(if (shown.fade >= 1f) shown.now else shown.before, ground, null, menu)
@@ -157,7 +157,7 @@ internal fun lookIsBehind(): Boolean = LocalLookLight.current != null
 
 /** True when the panel of a column is in the light, so nothing may be drawn there. */
 @Composable
-fun lookPanelIsInLight(): Boolean = LocalLookLight.current?.state == LookLightState.ON
+fun lookPanelIsInLight(): Boolean = LocalLookLight.current?.let { it.state == LookLightState.ON && it.choice.pattern != LookPattern.FLOW } == true
 
 /** The light and everything that belongs to it, from the first moment until the still picture of a real page covers it. For the main thread. */
 internal class LookLightHost(private val context: Context, val light: LookLight, private val motion: LookMotion, can: Boolean) : RememberObserver {

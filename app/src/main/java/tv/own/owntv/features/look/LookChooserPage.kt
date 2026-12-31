@@ -53,6 +53,7 @@ import tv.own.owntv.ui.look.LookChoice
 import tv.own.owntv.ui.look.LookNotMeasured
 import tv.own.owntv.ui.look.LookStillness
 import tv.own.owntv.ui.look.lookStillness
+import tv.own.owntv.ui.look.usesLive
 import tv.own.owntv.ui.stage.PageMotion
 import tv.own.owntv.ui.stage.glide
 import tv.own.owntv.ui.stage.pageMotionMs
@@ -183,7 +184,7 @@ fun lookStillLine(look: LookChoice, example: LookExample): String? {
         !look.moves -> null
         stillness == LookStillness.ANIMATIONS -> stringResource(R.string.settings_look_animations_off)
         example == LookExample.PLAYER -> stringResource(R.string.settings_look_still_player)
-        example == LookExample.DETAILS -> stringResource(R.string.settings_look_still_details)
+        example == LookExample.DETAILS && !look.pattern.usesLive -> stringResource(R.string.settings_look_still_details)
         !example.screen.canMove || stillness != null -> stringResource(R.string.settings_look_still_now)
         else -> null
     }

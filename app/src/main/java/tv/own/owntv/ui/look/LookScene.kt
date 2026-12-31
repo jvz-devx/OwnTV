@@ -45,7 +45,7 @@ internal const val DIM = 0.28f
 /** At most three: that is what look_place.vert has room for. */
 internal val LookPattern.waves: List<LookWave>
     get() = when (this) {
-        LookPattern.NONE -> emptyList()
+        LookPattern.NONE, LookPattern.FLOW -> emptyList()
         LookPattern.SILK -> SILK_WAVES
         LookPattern.GLOW -> GLOW_WAVES
         LookPattern.RIBBED -> RIBBED_WAVES
@@ -87,7 +87,7 @@ internal fun LookPicture.freedom(x: Float, y: Float): Float = PINS[this].orEmpty
  */
 internal fun LookPattern.steps(isSmall: Boolean): Pair<Int, Int> = when (this) {
     LookPattern.RIBBED -> 1 to 4
-    LookPattern.GLOW -> if (isSmall) 2 to 2 else 1 to 1
+    LookPattern.GLOW, LookPattern.FLOW -> if (isSmall) 2 to 2 else 1 to 1
     else -> 2 to 2
 }
 

@@ -103,6 +103,13 @@ private val RIBBED_FOOT = LookSpot(LookRecipes.ribbedFoot)
 private val SILK_OPEN = LookSpot(LookRecipes.silkOpen)
 private val GLOW_OPEN = LookSpot(LookRecipes.grainOpen)
 private val RIBBED_OPEN = LookSpot(LookRecipes.ribbedWide)
+private val FLOW_HOME = LookSpot(LookPicture("flow-home", "flow-home", 0, 0, 1920, 1080, column = 0f))
+private val FLOW_OPEN = LookSpot(LookPicture("flow-home", "flow-home", 0, 0, 1920, 1080, column = 0f))
+private val FLOW_LIVE = LookSpot(LookPicture("flow-live", "flow-live", 0, 0, 1920, 1080, column = 0f))
+private val FLOW_LIST = LookSpot(LookPicture("flow-list", "flow-list", 0, 0, 1920, 1080, column = 0f))
+private val FLOW_FILM = LookSpot(LookPicture("flow-film", "flow-film", 0, 0, 1920, 1080, column = 0f))
+private val FLOW_PROFILES = LookSpot(LookPicture("flow-profiles", "flow-profiles", 0, 0, 1920, 1080, column = 0f))
+private val FLOW_PLAYER = LookSpot(LookPicture("flow-player", "flow-player", 0, 0, 1920, 1080, column = 0f))
 
 internal fun LookPattern.spotOn(screen: LookScreen): LookSpot? = when (this) {
     LookPattern.NONE -> null
@@ -127,6 +134,14 @@ internal fun LookPattern.spotOn(screen: LookScreen): LookSpot? = when (this) {
         LookScreen.PROGRAMMES -> null
         else -> RIBBED_PAGE
     }
+    LookPattern.FLOW -> when (screen) {
+        LookScreen.HOME -> FLOW_HOME
+        LookScreen.LIVE -> FLOW_LIVE
+        LookScreen.DETAILS -> FLOW_FILM
+        LookScreen.PROFILES -> FLOW_PROFILES
+        LookScreen.PLAYER -> FLOW_PLAYER
+        else -> FLOW_LIST
+    }
 }
 
 /** Large, over the whole screen: the light of the introduction has it for a moment, and no screen has it. */
@@ -136,13 +151,14 @@ internal val LookPattern.openSpot: LookSpot?
         LookPattern.SILK -> SILK_OPEN
         LookPattern.GLOW -> GLOW_OPEN
         LookPattern.RIBBED -> RIBBED_OPEN
+        LookPattern.FLOW -> FLOW_OPEN
     }
 
 /** True when the column of this screen is in the picture: it then draws no panel color of its own. */
 fun LookPattern.coversColumn(screen: LookScreen): Boolean = spotOn(screen)?.column == true
 
 internal fun LookPattern.list(isLight: Boolean): LookList = when (this) {
-    LookPattern.NONE, LookPattern.SILK -> if (isLight) LookRecipes.silkLight else LookRecipes.silkDark
+    LookPattern.NONE, LookPattern.SILK, LookPattern.FLOW -> if (isLight) LookRecipes.silkLight else LookRecipes.silkDark
     LookPattern.GLOW -> if (isLight) LookRecipes.grainLight else LookRecipes.grainDark
     LookPattern.RIBBED -> if (isLight) LookRecipes.ribbedLight else LookRecipes.ribbedDark
 }

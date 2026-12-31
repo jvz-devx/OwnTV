@@ -103,7 +103,7 @@ internal fun introTexts(situation: IntroSituation): IntroTexts {
         askColor = stringResource(R.string.look_intro_ask_color),
         later = if (situation == IntroSituation.SETTINGS) null else introWhere(R.string.look_intro_later),
         patterns = LookOption.PATTERN.valueRes.map { stringResource(it) },
-        about = listOf(R.string.look_intro_none_about, R.string.look_intro_silk_about, R.string.look_intro_glow_about, R.string.look_intro_ribbed_about).map { stringResource(it) },
+        about = listOf(R.string.look_intro_none_about, R.string.look_intro_silk_about, R.string.look_intro_glow_about, R.string.look_intro_ribbed_about, R.string.look_intro_flow_about).map { stringResource(it) },
         colors = LookOption.HUE.valueRes.map { stringResource(it) },
         keys = listOf(other, IntroKeyHint(ok, stringResource(R.string.look_intro_key_to_color))),
         keysOfNone = listOf(other, use),

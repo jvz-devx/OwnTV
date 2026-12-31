@@ -106,6 +106,7 @@ private fun hueColor(hue: LookHue, isLight: Boolean) = colorOf(0.7, if (isLight)
 /** The six colors of the look. The first is always the page itself. */
 internal fun lookStops(choice: LookChoice, tokens: LookTokens): List<Lab> {
     val pattern = choice.pattern
+    if (pattern == LookPattern.FLOW) return FlowColors.stops(choice, tokens)
     val isLight = tokens.isLight
     val list = pattern.list(isLight)
     val page = labOf(tokens.page)

@@ -98,7 +98,8 @@ internal class LookRenderer(
         override fun doFrame(nanos: Long) {
             val active = live
             if (!isShown || active == null) return
-            isSkipped = active.wantsHalfRate && !isSkipped
+            val skip = active.wantsHalfRate && (active.isChanging || active.restIntervalMs == 0L)
+            isSkipped = skip && !isSkipped
             if (isSkipped) {
                 screen.postFrameCallback(this)
                 return
@@ -183,6 +184,7 @@ internal class LookRenderer(
 
     private fun createLive(style: LookStyle): LookLive? = when (style.choice.pattern) {
         LookPattern.GLOW -> GlowLive(app, chip, preferences, style)
+        LookPattern.FLOW -> FlowLive(app, chip, preferences, style)
         else -> null
     }
 
@@ -490,8 +492,12 @@ internal class LookRenderer(
                 return
             }
         }
-        if (stillChanging || go) {
+        if (stillChanging) {
             screen.postFrameCallback(nextLive)
+        } else if (go) {
+            val waitMs = active.restIntervalMs
+            if (waitMs > 0L) screen.postFrameCallbackDelayed(nextLive, waitMs)
+            else screen.postFrameCallback(nextLive)
         }
     }
 

@@ -16,11 +16,12 @@
     <string name="look_intro_ask_first">Welcome to OwnTV. Choose your background.</string>
     <string name="look_intro_ask">Choose your background.</string>
     <string name="look_intro_ask_color">Choose a color.</string>
-    <!-- About each background: none, Silk, Glow and Ribbed glass. One short line. -->
+    <!-- About each background: none, Silk, Glow, Ribbed glass and Flow. One short line. -->
     <string name="look_intro_none_about">A plain screen.</string>
     <string name="look_intro_silk_about">A cloth with wide folds.</string>
     <string name="look_intro_glow_about">A band of light with grain.</string>
     <string name="look_intro_ribbed_about">Light behind ribbed glass.</string>
+    <string name="look_intro_flow_about">Flowing lines with moving light.</string>
     <!-- What the keys do there. -->
     <string name="look_intro_key_pattern">Another pattern</string>
     <string name="look_intro_key_color">Another color</string>

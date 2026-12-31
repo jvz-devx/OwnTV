@@ -141,6 +141,7 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
         private var noise: ByteArray? = null
 
         fun make(request: LookRequest, check: () -> Unit): List<Bitmap> {
+            if (request.choice.pattern == LookPattern.FLOW) return FlowStillPainter.make(request, small, check)
             val plain = LookTable.of(request.choice, request.tokens, request.picture, column = false)
             val names = request.picture.pieces.associateWith { if (request.tokens.isLight) it.light else it.dark }
             patterns = patterns.filterKeys { it in names.values }
