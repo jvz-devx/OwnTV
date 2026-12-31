@@ -253,10 +253,8 @@ internal fun WatchbackPage(
         if (!restoreFocus) return@LaunchedEffect
         if (!showGroups) focusWhenThere(detailFocus)
         else {
-            repeat(20) {
-                if (column.focus()) return@repeat
-                delay(50)
-            }
+            var tries = 0
+            while (!column.focus() && tries++ < 20) delay(50)
         }
         onRestored()
     }
