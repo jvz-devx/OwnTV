@@ -103,7 +103,7 @@ internal fun introTexts(situation: IntroSituation): IntroTexts {
         askColor = stringResource(R.string.look_intro_ask_color),
         later = if (situation == IntroSituation.SETTINGS) null else introWhere(R.string.look_intro_later),
         patterns = LookOption.PATTERN.valueRes.map { stringResource(it) },
-        about = listOf(R.string.look_intro_none_about, R.string.look_intro_silk_about, R.string.look_intro_glow_about, R.string.look_intro_ribbed_about, R.string.look_intro_flow_about).map { stringResource(it) },
+        about = LookPattern.entries.map { stringResource(it.introAboutRes) },
         colors = LookOption.HUE.valueRes.map { stringResource(it) },
         keys = listOf(other, IntroKeyHint(ok, stringResource(R.string.look_intro_key_to_color))),
         keysOfNone = listOf(other, use),
@@ -344,3 +344,13 @@ private const val LATER_GAP = 34f
 private const val CAP = 42f
 private const val CAP_EDGE = 10f
 private const val CAP_GAP = 12f
+
+private val LookPattern.introAboutRes: Int
+    get() = when (this) {
+        LookPattern.NONE -> R.string.look_intro_none_about
+        LookPattern.SILK -> R.string.look_intro_silk_about
+        LookPattern.GLOW -> R.string.look_intro_glow_about
+        LookPattern.RIBBED -> R.string.look_intro_ribbed_about
+        LookPattern.FLOW -> R.string.look_intro_flow_about
+        LookPattern.RINGS -> R.string.look_intro_rings_about
+    }

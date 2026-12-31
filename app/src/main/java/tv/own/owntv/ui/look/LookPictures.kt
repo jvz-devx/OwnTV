@@ -125,6 +125,7 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
 
     private fun letGo() {
         synchronized(this) { ready.clear() }
+        RingsBakeCache.clear()
         if (making.tryLock()) try { workshop = null } finally { making.unlock() }
     }
 
@@ -137,11 +138,15 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
     /** The pattern and the buffers of the last picture, for the next one: someone going through the colors makes many. */
     private class Workshop(private val app: Context, private val small: Boolean) {
         private val painter = LookPainter()
+        private var rings: RingsStill? = null
         private var patterns = emptyMap<String, LookShape>()
         private var noise: ByteArray? = null
 
         fun make(request: LookRequest, check: () -> Unit): List<Bitmap> {
             if (request.choice.pattern == LookPattern.FLOW) return FlowStillPainter.make(request, small, check)
+            if (request.choice.pattern == LookPattern.RINGS) {
+                return (rings ?: RingsStill().also { rings = it }).make(request, small, check)
+            }
             val plain = LookTable.of(request.choice, request.tokens, request.picture, column = false)
             val names = request.picture.pieces.associateWith { if (request.tokens.isLight) it.light else it.dark }
             patterns = patterns.filterKeys { it in names.values }

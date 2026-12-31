@@ -533,7 +533,7 @@ class LookLight internal constructor(private val colors: LookLightColors, choice
 
     /** The look a device is measured with, and what it then has to draw: that look twice, large, over the whole screen. */
     internal val sampleStyle: LookStyle
-        get() = colors.styleOf(choice)?.takeIf { it.choice.pattern != LookPattern.FLOW }
+        get() = colors.styleOf(choice)?.takeIf { it.choice.pattern.formsFromLight }
             ?: colors.styleOf(LookChoice(LookPattern.SILK))!!
 
     internal fun sample(): List<LookPass> = sampleStyle.let { style ->
@@ -574,7 +574,7 @@ class LookLight internal constructor(private val colors: LookLightColors, choice
     }
 
     internal fun canGoOn(style: LookStyle, spot: LookSpot): Boolean = synchronized(this) {
-        style.choice.pattern != LookPattern.FLOW &&
+        style.choice.pattern.formsFromLight &&
             layers.last().let { wish == null && !it.isLeaving && it.last == style && spot in it.spots }
     }
 

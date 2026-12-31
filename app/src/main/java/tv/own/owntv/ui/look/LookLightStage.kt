@@ -110,12 +110,12 @@ fun Modifier.lookLight(light: LookLight): Modifier {
     val shown = remember(light) { ShownLook(still?.let { now -> pictures.ready(now.request)?.let { ShownPicture(it, now.spot, now.ground) } }) }
     val launch = colorResource(R.color.owntv_window_bg)
     var night by remember(light) { mutableFloatStateOf(if (light.isDark) 1f else 0f) }
-    val onSurface = light.state == LookLightState.ON && light.choice.pattern != LookPattern.FLOW
+    val onSurface = light.state == LookLightState.ON && light.choice.pattern.formsFromLight
     val animates = animationsOn
     LaunchedEffect(light, still?.request, still?.spot, onSurface) {
         // Nobody sees it, and making it would take time from what is on its way.
         if (onSurface) return@LaunchedEffect
-        val fadeMs = if ((light.state == LookLightState.STILL || light.choice.pattern == LookPattern.FLOW) && night == 0f && animates) STILL_FADE_MS else 0
+        val fadeMs = if ((light.state == LookLightState.STILL || !light.choice.pattern.formsFromLight) && night == 0f && animates) STILL_FADE_MS else 0
         if (still == null) return@LaunchedEffect shown.show(null, fadeMs)
         pictures.use(still.request, pictures.ready(still.request)) { image -> shown.show(image?.let { ShownPicture(it, still.spot, still.ground) }, fadeMs) }
     }
@@ -157,7 +157,7 @@ internal fun lookIsBehind(): Boolean = LocalLookLight.current != null
 
 /** True when the panel of a column is in the light, so nothing may be drawn there. */
 @Composable
-fun lookPanelIsInLight(): Boolean = LocalLookLight.current?.let { it.state == LookLightState.ON && it.choice.pattern != LookPattern.FLOW } == true
+fun lookPanelIsInLight(): Boolean = LocalLookLight.current?.let { it.state == LookLightState.ON && it.choice.pattern.formsFromLight } == true
 
 /** The light and everything that belongs to it, from the first moment until the still picture of a real page covers it. For the main thread. */
 internal class LookLightHost(private val context: Context, val light: LookLight, private val motion: LookMotion, can: Boolean) : RememberObserver {

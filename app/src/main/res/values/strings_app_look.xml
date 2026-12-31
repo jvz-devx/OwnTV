@@ -22,6 +22,7 @@
     <string name="look_intro_glow_about">A band of light with grain.</string>
     <string name="look_intro_ribbed_about">Light behind ribbed glass.</string>
     <string name="look_intro_flow_about">Flowing lines with moving light.</string>
+    <string name="look_intro_rings_about">Rings of pigment on paper.</string>
     <!-- What the keys do there. -->
     <string name="look_intro_key_pattern">Another pattern</string>
     <string name="look_intro_key_color">Another color</string>

@@ -16,6 +16,7 @@ internal val LookPattern.labelRes: Int
         LookPattern.GLOW -> R.string.settings_look_glow
         LookPattern.RIBBED -> R.string.settings_look_ribbed
         LookPattern.FLOW -> R.string.settings_look_flow
+        LookPattern.RINGS -> R.string.settings_look_rings
     }
 
 @get:StringRes

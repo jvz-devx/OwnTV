@@ -89,7 +89,7 @@ internal class LookLightRenderer(
     // -- what is made ------------------------------------------------------------------------------------------------
 
     private fun make(style: LookStyle) {
-        if (style.choice.pattern == LookPattern.FLOW || drawing.has(style) || !making.add(style)) return
+        if (!style.choice.pattern.formsFromLight || drawing.has(style) || !making.add(style)) return
         // Another color of a pattern that is there, or that somebody is making already, is only a list of colors.
         val hasShape = drawing.hasShape(style.cut) || !making.add(style.cut)
         makers.launch {
@@ -117,7 +117,7 @@ internal class LookLightRenderer(
     private fun makeNext() {
         val wanted = wanted ?: return
         if (isRunning || pace == null || making.isNotEmpty()) return
-        val style = wanted.firstOrNull { it.choice.pattern != LookPattern.FLOW && !drawing.has(it) }
+        val style = wanted.firstOrNull { it.choice.pattern.formsFromLight && !drawing.has(it) }
         if (style != null) make(style) else drawing.keep(wanted + light.used)
     }
 
@@ -125,7 +125,7 @@ internal class LookLightRenderer(
 
     /** The heaviest picture there is, a few times where nobody sees it. */
     private fun measure() {
-        if (!(light.used + light.sampleStyle).filter { it.choice.pattern != LookPattern.FLOW }.all(drawing::has)) return
+        if (!(light.used + light.sampleStyle).filter { it.choice.pattern.formsFromLight }.all(drawing::has)) return
         val passes = light.sample()
         fun msOf(pace: LookPace) = drawing.time(passes, tempo, widthOf(pace), heightOf(pace))
         // Only a good result is kept: a poor one may be of a moment in which the device had a lot to do.
@@ -153,7 +153,7 @@ internal class LookLightRenderer(
         // A surface that comes back shows what was asked for in the meantime.
         light.arrive()
         val passes = light.step(0f)
-        if (!passes.mapNotNull { it.style }.filter { it.choice.pattern != LookPattern.FLOW }.all(drawing::has)) return light.used.forEach(::make)
+        if (!passes.mapNotNull { it.style }.filter { it.choice.pattern.formsFromLight }.all(drawing::has)) return light.used.forEach(::make)
         first { draw(passes, isFast = false) }
         LookChip.check("first")
         isShown = true
