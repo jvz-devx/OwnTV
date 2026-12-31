@@ -44,7 +44,7 @@ internal class LookGlides(private val motion: LookMotion) {
     private var damaged: LookStyle? = null
 
     /** A live look that measured STILL or failed on this GPU: stays on today's still picture. */
-    private var liveDamaged: LookPattern? = null
+    private val liveDamaged = HashSet<LookPattern>()
 
     /** Last page sent to the open live surface, so the next change knows direction and origin. */
     private var lastLivePage: LookPage? = null
@@ -69,7 +69,7 @@ internal class LookGlides(private val motion: LookMotion) {
     }
 
     private fun liveStopped() {
-        liveDamaged = motion.claim?.style?.choice?.pattern
+        motion.claim?.style?.choice?.pattern?.let(liveDamaged::add)
         motion.shut()
     }
 
@@ -126,7 +126,7 @@ internal class LookGlides(private val motion: LookMotion) {
         engine(context).tint(style, own, colors)
     }
 
-    private fun canLive(pattern: LookPattern) = isAllowed && liveDamaged != pattern && engine?.isLiveReady(pattern) == true
+    private fun canLive(pattern: LookPattern) = isAllowed && pattern !in liveDamaged && engine?.isLiveReady(pattern) == true
 
     private fun can(style: LookStyle, from: LookSpot, to: LookSpot) = isAllowed && engine?.canGlide(style, from, to) == true
 
@@ -262,7 +262,7 @@ internal class LookGlides(private val motion: LookMotion) {
     private suspend fun settleLive(context: Context, claim: LookClaim) {
         val pattern = claim.style.choice.pattern
         val isSmall = isSmallDevice(context)
-        if (!claim.stays || isSmall || liveDamaged == pattern) return
+        if (!claim.stays || isSmall || pattern in liveDamaged) return
         if (!canLive(pattern)) {
             val done = CompletableDeferred<Boolean>()
             engine(context).warmLive(claim.style, claim.page, motion.hasColumn, isSmall) { ok ->
@@ -270,7 +270,7 @@ internal class LookGlides(private val motion: LookMotion) {
             }
             val ready = done.await()
             if (!ready) {
-                liveDamaged = pattern
+                liveDamaged += pattern
                 return
             }
             motion.tints.hue?.let { hue ->
