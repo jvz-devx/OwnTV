@@ -151,5 +151,6 @@ fun StageClock(weatherInfo: WeatherInfo?, fahrenheit: Boolean, colors: ClockColo
 private fun clockText(context: Context, locale: Locale, date: Boolean): Pair<String, String?> {
     val now = System.currentTimeMillis()
     val day = if (date) DateFormat.format(DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), now).toString() else null
-    return formatSystemTime(context, now) to day
+    // In whole minutes: the format keeps what it wrote, so three of the four checks write nothing.
+    return formatSystemTime(context, now - now % 60_000) to day
 }
