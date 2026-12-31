@@ -22,12 +22,23 @@ class LiveListRowsTest {
 
     /** A list of [count] channels, read by offset as Room does it. */
     private inner class Stored(private val count: Int) : PagingSource<Int, ChannelEntity>() {
+        var loads = 0
+            private set
+        var rowsRead = 0
+            private set
+
         override suspend fun load(params: LoadParams<Int>): LoadResult<Int, ChannelEntity> {
-            val from = params.key ?: 0
-            val to = (from + params.loadSize).coerceAtMost(count)
+            loads++
+            val from = (params.key ?: 0).coerceAtLeast(0)
+            val to = (from + params.loadSize).coerceAtMost(count).coerceAtLeast(from)
+            val page = (from until to).map { channel(it.toLong()) }
+            rowsRead += page.size
             return LoadResult.Page(
-                (from until to).map { channel(it.toLong()) },
-                prevKey = from.takeIf { it > 0 }, nextKey = to.takeIf { it < count }, itemsBefore = from, itemsAfter = count - to,
+                page,
+                prevKey = from.takeIf { it > 0 && page.isNotEmpty() },
+                nextKey = to.takeIf { it < count },
+                itemsBefore = from.coerceAtMost(count),
+                itemsAfter = (count - to).coerceAtLeast(0),
             )
         }
         override fun getRefreshKey(state: PagingState<Int, ChannelEntity>): Int? = 7
@@ -45,6 +56,59 @@ class LiveListRowsTest {
     fun `a long list is read around the channel that plays`() = runBlocking {
         val window = Stored(1_000).windowAround(100) { it.id == 505L }
         assertEquals((455L until 555L).toList(), ids(window))
+    }
+
+    @Test
+    fun `a known place skips reading rows before the channel`() = runBlocking {
+        val places = ChannelPlaces()
+        val loaded = Stored(20_000)
+        places.over(loaded).load(PagingSource.LoadParams.Refresh(17_950, 120, true))
+        val hint = places.of(18_000L)
+        assertEquals(18_000, hint)
+
+        val stored = Stored(20_000)
+        val window = stored.windowAround(2_000, hint = hint) { it.id == 18_000L }
+        assertEquals((17_000L until 19_000L).toList(), ids(window))
+        assertEquals(1, stored.loads)
+        assertEquals(2_000, stored.rowsRead)
+    }
+
+    @Test
+    fun `a slightly shifted hint still returns the exact centered window`() = runBlocking {
+        // Hint too high (rows removed before center)
+        val high = Stored(1_000)
+        assertEquals((455L until 555L).toList(), ids(high.windowAround(100, hint = 520) { it.id == 505L }))
+        assertEquals(2, high.loads)
+
+        // Hint too low (rows inserted before center)
+        val low = Stored(1_000)
+        assertEquals((455L until 555L).toList(), ids(low.windowAround(100, hint = 490) { it.id == 505L }))
+        assertEquals(2, low.loads)
+
+        // Hint near start and end
+        val nearStart = Stored(1_000)
+        assertEquals((0L until 100L).toList(), ids(nearStart.windowAround(100, hint = 65) { it.id == 40L }))
+        val nearEnd = Stored(1_000)
+        assertEquals((949L until 1_000L).toList(), ids(nearEnd.windowAround(100, hint = 999) { it.id == 999L }))
+        assertEquals(1, nearEnd.loads)
+    }
+
+    @Test
+    fun `a stale hint falls back to scanning from the start`() = runBlocking {
+        val far = Stored(1_000)
+        assertEquals((455L until 555L).toList(), ids(far.windowAround(100, hint = 900) { it.id == 505L }))
+
+        val pastEnd = Stored(1_000)
+        assertEquals((455L until 555L).toList(), ids(pastEnd.windowAround(100, hint = 5_000) { it.id == 505L }))
+    }
+
+    @Test
+    fun `without a target channel only the first window is read`() = runBlocking {
+        val stored = Stored(20_000)
+        val window = stored.windowAround(100, hint = null, isCenter = null)
+        assertEquals((0L until 100L).toList(), ids(window))
+        assertEquals(1, stored.loads)
+        assertEquals(100, stored.rowsRead)
     }
 
     @Test
