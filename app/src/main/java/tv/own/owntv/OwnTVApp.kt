@@ -35,6 +35,7 @@ import tv.own.owntv.ui.components.FailedPictures
 import tv.own.owntv.ui.components.FailedPicturesInterceptor
 import tv.own.owntv.ui.components.PictureSizeInterceptor
 import tv.own.owntv.ui.components.PictureTurnsInterceptor
+import tv.own.owntv.ui.components.pictureCalls
 import tv.own.owntv.ui.components.pictureThreads
 import tv.own.owntv.ui.stage.forgetLightTitleArt
 import tv.own.owntv.ui.theme.asComposeFamily
@@ -339,7 +340,7 @@ internal fun imageMemoryCacheBytes(heapBytes: Long, lowRam: Boolean): Long {
 internal fun pictureClient(shared: OkHttpClient): OkHttpClient = shared.newBuilder()
     .retryOnConnectionFailure(true)
     .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-    .dispatcher(Dispatcher())
+    .dispatcher(Dispatcher(pictureCalls()))
     // Five of a server that does not answer keep the other posters of that server waiting.
     .connectTimeout(PICTURE_CONNECT_SECONDS, TimeUnit.SECONDS)
     .build()

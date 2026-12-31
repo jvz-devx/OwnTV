@@ -25,6 +25,13 @@ class PictureClientTest {
     }
 
     @Test
+    fun `a server that does not answer leaves a thread for the pictures of another`() {
+        val threads = pictures.dispatcher.executorService as java.util.concurrent.ThreadPoolExecutor
+        assertEquals(Int.MAX_VALUE, threads.maximumPoolSize)
+        assertEquals(0, threads.corePoolSize)
+    }
+
+    @Test
     fun `the rest stays shared`() {
         assertSame(shared.connectionPool, pictures.connectionPool)
         assertSame(shared.dns, pictures.dns)

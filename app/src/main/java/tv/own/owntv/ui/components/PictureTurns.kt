@@ -7,7 +7,10 @@ import coil3.intercept.Interceptor
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import coil3.size.pxOrElse
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -59,6 +62,20 @@ private const val PICTURE_PRIORITY = Process.THREAD_PRIORITY_BACKGROUND + Proces
 
 /** At most [threads] of them, that give way to the threads that draw the screen, and stop when there is nothing to do. */
 internal fun pictureThreads(name: String, threads: Int, priority: Int = PICTURE_PRIORITY): CoroutineDispatcher =
-    ThreadPoolExecutor(threads, threads, 5, TimeUnit.SECONDS, LinkedBlockingQueue()) { work ->
-        Thread({ Process.setThreadPriority(priority); work.run() }, name)
-    }.apply { allowCoreThreadTimeOut(true) }.asCoroutineDispatcher()
+    quietThreads(name, threads, seconds = 5, priority).asCoroutineDispatcher()
+
+/** The same as an executor. They stop after [seconds] without work. */
+internal fun quietThreads(name: String, threads: Int, seconds: Long, priority: Int = PICTURE_PRIORITY): ThreadPoolExecutor =
+    ThreadPoolExecutor(threads, threads, seconds, TimeUnit.SECONDS, LinkedBlockingQueue(), quiet(name, priority))
+        .apply { allowCoreThreadTimeOut(true) }
+
+/**
+ * The threads OkHttp waits for an answer on: one for every call, as many as it makes itself, because a server that does
+ * not answer must not hold back the pictures of another. Only these give way to the threads that draw the screen.
+ */
+internal fun pictureCalls(): ExecutorService =
+    ThreadPoolExecutor(0, Int.MAX_VALUE, 15, TimeUnit.SECONDS, SynchronousQueue(), quiet("picture-call", PICTURE_PRIORITY))
+
+private fun quiet(name: String, priority: Int) = ThreadFactory { work ->
+    Thread({ Process.setThreadPriority(priority); work.run() }, name)
+}
