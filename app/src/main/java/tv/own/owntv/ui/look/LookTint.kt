@@ -22,8 +22,8 @@ import tv.own.owntv.ui.stage.pageMotionMs
 
 /*
  * The picture behind the app in the hue of a film or a show. It is not another look: that would close the surface and make
- * every picture again. The moving picture mixes the colors it looks up (LookTintMix), and the still one is drawn
- * through a color filter (StillTint). Nothing of it is stored.
+ * every picture again. Live looks blend their own tint table on the GPU, and the still picture is drawn through a color
+ * filter (StillTint). Nothing of it is stored.
  */
 
 /**
@@ -64,93 +64,6 @@ internal fun LookChoice.tinted(hue: LookHue, tokens: LookTokens): LookChoice? {
     val own = this.hue?.degrees?.toDouble() ?: labOf(tokens.accent).also { if (it.chroma < COLORLESS) return null }.hue
     // The second color stays as far away from the first as the user has put it.
     return copy(hue = hue, second = second?.let { nearestHue(it.degrees + hue.degrees - own) })
-}
-
-/**
- * The colors of the moving picture on their way from one hue to another: which of a few tables on the graphics chip is
- * which, and how far it is. A table is what the shaders look in (see [LookPaint.colors]), so this is the same for every
- * pattern. Number 0 has the look's own colors; the others are made when they are needed (see [LookChip]). A table is filled
- * once per hue and the chip mixes two of them into a third, so on the way nothing has to be calculated or handed over here.
- * For the thread that draws.
- */
-internal class LookTintMix {
-    /** The look these colors are for; nothing for another one. */
-    var style: LookStyle? = null
-        private set
-    var from = 0
-        private set
-    var to = 0
-        private set
-    var mix = 0
-        private set
-
-    /** What is in [to]; null when that is the look's own table. */
-    private var goal: IntArray? = null
-    private var passed = LENGTH
-
-    /** It went on since the last mix. */
-    var hasToMix = false
-        private set
-
-    val isMoving: Boolean get() = passed < LENGTH
-    val share: Float get() = smooth(0f, 1f, passed / LENGTH)
-
-    /** The table to draw with. */
-    val now: Int get() = if (!isMoving) to else if (passed > 0f) mix else from
-
-    /** From what there is now to [colors], or back to the own ones of [style]. True when [colors] still have to be put in [to]. */
-    fun go(style: LookStyle, colors: IntArray?): Boolean {
-        if (style != this.style) forget()
-        this.style = style
-        if (colors === goal) return false
-        // What is on the screen stays as it is until this begins, also a mix that was halfway.
-        from = now
-        goal = colors
-        to = if (colors == null) 0 else other(from, from)
-        mix = other(from, to)
-        passed = 0f
-        hasToMix = false
-        return colors != null
-    }
-
-    /** [ms] more. */
-    fun step(ms: Float) {
-        if (!isMoving) return
-        passed += ms
-        hasToMix = isMoving
-    }
-
-    fun mixed() {
-        hasToMix = false
-    }
-
-    /** There at once: nobody was looking. */
-    fun stand() {
-        passed = LENGTH
-        hasToMix = false
-    }
-
-    /** The tables are gone, or they are those of another look. */
-    fun forget() {
-        style = null
-        goal = null
-        from = 0
-        to = 0
-        mix = 0
-        stand()
-    }
-
-    private fun other(one: Int, two: Int): Int {
-        var table = 1
-        while (table == one || table == two) table++
-        return table
-    }
-
-    companion object {
-        /** The own colors, and room to turn back halfway to a third hue. */
-        const val TABLES = 4
-        private const val LENGTH = TINT_MS.toFloat()
-    }
 }
 
 /**

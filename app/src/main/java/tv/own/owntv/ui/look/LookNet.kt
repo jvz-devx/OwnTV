@@ -49,9 +49,6 @@ internal class LookPaint(
             val colors get() = LookScene.colors(listOfNotNull(plain, column))
         }
 
-        /** Only [LookPaint.colors]. */
-        fun colorsOf(choice: LookChoice, tokens: LookTokens): IntArray = Tables(choice, tokens).colors
-
         fun of(choice: LookChoice, tokens: LookTokens, read: (String) -> ByteArray): LookPaint {
             val tables = Tables(choice, tokens)
             val column = tables.column
@@ -73,9 +70,6 @@ internal class LookFarPlace(val left: Int, val top: Int)
  * others have a [LookPanel] there or nothing at all, and a screen without a column shows the page.
  */
 internal val LookSpot.columnShare: Float get() = if (picture.column > 0f) 1f else 0f
-
-/** The panel color of something that lies over the column, and what shows of it in the column under that. */
-internal fun panelOver(panel: Float, under: Float): Float = 1 - (1 - panel) * (1 - under)
 
 /** The places the pictures of a look have on the screens that can come after each other. */
 internal val LookPattern.glideSpots: List<LookSpot>
@@ -238,72 +232,15 @@ internal class LookKit(
 
 internal const val LOOK_FILE = ".look"
 
-/**
- * How much there is of each picture at this moment. Only this decides what is drawn, so whoever changes his mind halfway
- * goes on from the shape that is on the screen, also to a third picture.
- */
-internal class LookShares {
-    private val from = FloatArray(MOST)
-    val now = FloatArray(MOST)
-    var target = 0
-        private set
+/** Constants and easing shared by [LookLight], [LookLightDrawing], and [LookPanel]. */
+internal object LookShares {
+    /** So many places the introduction shader has room for; no look has more. */
+    const val MOST = 4
+    const val MOST_MS = 560f
+    const val LONGEST_STEP_MS = 50f
 
-    /** How much of the panel color the column has. */
-    var column = 0f
-        private set
-    private var columnFrom = 0f
-    private var columnTo = 0f
-    private var passed = 0f
-    private var length = 0f
-
-    val isGliding: Boolean get() = passed < length
-
-    /** At rest at one picture. */
-    fun stand(at: Int, column: Float) {
-        target = at
-        now.fill(0f)
-        now[at] = 1f
-        this.column = column
-        length = 0f
-        passed = 0f
-    }
-
-    /** [shown]: what the column has on the screen now, with what the last screen had over it. */
-    fun go(to: Int, column: Float, shown: Float = this.column) {
-        if (to == target && column == (if (isGliding) columnTo else this.column) && shown == this.column) return
-        now.copyInto(from)
-        this.column = shown
-        columnFrom = shown
-        columnTo = column
-        target = to
-        passed = 0f
-        // Somebody who turns back halfway has less far to go.
-        length = LEAST_MS + (MOST_MS - LEAST_MS) * (1 - now[to]).coerceIn(0f, 1f)
-    }
-
-    /** [ms] more. A picture that comes late counts for less than its time: a slow moment takes longer and does not jump. */
-    fun step(ms: Float) {
-        if (!isGliding) return
-        passed += ms.coerceIn(0f, LONGEST_STEP_MS)
-        if (!isGliding) {
-            stand(target, columnTo)
-            return
-        }
-        val share = ease(passed / length)
-        for (i in now.indices) now[i] = from[i] + ((if (i == target) 1f else 0f) - from[i]) * share
-        column = columnFrom + (columnTo - columnFrom) * share
-    }
-
-    companion object {
-        /** So many places the shader has room for; no look has more. */
-        const val MOST = 4
-        const val MOST_MS = 560f
-        const val LEAST_MS = 450f
-        const val LONGEST_STEP_MS = 50f
-
-        /** A fast start and a soft end. */
-        fun ease(t: Float): Float = (1 - t.coerceIn(0f, 1f)).let { 1 - it * it * it }
-    }
+    /** A fast start and a soft end. */
+    fun ease(t: Float): Float = (1 - t.coerceIn(0f, 1f)).let { 1 - it * it * it }
 }
 
 /**
