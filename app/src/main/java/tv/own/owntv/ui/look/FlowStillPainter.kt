@@ -105,7 +105,7 @@ internal object FlowStillPainter {
         val invPB = 1f / max(pB, 1e-4f)
 
         val params = FloatArray(FlowCore.NF)
-        FlowCore.numbersOf(scene, seed = 1, isLight = tokens.isLight, strength = choice.strength, linesKnob = 1f, out = params)
+        FlowCore.numbersOf(scene, seed = REST_SEED, isLight = tokens.isLight, strength = choice.strength, linesKnob = 1f, out = params)
         check()
 
         val table = IntArray(FlowColors.TABLE_SIZE)
@@ -168,7 +168,7 @@ internal object FlowStillPainter {
         val k0 = FlowCore.TAU * 1.15f
         val k1 = FlowCore.TAU * 2.45f
         val k2 = FlowCore.TAU * 4.6f
-        val phaseAngle = 0.15f * FlowCore.TAU
+        val phaseAngle = FlowCore.REST_PHASE * FlowCore.TAU
         val h0x = cos(phaseAngle)
         val h0y = sin(phaseAngle)
         val avgW = max(1f, (wx + wy + wz) * 0.3333333f)
@@ -532,5 +532,6 @@ internal object FlowStillPainter {
         }
     }
 
+    internal const val REST_SEED = 1
     private const val INV_SUB = 1f / FlowCore.SUB_FULL
 }

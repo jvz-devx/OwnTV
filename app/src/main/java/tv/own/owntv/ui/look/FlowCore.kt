@@ -116,7 +116,7 @@ internal class FlowCore {
     var linesKnob: Float = 1f
         private set
 
-    var phase: Float = 0.15f
+    var phase: Float = REST_PHASE
         private set
     var breath: Float = 0f
         private set
@@ -238,10 +238,13 @@ internal class FlowCore {
     }
 
     /** Jumps straight to the resting pose of [newScene] with [newSeed] (used on first frame / stills / tests). */
-    fun stand(newScene: FlowScene, newSeed: Int = 1) {
+    fun stand(newScene: FlowScene, newSeed: Int = FlowStillPainter.REST_SEED) {
         scene = newScene
         seed = newSeed
         kind = FlowKind.DRIFT
+        phase = REST_PHASE
+        breath = 0f
+        passAt = 0f
         aim()
         settle()
     }
@@ -873,6 +876,7 @@ internal class FlowCore {
         const val SUB_LIGHT = 2
         const val OLD_0 = 0.05f
         const val OLD_1 = 0.05f
+        const val REST_PHASE = 0.15f
         const val TAU = (2.0 * PI).toFloat()
         private const val RAD = (PI / 180.0).toFloat()
 

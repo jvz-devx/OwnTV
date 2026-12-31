@@ -231,4 +231,29 @@ class FlowCoreTest {
             }
         }
     }
+
+    @Test
+    fun `stand resets breathing phase and matches resting still seed`() {
+        val core = FlowCore()
+        core.updateLook(isLight = false, strength = LookStrength.NORMAL, pageArgb = DARK.page)
+        core.stand(FlowScene.HOME, FlowStillPainter.REST_SEED)
+        val expectedPath = core.goal.copyOfRange(0, 8)
+
+        // Simulate rehearsal/benchmark stepping that advances breath, phase, and passAt.
+        val from = LookPage(LookScreen.HOME, id = 100, place = 0, originY = 200f)
+        val to = LookPage(LookScreen.LISTS, id = 101, place = 1, originY = 310f)
+        core.go(from, to, explicitSeed = 5)
+        repeat(20) { core.step(1f / 60f, moving = true) }
+        assertTrue(core.breath > 0f)
+
+        core.stand(FlowScene.HOME, FlowStillPainter.REST_SEED)
+        core.prepareUniforms(moving = false)
+        assertEquals(FlowStillPainter.REST_SEED, core.seed)
+        assertEquals(0f, core.breath, 0f)
+        assertEquals(FlowCore.REST_PHASE, core.phase, 0f)
+        assertEquals(0f, core.passAt, 0f)
+        for (i in 0 until 8) {
+            assertEquals("resting pose matches still seed at index $i", expectedPath[i], core.seen[i], 1e-4f)
+        }
+    }
 }

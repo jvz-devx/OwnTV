@@ -205,7 +205,8 @@ internal class FlowLive(
     }
 
     override fun stand(page: LookPage, hasColumn: Boolean) {
-        core.stand(FlowScene.of(page), 1 + (page.id and 7))
+        // Match FlowStillPainter's exact resting seed so the still-to-live handoff never jumps to another form.
+        core.stand(FlowScene.of(page), FlowStillPainter.REST_SEED)
     }
 
     override fun go(from: LookPage?, to: LookPage, hasColumn: Boolean) {
