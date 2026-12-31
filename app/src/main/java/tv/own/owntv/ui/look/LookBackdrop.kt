@@ -77,6 +77,8 @@ fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.cur
     LaunchedEffect(request, spot, claim) {
         val motion = claim?.motion
         val glides = motion?.let { async { it.glides.begin(context, claim, shown.now?.spot) } }
+        // Making it is a lot of work, and while the picture changes on the surface nobody sees it.
+        if (first == null) motion?.glides?.awaitChanged(claim)
         pictures.use(request, first) { image ->
             shown.show(image?.let { ShownPicture(it, spot, ground) }, if (glides?.await() == true) 0 else fadeMs)
             // From here on the moving picture may take over: it starts as exactly this one.

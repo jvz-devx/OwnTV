@@ -5,10 +5,13 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
+import android.view.Choreographer
 import android.view.Surface
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import tv.own.owntv.BuildConfig
 
 /**
  * A thread of its own that draws on a surface behind the interface. The interface never waits for it, except for letting
@@ -84,29 +87,49 @@ internal abstract class LookThread(name: String, hasMask: Boolean, private val o
     }
 
     /**
-     * Draws a picture and hands it over. How long it took until the graphics chip had it done, in ms; null when that is
-     * not known. [isFast]: one of a movement at the pace of the screen. Handing that over can wait for the screen, and
-     * then that does not count.
+     * Draws a picture and hands it over at once, so the screen has it as early as it can. How long it took until the
+     * graphics chip had it done, in ms; NaN when that is not known.
      */
-    protected inline fun present(isFast: Boolean, draw: () -> Unit): Float? {
+    protected inline fun present(draw: () -> Unit): Float {
         val start = System.nanoTime()
         draw()
         val fence = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
+        val handed = System.nanoTime()
+        egl.swap()
+        val hasWaited = System.nanoTime() - handed > HANDED_NS
         // Only this thread waits. How long says what the movement asks of the graphics chip.
-        if (!isFast) egl.swap()
-        val end = GLES30.glClientWaitSync(fence, GLES30.GL_SYNC_FLUSH_COMMANDS_BIT, FENCE_NS)
+        val end = await(fence)
         val ms = (System.nanoTime() - start) / 1_000_000f
-        if (isFast) egl.swap()
         GLES30.glDeleteSync(fence)
-        val error = GLES30.glGetError()
-        if (error != GLES30.GL_NO_ERROR) throw LookGraphicsException("draw", error)
-        return if (end == GLES30.GL_WAIT_FAILED) null else ms
+        // Asking can make the driver catch up with everything, so a viewer has it only once per change.
+        if (BuildConfig.DEBUG) LookChip.check("draw")
+        // Handing over can wait for the screen. When the picture was done by then, nobody knows since when.
+        val isUnknown = end == GLES30.GL_WAIT_FAILED || end == GLES30.GL_ALREADY_SIGNALED && hasWaited
+        return if (isUnknown) Float.NaN else ms
+    }
+
+    /** What the last look at [fence] said. In short turns: when the surface has to go, somebody waits for this thread. */
+    protected fun await(fence: Long): Int {
+        var turnsLeft = FENCE_TURNS
+        while (true) {
+            val end = GLES30.glClientWaitSync(fence, GLES30.GL_SYNC_FLUSH_COMMANDS_BIT, FENCE_NS)
+            if (end != GLES30.GL_TIMEOUT_EXPIRED || --turnsLeft == 0 || turns.isGone(windowTurn)) return end
+        }
     }
 
     /** The first pictures on a new surface: two at least, because it only takes its new size after a picture. */
     protected inline fun first(draw: () -> Unit) {
         repeat(2) { draw() }
         repeat(3) { if (!egl.isSize(width, height)) draw() }
+    }
+
+    /** When the next picture of the screen comes. Everything that is drawn goes with those, or it would stutter. */
+    protected val screen: Choreographer by lazy { Choreographer.getInstance() }
+
+    /** [next] for the picture after the one at [last], when nothing is on its way: always as many pictures of the screen later. */
+    protected fun slowly(next: Choreographer.FrameCallback, last: Long) {
+        val now = SystemClock.uptimeMillis()
+        screen.postFrameCallbackDelayed(next, maxOf(last + PICTURE_MS - EARLY_MS, now + REST_MS) - now)
     }
 
     protected fun post(work: () -> Unit) {
@@ -119,7 +142,7 @@ internal abstract class LookThread(name: String, hasMask: Boolean, private val o
         post { if (!turns.isGone(turn)) work() }
     }
 
-    protected fun guarded(work: () -> Unit) {
+    protected inline fun guarded(work: () -> Unit) {
         if (isEnded) return
         try {
             work()
@@ -130,7 +153,7 @@ internal abstract class LookThread(name: String, hasMask: Boolean, private val o
         }
     }
 
-    private fun fail(e: Throwable) {
+    protected fun fail(e: Throwable) {
         // The surface went away under it. That says nothing about this device.
         if (windowTurn != 0 && turns.isGone(windowTurn)) {
             Log.i(LOOK_TAG, "the surface was gone: ${e.message}")
@@ -161,15 +184,19 @@ internal abstract class LookThread(name: String, hasMask: Boolean, private val o
         /** Fifteen pictures a second. The waves move about one pixel in that time. */
         const val PICTURE_MS = 1000L / 15
 
-        /** From here on a picture of a change takes too long to make one for every picture of the screen. */
-        const val SLOW_MS = 11f
+        /** Half a picture of the screen: asked for this much earlier, it is the right one also when the clocks differ a little. */
+        const val EARLY_MS = 8L
 
         /** Free time after a picture, also when it took too long. */
         const val REST_MS = 15L
 
         /** So long after its first picture a surface is on the screen. */
         const val SHOWN_MS = 60L
-        const val FENCE_NS = 100_000_000L
+        const val FENCE_NS = 10_000_000L
+        const val FENCE_TURNS = 10
+
+        /** Handing a picture over takes no longer than this when it does not have to wait. */
+        const val HANDED_NS = 2_000_000L
         private const val RELEASE_MS = 1000L
     }
 }

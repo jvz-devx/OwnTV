@@ -3,10 +3,10 @@ package tv.own.owntv.ui.look
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import kotlin.math.abs
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,37 +45,54 @@ class LookTintTest {
 
     @Test
     fun `the colors go to another hue and come back to their own`() {
-        val own = intArrayOf(0, 1020 shl 20 or (512 shl 10) or 4)
-        val red = intArrayOf(0, 20 shl 20 or (256 shl 10) or 1004)
+        val red = IntArray(1)
         val style = LookStyle(LookChoice(LookPattern.SILK), DARK, 148, 596)
         val mix = LookTintMix()
-        mix.go(style, own, red)
+        assertTrue("another hue has to be handed over", mix.go(style, red))
+        assertEquals("nothing changes before the first step", 0, mix.now)
         mix.step(TINT_MS / 2f)
-        assertEquals(520 shl 20 or (384 shl 10) or 504, mix.now!![1])
-        // Halfway it turns back, from what is there.
-        mix.go(style, own, null)
-        mix.step(1f)
-        assertEquals(520.0, (mix.now!![1] ushr 20).toDouble(), 4.0)
-        repeat(3) { mix.step(TINT_MS / 2f) }
-        assertNull(mix.now)
-        assertTrue(!mix.isMoving)
+        assertEquals(0.5f, mix.share, 1e-3f)
+        assertTrue(mix.hasToMix && mix.now == mix.mix)
+        assertEquals("three tables that are not each other", 3, setOf(mix.from, mix.to, mix.mix).size)
+        val halfway = mix.now
 
-        mix.go(style, own, red)
+        // Halfway it turns back, from what is there.
+        assertFalse("its own colors are there already", mix.go(style, null))
+        assertEquals(halfway, mix.now)
+        assertEquals(halfway, mix.from)
+        mix.step(1f)
+        assertEquals("the mix of before is not written over", 3, setOf(mix.from, mix.to, mix.mix).size)
+        repeat(3) { mix.step(TINT_MS / 2f) }
+        assertEquals(0, mix.now)
+        assertFalse(mix.isMoving || mix.hasToMix)
+
+        mix.go(style, red)
         mix.step(TINT_MS * 2f)
-        assertSame(red, mix.now)
-        val version = mix.version
-        mix.go(style, own, red)
-        assertTrue(!mix.isMoving && mix.version == version)
+        val there = mix.now
+        assertEquals(mix.to, there)
+        assertFalse("the same hue again is no change", mix.go(style, red))
+        assertFalse(mix.isMoving)
+        // From one title to the next: the colors on the screen stay where they are.
+        assertTrue(mix.go(style, IntArray(1)))
+        assertEquals(there, mix.now)
+        assertNotEquals(there, mix.to)
         // Another look begins with its own colors.
-        mix.go(style.copy(tokens = tokensOf(isLight = true)), own.copyOf(), null)
-        assertNull(mix.now)
+        mix.go(style.copy(tokens = tokensOf(isLight = true)), null)
+        assertEquals(0, mix.now)
     }
 
     @Test
-    fun `a mix has no color leaking into the next`() {
-        val out = IntArray(1)
-        mixColors(intArrayOf(1023 shl 10), intArrayOf(1023 shl 20 or 1023), 255, out)
-        assertArrayEquals(intArrayOf(1019 shl 20 or (3 shl 10) or 1019), out)
+    fun `whoever keeps changing his mind never gets a table that is in use`() {
+        val style = LookStyle(LookChoice(LookPattern.GLOW), DARK, 148, 596)
+        val mix = LookTintMix()
+        for (i in 0 until 200) {
+            val before = mix.now
+            val isNew = mix.go(style, if (i % 3 == 2) null else IntArray(1))
+            assertEquals(before, mix.now)
+            if (isNew) assertNotEquals("the new colors go somewhere else than what is on the screen", before, mix.to)
+            repeat(i % 4) { mix.step(200f) }
+            if (mix.hasToMix) assertTrue(mix.mix != 0 && mix.mix != mix.from && mix.mix != mix.to)
+        }
     }
 
     private companion object {

@@ -1,5 +1,6 @@
 package tv.own.owntv.ui.look
 
+import android.content.SharedPreferences
 import androidx.compose.ui.graphics.Color
 import java.io.File
 import kotlin.math.floor
@@ -64,4 +65,30 @@ internal fun readTexture(texture: IntArray, width: Int, height: Int, u: Float, v
     return listOf(0, 10, 20).map { shift ->
         mix(mix(at(left, top, shift), at(left + 1, top, shift), x - left), mix(at(left, top + 1, shift), at(left + 1, top + 1, shift), x - left), y - top)
     }
+}
+
+/** What is on the disk: [all]. */
+internal class Stored(private val all: HashMap<String, Any?>) : SharedPreferences, SharedPreferences.Editor {
+    override fun getString(key: String, defValue: String?) = all[key] as String? ?: defValue
+    override fun getBoolean(key: String, defValue: Boolean) = all[key] as Boolean? ?: defValue
+    override fun getAll() = all
+    override fun getInt(key: String, defValue: Int) = all[key] as Int? ?: defValue
+    override fun getLong(key: String, defValue: Long) = throw UnsupportedOperationException()
+    override fun getFloat(key: String, defValue: Float) = throw UnsupportedOperationException()
+    override fun getStringSet(key: String, defValues: Set<String>?) = throw UnsupportedOperationException()
+    override fun contains(key: String) = key in all
+    override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+    override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+
+    override fun edit() = this
+    override fun putString(key: String, value: String?) = apply { all[key] = value }
+    override fun putBoolean(key: String, value: Boolean) = apply { all[key] = value }
+    override fun putStringSet(key: String, values: Set<String>?) = throw UnsupportedOperationException()
+    override fun putInt(key: String, value: Int) = apply { all[key] = value }
+    override fun putLong(key: String, value: Long) = throw UnsupportedOperationException()
+    override fun putFloat(key: String, value: Float) = throw UnsupportedOperationException()
+    override fun remove(key: String) = apply { all.remove(key) }
+    override fun clear() = apply { all.clear() }
+    override fun commit() = true
+    override fun apply() = Unit
 }

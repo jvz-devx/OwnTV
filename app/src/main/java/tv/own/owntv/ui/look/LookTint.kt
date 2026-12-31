@@ -67,92 +67,89 @@ internal fun LookChoice.tinted(hue: LookHue, tokens: LookTokens): LookChoice? {
 }
 
 /**
- * The colors of the moving picture on their way from one hue to another. It has the whole table the shaders look in
- * (see [LookPaint.colors]), so it is the same for every pattern. For the thread that draws.
+ * The colors of the moving picture on their way from one hue to another: which of a few tables on the graphics chip is
+ * which, and how far it is. A table is what the shaders look in (see [LookPaint.colors]), so this is the same for every
+ * pattern. Number 0 has the look's own colors; the others are made when they are needed (see [LookChip]). A table is filled
+ * once per hue and the chip mixes two of them into a third, so on the way nothing has to be calculated or handed over here.
+ * For the thread that draws.
  */
 internal class LookTintMix {
     /** The look these colors are for; nothing for another one. */
     var style: LookStyle? = null
         private set
-
-    /** What to draw with. Null is the look's own colors. */
-    var now: IntArray? = null
+    var from = 0
+        private set
+    var to = 0
+        private set
+    var mix = 0
         private set
 
-    /** Another number for other colors in [now]. */
-    var version = 0
-        private set
-
-    private var own = IntArray(0)
-    private var from = own
-    private var to = own
-    private var room: IntArray? = null
+    /** What is in [to]; null when that is the look's own table. */
+    private var goal: IntArray? = null
     private var passed = LENGTH
 
-    val isMoving: Boolean get() = passed < LENGTH
+    /** It went on since the last mix. */
+    var hasToMix = false
+        private set
 
-    /** From what there is now to [colors], or back to the [own] ones of [style]. */
-    fun go(style: LookStyle, own: IntArray, colors: IntArray?) {
-        if (style != this.style) {
-            stop()
-            this.style = style
-            this.own = own
-            to = own
-        }
-        val next = colors?.takeIf { it.size == this.own.size } ?: this.own
-        if (next === to) return
-        // The mix is written over with the next step.
-        from = now?.let { if (it === room) it.copyOf() else it } ?: this.own
-        to = next
+    val isMoving: Boolean get() = passed < LENGTH
+    val share: Float get() = smooth(0f, 1f, passed / LENGTH)
+
+    /** The table to draw with. */
+    val now: Int get() = if (!isMoving) to else if (passed > 0f) mix else from
+
+    /** From what there is now to [colors], or back to the own ones of [style]. True when [colors] still have to be put in [to]. */
+    fun go(style: LookStyle, colors: IntArray?): Boolean {
+        if (style != this.style) forget()
+        this.style = style
+        if (colors === goal) return false
+        // What is on the screen stays as it is until this begins, also a mix that was halfway.
+        from = now
+        goal = colors
+        to = if (colors == null) 0 else other(from, from)
+        mix = other(from, to)
         passed = 0f
+        hasToMix = false
+        return colors != null
     }
 
     /** [ms] more. */
     fun step(ms: Float) {
         if (!isMoving) return
         passed += ms
-        if (!isMoving) return stand()
-        val mix = room ?: IntArray(own.size).also { room = it }
-        mixColors(from, to, (smooth(0f, 1f, passed / LENGTH) * 256).roundToInt(), mix)
-        now = mix
-        version++
+        hasToMix = isMoving
+    }
+
+    fun mixed() {
+        hasToMix = false
     }
 
     /** There at once: nobody was looking. */
     fun stand() {
         passed = LENGTH
-        now = to.takeIf { it !== own }
-        version++
-        from = own
-        room = null
+        hasToMix = false
     }
 
-    /** Its own colors again. */
-    private fun stop() {
-        to = own
+    /** The tables are gone, or they are those of another look. */
+    fun forget() {
+        style = null
+        goal = null
+        from = 0
+        to = 0
+        mix = 0
         stand()
     }
 
-    private companion object {
-        const val LENGTH = TINT_MS.toFloat()
+    private fun other(one: Int, two: Int): Int {
+        var table = 1
+        while (table == one || table == two) table++
+        return table
     }
-}
 
-/** Three colors of ten bits in each number, [share] of 256 on the way from [from] to [to]. */
-internal fun mixColors(from: IntArray, to: IntArray, share: Int, out: IntArray) {
-    for (i in out.indices) {
-        val a = from[i]
-        val b = to[i]
-        if (a == b) {
-            out[i] = a
-            continue
-        }
-        val high = a ushr 20
-        val middle = a shr 10 and 1023
-        val low = a and 1023
-        out[i] = (high + (((b ushr 20) - high) * share shr 8) shl 20) or
-            (middle + (((b shr 10 and 1023) - middle) * share shr 8) shl 10) or
-            (low + (((b and 1023) - low) * share shr 8))
+    companion object {
+        /** The own colors, and room to turn back halfway to a third hue. */
+        const val TABLES = 4
+        private const val LENGTH = TINT_MS.toFloat()
     }
 }
 

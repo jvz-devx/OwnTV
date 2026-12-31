@@ -21,6 +21,7 @@ internal class LookLightRenderer(
     context: Context,
     private val light: LookLight,
     private val isSmall: Boolean,
+    private val preferences: LookPreferences,
     /** Everything for the first picture is there, and the surface has to have this size. Null: this device cannot do it. */
     private val onReady: (LookPace?) -> Unit,
     private val onShown: () -> Unit,
@@ -45,13 +46,12 @@ internal class LookLightRenderer(
     private var isRunning = false
     private var isSkipped = false
     private var lastMs = 0L
-    private var pictureMs = 0f
-    private val screen by lazy { Choreographer.getInstance() }
-    private val next = Runnable { guarded { picture(SystemClock.uptimeMillis()) } }
+    private val stride = LookStride()
+    private val next = Choreographer.FrameCallback { nanos -> guarded { picture(nanos / 1_000_000) } }
     private val nextOfScreen = object : Choreographer.FrameCallback {
         override fun doFrame(nanos: Long) {
             // As in LookRenderer: half as many, evenly, when they take too long.
-            isSkipped = (pictureMs > SLOW_MS || pace == LookPace.CALM) && !isSkipped
+            isSkipped = (stride.isHalf || pace == LookPace.CALM) && !isSkipped
             if (isSkipped) screen.postFrameCallback(this) else guarded { picture(nanos / 1_000_000) }
         }
     }
@@ -128,7 +128,11 @@ internal class LookLightRenderer(
         if (!(light.used + light.sampleStyle).all(drawing::has)) return
         val passes = light.sample()
         fun msOf(pace: LookPace) = drawing.time(passes, tempo, widthOf(pace), heightOf(pace))
-        val whole = if (isSmall) Float.MAX_VALUE else msOf(LookPace.WHOLE)
+        // Only a good result is kept: a poor one may be of a moment in which the device had a lot to do.
+        val device = drawing.deviceOf(widthOf(LookPace.WHOLE), heightOf(LookPace.WHOLE))
+        val known = if (isSmall) 0f else preferences.speedOf(SPEED, device)
+        val whole = if (isSmall) Float.MAX_VALUE else if (known > 0f) known else msOf(LookPace.WHOLE)
+        if (known == 0f && whole <= WHOLE_MS) preferences.keepSpeed(SPEED, device, whole)
         val half = if (whole <= WHOLE_MS) 0f else msOf(LookPace.HALF)
         val pace = paceOf(whole, half)
         Log.i(LOOK_TAG, "the light: ${pace ?: "not here"} (${if (isSmall) "" else "$whole and "}$half ms a picture)")
@@ -151,6 +155,7 @@ internal class LookLightRenderer(
         val passes = light.step(0f)
         if (!passes.mapNotNull { it.style }.all(drawing::has)) return light.used.forEach(::make)
         first { draw(passes, isFast = false) }
+        LookChip.check("first")
         isShown = true
         passes.mapNotNull { it.style }.plus(light.used).distinctBy { it.cut }.forEach(::rehearse)
         handler.postDelayed({ if (!isEnded && isShown) main.post(onShown) }, SHOWN_MS)
@@ -165,9 +170,9 @@ internal class LookLightRenderer(
         }
         if (isRunning) return
         isRunning = true
-        handler.removeCallbacks(next)
+        screen.removeFrameCallback(next)
         lastMs = SystemClock.uptimeMillis()
-        pictureMs = 0f
+        isSkipped = false
         screen.postFrameCallback(nextOfScreen)
     }
 
@@ -183,27 +188,29 @@ internal class LookLightRenderer(
         }
         if (isRunning) {
             isRunning = false
+            stride.decide()
+            LookChip.check("light")
             main.post(onArrived)
             while (waiting.isNotEmpty()) waiting.removeFirst()()
             makeNext()
         }
-        if (tempo.isMoving(go)) handler.postAtTime(next, maxOf(now + PICTURE_MS, SystemClock.uptimeMillis() + REST_MS))
+        if (tempo.isMoving(go)) slowly(next, now)
     }
 
     private fun plan() {
-        handler.removeCallbacks(next)
+        screen.removeFrameCallback(next)
         if (!tempo.isMoving(go) || !isShown) return
         lastMs = SystemClock.uptimeMillis()
-        handler.postDelayed(next, PICTURE_MS)
+        slowly(next, lastMs)
     }
 
     private fun draw(passes: List<LookPass>, isFast: Boolean) {
-        val ms = present(isFast) { drawing.draw(passes, tempo, if (light.isRtl) -1f else 1f, width, height) } ?: return
-        if (isFast) pictureMs = if (pictureMs == 0f) ms else pictureMs + (ms - pictureMs) * 0.3f
+        val ms = present { drawing.draw(passes, tempo, if (light.isRtl) -1f else 1f, width, height) }
+        if (isFast && !ms.isNaN()) stride.took(ms)
     }
 
     override fun rest() {
-        handler.removeCallbacks(next)
+        screen.removeFrameCallback(next)
         screen.removeFrameCallback(nextOfScreen)
         isShown = false
         isRunning = false
@@ -214,6 +221,8 @@ internal class LookLightRenderer(
     companion object {
         fun widthOf(pace: LookPace) = if (pace.isHalf) SCREEN_WIDTH / 2 else SCREEN_WIDTH
         fun heightOf(pace: LookPace) = if (pace.isHalf) SCREEN_HEIGHT / 2 else SCREEN_HEIGHT
+
+        const val SPEED = "light"
 
         /** So long the heaviest picture may take: half of what there is for one, because the interface draws as well. */
         const val WHOLE_MS = 8f
