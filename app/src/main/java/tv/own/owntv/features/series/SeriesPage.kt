@@ -151,6 +151,7 @@ import tv.own.owntv.ui.stage.StageRow
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.StageTitleArt
 import tv.own.owntv.ui.stage.StageTool
+import tv.own.owntv.ui.stage.inTurns
 import tv.own.owntv.ui.stage.placeholderIconColor
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.stage.pageMotionMs
@@ -287,6 +288,7 @@ internal fun SeriesPage(
     var otherFocused by remember { mutableStateOf(false) }
 
     val turns = LocalPageTurns.current
+    episodeFocus.complete = { turns?.finish() }
     fun toButtons() {
         // They come a moment after the page.
         turns?.finish()
@@ -568,6 +570,7 @@ internal fun SeriesPage(
                 asList = asList,
                 width = (maxWidth - StageFrame.Main - StageFrame.End) / 1.mpx,
                 focus = episodeFocus,
+                inTurns = !restoreFocus,
                 onFocused = vm::onEpisodeFocused,
                 onLeave = { if (it == GridMove.Up) runCatching { orderTool.requestFocus() } else toSeasons(); true },
                 onPlay = ::start,
@@ -782,6 +785,8 @@ private fun EpisodeList(
     asList: Boolean,
     width: Float,
     focus: VodListFocus,
+    /** The rows after the first one may come a few frames later. */
+    inTurns: Boolean,
     onFocused: (EpisodeEntity) -> Unit,
     onLeave: (GridMove) -> Boolean,
     onPlay: (EpisodeEntity) -> Unit,
@@ -789,14 +794,18 @@ private fun EpisodeList(
     modifier: Modifier,
 ) {
     val stillWidth = (width - POSTER_GAP * (EPISODE_COLUMNS - 1)) / EPISODE_COLUMNS
+    val gap = if (asList) 6.mpx else POSTER_GAP.mpx
+    // A still has two lines of text under it.
+    val row = if (asList) 128.mpx else (stillWidth * 9f / 16f + 10f).mpx + with(LocalDensity.current) { 60.mpxSp.toDp() }
     ScrolledByFocus {
         LazyVerticalGrid(
             state = focus.grid,
             columns = GridCells.Fixed(if (asList) 1 else EPISODE_COLUMNS),
             horizontalArrangement = Arrangement.spacedBy(POSTER_GAP.mpx),
-            verticalArrangement = Arrangement.spacedBy(if (asList) 6.mpx else POSTER_GAP.mpx),
+            verticalArrangement = Arrangement.spacedBy(gap),
             contentPadding = PaddingValues(horizontal = if (asList) 0.mpx else StageFrame.RowInset, vertical = StageFrame.PosterInset),
-            modifier = modifier,
+            // Once per page and not per season: nothing covers the list while another season takes its place.
+            modifier = modifier.inTurns(focus.grid, first = row + StageFrame.PosterInset * 2, step = row + gap, enabled = inTurns),
         ) {
             itemsIndexed(episodes, key = { _, episode -> episode.id }) { index, episode ->
                 val known = meta[episode.id]

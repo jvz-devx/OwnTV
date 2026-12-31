@@ -76,6 +76,9 @@ internal class VodListFocus(private val scope: CoroutineScope, private val count
     /** How long the grid takes for one row further. 0: it jumps. */
     var glideMs = 0
 
+    /** Makes a list that still gets its rows whole: only then is it known how far to scroll to one of them. */
+    var complete: () -> Unit = {}
+
     /** Up on the first item goes to the last one, and the other way round: for a short column to choose from. */
     var wraps = false
 
@@ -126,6 +129,7 @@ internal class VodListFocus(private val scope: CoroutineScope, private val count
     private fun wayTo(i: Int): Int? {
         // Not scrolled, so the first row is in sight, also while the list is still too low for the room around it.
         if (i < columns && grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0) return 0
+        complete()
         val info = grid.layoutInfo
         val first = info.visibleItemsInfo.firstOrNull() ?: return null
         val top = info.visibleItemsInfo.firstOrNull { it.index == i }?.offset?.y
@@ -135,8 +139,8 @@ internal class VodListFocus(private val scope: CoroutineScope, private val count
 
     /** Scrolls just far enough to have item [i] in sight. */
     suspend fun show(i: Int) {
-        val info = grid.layoutInfo
         val distance = wayTo(i) ?: return grid.scrollToItem(i)
+        val info = grid.layoutInfo
         // Every row on the way would be composed, which is too much for a jump through the list.
         if (abs(distance) > 2 * (info.viewportEndOffset - info.viewportStartOffset)) grid.scrollToItem(i)
         else if (distance != 0) grid.scrollBy(distance.toFloat())
