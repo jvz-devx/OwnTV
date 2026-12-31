@@ -507,6 +507,8 @@ class LiveViewModel(
     /** The hand-over to another app that is still looking up its address. */
     private var externalJob: Job? = null
 
+    private val nowPlaying = NowPlaying(MAX_NOW_PLAYING)
+
     /** Bumped when a channel's EPG mapping changes so [nowNext] reloads for the same focused channel. */
     private val epgRefresh = MutableStateFlow(0)
 
@@ -618,11 +620,10 @@ class LiveViewModel(
 
     /** Global guide shift (minutes); a per-channel override in [custom] wins over it. Changing it
      *  drops the now/next cache so the details pane reflects the new offset straight away. */
-    // The first value is the stored one, not a change — and it can arrive synchronously during
-    // construction, before nowPlaying below exists (a monitor-enter NPE on cold start).
+    // The first value is the stored one, not a change.
     private val epgOffset: StateFlow<Int> = settings.epgOffsetMinutes
         .withIndex()
-        .onEach { if (it.index > 0) { epgReader.clearCache(); epgRefresh.value++; nowPlaying.clear() } }
+        .onEach { if (it.index > 0) { epgReader.clearCache(); epgRefresh.value++; nowPlaying.askAgain() } }
         .map { it.value }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
@@ -921,7 +922,6 @@ class LiveViewModel(
                 customize.setEpgMatch(pid, MediaType.LIVE, CustomizeKeys.channel(channel), null)
             }
             epgReader.invalidate(channel.id)
-            nowPlaying.clear()
             epgRefresh.value++
         }
     }
@@ -1014,7 +1014,6 @@ class LiveViewModel(
             // The guide read takes the shift off `custom` — let the DataStore edit reach it before refreshing.
             kotlinx.coroutines.withTimeoutOrNull(1_000) { custom.first { it.epgShifts[key]?.toIntOrNull() == minutes } }
             epgReader.invalidate(channel.id) // the cached now/next was built on the old shift
-            nowPlaying.clear()
             epgRefresh.value++
         }
     }
@@ -1683,11 +1682,9 @@ class LiveViewModel(
             clearTimeshift()
             nowPlaying.clear()
         }
-        // Manual EPG matches or per-channel shifts changed (e.g. from the Guide): drop cached now-playing rows.
+        // A match or shift was changed, here or in the Guide: `custom` has the new one now, so the rows can ask again.
         viewModelScope.launch {
-            custom.map { it.epgMatches to it.epgShifts }.distinctUntilChanged().drop(1).collect {
-                nowPlaying.clear()
-            }
+            custom.map { it.epgMatches to it.epgShifts }.distinctUntilChanged().drop(1).collect { nowPlaying.askAgain() }
         }
         // The previewed channel's category was just locked: its picture and its info pane go.
         viewModelScope.launch { _previewChannel.whileSealed(sealedCategoryIds) { it.categoryId }.collect { if (_previewChannel.value?.id == it.id) stopPreview() } }
@@ -2623,10 +2620,11 @@ class LiveViewModel(
     suspend fun nowPlayingFor(channels: List<ChannelEntity>): Map<Long, tv.own.owntv.core.parser.XtEpgEntry> =
         epgReader.nowProgrammesFor(channels, custom.value, epgOffset.value)
 
-    private val nowPlaying = NowPlaying(MAX_NOW_PLAYING)
-
     /** Channel id → the programme airing now, for the second line, the time left and the progress of a row. */
     val nowProgrammes: StateFlow<Map<Long, tv.own.owntv.core.parser.XtEpgEntry>> get() = nowPlaying.programmes
+
+    /** Changes when the guide of the rows moved: a list on screen then calls [ensureNowPlaying] again. */
+    val nowProgrammesRound: StateFlow<Int> get() = nowPlaying.round
 
     /**
      * Fill in "now playing" for [loaded], querying **only what is missing**.
@@ -2640,20 +2638,20 @@ class LiveViewModel(
         if (loaded.isEmpty()) return
         // Away from the main thread: this comes with each page while the list scrolls.
         viewModelScope.launch(Dispatchers.Default) {
-            val (gen, missing) = nowPlaying.claimMissing(loaded, System.currentTimeMillis())
+            val (round, missing) = nowPlaying.claimMissing(loaded, System.currentTimeMillis())
             if (missing.isEmpty()) return@launch
             try {
-                readNowPlaying(missing, gen)
+                readNowPlaying(missing, round)
             } finally {
-                nowPlaying.release(missing, gen)
+                nowPlaying.release(missing, round)
             }
         }
     }
 
     // The ones with no guide are remembered too — otherwise they are re-queried on every single append,
     // which is most of the cost this removes.
-    private suspend fun readNowPlaying(channels: List<ChannelEntity>, expectedGen: Long) =
-        nowPlaying.answered(channels, runCatching { nowPlayingFor(channels) }.getOrDefault(emptyMap()), expectedGen)
+    private suspend fun readNowPlaying(channels: List<ChannelEntity>, round: Int) =
+        nowPlaying.answered(channels, runCatching { nowPlayingFor(channels) }.getOrDefault(emptyMap()), round)
 
     /**
      * Re-read [loaded] because the programmes have turned over.
@@ -2668,10 +2666,7 @@ class LiveViewModel(
      */
     fun refreshNowPlaying(loaded: List<ChannelEntity>) {
         if (loaded.isEmpty()) return
-        viewModelScope.launch(Dispatchers.Default) {
-            val gen = nowPlaying.generation()
-            readNowPlaying(loaded, gen)
-        }
+        viewModelScope.launch(Dispatchers.Default) { readNowPlaying(loaded, nowPlaying.round.value) }
     }
 
     private suspend fun currentProfileId(): Long? {

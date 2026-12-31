@@ -99,6 +99,7 @@ import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.player.shownChannelName
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import tv.own.owntv.core.model.MediaType
@@ -192,15 +193,18 @@ fun LiveScreen(
     // in a large category was a dozen chunked queries a minute to learn nothing new.
     val nowProgrammes by vm.nowProgrammes.collectAsStateWithLifecycle()
     // Read the paging snapshot inside snapshotFlow so every 80-row append never recomposes the page body.
+    // Another round starts it over: the guide moved, so the same rows have to be asked again.
     LaunchedEffect(channels) {
-        snapshotFlow {
-            val items = channels.itemSnapshotList.items
-            Triple(items.size, items.firstOrNull()?.id, items.lastOrNull()?.id) to items
-        }
-            .distinctUntilChanged { a, b -> a.first == b.first }
-            .collect { (_, items) ->
-                if (items.isNotEmpty()) vm.ensureNowPlaying(items)
+        vm.nowProgrammesRound.collectLatest {
+            snapshotFlow {
+                val items = channels.itemSnapshotList.items
+                Triple(items.size, items.firstOrNull()?.id, items.lastOrNull()?.id) to items
             }
+                .distinctUntilChanged { a, b -> a.first == b.first }
+                .collect { (_, items) ->
+                    if (items.isNotEmpty()) vm.ensureNowPlaying(items)
+                }
+        }
     }
     // Turnover happens on the minute, so wait for the next one rather than 60s from mount — otherwise
     // rows change late and at different instants from each other.
