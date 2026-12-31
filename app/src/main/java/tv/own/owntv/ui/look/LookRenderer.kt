@@ -243,6 +243,8 @@ internal class LookRenderer(
      */
     fun tint(style: LookStyle, paint: LookPaint, colors: IntArray?) = post {
         egl.open()
+        // The surface still has the look before this one, and goes on with the colors of that until it goes.
+        if (isShown && style != this.style) return@post chip.tintLater(style, colors)
         chip.tint(style, paint, colors)
         // A new surface begins in the hue the still picture has by then.
         if (!isShown) chip.tint.stand() else if (!shares.isGliding) plan()
@@ -412,7 +414,10 @@ internal class LookChip(private val context: Context) {
     private val noise = IntArray(1)
     private val frame = IntArray(1)
     val tint = LookTintMix()
-    private var isTinted = false
+
+    /** The hue that was asked for last, and for which look. Kept beside the tables, because another look can have those for a while. */
+    private var hueStyle: LookStyle? = null
+    private var hue: IntArray? = null
 
     /** [hasFront]: one for a look that comes in or goes, see look_front.frag. */
     fun program(vertex: Int, fragment: Int, hasFront: Boolean = false) =
@@ -420,14 +425,26 @@ internal class LookChip(private val context: Context) {
 
     /** From now on [style] is drawn, in the hue it has at this moment. */
     fun wear(style: LookStyle?) {
-        isTinted = tint.style != null && tint.style == style
-        if (isTinted && tint.hasToMix) mix()
+        if (tint.hasToMix && tint.style == style) mix()
     }
 
     /** See [LookRenderer.tint]. */
     fun tint(style: LookStyle, paint: LookPaint, colors: IntArray?) {
         own(style, paint)
-        if (!tint.go(style, colors?.takeIf { it.size == paint.colors.size })) return
+        tintLater(style, colors)
+        dye(style, paint)
+    }
+
+    /** The same for a look that is not drawn yet: it has the hue from its first picture on. */
+    fun tintLater(style: LookStyle, colors: IntArray?) {
+        hueStyle = style
+        hue = colors
+    }
+
+    /** Hands [hue] over, when that is not there yet. */
+    private fun dye(style: LookStyle, paint: LookPaint) {
+        val colors = hue?.takeIf { it.size == paint.colors.size }
+        if (!tint.go(style, colors)) return
         table(tint.to)
         fill(colors!!, LookScene.COLOR_WIDTH, rows)
     }
@@ -482,6 +499,10 @@ internal class LookChip(private val context: Context) {
         tint.forget()
         table(0)
         fill(paint.colors, LookScene.COLOR_WIDTH, rows)
+        if (hueStyle == style) {
+            dye(style, paint)
+            tint.stand()
+        }
         // The grain is the same in every color.
         if (paint.noise == null || noise[0] != 0) return
         GLES30.glGenTextures(1, noise, 0)
@@ -491,7 +512,7 @@ internal class LookChip(private val context: Context) {
     /** Selects the colors of [style], which are those of [paint], and the noise. */
     fun colors(style: LookStyle, paint: LookPaint) {
         own(style, paint)
-        select(tables[if (isTinted) tint.now else 0], COLORS)
+        select(tables[if (tint.style == style) tint.now else 0], COLORS)
         if (paint.noise != null) select(noise[0], NOISE)
     }
 
@@ -788,8 +809,9 @@ private class DrawnScene(private val chip: LookChip, scene: LookScene, fit: Look
             GLES30.glUniform1f(program.page, LookTable.pageAt(style.tokens.isLight) * 4 / 1023f)
             GLES30.glUniform4fv(program.toPattern, 1, toPattern, 0)
         }
-        LookChip.select(texture[0], 0)
+        // The colors first: when they have to be made, that uses the place of the pattern.
         chip.colors(style, paint)
+        LookChip.select(texture[0], 0)
         chip.waves(program, frame)
         GLES30.glBindVertexArray(list[0])
         cells(table = 0, from = 0, count = plainCorners)
@@ -947,8 +969,8 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
         chip.ground(frame, paint.columnPage, shares.column)
         program.use()
         if (!program.isFor(mesh, frame)) still(frame)
-        for (i in slots.indices) if (i < 2 || !isRibbed) LookChip.select(textures[places[slots[i]].texture], i)
         chip.colors(style, paint)
+        for (i in slots.indices) if (i < 2 || !isRibbed) LookChip.select(textures[places[slots[i]].texture], i)
         chip.waves(program, frame)
         if (isRibbed) {
             GLES30.glUniform1f(program.share, shares.now[slots[1]])
