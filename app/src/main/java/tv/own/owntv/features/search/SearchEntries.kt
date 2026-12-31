@@ -38,8 +38,13 @@ internal sealed interface SearchEntry {
         override val items = listOf(item)
     }
 
-    /** Films or series side by side: all of a kind on one line that scrolls, or one line of a [grid]. */
-    data class Posters(override val items: List<SearchItem>, val grid: Boolean) : SearchEntry { override val key = "row-${items.first().key}" }
+    /**
+     * Films or series side by side: all of a kind on one line that scrolls, or line number [line] of a [grid].
+     * The key is not that of a film, so the line stays when an update puts another film first.
+     */
+    data class Posters(val kind: SearchKind, override val items: List<SearchItem>, val grid: Boolean, val line: Int = 0) : SearchEntry {
+        override val key = "row-${kind.name}-$line"
+    }
 
     data class AllChannels(val count: Int) : SearchEntry { override val key = "all-channels" }
 }
@@ -67,8 +72,8 @@ internal fun searchEntries(results: SearchResults, grouped: Boolean, capChannels
         if (grouped) add(SearchEntry.Heading(kind, items.size))
         when {
             kind == SearchKind.MOVIES || kind == SearchKind.SERIES ->
-                if (grouped) add(SearchEntry.Posters(items, grid = false))
-                else items.chunked(columns.coerceAtLeast(1)).forEach { add(SearchEntry.Posters(it, grid = true)) }
+                if (grouped) add(SearchEntry.Posters(kind, items, grid = false))
+                else items.chunked(columns.coerceAtLeast(1)).forEachIndexed { line, some -> add(SearchEntry.Posters(kind, some, grid = true, line)) }
             kind == SearchKind.LIVE && capChannels && items.size > CHANNELS_AMONG_OTHERS -> {
                 items.take(CHANNELS_AMONG_OTHERS).forEach { add(SearchEntry.Line(it)) }
                 add(SearchEntry.AllChannels(items.size))

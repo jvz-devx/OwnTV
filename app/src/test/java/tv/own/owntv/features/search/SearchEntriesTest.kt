@@ -39,7 +39,7 @@ class SearchEntriesTest {
     @Test
     fun aKindWithNothingFoundHasNoHeading() {
         val entries = searchEntries(results(movies = 1), grouped = true, capChannels = true, columns = 5)
-        assertEquals(listOf("h-MOVIES", "row-m1"), entries.map { it.key })
+        assertEquals(listOf("h-MOVIES", "row-MOVIES-0"), entries.map { it.key })
     }
 
     @Test
@@ -68,6 +68,21 @@ class SearchEntriesTest {
         val alone = searchEntries(results(movies = 12), grouped = false, capChannels = false, columns = 5)
         assertEquals(listOf(5, 5, 2), alone.map { it.items.size })
         assertTrue(alone.all { it is SearchEntry.Posters && it.grid })
+    }
+
+    @Test
+    fun aFilmThatComesFirstAfterAnUpdateLeavesTheLinesInPlace() {
+        val before = results(movies = 12)
+        val after = before.copy(movies = listOf(MovieEntity(id = 99, sourceId = 1, name = "A film", streamUrl = "")) + before.movies)
+        val grid = { found: SearchResults -> searchEntries(found, grouped = false, capChannels = false, columns = 5) }
+        assertEquals(grid(before).map { it.key }, grid(after).map { it.key })
+        assertEquals(3, grid(after).map { it.key }.toSet().size)
+        // The last film of a line is now the first of the next, which is where the focus has to follow it.
+        assertEquals(0 to 4, grid(before).placeOf("m5"))
+        assertEquals(1 to 0, grid(after).placeOf("m5"))
+
+        val grouped = { found: SearchResults -> searchEntries(found, grouped = true, capChannels = true, columns = 5) }
+        assertEquals(grouped(before).map { it.key }, grouped(after).map { it.key })
     }
 
     @Test

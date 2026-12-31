@@ -26,11 +26,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -140,8 +142,9 @@ fun SearchScreen(
     val jumpFocus = remember { FocusRequester() }
     val itemFocus = remember { HashMap<String, FocusRequester>() }
     fun requesterFor(key: String) = itemFocus.getOrPut(key) { FocusRequester() }
-    // Where each line of posters is scrolled to, kept while that line itself is scrolled off the page.
-    val posterStates = remember { HashMap<String, LazyListState>() }
+    // Where each line of posters is scrolled to, kept while that line itself is scrolled off the page. Per
+    // search, so the films of another one start at the first.
+    val posterStates = remember { HashMap<Pair<SearchRequest?, String?>, LazyListState>() }
     val toast = rememberInAppToast()
     val sayFavorite = rememberFavouriteToast(toast)
     val nowMs = rememberMinuteClock()
@@ -218,7 +221,7 @@ fun SearchScreen(
                     latest.value.placeOf(back)?.let { (line, at) ->
                         runCatching { listState.scrollToItem(line) }
                         withFrameNanos { }
-                        posterStates[latest.value.getOrNull(line)?.key]?.let { state -> runCatching { state.scrollToItem(at) }; withFrameNanos { } }
+                        posterStates[lastFound?.request to latest.value.getOrNull(line)?.key]?.let { state -> runCatching { state.scrollToItem(at) }; withFrameNanos { } }
                         if (runCatching { requesterFor(back).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
                     }
                     delay(100)
@@ -232,6 +235,22 @@ fun SearchScreen(
                 withFrameNanos { }
                 runCatching { requesterFor(first.key).requestFocus() }
             }
+        }
+        // Rows that change while one of them has the focus can take it away: an update puts a film on another
+        // line, or removes it. The focus goes back to the same item, or to the field when that is gone.
+        val focusedBefore = remember(entries) { Snapshot.withoutReadObservation { focusedKey.takeIf { listHasFocus } } }
+        LaunchedEffect(entries) {
+            if (focusedBefore == null || !showingResults) return@LaunchedEffect
+            withFrameNanos { }
+            val place = entries.placeOf(focusedBefore)
+            if (entries.isNotEmpty() && listHasFocus && (place == null || focusedKey == focusedBefore)) return@LaunchedEffect
+            place?.let { (line, _) ->
+                if (runCatching { requesterFor(focusedBefore).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+                runCatching { listState.scrollToItem(line) }
+                withFrameNanos { }
+                if (runCatching { requesterFor(focusedBefore).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            }
+            runCatching { fieldFocus.requestFocus() }
         }
         // Other results start at the top, not where the last ones were scrolled to.
         var opened by remember { mutableStateOf(false) }
@@ -354,13 +373,18 @@ fun SearchScreen(
                                     }
                                 },
                             )
-                            is SearchEntry.Posters -> SearchPosters(
-                                entry = e,
-                                state = posterStates.getOrPut(e.key) { LazyListState() },
-                                requesterFor = ::requesterFor,
-                                onFocus = { focusedKey = it.key; onHeart = false },
-                                onClick = goTo,
-                            )
+                            is SearchEntry.Posters -> {
+                                val state = posterStates.getOrPut(lastFound?.request to e.key) { LazyListState() }
+                                key(state) {
+                                    SearchPosters(
+                                        entry = e,
+                                        state = state,
+                                        requesterFor = ::requesterFor,
+                                        onFocus = { focusedKey = it.key; onHeart = false },
+                                        onClick = goTo,
+                                    )
+                                }
+                            }
                             is SearchEntry.Line -> when (val item = e.item) {
                                 is SearchItem.Channel -> {
                                     val ch = item.row.channel
