@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -52,6 +53,7 @@ import tv.own.owntv.core.sync.local.LocalSyncManager
 import tv.own.owntv.core.sync.local.PairedDevice
 import tv.own.owntv.features.episodes.NewEpisodes
 import tv.own.owntv.features.profiles.onProfileSwitch
+import tv.own.owntv.features.settings.followAll
 
 /** How many channels, films and shows a list of [profileId] holds, one number per type. No profile: not counted yet. */
 data class TypeCounts(val live: Int = 0, val movies: Int = 0, val series: Int = 0, val profileId: Long = -1L) {
@@ -138,8 +140,18 @@ class MoreCountsViewModel(
     val newEpisodes: StateFlow<Map<Long, Int>> = newEpisodes.counts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    /** The focus rests on this page in the menu: reads what its first picture needs, off the main thread. Cancelled when the focus goes on. */
-    suspend fun readAhead() {}
+    /**
+     * The focus rests on this page in the menu: reads what its first picture needs, off the main thread. Cancelled when
+     * the focus goes on, but what is being read then goes on for a few seconds more. See [followAll].
+     */
+    suspend fun readAhead() {
+        val open = when (place.page) {
+            LibraryPage.FAVORITES -> favouriteLists
+            LibraryPage.HISTORY -> historyLists
+            else -> emptyFlow()
+        }
+        followAll(favorites, history, sync, lastBackup, open)
+    }
 
     /** Where the user was. Here and not in the screen, because the player takes the screen away. */
     var place by mutableStateOf(LibraryPlace())

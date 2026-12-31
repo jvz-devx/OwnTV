@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.BuildConfig
@@ -179,11 +180,6 @@ fun LibraryScreen(
         toColumn()
     }
 
-    val view by vm.view.collectAsStateWithLifecycle()
-    val favorites = vm.favorites.collectAsStateWithLifecycle().value.visibleIn(view)
-    val history = vm.history.collectAsStateWithLifecycle().value.visibleIn(view)
-    val sync by vm.sync.collectAsStateWithLifecycle()
-    val lastBackup by vm.lastBackup.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var logVersion by remember { mutableIntStateOf(0) }
     val logCount by produceState(0, logVersion) { value = withContext(Dispatchers.IO) { PlaybackErrorLog.read(context).size } }
@@ -225,20 +221,32 @@ fun LibraryScreen(
                     )
                 }
                 StageGroupLabel(stringResource(R.string.more_group_your_things), sheet = true)
-                item(LibraryPage.FAVORITES, OwnTVIcon.FAVORITE, stringResource(R.string.content_category_favorites), favorites.total.toString(), false)
-                item(LibraryPage.HISTORY, OwnTVIcon.HISTORY, stringResource(R.string.content_category_history), history.total.toString(), false)
+                OwnValues {
+                    val count = shownTotal(vm.favorites, vm.view)
+                    item(LibraryPage.FAVORITES, OwnTVIcon.FAVORITE, stringResource(R.string.content_category_favorites), count.toString(), false)
+                }
+                OwnValues {
+                    val count = shownTotal(vm.history, vm.view)
+                    item(LibraryPage.HISTORY, OwnTVIcon.HISTORY, stringResource(R.string.content_category_history), count.toString(), false)
+                }
                 if (downloads != null && MainSection.DOWNLOADS in visibleSections) {
                     item(LibraryPage.DOWNLOADS, OwnTVIcon.DOWNLOADS, stringResource(R.string.content_downloads_title), null, false)
                 }
                 if (files != null) item(LibraryPage.FILES, OwnTVIcon.FOLDER, stringResource(R.string.files_title), null, false)
                 item(LibraryPage.CUSTOMIZE, OwnTVIcon.SORT, stringResource(R.string.settings_customize_short_mobile), null, false)
                 StageGroupLabel(stringResource(R.string.more_group_keep_safe), sheet = true)
-                item(
-                    // The short name: with the date of the last one behind it there is no room for both words.
-                    LibraryPage.BACKUP, OwnTVIcon.BACKUP, stringResource(R.string.settings_sources_backup),
-                    lastBackup?.let { relativeShort(it.at) } ?: stringResource(R.string.common_never), lastBackup == null,
-                )
-                item(LibraryPage.LOCAL_SYNC, OwnTVIcon.PHONE, stringResource(R.string.local_sync_title), stringResource(if (sync.listening) R.string.common_on else R.string.common_off), false)
+                OwnValues {
+                    val lastBackup by vm.lastBackup.collectAsStateWithLifecycle()
+                    item(
+                        // The short name: with the date of the last one behind it there is no room for both words.
+                        LibraryPage.BACKUP, OwnTVIcon.BACKUP, stringResource(R.string.settings_sources_backup),
+                        lastBackup?.let { relativeShort(it.at) } ?: stringResource(R.string.common_never), lastBackup == null,
+                    )
+                }
+                OwnValues {
+                    val sync by vm.sync.collectAsStateWithLifecycle()
+                    item(LibraryPage.LOCAL_SYNC, OwnTVIcon.PHONE, stringResource(R.string.local_sync_title), stringResource(if (sync.listening) R.string.common_on else R.string.common_off), false)
+                }
                 StageGroupLabel(stringResource(R.string.settings_app_group), sheet = true)
                 item(LibraryPage.ERROR_LOG, OwnTVIcon.WARNING, stringResource(R.string.settings_playback_error_log), logCount.toString(), false)
                 item(LibraryPage.ABOUT, OwnTVIcon.INFO, stringResource(R.string.settings_about), BuildConfig.VERSION_NAME, false)
@@ -284,6 +292,17 @@ fun LibraryScreen(
             onDismiss = { askPinFor = null },
         )
     }
+}
+
+/** A part that reads its values itself: the first ones come one after another, and each draws only its own part again. */
+@Composable
+private fun OwnValues(content: @Composable () -> Unit) = content()
+
+/** How many there are for this viewer: none of another profile. */
+@Composable
+private fun shownTotal(counts: StateFlow<TypeCounts>, view: StateFlow<LibraryView?>): Int {
+    val seen by view.collectAsStateWithLifecycle()
+    return counts.collectAsStateWithLifecycle().value.visibleIn(seen).total
 }
 
 private const val PREVIEW_DELAY_MS = 150L
