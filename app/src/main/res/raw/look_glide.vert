@@ -12,6 +12,7 @@ uniform vec2 reaches[3];
 uniform vec2 edge;          // from where to where across a piece comes up that is on the screen in neither picture
 uniform float skip;
 uniform vec4 gleam;      // across, down, where the light is now, and how much darker it is without it
+uniform vec2 dither;     // the size of the surface in pixels, times what the dither goes on per pixel
 uniform float side;
 
 // Where on the screen, whether it is on the screen in that picture at all, and how free it is to move.
@@ -26,6 +27,7 @@ out vec2 inPattern3;
 out vec2 inNoise;
 out float shown;
 out float light;
+out float inDither;
 #ifdef FRONT
 out vec2 on;
 #endif
@@ -42,8 +44,9 @@ void main() {
     vec2 place = mat4x2(corner0.xy, corner1.xy, corner2.xy, corner3.xy) * shares;
     inPattern0 = read(corner0, pictures[0], toPatterns[0]);
     inPattern1 = read(corner1, pictures[1], toPatterns[1]);
-    inPattern2 = read(corner2, pictures[2], toPatterns[2]);
-    inPattern3 = read(corner3, pictures[3], toPatterns[3]);
+    // Only when somebody turned back halfway.
+    inPattern2 = shares.z > 0.0 ? read(corner2, pictures[2], toPatterns[2]) : vec2(0.0);
+    inPattern3 = shares.w > 0.0 ? read(corner3, pictures[3], toPatterns[3]) : vec2(0.0);
     // The grain stands still on the screen, whatever moves under it.
     inNoise = (place - skip) / 256.0;
     // At rest everything on the screen shows. Halfway only what hangs in from the side does: no cloth across the page.
@@ -55,4 +58,6 @@ void main() {
 #endif
     vec2 at = (place - area.xy) / area.zw * 2.0 - 1.0;
     gl_Position = vec4(at.x * side, -at.y, 0.0, 1.0);
+    // As dot(gl_FragCoord.xy, ...) in the fragment shader, but a straight line costs that nothing.
+    inDither = dot(gl_Position.xy * 0.5 + 0.5, dither);
 }

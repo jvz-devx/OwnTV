@@ -140,6 +140,7 @@ internal class LookLightDrawing(context: Context) {
         for (part in on.parts) if (part.panel < 1f && on.open(part, inFront = true)) pattern(on, part, hasFront = true)
         flat.use()
         GLES30.glUniform1f(flat.side, on.side)
+        chip.dither(flat, on.width, on.height)
         front(flat, on)
         for (part in on.parts) {
             if (!on.open(part, inFront = true)) continue

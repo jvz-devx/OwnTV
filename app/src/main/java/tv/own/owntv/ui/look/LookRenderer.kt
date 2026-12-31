@@ -502,7 +502,15 @@ internal class LookChip(private val context: Context) {
     fun surface(program: LookProgram, frame: LookFrame) {
         GLES30.glUniform1f(program.skip, frame.skip)
         GLES30.glUniform1f(program.side, frame.side)
+        dither(program, frame.width, frame.height)
     }
+
+    /**
+     * The dither goes on by so much per pixel of the surface. The vertex shader works it out for the corners and the chip
+     * draws the line between them, so that part of it costs a pixel nothing: see README.md in tools/look.
+     */
+    fun dither(program: LookProgram, width: Int, height: Int) =
+        GLES30.glUniform2f(program.dither, width * 0.06711056f, height * 0.00583715f)
 
     /** The empty page, and the column in as much of its color as it has. */
     fun ground(frame: LookFrame, columnPage: Int, column: Float) {
@@ -679,6 +687,7 @@ internal class LookProgram(context: Context, vertex: Int, fragment: Int, hasFron
     val waves = at("waves")
     val reaches = at("reaches")
     val gleam = at("gleam")
+    val dither = at("dither")
     val column = at("column")
     val panel = at("panel")
 
@@ -706,7 +715,6 @@ internal class LookProgram(context: Context, vertex: Int, fragment: Int, hasFron
     init {
         use()
         for (i in 0 until LookShares.MOST) unit("pattern$i", i)
-        unit("pattern", 0)
         unit("colors", LookChip.COLORS)
         for (i in 1..LookLight.MOST_COATS) unit("colors$i", LookChip.COLORS + i)
         unit("noise", LookChip.NOISE)
