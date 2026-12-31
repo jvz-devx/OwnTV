@@ -24,18 +24,18 @@ import kotlinx.coroutines.delay
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EndTypingWithKeyboard(editing: Boolean, end: () -> Unit) {
+    if (!editing) return
     val onEnd by rememberUpdatedState(end)
     // A keyboard that lets Back through (a real one, plugged in): that press only ends the typing.
-    BackHandler(enabled = editing) { onEnd() }
+    BackHandler(enabled = true) { onEnd() }
     val measured = when (LocalTvImeMetrics.current.source) {
         TvImeMetrics.Source.IME_INSET, TvImeMetrics.Source.VISIBLE_FRAME -> true
         TvImeMetrics.Source.NONE, TvImeMetrics.Source.ESTIMATE -> false
     }
     val open = WindowInsets.isImeVisible || measured
     var seen by remember { mutableStateOf(false) }
-    LaunchedEffect(editing, open) {
+    LaunchedEffect(open) {
         when {
-            !editing -> seen = false
             open -> seen = true
             seen -> {
                 // A keyboard that changes its page or language can be gone for a moment.

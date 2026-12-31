@@ -637,16 +637,15 @@ internal fun RootRowStage(
     inQuick: Boolean,
     extra: RowExtra?,
 ) {
-    val on = stringResource(R.string.common_on)
-    val off = stringResource(R.string.common_off)
-    val pin = stringResource(R.string.settings_row_menu_pin)
-    val unpin = stringResource(R.string.settings_key_unpin)
     val value = extra?.value ?: item.value ?: when {
         item.showChevron || item.key == "catchup_sources" -> SettingValue.Opens(item.chip)
         item.key == "epg_offset" -> SettingValue.Choice(item.chip.orEmpty())
-        item.chip == on || item.chip == off -> SettingValue.Switch(item.chip == on)
-        item.chip != null -> SettingValue.Choice(item.chip)
-        else -> null
+        item.chip == null -> null
+        else -> {
+            val on = stringResource(R.string.common_on)
+            if (item.chip == on || item.chip == stringResource(R.string.common_off)) SettingValue.Switch(item.chip == on)
+            else SettingValue.Choice(item.chip)
+        }
     }
     val words = settingWords(item.key, item.title, item.desc).let {
         if (inQuick && item.key.startsWith("vp_")) SettingWords(it.title, item.desc) else it
@@ -659,9 +658,13 @@ internal fun RootRowStage(
         onClick = extra?.onClick ?: item.onClick,
         onLongClick = onLongClick,
         pinned = pinned,
-        help = settingHelp(item.key, words.title, item.desc, value).let { h ->
-            val hints = (extra?.hints ?: h.hints).map { if (inQuick && it.second == pin) it.first to unpin else it }
-            h.copy(text = extra?.help ?: h.text, hints = hints)
+        helpOf = {
+            val pin = stringResource(R.string.settings_row_menu_pin)
+            val unpin = stringResource(R.string.settings_key_unpin)
+            settingHelp(item.key, words.title, item.desc, value).let { h ->
+                val hints = (extra?.hints ?: h.hints).map { if (inQuick && it.second == pin) it.first to unpin else it }
+                h.copy(text = extra?.help ?: h.text, hints = hints)
+            }
         },
         modifier = Modifier.focusRequester(focus).onFocusChanged { if (it.hasFocus) item.onFocus?.invoke() }
             .then(if (item.key == INTRODUCTION_ROW) Modifier.introGoal(StageRadii.Row) else Modifier),

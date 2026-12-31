@@ -129,7 +129,10 @@ internal class OpenPage(
         frame.setViewTreeSavedStateRegistryOwner(owner)
         val view = ComposeView(frame.context).also { view = it }
         frame.addView(view)
-        flight?.let { frame.addView(it.view, 0, 0) }
+        flight?.let {
+            it.prepare()
+            frame.addView(it.view, 0, 0)
+        }
         carrier = Composition(NoNodes(), parent).apply {
             setContent {
                 CompositionLocalProvider(locals) {

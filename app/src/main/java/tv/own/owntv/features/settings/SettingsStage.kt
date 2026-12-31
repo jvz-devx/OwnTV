@@ -369,14 +369,16 @@ fun StageSettingsPage(
                 )
                 .width(rowsWidth + StageFrame.RowInset * 2)
                 .fillMaxHeight()
-            val trail = rememberFocusTrail(FocusTrail.SHORT) { scroll.isScrollInProgress }
             if (list != null) list(body)
-            else CompositionLocalProvider(LocalBringIntoViewSpec provides edgeScrollSpec, LocalFocusTrail provides trail) {
-                Column(
-                    body.focusTrail(trail).focusRequester(rowsFocus).focusGroup().verticalScroll(scroll).padding(bottom = 24.mpx),
-                    verticalArrangement = Arrangement.spacedBy(4.mpx),
-                    content = rows,
-                )
+            else {
+                val trail = rememberFocusTrail(FocusTrail.SHORT) { scroll.isScrollInProgress }
+                CompositionLocalProvider(LocalBringIntoViewSpec provides edgeScrollSpec, LocalFocusTrail provides trail) {
+                    Column(
+                        body.focusTrail(trail).focusRequester(rowsFocus).focusGroup().verticalScroll(scroll).padding(bottom = 24.mpx),
+                        verticalArrangement = Arrangement.spacedBy(4.mpx),
+                        content = rows,
+                    )
+                }
             }
             val help = panel.help
             val editor = panel.editor
@@ -725,15 +727,14 @@ fun StageSettingRow(
     marked: Boolean = false,
     /** Keep the side panel on this row while focus is in its actions (list pages). */
     keepPanel: Boolean = false,
+    /** Built only while focused or keeping the panel, for rows with no side-panel [SettingHelp.extra] or [SettingHelp.footer]. */
+    helpOf: (@Composable () -> SettingHelp?)? = null,
 ) {
     val panel = LocalSettingsPanel.current
     var longAt by remember { mutableLongStateOf(0L) }
     val stepLayoutDirection = LocalLayoutDirection.current
     val self = remember { FocusRequester() }
     val steps = onStep.takeIf { !LocalBesideSettingsColumn.current }
-    val ok = stringResource(R.string.common_ok)
-    // A row that does not step with the arrows never says it does, whatever its value looks like.
-    val shownHelp = if (help != null && steps == null) help.copy(hints = hintsBesideColumn(help.hints, ok)) else help
     if (panel != null && (help?.extra != null || help?.footer != null)) {
         DisposableEffect(panel) { panel.sideRows++; onDispose { panel.sideRows-- } }
     }
@@ -766,7 +767,14 @@ fun StageSettingRow(
             ),
     ) { focused ->
         // While focused the page follows this row, value changes included.
-        if ((focused || keepPanel) && panel != null) SideEffect { panel.show(shownHelp, desc, self) }
+        if ((focused || keepPanel) && panel != null) {
+            val resolved = help ?: helpOf?.invoke()
+            // A row that does not step with the arrows never says it does, whatever its value looks like.
+            val shownHelp = if (resolved != null && steps == null) {
+                resolved.copy(hints = hintsBesideColumn(resolved.hints, stringResource(R.string.common_ok)))
+            } else resolved
+            SideEffect { panel.show(shownHelp, desc, self) }
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = StageFrame.RowInset),
             horizontalArrangement = Arrangement.spacedBy(20.mpx),

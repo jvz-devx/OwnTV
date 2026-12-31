@@ -15,6 +15,7 @@ import android.widget.FrameLayout
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -45,6 +46,10 @@ class PosterSpot {
     internal var url: String? = null
         private set
 
+    /** How many open flights use this spot; idle cards carry no extra fade layer or draw gate. */
+    private var flights by mutableIntStateOf(0)
+    internal val isFlying: Boolean get() = flights > 0
+
     /** It is in the air or on the page of its title, and not on the card. */
     internal var isAway by mutableStateOf(false)
 
@@ -61,19 +66,29 @@ class PosterSpot {
         url = null
     }
 
-    internal val spotModifier: Modifier = Modifier.onPlaced { place = it }.drawWithContent { if (!isAway) drawContent() }
+    internal fun enterFlight() { flights++ }
 
-    internal val cardModifier: Modifier = Modifier.graphicsLayer {
-        alpha = card
-        compositingStrategy = CompositingStrategy.ModulateAlpha
+    internal fun leaveFlight() { if (flights > 0) flights-- }
+
+    internal val placeModifier: Modifier = Modifier.onPlaced { place = it }
+
+    internal val spotModifier: Modifier by lazy(LazyThreadSafetyMode.NONE) {
+        placeModifier.drawWithContent { if (!isAway) drawContent() }
+    }
+
+    internal val cardModifier: Modifier by lazy(LazyThreadSafetyMode.NONE) {
+        Modifier.graphicsLayer {
+            alpha = card
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }
     }
 }
 
 /** This is the picture of [spot]. */
-internal fun Modifier.posterSpot(spot: PosterSpot): Modifier = then(spot.spotModifier)
+internal fun Modifier.posterSpot(spot: PosterSpot): Modifier = then(if (spot.isFlying) spot.spotModifier else spot.placeModifier)
 
 /** This is the card [spot] is on, with its title and the fill of the focus. */
-internal fun Modifier.posterCard(spot: PosterSpot): Modifier = then(spot.cardModifier)
+internal fun Modifier.posterCard(spot: PosterSpot): Modifier = if (spot.isFlying) then(spot.cardModifier) else this
 
 /** Where this is in the window, in pixels. Null when it is not on the screen any more. */
 internal fun LayoutCoordinates.inWindow(): RectF? {
@@ -104,6 +119,14 @@ internal class PosterFlight(context: Context, private val spot: PosterSpot) {
 
     /** The poster is not on the card because of this flight. The same card can be opened again before this page is gone. */
     private var holdsCard = false
+    private var holdsFlight = false
+
+    /** Prepares the card's fade layer and draw gate before the flight starts. */
+    fun prepare() {
+        if (holdsFlight) return
+        holdsFlight = true
+        spot.enterFlight()
+    }
 
     /** It is on its way. */
     var isUp = false
@@ -138,6 +161,7 @@ internal class PosterFlight(context: Context, private val spot: PosterSpot) {
         this.target = target
         from.set(start)
         to.set(end)
+        prepare()
         spot.isAway = true
         holdsCard = true
         isUp = true
@@ -189,6 +213,10 @@ internal class PosterFlight(context: Context, private val spot: PosterSpot) {
             holdsCard = false
             spot.isAway = false
             spot.card = 1f
+        }
+        if (holdsFlight) {
+            holdsFlight = false
+            spot.leaveFlight()
         }
         view.visibility = View.INVISIBLE
     }

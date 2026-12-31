@@ -4,6 +4,8 @@ import android.animation.ValueAnimator
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -59,6 +61,7 @@ internal data class FocusFillElement(
     val radius: Dp,
     val out: Dp,
     val color: Color,
+    val focusState: MutableState<Boolean>,
 ) : ModifierNodeElement<FocusFillNode>() {
     override fun create() = FocusFillNode(this)
     override fun update(node: FocusFillNode) = node.become(this)
@@ -76,14 +79,17 @@ internal class FocusFillNode(private var look: FocusFillElement) :
     fun become(look: FocusFillElement) {
         val before = this.look
         this.look = look
+        if (look.focusState !== before.focusState && look.focusState.value != hasFocus) look.focusState.value = hasFocus
         if (look.highlighted != before.highlighted) tell(look.highlighted)
     }
 
     override fun onFocusEvent(focusState: FocusState) {
-        if (focusState.isFocused == hasFocus) return
-        hasFocus = focusState.isFocused
-        if (!hasFocus) release()
-        tell(hasFocus)
+        val isFocused = focusState.isFocused
+        if (isFocused == hasFocus) return
+        hasFocus = isFocused
+        look.focusState.value = isFocused
+        if (!isFocused) release()
+        tell(isFocused)
     }
 
     private fun tell(isHere: Boolean) {
@@ -169,23 +175,26 @@ internal class PictureLift {
 @Composable
 internal fun rememberPictureLift(focused: Boolean): PictureLift {
     val lift = remember { PictureLift() }
-    val ms = pageMotionMs(PictureLift.MS)
-    val backMs = pageMotionMs(PictureLift.BACK_MS)
     if (focused) lift.isTouched = true
-    if (lift.isTouched && ms > 0) LaunchedEffect(lift, focused) {
-        // While a key is held the frame runs over the posters as it is. The one it stops at comes forward then.
-        if (focused) while (HeldKeys.isHeld && HeldKeys.quietMs < PictureLift.QUIET_MS) delay(PictureLift.QUIET_MS / 3)
-        val from = lift.up
-        val to = if (focused) 1f else 0f
-        if (!focused && HeldKeys.isHeld) lift.up = 0f
-        else if (from != to) glide(if (focused) ms else backMs) { lift.up = lerp(from, to, it) }
+    if (!lift.isTouched) return lift
+    val ms = pageMotionMs(PictureLift.MS)
+    if (ms > 0) {
+        val backMs = pageMotionMs(PictureLift.BACK_MS)
+        LaunchedEffect(lift, focused) {
+            // While a key is held the frame runs over the posters as it is. The one it stops at comes forward then.
+            if (focused) while (HeldKeys.isHeld && HeldKeys.quietMs < PictureLift.QUIET_MS) delay(PictureLift.QUIET_MS / 3)
+            val from = lift.up
+            val to = if (focused) 1f else 0f
+            if (!focused && HeldKeys.isHeld) lift.up = 0f
+            else if (from != to) glide(if (focused) ms else backMs) { lift.up = lerp(from, to, it) }
+        }
     }
     return lift
 }
 
 private class Pop(var value: Boolean) {
     var turn = 0
-    val size = mutableFloatStateOf(1f)
+    var size: MutableFloatState? = null
 }
 
 /**
@@ -195,26 +204,31 @@ private class Pop(var value: Boolean) {
 @Composable
 internal fun Modifier.popsWith(value: Boolean, plays: Boolean): Modifier {
     val pop = remember { Pop(value) }
-    val upMs = pageMotionMs(110)
-    val backMs = pageMotionMs(150)
     // Here and not in an effect: the first frame with the new heart is a part of the movement.
     if (pop.value != value) {
         pop.value = value
-        if (plays && upMs > 0) {
-            pop.turn++
-            pop.size.floatValue = if (value) 0.8f else 1f
+        if (plays) {
+            val upMs = pageMotionMs(110)
+            if (upMs > 0) {
+                pop.turn++
+                val state = pop.size ?: mutableFloatStateOf(1f).also { pop.size = it }
+                state.floatValue = if (value) 0.8f else 1f
+            }
         }
     }
     if (pop.turn == 0) return this
+    val upMs = pageMotionMs(110)
+    val backMs = pageMotionMs(150)
+    val size = pop.size ?: return this
     LaunchedEffect(pop, pop.turn) {
-        val from = pop.size.floatValue
+        val from = size.floatValue
         val top = if (pop.value) 1.2f else 0.82f
-        glide(upMs) { pop.size.floatValue = lerp(from, top, it) }
-        glide(backMs) { pop.size.floatValue = lerp(top, 1f, it) }
+        glide(upMs) { size.floatValue = lerp(from, top, it) }
+        glide(backMs) { size.floatValue = lerp(top, 1f, it) }
     }
     return graphicsLayer {
-        scaleX = pop.size.floatValue
-        scaleY = pop.size.floatValue
+        scaleX = size.floatValue
+        scaleY = size.floatValue
     }
 }
 

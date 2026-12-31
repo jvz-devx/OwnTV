@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -102,10 +103,11 @@ fun Modifier.stageFocusLook(@Suppress("UNUSED_PARAMETER") style: StageFocus, rad
 private const val PICTURE_FRAME = 8
 
 /** The fill, which gives a little at OK and glides through a list that has a [FocusTrail]. */
-private fun Modifier.stageFocusDecor(focused: Boolean, highlighted: Boolean, enabled: Boolean, style: StageFocus, radius: Dp, a: StageAccent) = then(
+private fun Modifier.stageFocusDecor(focused: Boolean, highlighted: Boolean, enabled: Boolean, style: StageFocus, radius: Dp, a: StageAccent, focusState: MutableState<Boolean>) = then(
     FocusFillElement(
         shown = focused, highlighted = highlighted, glides = style != StageFocus.POSTER, gives = enabled,
         radius = radius, out = if (style == StageFocus.POSTER) PICTURE_FRAME.mpx else 0.mpx, color = a.focus,
+        focusState = focusState,
     ),
 )
 
@@ -137,14 +139,13 @@ fun StageSurface(
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     // From the focus itself and not from an interaction source, which takes a coroutine for each surface on screen.
-    var hasFocus by remember { mutableStateOf(false) }
-    val focused = hasFocus || highlighted
+    val focusState = remember { mutableStateOf(false) }
+    val focused = focusState.value || highlighted
     val palette = LocalStagePalette.current
     Box(
         modifier = modifier
-            .stageFocusDecor(focused, highlighted, enabled, focusStyle, radius, accent)
+            .stageFocusDecor(focused, highlighted, enabled, focusStyle, radius, accent, focusState)
             .then(if (focused) Modifier else idle)
-            .onFocusChanged { hasFocus = it.isFocused }
             .stageClickable(enabled, onClick, onLongClick),
         contentAlignment = contentAlignment,
     ) {
@@ -781,6 +782,9 @@ private val SmallCardSide = 12.mpx
 /** As far as the fill may come to the next card. */
 private val CardSide = 20.mpx
 
+private val PosterShape = RoundedCornerShape(StageRadii.Poster)
+private val IdlePosterFrame = Modifier.clip(PosterShape)
+
 /**
  * The base of every picture card: the focus fill lies behind the picture and its title as one card. In focus the
  * picture comes forward and the fill with it; the title stands still. [picture] and [overlay] sit outside the focus
@@ -802,33 +806,35 @@ private fun PictureCard(
     var focused by remember { mutableStateOf(false) }
     val lift = rememberPictureLift(focused)
     // One layer for both, and round the picture as a whole: the rating, the heart and the bar come along.
-    val frame = remember(lift) {
-        val cardShape = RoundedCornerShape(StageRadii.Poster)
+    val frame = if (!lift.isTouched) IdlePosterFrame else remember(lift) {
         Modifier.graphicsLayer {
             val scale = 1f + PictureLift.GROWS * lift.up
             scaleX = scale
             scaleY = scale
             transformOrigin = TransformOrigin(0.5f, PictureLift.STILL)
-            shape = cardShape
+            shape = PosterShape
             clip = true
         }
     }
     val palette = LocalStagePalette.current
-    val fill = palette.focusFill
     Column(
         modifier
             .width(width)
-            .drawBehind {
-                if (!focused) return@drawBehind
-                val out = PictureCardOutset.toPx()
-                val grown = PictureLift.GROWS * lift.up
-                val beside = (out + width.toPx() * grown / 2).coerceAtMost(side.toPx())
-                val above = out + height.toPx() * grown * PictureLift.STILL
-                drawRoundRect(
-                    fill, topLeft = Offset(-beside, -above), size = Size(size.width + beside * 2, size.height + above + out),
-                    cornerRadius = CornerRadius(StageRadii.Poster.toPx() + out * 0.6f),
-                )
-            }
+            .then(
+                if (focused) {
+                    val fill = palette.focusFill
+                    Modifier.drawBehind {
+                        val out = PictureCardOutset.toPx()
+                        val grown = PictureLift.GROWS * lift.up
+                        val beside = (out + width.toPx() * grown / 2).coerceAtMost(side.toPx())
+                        val above = out + height.toPx() * grown * PictureLift.STILL
+                        drawRoundRect(
+                            fill, topLeft = Offset(-beside, -above), size = Size(size.width + beside * 2, size.height + above + out),
+                            cornerRadius = CornerRadius(StageRadii.Poster.toPx() + out * 0.6f),
+                        )
+                    }
+                } else Modifier,
+            )
             .onFocusChanged { focused = it.isFocused }
             .stageClickable(true, onClick, onLongClick),
     ) {
@@ -863,7 +869,7 @@ private fun PictureWatched(accent: Color, modifier: Modifier) {
 /** The heart on the picture of a favourite. */
 @Composable
 private fun PictureHeart(modifier: Modifier) {
-    Box(modifier.size(44.mpx).background(PictureBadge, RoundedCornerShape(StageRadii.Poster)), contentAlignment = Alignment.Center) {
+    Box(modifier.size(44.mpx).background(PictureBadge, PosterShape), contentAlignment = Alignment.Center) {
         StageIcon(OwnTVIcon.FAVORITE, StagePalette.Dark.favorite, 28.mpx, filled = true)
     }
 }
@@ -906,7 +912,7 @@ fun StagePoster(
         picture = artwork,
         overlay = { focused, lift ->
             // A title that gets its heart in the menu it was opened from, not one that comes in with it.
-            val heart = Modifier.popsWith(favorite, plays = lift.isTouched)
+            val heart = if (lift.isTouched) Modifier.popsWith(favorite, plays = true) else Modifier
             // Only on the one in focus: on all of them the numbers are louder than the pictures.
             if (rating != null) StageRatingChip(rating, Modifier.padding(8.mpx), small = compact, focused = focused)
             if (watched) PictureWatched(accent, Modifier.align(Alignment.TopEnd).padding(8.mpx))

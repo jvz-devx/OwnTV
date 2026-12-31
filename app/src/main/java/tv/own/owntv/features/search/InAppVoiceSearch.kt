@@ -46,18 +46,20 @@ internal class ListeningSession<R : Any>(private val release: (R) -> Unit) {
  */
 internal class InAppVoiceSearch(private val context: Context) {
 
-    private val audio = context.getSystemService(AudioManager::class.java)
+    private val audio by lazy(LazyThreadSafetyMode.NONE) { context.getSystemService(AudioManager::class.java) }
 
     // Held while listening, so whatever is playing (a preview, the mini player, another app) turns itself
     // down as it does for any other short interruption and is not heard as part of the search.
-    private val quiet = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build(),
-        )
-        .build()
+    private val quiet by lazy(LazyThreadSafetyMode.NONE) {
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            .build()
+    }
 
     private val session = ListeningSession<SpeechRecognizer> { recognizer ->
         // A recogniser service that died under us is already as stopped as it gets.
