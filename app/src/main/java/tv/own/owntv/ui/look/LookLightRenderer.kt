@@ -44,15 +44,14 @@ internal class LookLightRenderer(
     private var go = false
     private var isShown = false
     private var isRunning = false
-    private var isSkipped = false
     private var lastMs = 0L
     private val stride = LookStride()
     private val next = Choreographer.FrameCallback { nanos -> guarded { picture(nanos / 1_000_000) } }
     private val nextOfScreen = object : Choreographer.FrameCallback {
         override fun doFrame(nanos: Long) {
             // As in LookRenderer: half as many, evenly, when they take too long.
-            isSkipped = (stride.isHalf || pace == LookPace.CALM) && !isSkipped
-            if (isSkipped) screen.postFrameCallback(this) else guarded { picture(nanos / 1_000_000) }
+            val isHalf = stride.isHalf || pace == LookPace.CALM
+            if (isHalf && nanos / 1_000_000 - lastMs < HALF_RATE_NS / 1_000_000) screen.postFrameCallback(this) else guarded { picture(nanos / 1_000_000) }
         }
     }
 
@@ -172,7 +171,6 @@ internal class LookLightRenderer(
         isRunning = true
         screen.removeFrameCallback(next)
         lastMs = SystemClock.uptimeMillis()
-        isSkipped = false
         screen.postFrameCallback(nextOfScreen)
     }
 

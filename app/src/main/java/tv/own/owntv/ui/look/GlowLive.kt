@@ -18,7 +18,7 @@ import tv.own.owntv.R
  * Level 0 (FULL, Shield class): 160x90 RG16F/R16F fluid velocity+pressure, 480x270 RG16F dye smoke,
  *   480x270 RGBA16F soft light, 48x27 culled tile pass with crisp eclipse rim (10 target switches).
  * Level 1 (LIGHT / LIGHT_HALF, Mali-G31 class): no fluid simulation; 240x135 RGBA8 noise cloud +
- *   240x135 RGB10_A2 precomputed color, 48x27 far/near/old culled tiles (3 target switches).
+ *   240x135 RGB10_A2 precomputed color, 48x27 tile list, far/near/old tiles from it (4 target switches).
  *
  * Runs solely on LookThread. Zero heap allocations inside draw().
  */
@@ -85,6 +85,7 @@ internal class GlowLive(
     private var d1: GlTarget? = null
     private var softTarget: GlTarget? = null
     private var colTarget: GlTarget? = null
+    private var cullTarget: GlTarget? = null
     private var targetsLevel: LookLevel? = null
     private var needsSmokeWarm = false
 
@@ -176,9 +177,11 @@ internal class GlowLive(
     private var uColEL = -1
     private var uColEB = -1
 
+    private var pCull = 0
+    private var uCullEA = -1
+    private var uCullEL = -1
+
     private var pTileFar = 0
-    private var uTFarEA = -1
-    private var uTFarEL = -1
     private var uTFarSide = -1
 
     private var pTileNear = 0
@@ -429,7 +432,8 @@ internal class GlowLive(
         val resting = state.atRest
         restOdd = !restOdd
         smokeTick += dt
-        val stepSoft = if (resting) (softDue || restOdd) else true
+        // With half as many pictures already, the smoke moves in every one of them: 30 times a second, never 15.
+        val stepSoft = !resting || softDue || wantsHalfRate || restOdd
         val fluidDt = if (stepSoft) smokeTick.coerceIn(1f / 120f, 0.05f) else 0f
         if (stepSoft) {
             smokeTick = 0f
@@ -463,6 +467,7 @@ internal class GlowLive(
             softPass(isLight)
             if (isLight) colPass()
         }
+        if (isLight) cullPass()
 
         // Bind target framebuffer (window surface 0, or offscreen FBO during benchmark) & clear to exact page color.
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFbo)
@@ -704,6 +709,22 @@ internal class GlowLive(
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
     }
 
+    /** Which tiles have light, and which are at an edge: once per tile here, not nine reads for each of its corners. */
+    private fun cullPass() {
+        val tSoft = softTarget ?: return
+        val tCol = colTarget ?: return
+        val tCull = cullTarget ?: return
+        GLES30.glDisable(GLES30.GL_BLEND)
+        tCull.bind()
+        GLES30.glUseProgram(pCull)
+        GlLive.bindTex(0, tSoft.texture)
+        GlLive.bindTex(1, tCol.texture)
+        GLES30.glUniform4fv(uCullEA, 2, state.eA, 0)
+        GLES30.glUniform4f(uCullEL, state.cur.c, state.cur.s, state.old.c, state.old.s)
+        GLES30.glBindVertexArray(emptyVao)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+    }
+
     private fun drawTilesFull(side: Float) {
         val tSoft = softTarget ?: return
         val two = state.old.intensity.x > 0.012f
@@ -730,6 +751,7 @@ internal class GlowLive(
     private fun drawTilesLight(side: Float) {
         val tSoft = softTarget ?: return
         val tCol = colTarget ?: return
+        val tCull = cullTarget ?: return
         GLES30.glBindVertexArray(tileVao)
 
         // 1. Far tiles (precomputed color + grain)
@@ -737,8 +759,7 @@ internal class GlowLive(
         GlLive.bindTex(0, tSoft.texture)
         GlLive.bindTex(1, tCol.texture)
         GlLive.bindTex(2, grainTex)
-        GLES30.glUniform4fv(uTFarEA, 2, state.eA, 0)
-        GLES30.glUniform4f(uTFarEL, state.cur.c, state.cur.s, state.old.c, state.old.s)
+        GlLive.bindTex(3, tCull.texture)
         GLES30.glUniform1f(uTFarSide, side)
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, tileIndexCount, GLES30.GL_UNSIGNED_SHORT, 0)
 
@@ -756,7 +777,7 @@ internal class GlowLive(
         // 3. Old crisp edge while fading
         if (state.eA[7] > 0.5f) {
             GLES30.glUseProgram(pTileOld)
-            GLES30.glUniform4fv(uTOldEA, 2, state.eO, 0)
+            GLES30.glUniform4fv(uTOldEA, 1, state.eO, 0)
             GLES30.glUniform4f(uTOldEL, state.old.c, state.old.s, state.cur.c, state.cur.s)
             GLES30.glUniform4fv(uTOldEB, 1, state.eBO, 0)
             GLES30.glUniform1f(uTOldSide, side)
@@ -1043,23 +1064,29 @@ internal class GlowLive(
         GLES30.glUseProgram(pCol1)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pCol1, "S"), 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pCol1, "L"), 1)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(pCol1, "G"), 2)
         uColEA = GLES30.glGetUniformLocation(pCol1, "eA[0]")
         uColEL = GLES30.glGetUniformLocation(pCol1, "eL")
         uColEB = GLES30.glGetUniformLocation(pCol1, "eB[0]")
+
+        pCull = GlLive.linkProgram(app, R.raw.look_glow_full, R.raw.look_glow_cull)
+        GLES30.glUseProgram(pCull)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(pCull, "S"), 0)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(pCull, "C"), 1)
+        uCullEA = GLES30.glGetUniformLocation(pCull, "eA[0]")
+        uCullEL = GLES30.glGetUniformLocation(pCull, "eL")
 
         pTileFar = GlLive.linkProgram(app, R.raw.look_glow_tile_far_v, R.raw.look_glow_tile_far_f)
         GLES30.glUseProgram(pTileFar)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pTileFar, "S"), 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pTileFar, "C"), 1)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pTileFar, "G"), 2)
-        uTFarEA = GLES30.glGetUniformLocation(pTileFar, "eA[0]")
-        uTFarEL = GLES30.glGetUniformLocation(pTileFar, "eL")
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(pTileFar, "M"), 3)
         uTFarSide = GLES30.glGetUniformLocation(pTileFar, "side")
 
         pTileNear = GlLive.linkProgram(app, R.raw.look_glow_tile_near_v, R.raw.look_glow_tile_near_f)
         GLES30.glUseProgram(pTileNear)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pTileNear, "S"), 0)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(pTileNear, "M"), 3)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pTileNear, "L"), 1)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pTileNear, "G"), 2)
         uTNearEA = GLES30.glGetUniformLocation(pTileNear, "eA[0]")
@@ -1070,6 +1097,7 @@ internal class GlowLive(
         pTileOld = GlLive.linkProgram(app, R.raw.look_glow_tile_old_v, R.raw.look_glow_tile_old_f)
         GLES30.glUseProgram(pTileOld)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pTileOld, "S"), 0)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(pTileOld, "M"), 3)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pTileOld, "L"), 1)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pTileOld, "G"), 2)
         uTOldEA = GLES30.glGetUniformLocation(pTileOld, "eA[0]")
@@ -1086,6 +1114,7 @@ internal class GlowLive(
         if (wantLight) {
             softTarget = GlLive.target(240, 135, GLES30.GL_RGBA8)
             colTarget = GlLive.target(240, 135, GLES30.GL_RGB10_A2)
+            cullTarget = GlLive.target(48, 27, GLES30.GL_RGBA8, GLES30.GL_NEAREST)
         } else {
             v0 = GlLive.target(160, 90, GLES30.GL_RG16F)
             v1 = GlLive.target(160, 90, GLES30.GL_RG16F)
@@ -1145,6 +1174,7 @@ internal class GlowLive(
         touchOffscreen(pSoft0, if (targetsLevel == LookLevel.FULL) softTarget else null)
         touchOffscreen(pSoft1, if (targetsLevel?.isLight == true) softTarget else null)
         touchOffscreen(pCol1, colTarget)
+        touchOffscreen(pCull, cullTarget)
 
         veilTarget?.let { target ->
             if (pVeil != 0) {
@@ -1207,6 +1237,7 @@ internal class GlowLive(
 
     private fun releaseLevel1Targets() {
         colTarget?.release(); colTarget = null
+        cullTarget?.release(); cullTarget = null
         if (targetsLevel?.isLight == true) {
             softTarget?.release(); softTarget = null
             targetsLevel = null
@@ -1274,6 +1305,7 @@ internal class GlowLive(
         pTileTwo = delProg(pTileTwo)
         pSoft1 = delProg(pSoft1)
         pCol1 = delProg(pCol1)
+        pCull = delProg(pCull)
         pTileFar = delProg(pTileFar)
         pTileNear = delProg(pTileNear)
         pTileOld = delProg(pTileOld)

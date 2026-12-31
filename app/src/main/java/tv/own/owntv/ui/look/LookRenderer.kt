@@ -45,7 +45,6 @@ internal class LookRenderer(
     private var isRtl = false
     private var isShown = false
     private var go = false
-    private var isSkipped = false
 
     private var live: LookLive? = null
     private var comingLive: LookLive? = null
@@ -59,9 +58,9 @@ internal class LookRenderer(
         override fun doFrame(nanos: Long) {
             val active = live
             if (!isShown || active == null) return
+            // By time and not by turns: a picture that takes longer than one frame has skipped that one already.
             val skip = active.wantsHalfRate && (active.isChanging || active.restIntervalMs == 0L)
-            isSkipped = skip && !isSkipped
-            if (isSkipped) {
+            if (skip && nanos - lastLiveNanos < HALF_RATE_NS) {
                 screen.postFrameCallback(this)
                 return
             }
@@ -273,7 +272,6 @@ internal class LookRenderer(
         screen.removeFrameCallback(nextLive)
         if (!isShown || live == null) return
         lastLiveNanos = System.nanoTime()
-        isSkipped = false
         screen.postFrameCallback(nextLive)
     }
 
@@ -333,6 +331,9 @@ internal class LookRenderer(
 
 internal const val SCREEN_WIDTH = 1920
 internal const val SCREEN_HEIGHT = 1080
+
+/** At half as many pictures the next one comes when this much time went by: one and a half frame of a 60 Hz TV. */
+internal const val HALF_RATE_NS = 25_000_000L
 
 /** What the pictures on one introduction surface have in common: in which look, how far the waves are, and on what. */
 internal class LookFrame(val style: LookStyle, val tempo: LookTempo, val side: Float, val width: Int, val height: Int) {

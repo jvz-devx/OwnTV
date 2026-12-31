@@ -572,7 +572,7 @@ internal class FlowLive(
     private companion object {
         const val PREF_KEY = "FLOW_LIVE"
         const val WARM_STEPS = 5
-        const val REST_INTERVAL_MS = 50L // 20 Hz slow light drift at rest
+        const val REST_INTERVAL_MS = 20L // the next frame after this: 30 Hz at rest
         const val LIGHT_DENSITY = 0.72f
     }
 }

@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.update
 import tv.own.owntv.BuildConfig
 
 /** Version number shared by GL-keyed level entries and GL-free STILL verdicts; bump to re-measure all devices. */
-internal const val LOOK_VERDICT_VERSION = 4
+internal const val LOOK_VERDICT_VERSION = 5
 
 /** GL-free stamp combining verdict schema version, app version code, and OS build fingerprint. */
 internal fun lookDeviceStamp(

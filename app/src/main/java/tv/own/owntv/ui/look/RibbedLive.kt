@@ -1092,7 +1092,7 @@ internal class RibbedLive(
         const val PREF_KEY = "RIBBED_LIVE"
         const val WARM_STEPS = 6
         const val GRAIN_BYTES = 256 * 256
-        const val SOFT_REST_PERIOD_SEC = 1f / 30f
+        const val SOFT_REST_PERIOD_SEC = 0.03f // 30 Hz, a little under two frames so a rounding never makes it three
         const val DEFAULT_COL_FROM = 148f
         const val DEFAULT_COL_TO = 596f
 
