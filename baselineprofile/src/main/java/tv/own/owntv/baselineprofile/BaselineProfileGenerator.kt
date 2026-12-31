@@ -21,8 +21,9 @@ import org.junit.runner.RunWith
  * Records which code OwnTV runs, so Android can compile it while it installs the app.
  *
  * [start] is the start alone, up to a Home that stands still: it also decides which classes sit together in the APK.
- * [firstMinute] is everything a viewer opens in the first minutes. What Android really compiles is decided afterwards by
- * `tools/release/compile_list.py`, because a recording marks nearly everything of OwnTV as code that is not worth compiling.
+ * [firstMinute] is what a viewer opens in the first minutes. Not in it: HLS playback, the small player beside the pages,
+ * Customize, searching subtitles, the wizard, and the match, league and team pages of Sports.
+ * `tools/release/compile_list.py` makes the list from both, and refuses a recording that misses a page.
  *
  * The recording needs Android 14 or newer and an app that is set up: a playlist with channels, films and series, a guide,
  * channels that can go back (else Watch back is not in the menu) and Multiview switched on in the settings. An app
@@ -227,7 +228,7 @@ class BaselineProfileGenerator {
     private fun MacrobenchmarkScope.library() {
         if (!page("nav_library")) return
         enter()
-        repeat(4) {
+        repeat(3) {
             rest(1_500)
             right()
             repeat(3) { down() }
@@ -235,6 +236,17 @@ class BaselineProfileGenerator {
             left()
             down()
         }
+        // By its name, from the menu: on a page of downloads with nothing in it the keys above end in the menu.
+        if (!page("nav_library")) return
+        enter()
+        if (!find("files_title", KeyEvent.KEYCODE_DPAD_DOWN)) {
+            missing("files_title")
+            return
+        }
+        right()
+        rest(2_000)
+        repeat(3) { down() }
+        repeat(3) { up() }
     }
 
     /** Nothing but the groups is pressed, so no setting changes. */
