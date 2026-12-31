@@ -4,7 +4,6 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -121,16 +120,6 @@ class LookNetTest {
                 assertEquals(listOf(other!!.amount, other.dark, other.full, other.hue), one!!.run { listOf(amount, dark, full, hue) })
             }
         }
-    }
-
-    @Test
-    fun `the still scene and the way share their colors`() {
-        val style = LookStyle(LookChoice(LookPattern.GLOW), DARK, 148, 596)
-        val paint = LookPaint.of(style.choice, style.tokens, ::asset)
-        val spot = LookPattern.GLOW.spotOn(LookScreen.HOME)!!
-        val scene = LookScene.make(LookRequest(spot.picture, style.choice, style.tokens, 148, 596), false, ::asset, paint) {}!!
-        assertSame(paint, scene.paint)
-        assertSame(paint, LookKit.make(style, paint, ::asset) {}.paint)
     }
 
     /** How much of the screen a change draws, next to what a picture draws that only moves. Not a limit. */

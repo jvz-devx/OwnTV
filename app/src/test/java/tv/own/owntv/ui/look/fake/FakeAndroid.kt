@@ -92,6 +92,9 @@ object Log {
     var last: Throwable? = null
 
     @JvmStatic
+    fun d(tag: String, text: String) = 0
+
+    @JvmStatic
     fun i(tag: String, text: String) = 0
 
     @JvmStatic
@@ -166,6 +169,7 @@ class Context(private val stored: SharedPreferences) {
     fun getApplicationContext() = this
     fun getResources() = Resources()
     fun getAssets() = AssetManager()
+    fun getCacheDir(): File = File(System.getProperty("java.io.tmpdir"))
     fun getSharedPreferences(name: String, mode: Int) = stored
     fun getSystemService(service: Class<*>): Any? = null
 }

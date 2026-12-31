@@ -273,7 +273,7 @@ private class DrawnColors(chip: LookChip, paint: LookPaint) {
     fun release() = GLES30.glDeleteTextures(1, name, 0)
 }
 
-/** All pictures of a pattern on the graphics chip, in any color. As [DrawnKit], but it can also be large. */
+/** All pictures of a pattern on the graphics chip, in any color; can also be large. */
 private class DrawnShape(private val chip: LookChip, kit: LookKit) {
     private val pattern = kit.style.choice.pattern
     val isGlow = pattern == LookPattern.GLOW
