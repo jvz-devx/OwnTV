@@ -56,6 +56,7 @@ import tv.own.owntv.ui.stage.StagePopupOption
 import tv.own.owntv.ui.stage.StagePoster
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.inTurns
+import tv.own.owntv.ui.stage.rememberIsFirstVisit
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
@@ -209,11 +210,12 @@ internal fun FavoritesPage(
             if (lists.profileId >= 0) LibraryNote(stringResource(R.string.more_fav_empty_title), stringResource(R.string.more_fav_empty_body)) else RowsAreComing()
             return@LibraryPageFrame
         }
+        val firstVisit = rememberIsFirstVisit(LibraryPage.FAVORITES)
         LazyColumn(
             Modifier.fillMaxSize().focusGroup().inTurns(
                 list, first = if (live.isEmpty()) PosterRowRoom else LibraryFrame.RowHeight * 2, step = LibraryFrame.RowHeight,
-                // The list may have to scroll to the row that had the focus.
-                enabled = place.row == null && list === firstList,
+                // The list may have to scroll to the row that had the focus, and a second visit is warm already.
+                enabled = firstVisit && place.row == null && list === firstList,
             ),
             state = list, contentPadding = PaddingValues(bottom = 24.mpx),
         ) {
