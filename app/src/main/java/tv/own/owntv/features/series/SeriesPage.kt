@@ -571,7 +571,8 @@ internal fun SeriesPage(
                 asList = asList,
                 width = (maxWidth - StageFrame.Main - StageFrame.End) / 1.mpx,
                 focus = episodeFocus,
-                inTurns = !restoreFocus,
+                // With every episode hidden there are no rows to wait for.
+                inTurns = !restoreFocus && shown.isNotEmpty(),
                 onFocused = vm::onEpisodeFocused,
                 onLeave = { if (it == GridMove.Up) runCatching { orderTool.requestFocus() } else toSeasons(); true },
                 onPlay = ::start,
