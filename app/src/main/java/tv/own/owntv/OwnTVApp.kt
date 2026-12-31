@@ -228,10 +228,10 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         return ImageLoader.Builder(context)
             .components {
                 add(PictureTurnsInterceptor())
+                // Before the check for failed addresses, so a small copy and the original are each judged on their own.
+                add(PictureSizeInterceptor())
                 add(FailedPicturesInterceptor(failed, online = connectivity::isOnlineNow))
-                // Last, so it knows what the picture is drawn at and the others see the address as it was given.
-                add(PictureSizeInterceptor(failed, online = connectivity::isOnlineNow))
-                add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient }))
+                add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient }, cacheStrategy = { tv.own.owntv.ui.components.PictureCacheStrategy }))
             }
             .memoryCache {
                 MemoryCache.Builder()
