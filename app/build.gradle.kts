@@ -223,14 +223,11 @@ android {
 
     packaging {
         jniLibs {
-            // Every .so we package is a prebuilt from a dependency. These are already stripped at the
-            // source, so AGP's strip step has nothing to remove and is skipped for them.
-            // Not in the list: libsqliteJni.so, which comes with 0.2 MB of symbols per processor. AGP
-            // strips it where an NDK is installed; without one it says so and packages it as it is.
-            keepDebugSymbols += listOf(
-                "**/libav*.so", "**/libsw*.so", "**/libmpv.so", "**/libplayer.so", "**/libowntvffmpeg.so",
-                "**/libc++_shared.so", "**/libandroidx.graphics.path.so",
-            )
+            // Every .so we package is a prebuilt from a dependency and is packaged as it came. All but one are
+            // stripped at the source. libsqliteJni.so still has 0.2 MB of symbols per processor, but only a
+            // machine with an NDK could take them out: a release from there would then carry another library
+            // than the builds that were tested here. Without an NDK every release task says "Unable to strip".
+            keepDebugSymbols += "**/*.so"
             // For a DataStore shared between processes. Ours are all read by one.
             excludes += "**/libdatastore_shared_counter.so"
         }
