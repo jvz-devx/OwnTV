@@ -129,6 +129,7 @@ import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.forOneLine
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.format.rememberAirDateFormatter
+import tv.own.owntv.ui.format.rememberLocalizedIntegerFormatter
 import tv.own.owntv.ui.look.LookTint
 import tv.own.owntv.ui.stage.InTurn
 import tv.own.owntv.ui.stage.LocalPageTurns
@@ -735,6 +736,7 @@ private fun SeasonList(
     modifier: Modifier = Modifier,
 ) {
     val counts = remember(episodes) { episodes.groupingBy { it.seasonNumber }.eachCount() }
+    val number = rememberLocalizedIntegerFormatter(grouping = false)
     val accent = stageAccent.accent
     // An open season out of sight is one the player went on to, or the one a show was left in.
     LaunchedEffect(open, seasons.size) { if (!focus.hasFocus && open in seasons) { withFrameNanos { }; focus.show(seasons.indexOf(open)) } }
@@ -763,7 +765,7 @@ private fun SeasonList(
                         val color = if (isOpen && !focused) accent else StageColors.Text
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
                             Text(seasonName(season), style = stageText(28, 600), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Text(localizedInteger(counts[season] ?: 0, grouping = false), style = stageText(24, 500), color = if (isOpen && !focused) accent else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(number(counts[season] ?: 0), style = stageText(24, 500), color = if (isOpen && !focused) accent else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -794,6 +796,8 @@ private fun EpisodeList(
     modifier: Modifier,
 ) {
     val stillWidth = (width - POSTER_GAP * (EPISODE_COLUMNS - 1)) / EPISODE_COLUMNS
+    // One for all of them: it takes long to make.
+    val number = rememberLocalizedIntegerFormatter(grouping = false)
     val gap = if (asList) 6.mpx else POSTER_GAP.mpx
     // A still has two lines of text under it.
     val row = if (asList) 128.mpx else (stillWidth * 9f / 16f + 10f).mpx + with(LocalDensity.current) { 60.mpxSp.toDp() }
@@ -817,7 +821,7 @@ private fun EpisodeList(
                     StageEpisode(
                         title = name,
                         line = episodeLine(aired, times.duration(episode), times.secondsLeft(episode), watched = false),
-                        number = localizedInteger(episode.episodeNumber, grouping = false),
+                        number = number(episode.episodeNumber),
                         watched = watched,
                         progress = times.fraction(episode),
                         onClick = { onPlay(episode) },
@@ -833,7 +837,7 @@ private fun EpisodeList(
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.mpx)) {
                             Text(
-                                stringResource(R.string.content_episode_numbered, localizedInteger(episode.episodeNumber, grouping = false), name),
+                                stringResource(R.string.content_episode_numbered, number(episode.episodeNumber), name),
                                 style = stageText(28, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             val line = episodeLine(aired, times.duration(episode), times.secondsLeft(episode), watched)
@@ -955,10 +959,8 @@ private fun rememberEpisodeNames(series: SeriesEntity, titles: ShownTitles, tmdb
 }
 
 @Composable
-private fun airDateLabel(episode: EpisodeEntity, meta: MetadataCacheEntity?): String? {
-    val format = rememberAirDateFormatter()
-    return AirDate.of(episode.airDateMs, meta?.airDate)?.let(format)
-}
+private fun airDateLabel(episode: EpisodeEntity, meta: MetadataCacheEntity?): String? =
+    AirDate.of(episode.airDateMs, meta?.airDate)?.let { rememberAirDateFormatter()(it) }
 
 private fun episodePlot(episode: EpisodeEntity, meta: MetadataCacheEntity?, tmdbWins: Boolean): String? {
     val own = episode.plot?.takeIf { it.isNotBlank() }

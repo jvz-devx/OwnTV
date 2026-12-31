@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.own.owntv.core.content.AirDate
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -48,6 +49,14 @@ class TimeFormatTest {
         val german = DateFormatterKey(Locale.GERMANY, "EEEdMMM", utc.id)
 
         assertNotEquals(us, german)
+    }
+
+    @Test
+    fun `the day of an episode never shares the format of a time zone`() {
+        // Air dates are written in UTC. West of it the zone of the device would show the day before.
+        val airDate = DateFormatterKey(Locale.US, "yMMMd", AirDate.UTC.id)
+
+        assertNotEquals(airDate, DateFormatterKey(Locale.US, "yMMMd", "America/New_York"))
     }
 
     @Test

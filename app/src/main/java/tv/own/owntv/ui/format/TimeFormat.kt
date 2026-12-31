@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import tv.own.owntv.core.content.AirDate
+import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -54,15 +56,19 @@ private fun timeWriter(context: Context): TimeWriter {
     return writer(key) { DateFormat.getTimeFormat(context) }
 }
 
-private fun dateWriter(locale: Locale, skeleton: String): TimeWriter {
-    val timeZone = TimeZone.getDefault()
-    return writer(DateFormatterKey(locale, skeleton, timeZone.id)) { bestDateFormatter(locale, skeleton, timeZone) }
-}
+private fun dateWriter(locale: Locale, skeleton: String, timeZone: TimeZone = TimeZone.getDefault()): TimeWriter =
+    writer(DateFormatterKey(locale, skeleton, timeZone.id)) { bestDateFormatter(locale, skeleton, timeZone) }
 
-/** Makes what the first pages would make while they are composed: the format of the time, and of the [day] on Home. For any thread. */
+/**
+ * Makes what the first pages would make while they are composed: the format of the time, of the [day] on Home and of
+ * the day an episode was on. The first number loads how the language writes numbers. For any thread.
+ */
 internal fun warmFormats(context: Context, day: String) {
-    dateWriter(context.resources.configuration.locales[0], day)
+    val locale = context.resources.configuration.locales[0]
+    dateWriter(locale, day)
     timeWriter(context)
+    dateWriter(locale, AIR_DATE_SKELETON, AirDate.UTC)
+    NumberFormat.getIntegerInstance(locale)
 }
 
 @Composable
@@ -92,12 +98,8 @@ fun rememberBestDateFormatter(
  */
 @Composable
 fun rememberAirDateFormatter(): (Long) -> String {
-    val configuration = LocalConfiguration.current
-    val locale = configuration.locales[0]
-    val formatter = remember(locale) {
-        bestDateFormatter(locale, AIR_DATE_SKELETON, tv.own.owntv.core.content.AirDate.UTC)
-    }
-    return remember(formatter) { { ms -> formatter.format(Date(ms)) } }
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(locale) { dateWriter(locale, AIR_DATE_SKELETON, AirDate.UTC) }
 }
 
 /** Year, abbreviated month, day — the shortest form that still identifies a specific broadcast. */
