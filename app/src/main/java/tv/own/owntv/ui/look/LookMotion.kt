@@ -560,7 +560,10 @@ private fun MotionSurface(motion: LookMotion) {
     LaunchedEffect(watches) { if (!watches) motion.stopWatching() }
     DisposableEffect(motion) { onDispose { motion.allGone() } }
     if (!isPresent) return
-    DisposableEffect(motion) { onDispose { motion.glides.park() } }
+    DisposableEffect(motion) {
+        motion.glides.unpark()
+        onDispose { motion.glides.park() }
+    }
 
     // Asked for once, before the first surface: changing it when that comes would show as a flash.
     LaunchedEffect(context) { context.findActivity()?.window?.setFormat(PixelFormat.TRANSLUCENT) }

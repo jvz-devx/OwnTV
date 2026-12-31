@@ -61,6 +61,11 @@ internal class LookGlides(private val motion: LookMotion) {
         return engine ?: LookRenderer(context, motion.preferences, motion::shown, ::arrived, motion::failed).also { engine = it }
     }
 
+    /** There is a screen for it again, also one where nothing moves yet: from here on it is not let go for being idle. */
+    fun unpark() {
+        isParked = false
+    }
+
     /** No screen has a moving picture any more. */
     fun park() {
         isGliding = false
