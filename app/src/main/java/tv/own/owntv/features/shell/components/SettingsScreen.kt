@@ -103,6 +103,7 @@ import tv.own.owntv.ui.stage.StageGroupItem
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.focusTrail
 import tv.own.owntv.ui.stage.rememberFocusTrail
+import tv.own.owntv.ui.stage.rememberIsFirstVisit
 import tv.own.owntv.ui.theme.mpx
 
 /**
@@ -140,6 +141,7 @@ internal fun SettingsScreen(
     val lockVm: SettingsPinViewModel = koinViewModel()
     val app = remember(autoStart, lock, lockVm) { SettingsAppState(autoStart, lock, lockVm) }
     val panel = remember { SettingsPanelState().apply { isComingBack = place != null } }
+    val firstVisit = rememberIsFirstVisit(SettingsTurnKey)
     var focused by remember { mutableStateOf(false) }
     // The keyboard opens with the field when the search was asked for from another screen.
     var typeAtOnce by remember { mutableStateOf(false) }
@@ -172,7 +174,7 @@ internal fun SettingsScreen(
     SettingsFocusEffects(ui, popupOpen = ui.dialog != null || lock.open, hasFocus = { focused })
 
     Row(modifier.fillMaxSize().onFocusChanged { focused = it.hasFocus }) {
-        SettingsColumn(ui, panel, typeAtOnce, onTyping = { typeAtOnce = false }, onBack = onBack)
+        SettingsColumn(ui, panel, firstVisit, typeAtOnce, onTyping = { typeAtOnce = false }, onBack = onBack)
         CompositionLocalProvider(LocalBesideSettingsColumn provides true, LocalSettingsFocused provides focused) {
             val root = ui.tab == SettingsTab.ROOT
             // A page a row opens comes after the groups, so Back from it goes up.
@@ -183,7 +185,7 @@ internal fun SettingsScreen(
             ) {
                 if (root) {
                     SettingsBackHandler { ui.backFromRows() }
-                    SettingsGroupPage(vm, ui, look, app, panel)
+                    SettingsGroupPage(vm, ui, look, app, panel, firstVisit)
                 } else {
                     SettingsTabPage(ui, look, onOpenSportsTeam, addEpg = addEpg, addSource = addSource) {
                         addEpg = false
@@ -241,7 +243,7 @@ private suspend fun requestWhenPlaced(target: FocusRequester) {
 
 /** The column: search, then the groups with Languages near the top. */
 @Composable
-private fun SettingsColumn(ui: SettingsUi, panel: SettingsPanelState, typeAtOnce: Boolean, onTyping: () -> Unit, onBack: () -> Unit) {
+private fun SettingsColumn(ui: SettingsUi, panel: SettingsPanelState, firstVisit: Boolean, typeAtOnce: Boolean, onTyping: () -> Unit, onBack: () -> Unit) {
     val direction = LocalLayoutDirection.current
     val focusManager = LocalFocusManager.current
     fun ask(target: FocusRequester?) = target != null && runCatching { target.requestFocus() }.getOrDefault(false)
@@ -293,8 +295,8 @@ private fun SettingsColumn(ui: SettingsUi, panel: SettingsPanelState, typeAtOnce
                     GroupItem(ui, group, toRows)
                     if (group == SettingsGroup.QUICK) LanguagesItem(ui)
                 }
-                // Last in the column, so nothing moves when they come.
-                InTurn(enabled = remember { ui.columnInTurns }) {
+                // Last in the column, so nothing moves when they come. Warm on later visits.
+                InTurn(enabled = remember { firstVisit && ui.columnInTurns }) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.mpx)) { LaterGroups.forEach { GroupItem(ui, it, toRows) } }
                 }
             }
@@ -302,6 +304,8 @@ private fun SettingsColumn(ui: SettingsUi, panel: SettingsPanelState, typeAtOnce
         }
     }
 }
+
+private data object SettingsTurnKey
 
 /** What of the column is there at once when Settings opens, and what comes a frame or two later. */
 private val FirstGroups = SettingsGroup.entries.take(4)
@@ -374,7 +378,7 @@ internal fun languagesValue(chosen: List<String>, locale: java.util.Locale): Str
 
 /** The rows of the group in the column, or what the search found. */
 @Composable
-private fun SettingsGroupPage(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState, panel: SettingsPanelState) {
+private fun SettingsGroupPage(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState, panel: SettingsPanelState, firstVisit: Boolean) {
     val group = ui.group
     val pins by vm.quickPinnedKeys.collectAsStateWithLifecycle()
     val pinned = pins.orEmpty()
@@ -403,7 +407,7 @@ private fun SettingsGroupPage(vm: SettingsViewModel, ui: SettingsUi, look: Setti
             // Keyed, so the focus and scroll memory of one group's rows never ends up on another's.
             // The pins come a moment after the page: until then Quick is not empty, it is not known.
             else if (group == SettingsGroup.QUICK && pins == null) RowsAreComing()
-            else androidx.compose.runtime.key(group) { GroupRows(group, rows, pinned, extras, ui) { menuRow = it } }
+            else androidx.compose.runtime.key(group) { GroupRows(group, rows, pinned, extras, ui, firstVisit) { menuRow = it } }
         }
     }
     menuRow?.let { row -> PinMenu(row, group, pinned, vm, ui) { menuRow = null } }
@@ -450,6 +454,7 @@ private fun ColumnScope.GroupRows(
     pinned: List<String>,
     extras: Map<String, RowExtra>,
     ui: SettingsUi,
+    firstVisit: Boolean,
     onMenu: (RootRow) -> Unit,
 ) {
     if (group.video != null) {
@@ -483,7 +488,7 @@ private fun ColumnScope.GroupRows(
         }
     } }
     if (inQuick) {
-        val inTurn = remember { ui.quickInTurns }
+        val inTurn = remember { firstVisit && ui.quickInTurns }
         InTurn(enabled = inTurn) { Column(verticalArrangement = Arrangement.spacedBy(4.mpx)) { list() } }
     } else list()
     if (group == SettingsGroup.APP) VideoPlayerGroupRows(VideoGroup.DIAGNOSTICS, ui.scroll, firstHeading = false)
