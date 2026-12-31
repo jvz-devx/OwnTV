@@ -20,8 +20,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
@@ -31,13 +29,9 @@ import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.sports.model.League
 import tv.own.owntv.core.sports.model.Match
 import tv.own.owntv.features.live.LiveViewModel
-import tv.own.owntv.ui.components.HeldKeys
 import tv.own.owntv.ui.stage.ArrivingPage
-import tv.own.owntv.ui.stage.PageArrival
-import tv.own.owntv.ui.stage.PageMotion
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHintLine
-import tv.own.owntv.ui.stage.pageMotionMs
 
 /** A page over the tabs: a match, or a team. Back returns to the one below, then to the tab. */
 private sealed interface SportsPage {
@@ -200,28 +194,6 @@ fun SportsScreen(
                 )
             }
         }
-    }
-}
-
-/** The match tabs live inside the scrolling list. Keep its focus and scroll state across a tab change. */
-@Composable
-internal fun Modifier.sportsTabFade(tab: Enum<*>?): Modifier {
-    var previous by remember { mutableStateOf(tab) }
-    val arrival = remember { PageArrival(null) }
-    val ms = pageMotionMs(PageMotion.LIST_MS)
-    LaunchedEffect(tab, ms) {
-        val changed = previous != tab
-        previous = tab
-        if (!changed || ms == 0 || (HeldKeys.isHeld && HeldKeys.quietMs < PageMotion.HELD_MS)) {
-            arrival.settle()
-        } else {
-            arrival.begin(direction = 0)
-            arrival.play(ms, PageMotion.LIST_OUT)
-        }
-    }
-    return graphicsLayer {
-        alpha = arrival.alpha
-        compositingStrategy = CompositingStrategy.ModulateAlpha
     }
 }
 

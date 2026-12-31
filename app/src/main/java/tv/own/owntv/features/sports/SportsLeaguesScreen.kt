@@ -70,6 +70,7 @@ import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVPopup
 import tv.own.owntv.ui.components.longPressMenuGuard
 import tv.own.owntv.ui.components.trapAllFocusExit
+import tv.own.owntv.ui.stage.listChange
 import tv.own.owntv.ui.stage.ArrivingPage
 import tv.own.owntv.ui.stage.StageFocus
 import tv.own.owntv.ui.stage.StageFrame
@@ -410,7 +411,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
 
     Row(
         Modifier.weight(1f).fillMaxWidth().padding(start = frame.contentStart, end = StageFrame.End, top = 14.mpx, bottom = StageFrame.BodyBottom)
-            .sportsTabFade(pane),
+            .listChange(pane),
         horizontalArrangement = Arrangement.spacedBy(32.mpx),
     ) {
         if (view == null) return@Row

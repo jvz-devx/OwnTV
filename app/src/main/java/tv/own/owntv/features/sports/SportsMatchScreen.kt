@@ -72,6 +72,7 @@ import tv.own.owntv.ui.components.ChannelLogoTile
 import tv.own.owntv.ui.components.ChannelNamePlate
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.trapVerticalFocusExit
+import tv.own.owntv.ui.stage.listChange
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeader
@@ -226,7 +227,7 @@ fun SportsMatchScreen(
                 // The score box starts level with the video on the right.
                 LazyColumn(
                     Modifier.width(915.mpx).fillMaxHeight().padding(bottom = StageFrame.BodyBottom)
-                        .focusRequester(detailsFocus).focusGroup().sportsTabFade(tab),
+                        .focusRequester(detailsFocus).focusGroup().listChange(tab),
                     contentPadding = PaddingValues(bottom = 24.mpx),
                 ) {
                     item {

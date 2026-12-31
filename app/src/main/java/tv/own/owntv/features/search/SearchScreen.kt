@@ -54,6 +54,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.R
+import tv.own.owntv.core.content.SearchIntent
 import tv.own.owntv.core.content.SearchKind
 import tv.own.owntv.core.content.SearchResults
 import tv.own.owntv.core.database.entity.ChannelEntity
@@ -82,6 +83,8 @@ import tv.own.owntv.ui.components.formatCount
 import tv.own.owntv.ui.components.rememberFavouriteToast
 import tv.own.owntv.ui.components.rememberInAppToast
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
+import tv.own.owntv.ui.stage.listChange
+import tv.own.owntv.ui.stage.ChangingList
 import tv.own.owntv.ui.stage.InTurn
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.StageFrame
@@ -93,6 +96,14 @@ import tv.own.owntv.ui.stage.rememberIsFirstVisit
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SearchBody(typed: Boolean, intent: SearchIntent?, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides edgeScrollSpec) {
+        ChangingList(typed to intent, Modifier.fillMaxSize(), content)
+    }
+}
 
 /**
  * Search over everything in the playlists: the field on the header line, a button per kind, and the results
@@ -330,7 +341,12 @@ fun SearchScreen(
         }
 
         val listTop = if (searching) 194.mpx else StageFrame.BodyTop
-        CompositionLocalProvider(LocalBringIntoViewSpec provides edgeScrollSpec) {
+        SearchBody(searching, request.intent) {
+            // The first rows can arrive after the launcher has gone. Later keystrokes keep the same list.
+            val ready = !shown.isEmpty || foundAll
+            var arrived by remember { mutableStateOf(ready) }
+            if (!arrived && ready) LaunchedEffect(Unit) { arrived = true }
+            val rows = Modifier.listChange((arrived || ready) to kinds)
             if (!showingResults) {
                 SearchLauncher(
                     firstFocus = jumpFocus,
@@ -347,14 +363,14 @@ fun SearchScreen(
                 if (foundAll) NothingFound(
                     title = if (searching) stringResource(R.string.search_nothing_found, query.trim())
                     else stringResource(R.string.search_nothing_in_list, intent?.displayLabel().orEmpty()),
-                    modifier = Modifier.padding(start = StageFrame.Start, top = listTop + 40.mpx).width((fit.listWidth - 60f).mpx),
+                    modifier = rows.padding(start = StageFrame.Start, top = listTop + 40.mpx).width((fit.listWidth - 60f).mpx),
                 )
             } else {
                 val formatTime = rememberSystemTimeFormatter()
                 val sep = dotSeparator()
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier
+                    modifier = rows
                         .padding(start = listStart, top = listTop, bottom = StageFrame.BodyBottom)
                         .width(fit.listWidth.mpx)
                         .fillMaxHeight()

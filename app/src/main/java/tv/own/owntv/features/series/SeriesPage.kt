@@ -131,6 +131,7 @@ import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.format.rememberAirDateFormatter
 import tv.own.owntv.ui.format.rememberLocalizedIntegerFormatter
 import tv.own.owntv.ui.look.LookTint
+import tv.own.owntv.ui.stage.listChange
 import tv.own.owntv.ui.stage.InTurn
 import tv.own.owntv.ui.stage.LocalPageTurns
 import tv.own.owntv.ui.stage.LocalPictureFocus
@@ -434,7 +435,7 @@ internal fun SeriesPage(
                 focus = seasonFocus,
                 onFocused = ::restOn,
                 onEnter = ::enter,
-                modifier = if (hasPoster) Modifier.height(free) else Modifier,
+                modifier = (if (hasPoster) Modifier.height(free) else Modifier).listChange(order.seasonsDescending),
             )
             if (hasPoster) {
                 DisposableEffect(poster) { onDispose { poster.shown() } }
@@ -587,6 +588,7 @@ internal fun SeriesPage(
                 modifier = Modifier
                     .padding(start = StageFrame.Main - StageFrame.RowInset, end = StageFrame.End - StageFrame.RowInset, top = EpisodesTop + StageFrame.RowInset - StageFrame.PosterInset, bottom = StageFrame.BodyBottom + StageFrame.RowInset - StageFrame.PosterInset)
                     .fillMaxSize()
+                    .listChange(Triple(season, order.episodesDescending, asList to hideWatched))
                     .onFocusChanged { episodeFocus.hasFocus = it.hasFocus }
                     .chNavPaging(
                         enabled = chNavEnabled,

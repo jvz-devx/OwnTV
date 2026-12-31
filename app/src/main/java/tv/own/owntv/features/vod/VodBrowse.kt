@@ -108,6 +108,7 @@ import tv.own.owntv.ui.components.holdFocus
 import tv.own.owntv.ui.components.onDpadLeft
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.features.shell.components.VodTitleInfo
+import tv.own.owntv.ui.stage.listChange
 import tv.own.owntv.ui.stage.ChangingList
 import tv.own.owntv.ui.stage.FocusTrail
 import tv.own.owntv.ui.stage.LocalFocusTrail
@@ -187,6 +188,7 @@ internal fun <T : Any> VodBrowse(
 
     // The group whose titles are on screen. It follows the open one as soon as its titles are in.
     val shownKey = rememberShownKey(selectedKey, titles.itemSnapshotList, loading = titles.loadState.refresh is LoadState.Loading)
+    val shownSort = rememberShownKey(sort, titles.itemSnapshotList, loading = titles.loadState.refresh is LoadState.Loading)
     val latestShownKey by rememberUpdatedState(shownKey)
     val asList = view == SettingsRepository.VodViewMode.LIST
     val grids = remember { HashMap<LiveKey, LazyGridState>() }
@@ -510,6 +512,7 @@ internal fun <T : Any> VodBrowse(
                 modifier = Modifier
                     .padding(start = StageFrame.Main - StageFrame.RowInset, end = StageFrame.End - StageFrame.RowInset, top = 150.mpx + StageFrame.RowInset - StageFrame.PosterInset, bottom = StageFrame.BodyBottom + StageFrame.RowInset - StageFrame.PosterInset)
                     .fillMaxSize()
+                    .listChange(asList to shownSort)
                     .onFocusChanged { focus.hasFocus = it.hasFocus }
                     .chNavPaging(
                         enabled = chNavEnabled,
@@ -635,7 +638,7 @@ private fun RowScope.VodTools(
 ) {
     val direction = LocalLayoutDirection.current
     // The field needs more room than its button did, so the name of the group gives way then.
-    Row(modifier.weight(if (searching) 3f else 1f, fill = false), horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.weight(if (searching) 3f else 1f, fill = false).listChange(searching), horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
         list(Modifier.leaveRoom((SEARCH_ICON_WIDTH + 8).mpx).focusRequester(listTool).onDpadLeft({ true }, onLeft))
         if (searching) {
             StageSearchField(
