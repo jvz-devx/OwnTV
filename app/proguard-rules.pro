@@ -22,10 +22,13 @@
 #     data and saved screen state round-trip through Enum.name, valueOf and entries. Renaming one of
 #     those would silently reset settings and break old backups, so a new enum is kept without anyone
 #     having to think of it.
-#     The ones below only say what the app is doing right now. In the compiled code nothing asks for
-#     their name, valueOf, toString or ordinal (a `when` aside), and none is put in a Bundle. R8 may turn
-#     them into plain numbers. Take a line out when an enum starts to be stored, sent or put in
-#     rememberSaveable (that is why setup.Step and SportsSettingsPage are not here).
+#     The ones below only say what the app is doing right now, and R8 may turn them into plain numbers.
+#     In the compiled code nothing asks for their name, valueOf, ordinal or order (a `when` aside), none
+#     is printed, and none is put in a Bundle. The toString() Kotlin makes for a data class does hold
+#     some of them, but nobody prints those classes. If that ever changes the text stays right: R8 keeps
+#     what name and toString say. What it does change is the class, so an enum that goes into a Bundle or
+#     rememberSaveable must not be here (that is why setup.Step and SportsSettingsPage are not).
+#     Take a line out as soon as an enum is stored, sent, printed or saved.
 -keep enum !tv.own.owntv.core.backup.BackupContainer$Kind,
     !tv.own.owntv.core.backup.BackupManager$ImportMode,
     !tv.own.owntv.core.backup.UserDataResolver$Resolution,
@@ -35,14 +38,12 @@
     !tv.own.owntv.core.companion.CompanionMode,
     !tv.own.owntv.core.content.MergedSort,
     !tv.own.owntv.core.content.SearchIntent,
-    !tv.own.owntv.core.content.SearchKind,
     !tv.own.owntv.core.customize.BulkRenameSession$Screen,
     !tv.own.owntv.core.customize.MoveKind,
     !tv.own.owntv.core.customize.RenameRules$AutoLabel,
     !tv.own.owntv.core.customize.SpanSelector$Mode,
     !tv.own.owntv.core.download.DownloadStripKind,
     !tv.own.owntv.core.drm.DrmConfig$Scheme,
-    !tv.own.owntv.core.files.FilePlaceKind,
     !tv.own.owntv.core.files.LocalFileKind,
     !tv.own.owntv.core.files.LyricsSource,
     !tv.own.owntv.core.i18n.HorizontalDirection,
@@ -84,7 +85,6 @@
     !tv.own.owntv.features.customize.CustomizeOption,
     !tv.own.owntv.features.customize.RuleField,
     !tv.own.owntv.features.epg.PageAction,
-    !tv.own.owntv.features.epg.ProgrammeTime,
     !tv.own.owntv.features.live.OkAction,
     !tv.own.owntv.features.live.RowMove,
     !tv.own.owntv.features.live.RowPart,
@@ -93,9 +93,7 @@
     !tv.own.owntv.features.look.LookKey,
     !tv.own.owntv.features.look.intro.IntroEnd,
     !tv.own.owntv.features.look.intro.IntroPage,
-    !tv.own.owntv.features.look.intro.Introduction$Mode,
     !tv.own.owntv.features.look.intro.Introduction$Wait,
-    !tv.own.owntv.features.more.LibraryPage,
     !tv.own.owntv.features.profiles.Source,
     !tv.own.owntv.features.settings.AddMode,
     !tv.own.owntv.features.settings.BackupError,
@@ -118,16 +116,13 @@
     !tv.own.owntv.features.subtitles.SubtitleSearchViewModel$UiState$ErrorKind,
     !tv.own.owntv.features.vod.GridMove,
     !tv.own.owntv.features.vod.WatchNextPace$Stage,
-    !tv.own.owntv.features.watchback.DayPart,
     !tv.own.owntv.features.watchback.WatchbackColumn,
     !tv.own.owntv.player.ArchiveDropCheck$Action,
-    !tv.own.owntv.player.AudioOutputKind,
     !tv.own.owntv.player.AudioRescue$Step,
     !tv.own.owntv.player.ExternalSubtitleSource,
     !tv.own.owntv.player.FilmWatchdog$Step,
     !tv.own.owntv.player.FrozenPictureLadder$Rung,
     !tv.own.owntv.player.HeroPreviewEngine$State,
-    !tv.own.owntv.player.InterlaceState,
     !tv.own.owntv.player.LiveLadder$Rung,
     !tv.own.owntv.player.LiveStartRungs$Rung,
     !tv.own.owntv.player.LiveStreamQuirks$ResponseStart,
@@ -141,10 +136,6 @@
     !tv.own.owntv.player.SkipAction,
     !tv.own.owntv.player.SleepTimer$EndKind,
     !tv.own.owntv.player.StartFailureLadder$Rung,
-    !tv.own.owntv.player.StreamEngine,
-    !tv.own.owntv.player.StreamEngineMode,
-    !tv.own.owntv.player.StreamHdrMode,
-    !tv.own.owntv.player.StreamInfoLabel,
     !tv.own.owntv.player.StreamRoute,
     !tv.own.owntv.player.TrackLabelKind,
     !tv.own.owntv.ui.components.BrowseMode,
