@@ -420,13 +420,12 @@ private fun LookMemory(motion: LookMotion) {
     val isSmall = remember(context) { isSmallDevice(context) }
     val comesBack = lookStillness() == null && lookIsSeen() && motion.light == null && look.moves && !isSmall
     LaunchedEffect(comesBack) {
-        if (comesBack) delay(if (isSmall) KEPT_SMALL_MS else KEPT_MS)
+        if (comesBack) delay(KEPT_MS)
         motion.glides.letGo()
     }
 }
 
 private const val KEPT_MS = 300_000L
-private const val KEPT_SMALL_MS = 60_000L
 
 /** Tells the movement that keys are pressed: it comes to rest until a second after the last one. Goes on the root. */
 @Composable

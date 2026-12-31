@@ -225,7 +225,7 @@ internal class LookRenderer(
             egl.open()
             this.isRtl = isRtl
             this.style = show.claim.style
-            live?.updateStyle(show.claim.style)
+            live?.takeIf { it.pattern == show.claim.style.choice.pattern }?.updateStyle(show.claim.style)
             if (goesOn && isShown) return@onSurface
             this.show = show
             this.spot = show.claim.fit.spot
