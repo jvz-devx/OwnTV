@@ -1,11 +1,11 @@
 #version 300 es
-// Glow level 1 finished color in the small picture (240x135 RGBA8), read once by far tiles.
+// Glow level 1 finished color in the small picture (240x135 RGB10_A2, square root so the dark end keeps its steps), read
+// once by far tiles. No noise here: a pixel of this picture is 8 pixels of the screen.
 precision highp float;
 precision mediump sampler2D;
 
 uniform sampler2D S;
 uniform sampler2D L;
-uniform sampler2D G;
 uniform vec4 eA[2];
 uniform vec4 eL;
 uniform vec4 eB[2];
@@ -34,7 +34,5 @@ void main() {
         v += c.a * (0.5 * exp(-a2 * (d2 < 0.0 ? eB[1].x : eB[1].y)) + 0.24 * exp(-a2 * 0.14));
     }
     v *= smoothstep(0.001, 0.024, v);
-    vec3 col = texture(L, vec2(v * 0.3333333, c.b)).rgb
-        + (texelFetch(G, ivec2(gl_FragCoord.xy) & 255, 0).r - 0.5) / 255.0;
-    o = vec4(col, 1.0);
+    o = vec4(sqrt(texture(L, vec2(v * 0.3333333, c.b)).rgb), 1.0);
 }

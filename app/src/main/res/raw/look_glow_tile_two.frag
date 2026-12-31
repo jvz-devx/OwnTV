@@ -31,8 +31,12 @@ void main() {
     highp float d2 = ed(P, eA[1], eL.zw);
     float a2 = abs(d2);
     v += s.a * (0.5 * exp(-a2 * (d2 < 0.0 ? eB[1].x : eB[1].y)) + eB[1].w * exp(-a2 * eB[1].z));
-    float g = texelFetch(G, ivec2(P) & 255, 0).r * 2.0 - 1.0;
+    float r = texelFetch(G, ivec2(P) & 255, 0).r;
+    float g = r * 2.0 - 1.0;
     v *= smoothstep(0.001, 0.024, v);
     v = max(v + g * (1.0 - 0.6 * ln) * 1.25 * v * (0.1 / (v + 0.1) + 0.11), 0.0);
-    o = vec4(texture(L, vec2(v * 0.3333333, s.b)).rgb + g * 0.002, 0.0);
+    vec3 c = texture(L, vec2(v * 0.3333333, s.b)).rgb;
+    // One step of the screen of noise per channel, so slow dark light shows no steps and no patches of colour.
+    vec3 n = fract(r * vec3(9.7, 13.3, 17.9)) - 0.5;
+    o = vec4(c + n * min(c + 0.0039, 0.0078), 0.0);
 }

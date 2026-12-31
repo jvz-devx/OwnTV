@@ -236,9 +236,15 @@ internal object GlLive {
     private fun binaryCacheFile(context: Context, vRes: Int, fRes: Int): File? {
         val renderer = GLES30.glGetString(GLES30.GL_RENDERER).orEmpty()
         val version = GLES30.glGetString(GLES30.GL_VERSION).orEmpty()
-        val key = "${renderer}_${version}_${BuildConfig.VERSION_CODE}_${vRes}_${fRes}".hashCode()
-        val dir = File(context.cacheDir, "look-bin")
-        if (!dir.exists() && !dir.mkdirs()) return null
+        val key = "${renderer}_${version}_${vRes}_${fRes}".hashCode()
+        // The folder of the installed app is another one after every install, also when the version stays the same.
+        val installed = "i_" + Integer.toHexString("${context.applicationInfo.sourceDir}_${BuildConfig.VERSION_CODE}".hashCode())
+        val all = File(context.cacheDir, "look-bin")
+        val dir = File(all, installed)
+        if (!dir.exists()) {
+            all.listFiles()?.forEach { it.deleteRecursively() }
+            if (!dir.mkdirs()) return null
+        }
         return File(dir, "p_${Integer.toHexString(key)}.bin")
     }
 

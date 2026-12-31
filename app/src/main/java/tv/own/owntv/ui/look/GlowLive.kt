@@ -18,7 +18,7 @@ import tv.own.owntv.R
  * Level 0 (FULL, Shield class): 160x90 RG16F/R16F fluid velocity+pressure, 480x270 RG16F dye smoke,
  *   480x270 RGBA16F soft light, 48x27 culled tile pass with crisp eclipse rim (10 target switches).
  * Level 1 (LIGHT / LIGHT_HALF, Mali-G31 class): no fluid simulation; 240x135 RGBA8 noise cloud +
- *   240x135 RGBA8 precomputed color, 48x27 far/near/old culled tiles (3 target switches).
+ *   240x135 RGB10_A2 precomputed color, 48x27 far/near/old culled tiles (3 target switches).
  *
  * Runs solely on LookThread. Zero heap allocations inside draw().
  */
@@ -1085,7 +1085,7 @@ internal class GlowLive(
         releaseTargets()
         if (wantLight) {
             softTarget = GlLive.target(240, 135, GLES30.GL_RGBA8)
-            colTarget = GlLive.target(240, 135, GLES30.GL_RGBA8)
+            colTarget = GlLive.target(240, 135, GLES30.GL_RGB10_A2)
         } else {
             v0 = GlLive.target(160, 90, GLES30.GL_RG16F)
             v1 = GlLive.target(160, 90, GLES30.GL_RG16F)
