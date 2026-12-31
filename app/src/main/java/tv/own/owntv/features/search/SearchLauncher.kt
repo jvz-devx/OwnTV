@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -24,6 +25,7 @@ import tv.own.owntv.core.content.SearchIntent
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.stage.StageRow
 import tv.own.owntv.ui.stage.StageTool
+import tv.own.owntv.ui.stage.inTurns
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.mpxSp
@@ -47,8 +49,15 @@ internal fun SearchLauncher(
     onRecent: (String) -> Unit,
     onClearRecent: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The searches come in the frames after the buttons. */
+    inTurns: Boolean = false,
 ) {
-    LazyColumn(modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(4.mpx)) {
+    val list = rememberLazyListState()
+    LazyColumn(
+        state = list,
+        modifier = modifier.focusGroup().inTurns(list, first = 120.mpx, step = 64.mpx, enabled = inTurns && recent.isNotEmpty()),
+        verticalArrangement = Arrangement.spacedBy(4.mpx),
+    ) {
         item {
             SearchHeading(stringResource(R.string.search_jump_to), null, Modifier.padding(bottom = 14.mpx))
             Row(Modifier.padding(start = 12.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx)) {

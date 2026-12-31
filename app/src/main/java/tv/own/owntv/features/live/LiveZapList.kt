@@ -149,6 +149,9 @@ class LiveZapList(
         publish(channels, categoryId = categoryId, title = title, key = key)
     }
 
+    /** Another profile is in use: it does not step through the list of the one before, nor one still being read for it. */
+    fun forget() = armFromBrowse(emptyList(), title = null, key = null, categoryId = null)
+
     /**
      * Commit a new zap context. Any direct-tune rebuild still in flight is dropped first: it was
      * started for a context the user has now left, and its guards (newest generation, tuned channel

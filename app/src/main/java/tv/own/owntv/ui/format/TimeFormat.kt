@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import tv.own.owntv.core.content.AirDate
+import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -48,20 +50,35 @@ private val writers = LruCache<DateFormatterKey, TimeWriter>(12)
 private fun writer(key: DateFormatterKey, format: () -> java.text.DateFormat): TimeWriter =
     writers[key] ?: TimeWriter(format()).also { writers.put(key, it) }
 
+private fun timeWriter(context: Context): TimeWriter {
+    val locale = context.resources.configuration.locales[0]
+    val key = DateFormatterKey(locale, skeleton = null, TimeZone.getDefault().id, DateFormat.is24HourFormat(context))
+    return writer(key) { DateFormat.getTimeFormat(context) }
+}
+
+private fun dateWriter(locale: Locale, skeleton: String, timeZone: TimeZone = TimeZone.getDefault()): TimeWriter =
+    writer(DateFormatterKey(locale, skeleton, timeZone.id)) { bestDateFormatter(locale, skeleton, timeZone) }
+
+/**
+ * Makes what the first pages would make while they are composed: the format of the time, of the [day] on Home and of
+ * the day an episode was on. The first number loads how the language writes numbers. For any thread.
+ */
+internal fun warmFormats(context: Context, day: String) {
+    val locale = context.resources.configuration.locales[0]
+    dateWriter(locale, day)
+    timeWriter(context)
+    dateWriter(locale, AIR_DATE_SKELETON, AirDate.UTC)
+    NumberFormat.getIntegerInstance(locale)
+}
+
 @Composable
 fun rememberSystemTimeFormatter(): (Long) -> String {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    return remember(context, configuration) {
-        val locale = context.resources.configuration.locales[0]
-        val key = DateFormatterKey(locale, skeleton = null, TimeZone.getDefault().id, DateFormat.is24HourFormat(context))
-        writer(key) { DateFormat.getTimeFormat(context) }
-    }
+    return remember(context, configuration) { timeWriter(context) }
 }
 
-fun formatSystemTime(context: Context, ms: Long): String {
-    return DateFormat.getTimeFormat(context).format(Date(ms))
-}
+fun formatSystemTime(context: Context, ms: Long): String = timeWriter(context)(ms)
 
 @Composable
 fun rememberBestDateFormatter(
@@ -69,9 +86,7 @@ fun rememberBestDateFormatter(
 ): (Long) -> String {
     val configuration = LocalConfiguration.current
     val locale = configuration.locales[0]
-    val timeZone = TimeZone.getDefault()
-    val key = DateFormatterKey(locale, skeleton, timeZone.id)
-    return remember(key) { writer(key) { bestDateFormatter(locale, skeleton, timeZone) } }
+    return remember(locale, skeleton, TimeZone.getDefault().id) { dateWriter(locale, skeleton) }
 }
 
 /**
@@ -81,12 +96,8 @@ fun rememberBestDateFormatter(
  */
 @Composable
 fun rememberAirDateFormatter(): (Long) -> String {
-    val configuration = LocalConfiguration.current
-    val locale = configuration.locales[0]
-    val formatter = remember(locale) {
-        bestDateFormatter(locale, AIR_DATE_SKELETON, tv.own.owntv.core.content.AirDate.UTC)
-    }
-    return remember(formatter) { { ms -> formatter.format(Date(ms)) } }
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(locale) { dateWriter(locale, AIR_DATE_SKELETON, AirDate.UTC) }
 }
 
 /** Year, abbreviated month, day — the shortest form that still identifies a specific broadcast. */

@@ -16,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.database.entity.ChannelEntity
+import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.live.LiveKey
 
 class GuideLoadingTest {
@@ -55,6 +56,16 @@ class GuideLoadingTest {
         // The first row of a new list, opened from further down in the one before.
         assertEquals((2L..11L).toList(), ids(rowsToReadAhead(list, 1, 0, movingUp = true)))
         assertEquals(listOf(29L, 28L), ids(rowsToReadAhead(list, 30, 29, movingUp = false)))
+    }
+
+    @Test
+    fun `a stored row that ends before now is left to the provider`() {
+        fun row(vararg stops: Long) = stops.map { EpgProgrammeEntity(sourceId = 1, epgChannelId = "c", startMs = it - 100, stopMs = it, title = "P") }
+        assertFalse(reachesNow(emptyList(), now = 500))
+        assertFalse(reachesNow(row(300, 400, 499), now = 500))
+        assertTrue(reachesNow(row(300, 400, 500), now = 500))
+        // A long programme can end after the ones that began later.
+        assertTrue(reachesNow(row(900, 400), now = 500))
     }
 
     @Test

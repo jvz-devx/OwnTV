@@ -21,6 +21,15 @@ class ProgrammeDayPageTest {
     }
 
     @Test
+    fun `the page does not open with what the menu read before the guide was written`() {
+        val read = DayList(dayStart = 0, programmes = day, guideWrites = 3)
+        assertEquals(true, read.opensPage(dayStart = 0, guideWrites = 3, now = 150))
+        assertEquals(false, read.opensPage(dayStart = 0, guideWrites = 4, now = 150))
+        assertEquals("another day", false, read.opensPage(dayStart = 1_000, guideWrites = 3, now = 150))
+        assertEquals("all of it is over", false, read.opensPage(dayStart = 0, guideWrites = 3, now = 400))
+    }
+
+    @Test
     fun `past, on now and later against the clock`() {
         assertEquals(ProgrammeTime.PAST, programmeTime(prog(0, 100), now = 100))
         assertEquals(ProgrammeTime.NOW, programmeTime(prog(100, 200), now = 100))
@@ -45,6 +54,32 @@ class ProgrammeDayPageTest {
         assertEquals(1, openingIndex(gap, wantedStartMs = null, now = 150))
         assertEquals(0, openingIndex(day, wantedStartMs = null, now = 10_000))
         assertEquals(0, openingIndex(emptyList(), wantedStartMs = null, now = 0))
+    }
+
+    @Test
+    fun `the page opens on today or tomorrow, and the menu before it reads that same day`() {
+        val today = localMidnight(1_700_000_000_000L)
+        val noon = today + 12 * 60 * 60 * 1000L
+        val dayMs = 24 * 60 * 60 * 1000L
+        assertEquals(0, openingDay(today, null))
+        assertEquals(0, openingDay(today, noon))
+        assertEquals(1, openingDay(today, noon + dayMs))
+        assertEquals(1, openingDay(today, noon + 5 * dayMs))
+        assertEquals(0, openingDay(today, noon - dayMs))
+    }
+
+    @Test
+    fun `the list starts two lines above its programme, unless too little comes after it`() {
+        val now = 50L
+        val long = (0L..9L).map { prog(it * 100, it * 100 + 100) }
+        fun opensAt(index: Int, page: Int, list: List<EpgProgrammeEntity> = long) =
+            openingLine(list, buildPageLines(list, page, now, "Earlier", "On now", "Later"), index)
+        assertEquals(0, opensAt(index = 0, page = 0))
+        assertEquals(5, opensAt(index = 5, page = 0)) // two headings above it
+        assertEquals(3, opensAt(index = 5, page = 1))
+        assertEquals(null, opensAt(index = 6, page = 0))
+        assertEquals(null, opensAt(index = 9, page = 1))
+        assertEquals(null, opensAt(index = 0, page = 0, list = emptyList()))
     }
 
     @Test

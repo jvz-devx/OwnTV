@@ -114,6 +114,7 @@ interface VodBrowseModel<T : Any> {
     fun createCustomCategory(name: String)
 
     // The groups.
+    /** Its numbers come only while [count] is followed too: that is how it knows that the page is open. */
     val rail: StateFlow<VodRail>
     val selectedKey: StateFlow<LiveKey>
     val categoryQuery: StateFlow<String>

@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.customize.MoveKind
 import tv.own.owntv.core.customize.SpanSelector
@@ -56,9 +57,9 @@ import tv.own.owntv.features.more.LibraryTab
 import tv.own.owntv.features.more.LibraryTabs
 import tv.own.owntv.features.more.neighbourOf
 import tv.own.owntv.features.profiles.PinDialog
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.features.settings.PickerDialog
 import tv.own.owntv.features.settings.SettingsBackHandler
-import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.TextInputDialog
 import tv.own.owntv.ui.components.chNavPaging
@@ -138,10 +139,10 @@ fun CustomizeScreen(
 
     // CH+- key paging for the category list (same as Live/Movies/Series browse). The modifier consumes
     // the CH keys and moves focus itself, so it can never leak focus out of the list.
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
-    val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
-    val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var listPaneFocused by remember { mutableStateOf(false) }

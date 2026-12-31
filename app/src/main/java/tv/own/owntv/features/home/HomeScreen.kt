@@ -54,8 +54,10 @@ import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.core.model.HomeRow
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.sports.model.Match
+import tv.own.owntv.features.epg.DayList
 import tv.own.owntv.features.epg.EpgViewModel
 import tv.own.owntv.features.epg.ProgrammeDayPage
+import tv.own.owntv.features.epg.rememberDayAhead
 import tv.own.owntv.features.groups.GroupColumnState
 import tv.own.owntv.features.groups.GroupLanguage
 import tv.own.owntv.features.groups.GroupSection
@@ -167,8 +169,9 @@ fun HomeScreen(
     val groupKey = group?.key
     // A category of the user's own keeps its key when a lock closes or opens, while its channels do not stay the same.
     val sealedFolders by liveVm.sealedFolders.collectAsStateWithLifecycle()
-    LaunchedEffect(groupKey, state.isLoading, sealedFolders) {
-        if (state.isLoading || (groupKey != null && sealedFolders == null)) return@LaunchedEffect
+    // Not after the other rows but beside them, so this one does not push them down later.
+    LaunchedEffect(groupKey, sealedFolders) {
+        if (groupKey != null && sealedFolders == null) return@LaunchedEffect
         val contextKey = (groupKey as? LiveKey.Folder)?.let { liveVm.folderKey(it.id) }.orEmpty()
         vm.loadGroupChannels(groupKey, contextKey, own = liveVm::ownCategoryChannels) { liveVm.nowPlayingFor(it).keys }
     }
@@ -232,6 +235,7 @@ fun HomeScreen(
     val pages = remember { HomeTitlePages() }
     var menu by remember { mutableStateOf<ChannelMenu?>(null) }
     var details by remember { mutableStateOf<ChannelMenu?>(null) }
+    var detailsAhead by remember { mutableStateOf<DayList?>(null) }
     val covered = pages.open || menu != null || details != null
     var wasCovered by remember { mutableStateOf(false) }
     LaunchedEffect(covered) {
@@ -328,6 +332,7 @@ fun HomeScreen(
     menu?.let { open ->
         val channel = open.channel
         val favorite = channel.id in favoriteChannels
+        val ahead = if (onPlayCatchup == null) null else rememberDayAhead(koinViewModel<EpgViewModel>(), channel, startMs = null)
         HomeChannelMenu(
             channel = channel,
             onNow = onNow(channel),
@@ -338,7 +343,7 @@ fun HomeScreen(
                 liveVm.toggleFavorite(channel)
                 menu = null
             },
-            onDetails = if (onPlayCatchup == null) null else { { menu = null; details = open } },
+            onDetails = if (onPlayCatchup == null) null else { { menu = null; detailsAhead = ahead?.value; details = open } },
             onHide = {
                 liveVm.hideChannel(channel)
                 hidden = hidden + channel.id
@@ -355,7 +360,8 @@ fun HomeScreen(
             focusStartMs = null,
             onWatch = { details = null; onPlayChannel(open.channel.id, open.among, open.key) },
             onPlayFromStart = { programme -> onPlayCatchup?.invoke(open.channel, programme) },
-            onDismiss = { details = null },
+            onDismiss = { details = null; detailsAhead = null },
+            ahead = detailsAhead,
         )
     }
     HomeTitlePages(
@@ -381,7 +387,7 @@ private fun homeGroupTitle(group: LiveRailItem): String {
 @Composable
 private fun HomeHeader(vm: HomeViewModel, modifier: Modifier) {
     val loading by vm.libraryLoadingTitles.collectAsStateWithLifecycle()
-    val day = rememberBestDateFormatter(DAY)
+    val day = rememberBestDateFormatter(HOME_DAY)
     StageHeader(
         title = day(rememberMinuteClock()),
         count = if (loading > 0) pluralStringResource(R.plurals.home_library_loading, loading, formatCount(loading)) else null,
@@ -459,4 +465,4 @@ private fun BoxScope.HomeHints(column: GroupColumnState, focus: HomeFocus, secti
 }
 
 /** "Monday, December 28", as the user's language writes it. */
-private const val DAY = "EEEEdMMMM"
+internal const val HOME_DAY = "EEEEdMMMM"

@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -495,38 +496,52 @@ class HomeViewModel(
         reloadRequests.tryEmit(profileId?.takeIf { it >= 0 })
     }
 
+    /** What one request of Home read. */
+    private class HomeRead(val rows: HomeUiState, val tmdbWins: Boolean)
+
     /**
-     * The rails themselves are core's — the phone app builds the same feed from the same reader. What
-     * stays here is what only a television does with it: the pictures found in the previous pass.
+     * Shows all of one request at once. The main thread is busy with the first pictures of the app then, so it is only
+     * waited for here. A newer request stops this one also when everything is read already.
      */
     private suspend fun loadHomeData(profileId: Long) {
+        val read = readHome(profileId)
+        tmdbWins = read.tmdbWins
+        // Taken here and not with the rows, so none that arrives meanwhile is missed. If it is not there yet, it follows.
+        _uiState.value = read.rows.copy(news = newEpisodes.shown.value?.takeIf { it.profileId == profileId } ?: ShownNews(profileId))
+        val heroItems = read.rows.heroItems
+        _heroBackdrops.update { found -> found.filterKeys { key -> heroItems.any { it.homeKey == key } } }
+        tv.own.owntv.core.util.Perf.stamp("home-data")
+        // Keep watching shows every tile as a still, so each needs its artwork up front, not on focus.
+        heroItems.forEach(::resolveBackdrop)
+    }
+
+    /**
+     * The rails themselves are core's — the phone app builds the same feed from the same reader. What
+     * is done here is what only a television does with it.
+     */
+    private suspend fun readHome(profileId: Long): HomeRead = withContext(Dispatchers.Default) {
         val data = feed.load(profileId)
-        tmdbWins = settings.metadataConfig().mode.tmdbWins
-        val suggested = suggestions.fitting(profileId, data.tmdbRows + (HomeRow.TRENDING to data.trendingItems))
-        val favoriteLive = inFavoritesOrder(profileId, data.favoriteLive)
-        val heroItems = heroItemsOf(data)
-        _uiState.value = HomeUiState(
+        val suggestedAsync = async { suggestions.fitting(profileId, data.tmdbRows + (HomeRow.TRENDING to data.trendingItems)) }
+        val favoriteLive = async { inFavoritesOrder(profileId, data.favoriteLive) }
+        val heroItems = async { heroItemsOf(data) }
+        val suggested = suggestedAsync.await()
+        val rows = HomeUiState(
             trendingItems = suggested[HomeRow.TRENDING].orEmpty(),
             // As in core: a handful of titles is no row.
             tmdbRows = (suggested - HomeRow.TRENDING).filterValues { it.size >= TrendingDao.MIN_ELIGIBLE_ITEMS },
-            heroItems = heroItems,
+            heroItems = heroItems.await(),
             continueMovies = data.continueMovies,
             continueSeries = data.continueSeries,
             recentLive = data.recentLive,
-            favoriteLive = favoriteLive,
+            favoriteLive = favoriteLive.await(),
             favoriteMovies = data.favoriteMovies,
             favoriteSeries = data.favoriteSeries,
-            // Read at the same time as the rows, so it is here by now. If not, it follows.
-            news = newEpisodes.shown.value?.takeIf { it.profileId == profileId } ?: ShownNews(profileId),
             config = data.config,
             recentGuide = data.recentGuide,
             favoriteGuide = data.favoriteGuide,
             isLoading = false,
         )
-        _heroBackdrops.update { found -> found.filterKeys { key -> heroItems.any { it.homeKey == key } } }
-        tv.own.owntv.core.util.Perf.stamp("home-data")
-        // Keep watching shows every tile as a still, so each needs its artwork up front, not on focus.
-        heroItems.forEach(::resolveBackdrop)
+        HomeRead(rows, settings.metadataConfig().mode.tmdbWins)
     }
 
     /** What Keep watching shows. Core gives the last few things watched, so a film that the zapped channels left no

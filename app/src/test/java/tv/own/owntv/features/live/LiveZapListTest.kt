@@ -143,6 +143,33 @@ class LiveZapListTest {
     }
 
     @Test
+    fun `another profile does not step through the list of the one before`() {
+        val own = listOf(channel(3), channel(70))
+        val h = Harness(category = own)
+        h.zap.armFromBrowse(list, title = "Favorites", key = LiveKey.Favorites, categoryId = null)
+        h.zap.forget()
+        h.playing = 3
+        assertFalse(h.zap.canZap.value)
+        assertNull(h.zap.next(1))
+        h.zap.keepOrArmFor(channel(3))
+        h.await("its own category") { h.zap.key.value == LiveKey.Folder(10) }
+        assertEquals(own, h.zap.channels.value)
+        h.stop()
+    }
+
+    @Test
+    fun `a list still being read for the profile before does not arrive`() {
+        val h = Harness(category = list)
+        h.releaseArming = true
+        h.zap.armFor(channel(2))
+        h.zap.forget()
+        h.releaseArming = false
+        runBlocking { delay(40) }
+        assertEquals(emptyList<ChannelEntity>(), h.zap.channels.value)
+        h.stop()
+    }
+
+    @Test
     fun `a numeric tune inside the current list plays at once and rebuilds nothing`() {
         val h = Harness(window = list)
         h.zap.armFromBrowse(list, title = null, key = null, categoryId = null)

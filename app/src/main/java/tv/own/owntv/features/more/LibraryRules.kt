@@ -1,5 +1,6 @@
 package tv.own.owntv.features.more
 
+import tv.own.owntv.core.customize.ItemCategory
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.features.shell.MainSection
 
@@ -58,6 +59,25 @@ internal fun FavouriteLists.keeping(before: FavouriteLists, touched: Set<Favouri
         onNow = before.onNow.filterKeys { it in gone } + onNow,
     )
 }
+
+/**
+ * Those of these favorites that [view] may not show any more: a playlist dropped them, or moved them to a locked
+ * folder. What is only kept listed still says the folder it was in before, so [categoryOf] has to look it up.
+ */
+internal suspend fun Set<FavouriteKey>.goneFrom(view: LibraryView, categoryOf: suspend (FavouriteKey) -> ItemCategory): Set<FavouriteKey> =
+    filterTo(HashSet()) { key ->
+        when (val category = categoryOf(key)) {
+            is ItemCategory.Found -> view.holds(key.first, category.id)
+            ItemCategory.Unresolved -> true
+        }
+    }
+
+/** Whether [lists] still have every title this Move names. */
+internal fun FavouriteMove.isIn(lists: FavouriteLists): Boolean = when (type) {
+    MediaType.LIVE -> lists.live.map { it.id }
+    MediaType.MOVIE -> lists.movies.map { it.id }
+    else -> lists.series.map { it.id }
+}.toHashSet().containsAll(ids)
 
 /** Where focus goes when the item at [index] leaves a list: the next one, or the one before it at the end. */
 internal fun <T> neighbourOf(list: List<T>, index: Int): T? = list.getOrNull(index + 1) ?: list.getOrNull(index - 1)

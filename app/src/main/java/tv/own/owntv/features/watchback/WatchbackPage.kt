@@ -74,6 +74,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
@@ -87,7 +88,7 @@ import tv.own.owntv.features.groups.sectionName
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.features.live.LiveViewModel
 import tv.own.owntv.features.live.channelCount
-import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.ui.components.OwnTVPopup
 import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.components.chNavPaging
@@ -161,7 +162,7 @@ internal fun WatchbackPage(
 ) {
     val epgVm: EpgViewModel = koinViewModel()
     val liveVm: LiveViewModel = koinViewModel()
-    val settingsVm: SettingsViewModel = koinViewModel()
+    val browseSettings: BrowseSettings = koinInject()
     val list by liveVm.watchbackChannels.collectAsStateWithLifecycle()
     // Before the rows below are drawn: they read the state, and must not be a frame behind it.
     remember(state) { state.tick(System.currentTimeMillis()); true }
@@ -200,9 +201,9 @@ internal fun WatchbackPage(
         onRestored()
     }
 
-    val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
-    val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
-    val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
+    val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
     val spoken = spokenCursor(state)
     BoxWithConstraints(
         modifier

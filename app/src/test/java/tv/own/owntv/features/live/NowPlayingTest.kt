@@ -42,13 +42,72 @@ class NowPlayingTest {
     }
 
     @Test
+    fun `a channel with another guide id is asked again, also when it had no programme`() {
+        val told = mutableListOf<Long>()
+        val cache = NowPlaying(100) { told += it }
+        cache.show(1..3, mapOf(on(1), on(3)))
+        val updated = channels(1..3).map { if (it.id < 3) it.copy(epgChannelId = "new.${it.id}") else it }
+        val (round, asked) = cache.claimMissing(updated, nowMs = 0)
+        assertEquals(listOf(1, 2), ids(asked))
+        // Only for these is what was kept elsewhere dropped, not for the ones that are new or the same.
+        assertEquals(listOf(1L, 2L), told)
+        // The row keeps what it shows until the answer is there.
+        assertEquals("P1", cache.programmes.value[1L]?.title)
+        cache.answered(asked, mapOf(on(1, "New"), on(2)), round)
+        assertEquals(listOf("New", "P2", "P3"), (1L..3L).map { cache.programmes.value[it]?.title })
+        assertEquals(emptyList<Int>(), ids(cache.claimMissing(updated, nowMs = 0).second))
+        assertEquals(listOf(1L, 2L), told)
+    }
+
+    @Test
+    fun `a channel that gets another guide id while it is asked about is asked again, and the late answer does not count`() {
+        val told = mutableListOf<Long>()
+        val cache = NowPlaying(100) { told += it }
+        val (round, old) = cache.claimMissing(channels(1..2), nowMs = 0)
+        val updated = channels(1..2).map { if (it.id == 1L) it.copy(epgChannelId = "new.1") else it }
+        val (_, asked) = cache.claimMissing(updated, nowMs = 0)
+        assertEquals(listOf(1), ids(asked))
+        assertEquals(listOf(1L), told)
+        cache.answered(old, mapOf(on(1, "Old"), on(2)), round)
+        cache.release(old, round)
+        assertEquals(mapOf(on(2)), cache.programmes.value)
+        // The new question is still open, so nobody has to ask it a second time.
+        assertEquals(emptyList<Int>(), ids(cache.claimMissing(updated, nowMs = 0).second))
+        cache.answered(asked, mapOf(on(1, "New")), round)
+        assertEquals("New", cache.programmes.value[1L]?.title)
+    }
+
+    @Test
+    fun `the answer under the old guide id does not count either when it comes after the new one`() {
+        val cache = NowPlaying(100)
+        val (round, old) = cache.claimMissing(channels(1..2), nowMs = 0)
+        val updated = channels(1..2).map { if (it.id == 1L) it.copy(epgChannelId = "new.1") else it }
+        val (_, asked) = cache.claimMissing(updated, nowMs = 0)
+        cache.answered(asked, mapOf(on(1, "New")), round)
+        cache.release(asked, round)
+        cache.answered(old, mapOf(on(1, "Old"), on(2)), round)
+        cache.release(old, round)
+        assertEquals(mapOf(on(1, "New"), on(2)), cache.programmes.value)
+        assertEquals(emptyList<Int>(), ids(cache.claimMissing(updated, nowMs = 0).second))
+    }
+
+    @Test
+    fun `the refresh on the minute leaves an open question open`() {
+        val cache = NowPlaying(100)
+        val (round, asked) = cache.claimMissing(channels(1..1), nowMs = 0)
+        cache.answered(channels(1..1), emptyMap(), round, claimed = false)
+        cache.answered(asked, mapOf(on(1)), round)
+        assertEquals(mapOf(on(1)), cache.programmes.value)
+    }
+
+    @Test
     fun `the rows hear only of an answer that changes them`() {
         val cache = NowPlaying(100)
         cache.show(1..2, mapOf(on(1)))
         val shown = cache.programmes.value
-        cache.answered(channels(1..5), mapOf(on(1)), cache.round.value)
+        cache.answered(channels(1..5), mapOf(on(1)), cache.round.value, claimed = false)
         assertSame(shown, cache.programmes.value)
-        cache.answered(channels(listOf(1)), mapOf(on(1, "Next")), cache.round.value)
+        cache.answered(channels(listOf(1)), mapOf(on(1, "Next")), cache.round.value, claimed = false)
         assertNotSame(shown, cache.programmes.value)
         // What a list was given before does not change under it.
         assertEquals("P1", shown[1L]?.title)

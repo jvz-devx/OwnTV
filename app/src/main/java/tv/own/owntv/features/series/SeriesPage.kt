@@ -73,7 +73,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.content.AirDate
 import tv.own.owntv.core.content.EpisodeOrder
@@ -92,7 +92,7 @@ import tv.own.owntv.core.metadata.MetadataImages
 import tv.own.owntv.core.model.ContentMenu
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.features.epg.GuideMenuHost
-import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.features.settings.TheIntroDbCheckRequests
 import tv.own.owntv.features.shell.components.DetailsAction
 import tv.own.owntv.features.shell.components.MediaDetailsScreen
@@ -129,7 +129,10 @@ import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.forOneLine
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.format.rememberAirDateFormatter
+import tv.own.owntv.ui.format.rememberLocalizedIntegerFormatter
 import tv.own.owntv.ui.look.LookTint
+import tv.own.owntv.ui.stage.InTurn
+import tv.own.owntv.ui.stage.LocalPageTurns
 import tv.own.owntv.ui.stage.LocalPictureFocus
 import tv.own.owntv.ui.stage.POSTER_ROW_GLIDE_MS
 import tv.own.owntv.ui.stage.ROW_GLIDE_MS
@@ -149,6 +152,7 @@ import tv.own.owntv.ui.stage.StageRow
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.StageTitleArt
 import tv.own.owntv.ui.stage.StageTool
+import tv.own.owntv.ui.stage.inTurns
 import tv.own.owntv.ui.stage.placeholderIconColor
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.stage.pageMotionMs
@@ -243,10 +247,10 @@ internal fun SeriesPage(
     val seasonMeta by vm.seasonEpisodeMeta.collectAsStateWithLifecycle()
     val groups by vm.railItems.collectAsStateWithLifecycle()
     val asList = vm.episodeViewMode.collectAsStateWithLifecycle().value == SettingsRepository.VodViewMode.LIST
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
-    val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
-    val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val toast = rememberInAppToast()
     val sayFavourite = rememberFavouriteToast(toast)
@@ -264,7 +268,7 @@ internal fun SeriesPage(
     val latestShown by rememberUpdatedState(shown)
     val latestSeason by rememberUpdatedState(season)
     val titles = rememberShownTitles()
-    val seriesName = titles.of(series.name)
+    val seriesName = remember(titles, series.name) { titles.of(series.name) }
     val names = rememberEpisodeNames(series, titles, metadataMode.tmdbWins)
     val times = remember(series.id) { EpisodeTimes() }.also { it.update(progress, completed) }
 
@@ -284,7 +288,13 @@ internal fun SeriesPage(
     val orderTool = remember { FocusRequester() }
     var otherFocused by remember { mutableStateOf(false) }
 
-    fun toButtons() { runCatching { firstButton.requestFocus() } }
+    val turns = LocalPageTurns.current
+    episodeFocus.complete = { turns?.finish() }
+    fun toButtons() {
+        // They come a moment after the page.
+        turns?.finish()
+        runCatching { firstButton.requestFocus() }
+    }
     fun toSeasons(): Boolean {
         if (latestSeasons.isEmpty()) return false
         seasonFocus.moveTo(latestSeasons.indexOf(latestSeason))
@@ -452,48 +462,51 @@ internal fun SeriesPage(
             onExit = { if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange() }
         }.focusGroup()
         Box(Modifier.onFocusChanged { otherFocused = it.hasFocus }) {
-            Row(
-                Modifier.padding(start = StageFrame.Main, end = StageFrame.End, top = ButtonsTop).fillMaxWidth()
-                    .onPreviewKeyEvent { e ->
-                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (e.key) {
-                            Key.DirectionUp -> true
-                            Key.DirectionDown -> { if (seasons.isNotEmpty()) toEpisode(shown.getOrNull(episodeFocus.index)?.id); true }
-                            else -> false
+            // The focus goes to an episode first, so these need not be in the frame of the key press.
+            InTurn(Modifier.padding(start = StageFrame.Main, end = StageFrame.End, top = ButtonsTop).fillMaxWidth().height(72.mpx), enabled = !restoreFocus) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .onPreviewKeyEvent { e ->
+                            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (e.key) {
+                                Key.DirectionUp -> true
+                                Key.DirectionDown -> { if (seasons.isNotEmpty()) toEpisode(shown.getOrNull(episodeFocus.index)?.id); true }
+                                else -> false
+                            }
                         }
+                        .then(stayInRow)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(16.mpx),
+                ) {
+                    val first = Modifier.focusRequester(firstButton).onDpadLeft({ seasons.isNotEmpty() }) { toSeasons() }
+                    if (target != null) {
+                        val code = stringResource(R.string.content_season_episode, target.seasonNumber, target.episodeNumber)
+                        StageButton(
+                            text = stringResource(if (resumeAt > 0) R.string.content_resume_episode else R.string.content_play_episode, code),
+                            trailing = if (resumeAt > 0) times.secondsLeft(target)?.let { "· " + stringResource(R.string.home_time_left, vodRuntime(it)) } else null,
+                            onClick = { play(target, resumeAt) },
+                            icon = OwnTVIcon.PLAY, iconFilled = true, tinted = true, height = 72.mpx, textSize = 28, modifier = first,
+                        )
                     }
-                    .then(stayInRow)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(16.mpx),
-            ) {
-                val first = Modifier.focusRequester(firstButton).onDpadLeft({ seasons.isNotEmpty() }) { toSeasons() }
-                if (target != null) {
-                    val code = stringResource(R.string.content_season_episode, target.seasonNumber, target.episodeNumber)
+                    val favourite = series.id in favourites
                     StageButton(
-                        text = stringResource(if (resumeAt > 0) R.string.content_resume_episode else R.string.content_play_episode, code),
-                        trailing = if (resumeAt > 0) times.secondsLeft(target)?.let { "· " + stringResource(R.string.home_time_left, vodRuntime(it)) } else null,
-                        onClick = { play(target, resumeAt) },
-                        icon = OwnTVIcon.PLAY, iconFilled = true, tinted = true, height = 72.mpx, textSize = 28, modifier = first,
+                        text = stringResource(if (favourite) R.string.content_favorited else R.string.content_favorite),
+                        onClick = { sayFavourite(seriesName, !favourite); vm.toggleFavorite(series) },
+                        icon = OwnTVIcon.FAVORITE, iconFilled = favourite, height = 72.mpx, textSize = 28, modifier = if (target == null) first else Modifier,
+                    )
+                    if (downloadsAllowed && ofSeason.isNotEmpty()) {
+                        StageButton(
+                            text = stringResource(R.string.content_download_season),
+                            onClick = { returnTo = { runCatching { downloadButton.requestFocus() } }; vm.askBulkDownload(series, season) },
+                            icon = OwnTVIcon.DOWNLOADS, height = 72.mpx, textSize = 28, modifier = Modifier.focusRequester(downloadButton),
+                        )
+                    }
+                    StageButton(
+                        text = stringResource(R.string.content_key_options),
+                        onClick = { returnTo = { runCatching { optionsButton.requestFocus() } }; window = VodWindow.Menu(series) },
+                        icon = OwnTVIcon.MORE, height = 72.mpx, textSize = 28, modifier = Modifier.focusRequester(optionsButton),
                     )
                 }
-                val favourite = series.id in favourites
-                StageButton(
-                    text = stringResource(if (favourite) R.string.content_favorited else R.string.content_favorite),
-                    onClick = { sayFavourite(seriesName, !favourite); vm.toggleFavorite(series) },
-                    icon = OwnTVIcon.FAVORITE, iconFilled = favourite, height = 72.mpx, textSize = 28, modifier = if (target == null) first else Modifier,
-                )
-                if (downloadsAllowed && ofSeason.isNotEmpty()) {
-                    StageButton(
-                        text = stringResource(R.string.content_download_season),
-                        onClick = { returnTo = { runCatching { downloadButton.requestFocus() } }; vm.askBulkDownload(series, season) },
-                        icon = OwnTVIcon.DOWNLOADS, height = 72.mpx, textSize = 28, modifier = Modifier.focusRequester(downloadButton),
-                    )
-                }
-                StageButton(
-                    text = stringResource(R.string.content_key_options),
-                    onClick = { returnTo = { runCatching { optionsButton.requestFocus() } }; window = VodWindow.Menu(series) },
-                    icon = OwnTVIcon.MORE, height = 72.mpx, textSize = 28, modifier = Modifier.focusRequester(optionsButton),
-                )
             }
 
             if (seasons.isNotEmpty()) {
@@ -558,6 +571,8 @@ internal fun SeriesPage(
                 asList = asList,
                 width = (maxWidth - StageFrame.Main - StageFrame.End) / 1.mpx,
                 focus = episodeFocus,
+                // With every episode hidden there are no rows to wait for.
+                inTurns = !restoreFocus && shown.isNotEmpty(),
                 onFocused = vm::onEpisodeFocused,
                 onLeave = { if (it == GridMove.Up) runCatching { orderTool.requestFocus() } else toSeasons(); true },
                 onPlay = ::start,
@@ -722,6 +737,7 @@ private fun SeasonList(
     modifier: Modifier = Modifier,
 ) {
     val counts = remember(episodes) { episodes.groupingBy { it.seasonNumber }.eachCount() }
+    val number = rememberLocalizedIntegerFormatter(grouping = false)
     val accent = stageAccent.accent
     // An open season out of sight is one the player went on to, or the one a show was left in.
     LaunchedEffect(open, seasons.size) { if (!focus.hasFocus && open in seasons) { withFrameNanos { }; focus.show(seasons.indexOf(open)) } }
@@ -750,7 +766,7 @@ private fun SeasonList(
                         val color = if (isOpen && !focused) accent else StageColors.Text
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
                             Text(seasonName(season), style = stageText(28, 600), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Text(localizedInteger(counts[season] ?: 0, grouping = false), style = stageText(24, 500), color = if (isOpen && !focused) accent else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(number(counts[season] ?: 0), style = stageText(24, 500), color = if (isOpen && !focused) accent else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -772,6 +788,8 @@ private fun EpisodeList(
     asList: Boolean,
     width: Float,
     focus: VodListFocus,
+    /** The rows after the first one may come a few frames later. */
+    inTurns: Boolean,
     onFocused: (EpisodeEntity) -> Unit,
     onLeave: (GridMove) -> Boolean,
     onPlay: (EpisodeEntity) -> Unit,
@@ -779,18 +797,24 @@ private fun EpisodeList(
     modifier: Modifier,
 ) {
     val stillWidth = (width - POSTER_GAP * (EPISODE_COLUMNS - 1)) / EPISODE_COLUMNS
+    // One for all of them: it takes long to make.
+    val number = rememberLocalizedIntegerFormatter(grouping = false)
+    val gap = if (asList) 6.mpx else POSTER_GAP.mpx
+    // A still has two lines of text under it.
+    val row = if (asList) 128.mpx else (stillWidth * 9f / 16f + 10f).mpx + with(LocalDensity.current) { 60.mpxSp.toDp() }
     ScrolledByFocus {
         LazyVerticalGrid(
             state = focus.grid,
             columns = GridCells.Fixed(if (asList) 1 else EPISODE_COLUMNS),
             horizontalArrangement = Arrangement.spacedBy(POSTER_GAP.mpx),
-            verticalArrangement = Arrangement.spacedBy(if (asList) 6.mpx else POSTER_GAP.mpx),
+            verticalArrangement = Arrangement.spacedBy(gap),
             contentPadding = PaddingValues(horizontal = if (asList) 0.mpx else StageFrame.RowInset, vertical = StageFrame.PosterInset),
-            modifier = modifier,
+            // Once per page and not per season: nothing covers the list while another season takes its place.
+            modifier = modifier.inTurns(focus.grid, first = row + StageFrame.PosterInset * 2, step = row + gap, enabled = inTurns),
         ) {
             itemsIndexed(episodes, key = { _, episode -> episode.id }) { index, episode ->
                 val known = meta[episode.id]
-                val name = names.of(episode, known)
+                val name = remember(names, episode, known) { names.of(episode, known) }
                 val watched = episode.id in completed
                 val aired = airDateLabel(episode, known)
                 val item = Modifier.gridItem(focus, index, episodes.size, onFocused = { onFocused(episode) }, onLeave = onLeave, onMenu = { onMenu(episode) })
@@ -798,7 +822,7 @@ private fun EpisodeList(
                     StageEpisode(
                         title = name,
                         line = episodeLine(aired, times.duration(episode), times.secondsLeft(episode), watched = false),
-                        number = localizedInteger(episode.episodeNumber, grouping = false),
+                        number = number(episode.episodeNumber),
                         watched = watched,
                         progress = times.fraction(episode),
                         onClick = { onPlay(episode) },
@@ -814,7 +838,7 @@ private fun EpisodeList(
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.mpx)) {
                             Text(
-                                stringResource(R.string.content_episode_numbered, localizedInteger(episode.episodeNumber, grouping = false), name),
+                                stringResource(R.string.content_episode_numbered, number(episode.episodeNumber), name),
                                 style = stageText(28, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             val line = episodeLine(aired, times.duration(episode), times.secondsLeft(episode), watched)
@@ -936,10 +960,8 @@ private fun rememberEpisodeNames(series: SeriesEntity, titles: ShownTitles, tmdb
 }
 
 @Composable
-private fun airDateLabel(episode: EpisodeEntity, meta: MetadataCacheEntity?): String? {
-    val format = rememberAirDateFormatter()
-    return AirDate.of(episode.airDateMs, meta?.airDate)?.let(format)
-}
+private fun airDateLabel(episode: EpisodeEntity, meta: MetadataCacheEntity?): String? =
+    AirDate.of(episode.airDateMs, meta?.airDate)?.let { rememberAirDateFormatter()(it) }
 
 private fun episodePlot(episode: EpisodeEntity, meta: MetadataCacheEntity?, tmdbWins: Boolean): String? {
     val own = episode.plot?.takeIf { it.isNotBlank() }

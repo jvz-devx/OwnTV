@@ -148,8 +148,19 @@ class RecordingsViewModel(
     /** Drops a scheduled recording. Nothing on disk is touched, because nothing is there yet. */
     fun cancel(recording: RecordingEntity) = recordings.cancel(recording)
 
-    /** Removes the row **and** the file. The only thing here that deletes anything. */
-    fun delete(recording: RecordingEntity) = recordings.delete(recording)
+    /**
+     * Removes the row **and** the file. The only thing here that deletes anything. Only what is still listed: a lock
+     * can have shut while the question was on screen. The list can be a second behind a sync, so the row and the
+     * category of its channel are read again.
+     */
+    fun delete(recording: RecordingEntity) {
+        if (rows.value.orEmpty().none { it.id == recording.id }) return
+        viewModelScope.launch {
+            val pid = settings.activeProfileId.first()
+            val now = recordings.observe(pid).first().firstOrNull { it.id == recording.id } ?: return@launch
+            if (!customize.sealsItem(pid, channelCategory(now.channelId))) recordings.delete(now)
+        }
+    }
 
     /**
      * Try a missed or failed recording again — only possible while its window is still open, which

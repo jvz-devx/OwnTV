@@ -22,8 +22,8 @@ import tv.own.owntv.core.metadata.MetadataCast
 import tv.own.owntv.core.metadata.MetadataImages
 import tv.own.owntv.core.model.ContentMenu
 import tv.own.owntv.core.model.MediaType
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.features.settings.ConfirmDialog
-import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.settings.TheIntroDbCheckRequests
 import tv.own.owntv.features.shell.components.DetailsAction
 import tv.own.owntv.features.shell.components.VodGroupDetails
@@ -52,8 +52,8 @@ fun SeriesScreen(
     onEntryHook: (((() -> Boolean)?) -> Unit)? = null,
 ) {
     val vm: SeriesViewModel = koinViewModel()
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val rememberPlaces by settingsVm.rememberLastSeries.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val rememberPlaces by browseSettings.rememberLastSeries.collectAsStateWithLifecycle()
     val opened by vm.openedSeries.collectAsStateWithLifecycle()
     val ask by vm.bulkDownloadAsk.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { if (!restoreFocus && opened == null) vm.onOpened() }

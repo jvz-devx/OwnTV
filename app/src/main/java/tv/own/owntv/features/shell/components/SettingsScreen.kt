@@ -97,6 +97,7 @@ import tv.own.owntv.ui.components.restoreAfterDialogClose
 import tv.own.owntv.ui.stage.ArrivingPage
 import tv.own.owntv.ui.stage.InTurn
 import tv.own.owntv.ui.stage.LocalFocusTrail
+import tv.own.owntv.ui.stage.RowsAreComing
 import tv.own.owntv.ui.stage.StageColumn
 import tv.own.owntv.ui.stage.StageGroupItem
 import tv.own.owntv.ui.stage.StageSearchField
@@ -288,28 +289,48 @@ private fun SettingsColumn(ui: SettingsUi, panel: SettingsPanelState, typeAtOnce
                 Modifier.weight(1f).focusTrail(trail).verticalScroll(scroll).padding(bottom = 40.mpx),
                 verticalArrangement = Arrangement.spacedBy(2.mpx),
             ) {
-                SettingsGroup.entries.forEach { group ->
-                    StageGroupItem(
-                        text = stringResource(group.titleRes),
-                        icon = group.icon,
-                        selected = ui.markedGroup == group,
-                        onClick = { ui.openGroup(group) },
-                        modifier = Modifier.focusRequester(ui.rowFocus(group.itemKey)).onPreviewKeyEvent { e ->
-                            if (e.type != KeyEventType.KeyDown || e.key.horizontalDirection(direction) != HorizontalDirection.END) return@onPreviewKeyEvent false
-                            when {
-                                ui.markedGroup != group -> { ui.openGroup(group); true }
-                                // Back to the row it came from. A page that is open keeps its own place.
-                                ui.tab == SettingsTab.ROOT -> toRows()
-                                else -> false
-                            }
-                        },
-                    )
+                FirstGroups.forEach { group ->
+                    GroupItem(ui, group, toRows)
                     if (group == SettingsGroup.QUICK) LanguagesItem(ui)
+                }
+                // Last in the column, so nothing moves when they come.
+                InTurn(enabled = remember { ui.columnInTurns }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.mpx)) { LaterGroups.forEach { GroupItem(ui, it, toRows) } }
                 }
             }
             }
         }
     }
+}
+
+/** What of the column is there at once when Settings opens, and what comes a frame or two later. */
+private val FirstGroups = SettingsGroup.entries.take(4)
+private val LaterGroups = SettingsGroup.entries.drop(4)
+
+/** The marked group gets the focus and has to be there. An open page is there again after another language was chosen. */
+internal val SettingsUi.columnInTurns: Boolean get() = tab == SettingsTab.ROOT && markedGroup in FirstGroups
+
+/** Settings opens on Quick with the focus in the column. Not when that is on its way to a row, or after a search. */
+internal val SettingsUi.quickInTurns: Boolean get() = focus == null && !typing
+
+@Composable
+private fun GroupItem(ui: SettingsUi, group: SettingsGroup, toRows: () -> Boolean) {
+    val direction = LocalLayoutDirection.current
+    StageGroupItem(
+        text = stringResource(group.titleRes),
+        icon = group.icon,
+        selected = ui.markedGroup == group,
+        onClick = { ui.openGroup(group) },
+        modifier = Modifier.focusRequester(ui.rowFocus(group.itemKey)).onPreviewKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown || e.key.horizontalDirection(direction) != HorizontalDirection.END) return@onPreviewKeyEvent false
+            when {
+                ui.markedGroup != group -> { ui.openGroup(group); true }
+                // Back to the row it came from. A page that is open keeps its own place.
+                ui.tab == SettingsTab.ROOT -> toRows()
+                else -> false
+            }
+        },
+    )
 }
 
 /** The languages you watch, right under Quick: the choice that decides which groups every list starts with. */
@@ -381,7 +402,8 @@ private fun SettingsGroupPage(vm: SettingsViewModel, ui: SettingsUi, look: Setti
             if (ui.searching) SearchResults(ui, results)
             // Keyed, so the focus and scroll memory of one group's rows never ends up on another's.
             // The pins come a moment after the page: until then Quick is not empty, it is not known.
-            else if (group != SettingsGroup.QUICK || pins != null) androidx.compose.runtime.key(group) { GroupRows(group, rows, pinned, extras, ui) { menuRow = it } }
+            else if (group == SettingsGroup.QUICK && pins == null) RowsAreComing()
+            else androidx.compose.runtime.key(group) { GroupRows(group, rows, pinned, extras, ui) { menuRow = it } }
         }
     }
     menuRow?.let { row -> PinMenu(row, group, pinned, vm, ui) { menuRow = null } }
@@ -443,7 +465,7 @@ private fun ColumnScope.GroupRows(
     val inQuick = group == SettingsGroup.QUICK
     // Only Quick can be empty, and only because the user emptied it.
     if (rows.isEmpty()) StageSettingsNote(stringResource(R.string.settings_quick_empty_title), stringResource(R.string.settings_quick_empty_hint))
-    rows.forEachIndexed { i, row ->
+    val list = @Composable { rows.forEachIndexed { i, row ->
         // On Quick a row stands among rows of other groups, so the heading of its own group says nothing.
         row.heading?.takeIf { !inQuick }?.let { heading ->
             StageSettingsHeading(heading, 1 + rows.drop(i + 1).takeWhile { it.heading == null }.size, first = i == 0)
@@ -459,7 +481,11 @@ private fun ColumnScope.GroupRows(
                 focus = ui.rowFocus(row.key),
             )
         }
-    }
+    } }
+    if (inQuick) {
+        val inTurn = remember { ui.quickInTurns }
+        InTurn(enabled = inTurn) { Column(verticalArrangement = Arrangement.spacedBy(4.mpx)) { list() } }
+    } else list()
     if (group == SettingsGroup.APP) VideoPlayerGroupRows(VideoGroup.DIAGNOSTICS, ui.scroll, firstHeading = false)
 }
 

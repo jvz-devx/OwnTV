@@ -6,9 +6,11 @@ import tv.own.owntv.core.brand.AppIcon
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -96,6 +98,21 @@ class SettingsViewModel(
 ) : ViewModel() {
     companion object {
         private const val TAG = "OwnTVHome"
+    }
+
+    /**
+     * The focus rests on this page in the menu: reads what its first picture needs, off the main thread. Cancelled when
+     * the focus goes on, but what is being read then goes on for a few seconds more. See [followAll].
+     */
+    suspend fun readAhead(): Unit = coroutineScope {
+        launch(Dispatchers.Default) {
+            // The words of all rows, made together with the first of them.
+            SETTING_HELP.size
+            // Asks for every decoder of the device, once.
+            tunnelingSupported
+        }
+        // What Quick shows as long as nobody changed its pins.
+        followAll(quickPinnedKeys, directTune, preferSdr, autoPlayNext, updateCheckOnStart)
     }
 
     // ---- Remote (companion) add-source: a LAN web form fills the Add Source screen from another device. ----

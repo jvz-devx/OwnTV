@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.live.ProviderTags
@@ -23,7 +24,7 @@ import tv.own.owntv.features.groups.groupColumnPaging
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.LiveViewModel
 import tv.own.owntv.features.live.displayLabel
-import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.features.shell.components.RailCategoryMenu
 import tv.own.owntv.ui.components.InAppToastState
 import tv.own.owntv.ui.components.MoveOrderOverlay
@@ -44,10 +45,10 @@ internal fun HomeGroupColumn(
     toast: InAppToastState,
 ) {
     val lockVm: CategoryLockViewModel = koinViewModel()
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
-    val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
-    val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
     val counts = if (counted) vm.railCounts.collectAsStateWithLifecycle().value else emptyMap()
     val query by vm.categoryQuery.collectAsStateWithLifecycle()
     val move by vm.categoryMoveState.collectAsStateWithLifecycle()

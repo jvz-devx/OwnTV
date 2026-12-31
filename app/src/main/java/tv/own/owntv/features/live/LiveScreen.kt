@@ -70,7 +70,7 @@ import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.features.categorylock.rememberListPinFocus
 import tv.own.owntv.features.customize.MoveToCategoryDialog
-import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.features.shell.components.RailCategoryMenu
 import kotlin.math.abs
 import tv.own.owntv.ui.components.HeldKeys
@@ -248,11 +248,11 @@ fun LiveScreen(
     // CH+- key paging: shared settings + a hoisted rail state so the same modifier can page both the
     // category rail and this channel list. Channel-list pane focus is tracked separately from rail
     // focus so chNavPaging only consumes the keys for whichever pane is active.
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
-    val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
-    val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
-    val rememberLive by settingsVm.rememberLastLive.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
+    val rememberLive by browseSettings.rememberLastLive.collectAsStateWithLifecycle()
 
     // "Remember last item per category": ON → each category keeps its own scroll position via a per-category
     // state map (so A→B→A lands back where you were in A). OFF → reset the shared state to the top whenever
@@ -616,6 +616,8 @@ fun LiveScreen(
     val railCounts by vm.railCounts.collectAsStateWithLifecycle()
     // The channel whose Program details page is open; focus returns to its row when it closes.
     var programmeDetails by remember { mutableStateOf<ChannelEntity?>(null) }
+    // Of the menu that opened the details, null when a key did.
+    var detailsAhead by remember { mutableStateOf<tv.own.owntv.features.epg.DayList?>(null) }
     // Focus from the groups or the tools to the channel list: the remembered channel, else the first row (a
     // locked category's Enter PIN button holds its requester), else the search.
     fun focusChannelList() {
@@ -951,7 +953,8 @@ fun LiveScreen(
             focusStartMs = null,
             onWatch = { vm.watchFullscreen(ch, emptyList()); if (vm.playsInApp(ch)) onFullscreen() },
             onPlayFromStart = { p -> onPlayCatchup(ch, p) },
-            onDismiss = { programmeDetails = null; scope.launch { restoreToContextRow() } },
+            onDismiss = { programmeDetails = null; detailsAhead = null; scope.launch { restoreToContextRow() } },
+            ahead = detailsAhead,
         )
     }
     renaming?.let { ch ->
@@ -987,6 +990,7 @@ fun LiveScreen(
 
     // Long-press a channel → quick actions.
     contextChannel?.let { ch ->
+        val ahead = tv.own.owntv.features.epg.rememberDayAhead(koinViewModel(), ch, startMs = null)
         ChannelContextMenu(
             channel = ch,
             showNumber = showChannelNumbers,
@@ -1011,7 +1015,7 @@ fun LiveScreen(
             isRecording = ch.id in recordingChannelIds,
             onRecord = { if (ch.id in recordingChannelIds) vm.stopRecordingOn(ch) else vm.recordNow(ch); contextChannel = null },
             onScheduleRecord = { schedulingChannel = ch; contextChannel = null },
-            onDetails = { programmeDetails = ch; contextChannel = null },
+            onDetails = { detailsAhead = ahead.value; programmeDetails = ch; contextChannel = null },
             onPlayExternal = { vm.playExternal(ch); contextChannel = null },
             // Only offered once Multiview is switched on. Adding is silent apart from the toast: the
             // grid opens when the user plays a channel, which is the gesture that says "now".

@@ -51,7 +51,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.util.lerp
@@ -71,6 +70,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
@@ -94,13 +94,14 @@ import tv.own.owntv.features.groups.rememberShownKey
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.displayLabel
 import tv.own.owntv.features.live.rowOf
-import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.features.shell.components.RailCategoryMenu
 import tv.own.owntv.features.shell.components.vodRating
 import tv.own.owntv.ui.components.HeldKeys
 import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.InAppToastState
 import tv.own.owntv.ui.components.MoveOrderOverlay
+import tv.own.owntv.ui.components.OwnScope
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.holdFocus
@@ -110,6 +111,7 @@ import tv.own.owntv.features.shell.components.VodTitleInfo
 import tv.own.owntv.ui.stage.ChangingList
 import tv.own.owntv.ui.stage.FocusTrail
 import tv.own.owntv.ui.stage.LocalFocusTrail
+import tv.own.owntv.ui.stage.LocalPageTurns
 import tv.own.owntv.ui.stage.POSTER_ROW_GLIDE_MS
 import tv.own.owntv.ui.stage.PosterSpot
 import tv.own.owntv.ui.stage.ROW_GLIDE_MS
@@ -123,12 +125,15 @@ import tv.own.owntv.ui.stage.StageTool
 import tv.own.owntv.ui.stage.fetchAhead
 import tv.own.owntv.ui.stage.focusTrail
 import tv.own.owntv.ui.stage.glide
+import tv.own.owntv.ui.stage.inTurns
 import tv.own.owntv.ui.stage.leaveRoom
 import tv.own.owntv.ui.stage.pageMotionMs
 import tv.own.owntv.ui.stage.posterCard
 import tv.own.owntv.ui.stage.rememberFocusTrail
+import tv.own.owntv.ui.stage.rememberKeptMeasurer
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
+import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageText
 import java.util.IdentityHashMap
 
@@ -157,20 +162,20 @@ internal fun <T : Any> VodBrowse(
     backToGroups: Boolean = true,
 ) {
     val lockVm: CategoryLockViewModel = koinViewModel()
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
-    val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
-    val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
-    val rail by vm.rail.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
+    val rail = vm.rail.collectAsStateWithLifecycle()
     // Apart from their numbers, which are read where they are shown: new ones do not draw the page again.
-    val groups by remember { derivedStateOf { rail.items } }
-    val groupQuery by vm.categoryQuery.collectAsStateWithLifecycle()
+    val groups by remember { derivedStateOf { rail.value.items } }
     val selectedKey by vm.selectedKey.collectAsStateWithLifecycle()
-    val count by vm.count.collectAsStateWithLifecycle()
+    val count = vm.count.collectAsStateWithLifecycle()
     val query by vm.searchQuery.collectAsStateWithLifecycle()
     val sort by vm.sortMode.collectAsStateWithLifecycle()
     val view by vm.viewMode.collectAsStateWithLifecycle()
-    val marks by vm.playlistMarks.collectAsStateWithLifecycle()
+    val marks = vm.playlistMarks.collectAsStateWithLifecycle()
+    val groupQuery = vm.categoryQuery.collectAsStateWithLifecycle()
     val moveState by vm.moveState.collectAsStateWithLifecycle()
     val groupMove by vm.categoryMoveState.collectAsStateWithLifecycle()
     val titles = vm.titles.collectAsLazyPagingItems()
@@ -406,54 +411,59 @@ internal fun <T : Any> VodBrowse(
                 false
             },
     ) {
-        GroupColumn(
-            title = stringResource(if (kind.series) R.string.common_nav_series else R.string.common_nav_movies),
-            groups = groups,
-            openKey = selectedKey,
-            counts = rail.counts,
-            state = column,
-            onOpen = { entering?.cancel(); vm.select(it.key) },
-            onEnter = ::enterGroup,
-            onMenu = { groupMenu = it },
-            marks = marks,
-            query = groupQuery,
-            onQueryChange = vm::setCategoryQuery,
-            modifier = Modifier.groupColumnPaging(column, chNavEnabled, chNavUpSkip, chNavDownSkip),
-        )
+        // The numbers and marks come after the groups. Then only the column and the header are drawn again, not the page.
+        OwnScope {
+            GroupColumn(
+                title = stringResource(if (kind.series) R.string.common_nav_series else R.string.common_nav_movies),
+                groups = groups,
+                openKey = selectedKey,
+                counts = rail.value.counts,
+                state = column,
+                onOpen = { entering?.cancel(); vm.select(it.key) },
+                onEnter = ::enterGroup,
+                onMenu = { groupMenu = it },
+                marks = marks.value,
+                query = groupQuery.value,
+                onQueryChange = vm::setCategoryQuery,
+                modifier = Modifier.groupColumnPaging(column, chNavEnabled, chNavUpSkip, chNavDownSkip),
+            )
+        }
 
-        StageHeader(
-            title = header,
-            count = if (searching || sealed) null else vodCount(kind.series, count),
-            modifier = Modifier.padding(start = StageFrame.Main),
-        ) {
-            VodTools(
-                searching = searching,
-                query = query,
-                onQueryChange = vm::setSearchQuery,
-                placeholder = stringResource(R.string.content_search_in, header),
-                searchOpen = searchOpen,
-                onSearch = {
-                    searchOpen = true
-                    scope.launch { holdFocus({ searchFocused }) { searchField.requestFocus() } }
-                },
-                searchTool = searchTool,
-                searchField = searchField,
-                listTool = listTool,
-                onTyping = { searchTyping = it },
-                typing = { searchTyping },
-                onSearchFocus = { searchFocused = it },
-                onLeft = { column.focus() },
-                modifier = Modifier
-                    .onFocusChanged { toolsFocused = it.hasFocus }
-                    .onPreviewKeyEvent { e ->
-                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (e.key) {
-                            Key.DirectionDown -> { if (titles.itemCount > 0 || sealed) toTitles(); true }
-                            Key.DirectionUp -> true
-                            else -> false
-                        }
+        OwnScope {
+            StageHeader(
+                title = header,
+                count = if (searching || sealed) null else vodCount(kind.series, count.value),
+                modifier = Modifier.padding(start = StageFrame.Main),
+            ) {
+                VodTools(
+                    searching = searching,
+                    query = query,
+                    onQueryChange = vm::setSearchQuery,
+                    placeholder = stringResource(R.string.content_search_in, header),
+                    searchOpen = searchOpen,
+                    onSearch = {
+                        searchOpen = true
+                        scope.launch { holdFocus({ searchFocused }) { searchField.requestFocus() } }
                     },
-            ) { itemModifier -> VodListTool(sort, view, selectedKey.hasFixedOrder, { window = VodWindow.ListMenu }, itemModifier) }
+                    searchTool = searchTool,
+                    searchField = searchField,
+                    listTool = listTool,
+                    onTyping = { searchTyping = it },
+                    typing = { searchTyping },
+                    onSearchFocus = { searchFocused = it },
+                    onLeft = { column.focus() },
+                    modifier = Modifier
+                        .onFocusChanged { toolsFocused = it.hasFocus }
+                        .onPreviewKeyEvent { e ->
+                            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (e.key) {
+                                Key.DirectionDown -> { if (titles.itemCount > 0 || sealed) toTitles(); true }
+                                Key.DirectionUp -> true
+                                else -> false
+                            }
+                        },
+                ) { itemModifier -> VodListTool(sort, view, selectedKey.hasFixedOrder, { window = VodWindow.ListMenu }, itemModifier) }
+            }
         }
 
         if (focus.hasFocus || covered) {
@@ -473,6 +483,11 @@ internal fun <T : Any> VodBrowse(
             val posters = posterGrid((maxWidth - StageFrame.Main - StageFrame.End) / 1.mpx)
             val columns = if (asList) 1 else posters.columns
             focus.columns = columns
+            // A title further down is scrolled to, and that takes the whole height.
+            val inTurns = remember(grid) { !restoreFocus && reveal == null && (vm.places[shownKey]?.index ?: 0) < columns }
+            // The title can have moved down since. A grid that is whole leaves the groups their own turns.
+            val turns = LocalPageTurns.current
+            focus.complete = { if (inTurns) turns?.finish() }
             // Another view puts the same title somewhere else.
             LaunchedEffect(asList) { withFrameNanos { }; vm.places[shownKey]?.let { focus.show(it.index.coerceIn(0, titles.itemCount - 1)) } }
             VodTitles(
@@ -485,6 +500,7 @@ internal fun <T : Any> VodBrowse(
                 columns = columns,
                 asList = asList,
                 inFavourites = shownKey == LiveKey.Favorites,
+                inTurns = inTurns,
                 onFocused = { title, index -> vm.onTitleFocused(title); vm.places[shownKey] = VodPlace(vm.idOf(title), index) },
                 onLeave = { if (it == GridMove.Up) runCatching { listTool.requestFocus() } else column.focus(); true },
                 onOpen = { title, poster -> onOpen?.invoke(title) ?: run { window = VodWindow.Details(title, poster) } },
@@ -654,7 +670,7 @@ private const val SEARCH_LABEL_GAP = 9
 private fun VodSearchTool(onClick: () -> Unit, modifier: Modifier) {
     val label = stringResource(R.string.common_search)
     val style = stageText(24, 500)
-    val measurer = rememberTextMeasurer()
+    val measurer = rememberKeptMeasurer()
     val density = LocalDensity.current
     val needed = remember(label, style, density, measurer) {
         // One pixel more for the rounding of the parts.
@@ -795,6 +811,8 @@ private fun <T : Any> VodTitles(
     columns: Int,
     asList: Boolean,
     inFavourites: Boolean,
+    /** The rows after the first one may come a few frames later. */
+    inTurns: Boolean,
     onFocused: (T, Int) -> Unit,
     onLeave: (GridMove) -> Boolean,
     /** With the poster that was pressed. Null in the list view, where it is too small to fly. */
@@ -810,16 +828,20 @@ private fun <T : Any> VodTitles(
     val newEpisodes = vm.newEpisodes.collectAsStateWithLifecycle()
     val shownTitles = rememberShownTitles()
     val trail = rememberFocusTrail(FocusTrail.SHORT) { grid.isScrollInProgress }
+    val gap = if (asList) 6.mpx else POSTER_GAP.mpx
+    // A poster has two lines of text under it.
+    val row = if (asList) VodRowHeight else (posters.height + 10f).mpx + with(LocalDensity.current) { 62.mpxSp.toDp() }
     ScrolledByFocus {
         CompositionLocalProvider(LocalFocusTrail provides trail.takeIf { asList }) {
         LazyVerticalGrid(
             state = grid,
             columns = GridCells.Fixed(columns),
             horizontalArrangement = Arrangement.spacedBy(POSTER_GAP.mpx),
-            verticalArrangement = Arrangement.spacedBy(if (asList) 6.mpx else POSTER_GAP.mpx),
+            verticalArrangement = Arrangement.spacedBy(gap),
             // The focus fill of the outer posters is drawn in it. A row brings its own.
             contentPadding = PaddingValues(horizontal = if (asList) 0.mpx else StageFrame.RowInset, vertical = StageFrame.PosterInset),
-            modifier = if (asList) modifier.focusTrail(trail) else modifier,
+            modifier = (if (asList) modifier.focusTrail(trail) else modifier)
+                .inTurns(grid, first = row + StageFrame.PosterInset * 2, step = row + gap, enabled = inTurns),
         ) {
             items(titles.itemCount, key = titles.itemKey { vm.idOf(it) }, contentType = titles.itemContentType { "title" }) { index ->
                 val title = titles[index]

@@ -20,9 +20,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +33,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,8 +50,10 @@ import tv.own.owntv.ui.components.ChannelNamePlate
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
+import tv.own.owntv.ui.stage.LocalPictureFocus
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageSpecChip
+import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -79,10 +84,19 @@ internal fun LivePlate(
     // A list without logos has only these: one canvas each, and nothing that could load.
     if (logoUrl.isNullOrBlank() && !name.isNullOrBlank()) return ChannelNamePlate(name, plate)
     Box(plate) {
-        ChannelLogoTile(logoUrl = logoUrl, modifier = Modifier.fillMaxSize(), fill = StageColors.ControlFill) {
-            if (!name.isNullOrBlank()) ChannelNamePlate(name, Modifier.fillMaxSize())
-            else OwnTVIcon(OwnTVIcon.LIVE_TV, tint = StageColors.Dim, modifier = Modifier.align(Alignment.Center).size(height * 0.5f))
+        // Both fill the tile themselves.
+        ChannelLogoTile(logoUrl = logoUrl, modifier = Modifier.fillMaxSize(), fill = Color.Transparent) {
+            if (!name.isNullOrBlank()) ChannelNamePlate(name, Modifier.fillMaxSize()) else NamelessPlate(height * 0.5f)
         }
+    }
+}
+
+/** Neither a logo nor a name. On its own, so that only this is composed again when the focus comes to its row. */
+@Composable
+private fun NamelessPlate(iconSize: Dp) {
+    val palette = LocalStagePalette.current.let { if (LocalPictureFocus.current.value) it.onFocus else it }
+    Box(Modifier.fillMaxSize().background(palette.controlFill), contentAlignment = Alignment.Center) {
+        OwnTVIcon(OwnTVIcon.LIVE_TV, tint = palette.dim, modifier = Modifier.size(iconSize))
     }
 }
 
@@ -169,6 +183,14 @@ internal fun LiveStagePane(
 ) {
     Column(modifier) {
         LivePicture(channel, channelName, previewEngine, showVideo, singleSessionBlocked, showNumber, plate)
+        // Nothing until the first channel gets the focus. Its text comes in the frame after that, not in the same one.
+        var hasText by remember { mutableStateOf(title != null) }
+        LaunchedEffect(title != null) {
+            if (title == null || hasText) return@LaunchedEffect
+            withFrameNanos { }
+            hasText = true
+        }
+        if (!hasText) return@Column
         val now = nowNext?.now
         // One for the whole pane: what comes next is drawn anew at each step through the list, and a formatter is slow to make.
         val formatTime = rememberSystemTimeFormatter()

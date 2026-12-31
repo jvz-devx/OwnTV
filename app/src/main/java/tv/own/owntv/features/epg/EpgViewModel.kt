@@ -47,6 +47,7 @@ import tv.own.owntv.core.live.CatchupWindow
 import tv.own.owntv.core.live.serialize
 import tv.own.owntv.features.live.LiveCategoryMemory
 import tv.own.owntv.features.live.LiveRailItem
+import tv.own.owntv.features.profiles.keptForProfile
 import tv.own.owntv.core.parser.XtreamClient
 import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.customize.CustomizeKeys
@@ -172,6 +173,9 @@ class EpgViewModel(
 
     // --- Recording, from the guide ---------------------------------------------------------------
 
+    /** Recordings, reminders and favorites stay for a guide that opens again, but not past a profile switch. */
+    private val keptHere = keptForProfile(settings.activeProfileId)
+
     /**
      * This profile's recordings, so a programme cell knows whether it is already spoken for.
      *
@@ -181,7 +185,7 @@ class EpgViewModel(
     val recordingRows: StateFlow<List<tv.own.owntv.core.database.entity.RecordingEntity>> =
         settings.activeProfileId
             .flatMapLatest { pid -> if (pid < 0) flowOf(emptyList()) else recordings.observe(pid) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+            .stateIn(viewModelScope, keptHere, emptyList())
 
     /**
      * Recording identity and status only, distinct, so byte-count ticks while a recording runs do not
@@ -190,13 +194,13 @@ class EpgViewModel(
     internal val recordingMarks: StateFlow<List<RecordingMark>> = recordingRows
         .map(::recordingMarksOf)
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, keptHere, emptyList())
 
     /** Per-channel programme start times with a non-cancelled recording, kept steady across byte ticks. */
     val recordingsByChannel: StateFlow<Map<Long, Set<Long>>> = recordingMarks
         .map(::recordingStartsByChannel)
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+        .stateIn(viewModelScope, keptHere, emptyMap())
 
     /**
      * This profile's standing series rules, observed directly so byte ticks never touch them. After a while without
@@ -455,6 +459,19 @@ class EpgViewModel(
         return list
     }
 
+    /**
+     * Reads the rows of [channels] from what is stored, for a guide that is about to open. No provider is asked, as the
+     * user may not open it at all: a row that has to be completed by one is left to [readRow].
+     */
+    private suspend fun readStoredRows(channels: List<ChannelEntity>, windowStart: Long, windowEnd: Long) {
+        val clearedBefore = timesCleared
+        val keys = channels.associate { it.id to cacheKey(it, shiftFor(it)) }
+        val rows = guideReader.slice(channels, custom.value, epgOffset.value, windowStart, windowEnd)
+        if (clearedBefore != timesCleared) return
+        val now = System.currentTimeMillis()
+        for ((id, programmes) in rows) if (reachesNow(programmes, now)) putRow(keys.getValue(id), programmes)
+    }
+
     private fun cachedRowCount(): Int = synchronized(rowCache) { rowCache.size }
 
     /**
@@ -485,8 +502,6 @@ class EpgViewModel(
         lists.drop()
     }
 
-    private var aheadJob: kotlinx.coroutines.Job? = null
-
     private val listKeeper = GuideListKeeper(viewModelScope, KEEP_LIST_MS) { if (!onScreen.value) letGo() }
 
     /** Something changed off screen that the list does not show yet. */
@@ -501,7 +516,8 @@ class EpgViewModel(
     private var lastNewest: Long? = null // the newest of them
     private var lastWrites = 0 // [guideWrites] then
     /** Goes up with everything a guide sync reports, its end included. A sync can change programmes without their number changing. */
-    private var guideWrites = 0
+    var guideWrites = 0
+        private set
     /** The programmes are to be counted by the next load. That walks all of them, so another group, order or search does not. */
     private var countDue = true
     // Bumped when cached rows are dropped, so visible rows know to ask again.
@@ -556,6 +572,17 @@ class EpgViewModel(
      *  Program details page. Not cached: the page reads one day at a time, on demand. */
     suspend fun dayProgrammes(channel: ChannelEntity, dayStart: Long, dayEnd: Long = dayStart + DAY_MS): List<EpgProgrammeEntity> =
         guideReader.row(channel, custom.value, epgOffset.value, dayStart, dayEnd, withText = true)
+
+    /** [dayProgrammes] for a page that may open next. Null when the provider would be asked: an open menu is no reason to. */
+    suspend fun storedDay(channel: ChannelEntity, dayStart: Long, dayEnd: Long): List<EpgProgrammeEntity>? = try {
+        // It is only asked when what is stored ends before now.
+        val isStored = storedProgrammes(channel, maxOf(dayStart, System.currentTimeMillis()), dayEnd).isNotEmpty()
+        if (isStored) dayProgrammes(channel, dayStart, dayEnd) else null
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null // The page reads it itself, and says so when that fails.
+    }
 
     /** What the stored guide has of one channel between two moments, without the synopses. The provider is not asked. */
     suspend fun storedProgrammes(channel: ChannelEntity, from: Long, to: Long): List<EpgProgrammeEntity> =
@@ -745,7 +772,7 @@ class EpgViewModel(
     val favoriteChannelIds: StateFlow<Set<Long>> = settings.activeProfileId
         .flatMapLatest { pid -> if (pid < 0) flowOf(emptyList()) else favoriteDao.observeFavoriteIds(pid, MediaType.LIVE) }
         .map { it.toSet() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+        .stateIn(viewModelScope, keptHere, emptySet())
 
     /** Add/remove a channel from Favourites directly from the Guide. The list does not change: see [GuideVisit]. */
     fun toggleFavoriteChannel(channel: ChannelEntity) {
@@ -765,7 +792,7 @@ class EpgViewModel(
     val reminderRows: StateFlow<List<tv.own.owntv.core.database.entity.ReminderEntity>> =
         settings.activeProfileId
             .flatMapLatest { pid -> if (pid < 0) flowOf(emptyList()) else reminderManager.observe(pid) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+            .stateIn(viewModelScope, keptHere, emptyList())
 
     /** How early a reminder comes (Settings › Sources & guide › Reminder time) — the menu's "5 min before". */
     val reminderLeadMinutes: StateFlow<Int> = settings.reminderLeadMinutes
@@ -1059,20 +1086,28 @@ class EpgViewModel(
     /**
      * The user is about to open the guide: reads the list of [category] for it, unless it has that already. The
      * category is only read here. It is placed when the guide opens, as the user can still go elsewhere.
+     *
+     * Then the rows of the first screen and as many below it, so that the guide does not open with empty ones. Those stop
+     * with the caller, when the focus goes on. A list that is being read does not: the guide that opens now waits for it.
      */
-    fun readAhead(category: suspend () -> tv.own.owntv.core.live.LiveKey?) {
+    suspend fun readAhead(category: suspend () -> tv.own.owntv.core.live.LiveKey?) {
         if (onScreen.value) return
-        aheadJob?.cancel()
-        aheadJob = viewModelScope.launch {
-            val profile = followed
-            val key = category().takeUnless { it == tv.own.owntv.core.live.LiveKey.All }
-            if (onScreen.value || (profile != null && profile != followed)) return@launch
-            if (!outdated && (lists.holds(key, _query.value) || isReadAhead(key))) return@launch
+        listKeeper.startOver()
+        val profile = followed
+        val key = category().takeUnless { it == tv.own.owntv.core.live.LiveKey.All }
+        if (onScreen.value || (profile != null && profile != followed)) return
+        if (outdated || !(lists.holds(key, _query.value) || isReadAhead(key))) {
             visit = null
             countDue = true
             load(GuideReadAhead(_query.value, key))
         }
-        listKeeper.startOver()
+        loadJob?.join()
+        // None when the guide has opened meanwhile: its rows read themselves.
+        val list = lists.ahead?.takeIf { it.category == key }?.list ?: return
+        val missing = list.channels.take(2 * ROWS_AHEAD).filter { cachedProgrammes(it) == null }
+        for (rows in missing.chunked(ROWS_AHEAD)) {
+            if (!onScreen.value) readStoredRows(rows, list.windowStart, list.windowEnd)
+        }
     }
 
     private fun isReadAhead(category: tv.own.owntv.core.live.LiveKey?): Boolean =
@@ -1083,7 +1118,6 @@ class EpgViewModel(
      * this a moment ago, or still is, is that list: starting over would only make the user wait longer.
      */
     fun open() {
-        aheadJob?.cancel()
         onScreen.value = true
         val ready = isReadAhead(_categoryFilter.value)
         lists.open(_categoryFilter.value, _query.value)
@@ -1396,6 +1430,12 @@ class EpgViewModel(
         private const val QUERY_CHUNK = 500
     }
 }
+
+/** Rows read in one go before the guide opens. A screen has nine, or ten without the video. */
+private const val ROWS_AHEAD = 12
+
+/** Whether a stored row is all there is to show. The provider is asked for the rest of one that ends before [now]. */
+internal fun reachesNow(programmes: List<EpgProgrammeEntity>, now: Long): Boolean = programmes.any { it.stopMs >= now }
 
 /** Rows read ahead of the one that came into view. Roughly a screen's worth on a television. */
 private const val PREFETCH_AHEAD = 10

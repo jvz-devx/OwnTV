@@ -8,8 +8,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
@@ -34,6 +36,8 @@ private fun ArrangedRail.isOf(profileId: Long, sourceIds: List<Long>) = this.pro
  * The groups of [rail], or [noRail] until those are known, each with its number. The provider's folders are counted in
  * one go by [folders] and only again when the playlists change; the other groups one by one by [total]. After a switch
  * the numbers stay away until those of the new groups are in. [kept] says how long the last value stays without a page.
+ * Nothing is counted while not [isOpen]: the groups can be read ahead for little, but not the numbers of a large
+ * playlist. What was counted before stays then.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun vodRail(
@@ -43,6 +47,7 @@ internal fun vodRail(
     rules: Flow<RailRules?>,
     folders: (List<Long>) -> Flow<Map<LiveKey, Int>>,
     kept: SharingStarted = SharingStarted.WhileSubscribed(5_000),
+    isOpen: Flow<Boolean> = flowOf(true),
     total: (LiveKey, RailRules) -> Flow<Int>,
 ): StateFlow<VodRail> {
     // Both are throttled, as a sync changes the tables many times a second.
@@ -54,9 +59,10 @@ internal fun vodRail(
     }.filterNotNull().distinctUntilChanged().flatMapLatest { (of, keys) ->
         combine(keys.map { key -> total(key, of).map { key to it } }) { of to it.toMap() }.throttleLatest()
     }
-    val counted = combine(inFolders, inOthers) { (ids, folderCounts), (of, otherCounts) ->
+    val counts = combine(inFolders, inOthers) { (ids, folderCounts), (of, otherCounts) ->
         if (ids == of.sourceIds) RailCounts(of.profileId, ids, folderCounts + otherCounts) else null
-    }.filterNotNull().flowOn(Dispatchers.Default).stateIn(scope, kept, null)
+    }
+    val counted = isOpen.flatMapLatest { if (it) counts else emptyFlow() }.filterNotNull().flowOn(Dispatchers.Default).stateIn(scope, kept, null)
 
     return combine(rail, counted) { shown, numbers ->
         val counts = numbers?.takeIf { shown?.isOf(it.profileId, it.sourceIds) == true }?.counts

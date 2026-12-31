@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
-import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
@@ -62,7 +62,7 @@ import tv.own.owntv.features.live.channelCount
 import tv.own.owntv.features.live.channelRowHints
 import tv.own.owntv.features.live.edgeScrollSpec
 import tv.own.owntv.features.live.rememberMinuteClock
-import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.ui.components.OwnScope
 import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.formatCount
@@ -232,10 +232,10 @@ internal fun ChannelListPanel(
             }
         }
     }
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
-    val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
-    val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
     LaunchedEffect(if (autoFocus) Unit else channels) {
         runCatching { listState.scrollToItem(entryIndex) }
         if (autoFocus) runCatching { focusTarget.requestFocus() }

@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.BuildConfig
@@ -143,12 +144,10 @@ fun LibraryScreen(
     }
     LaunchedEffect(entering, page) {
         if (!entering) return@LaunchedEffect
-        repeat(ENTER_FRAMES) {
+        for (frame in 1..ENTER_FRAMES) {
             withFrameNanos { }
-            if (enterPage()) {
-                entering = false
-                return@LaunchedEffect
-            }
+            // After a longer wait only while the focus is still on this page in the column: the user can have gone on.
+            if (frame > SETTLE_FRAMES && focusedItem != page || enterPage()) break
         }
         entering = false
     }
@@ -179,14 +178,9 @@ fun LibraryScreen(
         toColumn()
     }
 
-    val view by vm.view.collectAsStateWithLifecycle()
-    val favorites = vm.favorites.collectAsStateWithLifecycle().value.visibleIn(view)
-    val history = vm.history.collectAsStateWithLifecycle().value.visibleIn(view)
-    val sync by vm.sync.collectAsStateWithLifecycle()
-    val lastBackup by vm.lastBackup.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var logVersion by remember { mutableIntStateOf(0) }
-    val logCount by produceState(0, logVersion) { value = withContext(Dispatchers.IO) { PlaybackErrorLog.read(context).size } }
+    val logCount by produceState(0, logVersion) { value = withContext(Dispatchers.IO) { PlaybackErrorLog.count(context) } }
 
     Box(
         modifier.fillMaxSize()
@@ -225,20 +219,32 @@ fun LibraryScreen(
                     )
                 }
                 StageGroupLabel(stringResource(R.string.more_group_your_things), sheet = true)
-                item(LibraryPage.FAVORITES, OwnTVIcon.FAVORITE, stringResource(R.string.content_category_favorites), favorites.total.toString(), false)
-                item(LibraryPage.HISTORY, OwnTVIcon.HISTORY, stringResource(R.string.content_category_history), history.total.toString(), false)
+                OwnValues {
+                    val count = shownTotal(vm.favorites, vm.view)
+                    item(LibraryPage.FAVORITES, OwnTVIcon.FAVORITE, stringResource(R.string.content_category_favorites), count.toString(), false)
+                }
+                OwnValues {
+                    val count = shownTotal(vm.history, vm.view)
+                    item(LibraryPage.HISTORY, OwnTVIcon.HISTORY, stringResource(R.string.content_category_history), count.toString(), false)
+                }
                 if (downloads != null && MainSection.DOWNLOADS in visibleSections) {
                     item(LibraryPage.DOWNLOADS, OwnTVIcon.DOWNLOADS, stringResource(R.string.content_downloads_title), null, false)
                 }
                 if (files != null) item(LibraryPage.FILES, OwnTVIcon.FOLDER, stringResource(R.string.files_title), null, false)
                 item(LibraryPage.CUSTOMIZE, OwnTVIcon.SORT, stringResource(R.string.settings_customize_short_mobile), null, false)
                 StageGroupLabel(stringResource(R.string.more_group_keep_safe), sheet = true)
-                item(
-                    // The short name: with the date of the last one behind it there is no room for both words.
-                    LibraryPage.BACKUP, OwnTVIcon.BACKUP, stringResource(R.string.settings_sources_backup),
-                    lastBackup?.let { relativeShort(it.at) } ?: stringResource(R.string.common_never), lastBackup == null,
-                )
-                item(LibraryPage.LOCAL_SYNC, OwnTVIcon.PHONE, stringResource(R.string.local_sync_title), stringResource(if (sync.listening) R.string.common_on else R.string.common_off), false)
+                OwnValues {
+                    val lastBackup by vm.lastBackup.collectAsStateWithLifecycle()
+                    item(
+                        // The short name: with the date of the last one behind it there is no room for both words.
+                        LibraryPage.BACKUP, OwnTVIcon.BACKUP, stringResource(R.string.settings_sources_backup),
+                        lastBackup?.let { relativeShort(it.at) } ?: stringResource(R.string.common_never), lastBackup == null,
+                    )
+                }
+                OwnValues {
+                    val sync by vm.sync.collectAsStateWithLifecycle()
+                    item(LibraryPage.LOCAL_SYNC, OwnTVIcon.PHONE, stringResource(R.string.local_sync_title), stringResource(if (sync.listening) R.string.common_on else R.string.common_off), false)
+                }
                 StageGroupLabel(stringResource(R.string.settings_app_group), sheet = true)
                 item(LibraryPage.ERROR_LOG, OwnTVIcon.WARNING, stringResource(R.string.settings_playback_error_log), logCount.toString(), false)
                 item(LibraryPage.ABOUT, OwnTVIcon.INFO, stringResource(R.string.settings_about), BuildConfig.VERSION_NAME, false)
@@ -286,14 +292,28 @@ fun LibraryScreen(
     }
 }
 
+/** A part that reads its values itself: the first ones come one after another, and each draws only its own part again. */
+@Composable
+private fun OwnValues(content: @Composable () -> Unit) = content()
+
+/** How many there are for this viewer: none of another profile. */
+@Composable
+private fun shownTotal(counts: StateFlow<TypeCounts>, view: StateFlow<LibraryView?>): Int {
+    val seen by view.collectAsStateWithLifecycle()
+    return counts.collectAsStateWithLifecycle().value.visibleIn(seen).total
+}
+
 private const val PREVIEW_DELAY_MS = 150L
 
 /** How often, and how far apart, coming back from the player looks whether the page really has the focus. */
 private const val RESTORE_CHECKS = 4
 private const val RESTORE_CHECK_MS = 100L
 
-/** How long going into a page may wait for it, in frames. */
-private const val ENTER_FRAMES = 30
+/** How long going into a page may wait for its rows, in frames: about ten seconds. */
+private const val ENTER_FRAMES = 600
+
+/** In this many frames a page that was just chosen is drawn. The column can be without the focus for a moment then. */
+private const val SETTLE_FRAMES = 30
 
 /** Stands in for a page the Settings PIN still keeps shut. */
 @Composable

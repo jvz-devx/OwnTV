@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -25,6 +26,7 @@ import kotlinx.coroutines.launch
 import tv.own.owntv.core.backup.UserDataWriter
 import tv.own.owntv.core.companion.CompanionServerState
 import tv.own.owntv.core.customize.CustomizationStore
+import tv.own.owntv.core.customize.ItemCategory
 import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.customize.sealsItemIn
 import tv.own.owntv.core.database.dao.ChannelDao
@@ -52,6 +54,7 @@ import tv.own.owntv.core.sync.local.LocalSyncManager
 import tv.own.owntv.core.sync.local.PairedDevice
 import tv.own.owntv.features.episodes.NewEpisodes
 import tv.own.owntv.features.profiles.onProfileSwitch
+import tv.own.owntv.features.settings.followAll
 
 /** How many channels, films and shows a list of [profileId] holds, one number per type. No profile: not counted yet. */
 data class TypeCounts(val live: Int = 0, val movies: Int = 0, val series: Int = 0, val profileId: Long = -1L) {
@@ -137,6 +140,19 @@ class MoreCountsViewModel(
     /** How many new episodes a favourite series has. */
     val newEpisodes: StateFlow<Map<Long, Int>> = newEpisodes.counts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /**
+     * The focus rests on this page in the menu: reads what its first picture needs, off the main thread. Cancelled when
+     * the focus goes on, but what is being read then goes on for a few seconds more. See [followAll].
+     */
+    suspend fun readAhead() {
+        val open = when (place.page) {
+            LibraryPage.FAVORITES -> favouriteLists
+            LibraryPage.HISTORY -> historyLists
+            else -> emptyFlow()
+        }
+        followAll(favorites, history, sync, lastBackup, open)
+    }
 
     /** Where the user was. Here and not in the screen, because the player takes the screen away. */
     var place by mutableStateOf(LibraryPlace())
@@ -268,6 +284,18 @@ class MoreCountsViewModel(
     fun addFavourite(type: MediaType, id: Long) {
         val pid = ctx.value.profileId.takeIf { it >= 0 } ?: return
         viewModelScope.launch { favoriteDao.add(FavoriteEntity(profileId = pid, mediaType = type, itemId = id)) }
+    }
+
+    /** Which of [keys], kept on the page after their heart was pressed, may not be shown any more. */
+    internal suspend fun gone(keys: Set<FavouriteKey>): Set<FavouriteKey> {
+        val now = view.value ?: return emptySet()
+        return keys.goneFrom(now) { (type, id) ->
+            when (type) {
+                MediaType.LIVE -> channelDao.getById(id)?.let { ItemCategory.Found(it.categoryId) }
+                MediaType.MOVIE -> movieDao.getById(id)?.let { ItemCategory.Found(it.categoryId) }
+                else -> seriesDao.getSeriesById(id)?.let { ItemCategory.Found(it.categoryId) }
+            } ?: ItemCategory.Unresolved
+        }
     }
 
     /** Reads the lists again, for what is on each channel by now. */

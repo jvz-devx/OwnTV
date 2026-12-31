@@ -15,6 +15,7 @@ import androidx.paging.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
@@ -38,6 +40,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
@@ -334,6 +338,18 @@ class SeriesViewModel(
      * series everywhere (All, search, Home rails), not just the rail folder (mirrors Live TV).
      */
     private val hiddenCategoryIds: Flow<Set<Long>> = rulesRead.mapNotNull { it?.rules?.hiddenCats }.distinctUntilChanged()
+
+    /**
+     * The focus rests on this page in the menu: reads what its first picture needs, off the main thread, while it rests
+     * there and 5 seconds longer, which carries it over the key press. Not how many titles there are: that is counted
+     * once the page is open ([isOpen]).
+     */
+    suspend fun readAhead() = coroutineScope {
+        listOf(rail, rulesRead, playlistMarks, titleProgress, newEpisodes).forEach { launch { it.collect() } }
+    }
+
+    /** The page is there: its number of titles is read. */
+    private val isOpen = MutableStateFlow(false)
 
     /** List ordering for this section (Provider order vs A–Z), persisted in DataStore. */
     override val sortMode: StateFlow<SettingsRepository.SortMode> = settings.sortSeries
@@ -709,10 +725,12 @@ class SeriesViewModel(
 
     override val count: StateFlow<Int> = combine(_selected, ctx, hiddenCategoryIds, sealedCategoryIds, linkedFolderIds, ::countFlow)
         .flatMapLatest { it.throttleLatest() } // Cap live COUNT re-runs during bulk sync
+        .onStart { isOpen.value = true }
+        .onCompletion { isOpen.value = false }
         .stateIn(viewModelScope, keptHere, 0)
 
     override val rail: StateFlow<VodRail> = vodRail(
-        viewModelScope, railBuild, defaultRail, kept = keptHere,
+        viewModelScope, railBuild, defaultRail, kept = keptHere, isOpen = isOpen,
         rules = rulesRead.map { read -> read?.rules?.let { RailRules(read.ctx.profileId, read.ctx.sourceIds, it) } },
         folders = { ids ->
             seriesDao.observeCountsByCategory(ids.ifEmpty { listOf(-1L) })
@@ -751,6 +769,7 @@ class SeriesViewModel(
             rows.filter { it.durationMs > 0 && it.positionMs < (it.durationMs * 0.95f).toLong() }
                 .associate { it.seriesId to VodProgress(it.positionMs.toFloat() / it.durationMs) }
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val episodes: StateFlow<List<EpisodeEntity>> = _openedSeries
@@ -1024,6 +1043,8 @@ class SeriesViewModel(
         viewModelScope.launch {
             _episodesLoading.value = true
             _episodesFailure.value = null
+            // A sync can have moved it to a locked folder since the list it was opened from was read: the page then closes.
+            seriesDao.getSeriesById(s.id)?.let { now -> _openedSeries.compareAndSet(s, s.copy(categoryId = now.categoryId)) }
             val profileId = ctx.value.profileId
             val firstNew = if (atNew) episodeNews.firstNew(profileId, s) else null
             _episodesFailure.value = (seriesRepository.loadEpisodes(s) as? EpisodeLoad.Failed)?.reason
@@ -1155,7 +1176,9 @@ class SeriesViewModel(
         _lastPlayedEpisodeId.value = episode.id
         viewModelScope.launch {
             val pid = currentProfileId()
-            if (pid != null && (!tv.own.owntv.core.content.AdultCategoryClassifier.allows(pid, show.categoryId, profileDao, categoryDao) || customize.sealsCategory(pid, show.categoryId))) return@launch
+            // Read again: a sync can have moved the show to a locked folder while its page was open.
+            val categoryId = (seriesDao.getSeriesById(show.id) ?: return@launch).categoryId
+            if (pid != null && (!tv.own.owntv.core.content.AdultCategoryClassifier.allows(pid, categoryId, profileDao, categoryDao) || customize.sealsCategory(pid, categoryId))) return@launch
             // External player (global toggle): launch only the selected episode (external players are
             // single-item — no prev/next queue). History is still recorded; resume position and the
             // in-app HUD/progress tick are not, since OwnTV can't observe the external app.
@@ -1266,7 +1289,13 @@ class SeriesViewModel(
     val episodeDownloads: StateFlow<Map<Long, DownloadEntity>> = ctx
         .flatMapLatest { c -> if (c.profileId < 0) flowOf(emptyList()) else downloadManager.observe(c.profileId) }
         .map { list -> list.filter { it.mediaType == MediaType.EPISODE }.associateBy { it.itemId } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+        .stateIn(viewModelScope, keptHere, emptyMap())
+
+    /** The show is read again, as before playing: a sync can have moved it to a locked folder while its page was open. */
+    private suspend fun mayDownload(pid: Long, seriesId: Long): Boolean {
+        val categoryId = (seriesDao.getSeriesById(seriesId) ?: return false).categoryId
+        return tv.own.owntv.core.content.AdultCategoryClassifier.allows(pid, categoryId, profileDao, categoryDao) && !customize.sealsCategory(pid, categoryId)
+    }
 
     fun downloadEpisode(episode: EpisodeEntity) {
         val show = _openedSeries.value
@@ -1274,8 +1303,7 @@ class SeriesViewModel(
         val ext = episode.containerExt ?: StorageAccess.extOf(episode.streamUrl)
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
-            val actualShow = show ?: seriesDao.getSeriesById(episode.seriesId)
-            if (!tv.own.owntv.core.content.AdultCategoryClassifier.allows(pid, actualShow?.categoryId, profileDao, categoryDao) || customize.sealsCategory(pid, actualShow?.categoryId)) return@launch
+            if (!mayDownload(pid, episode.seriesId)) return@launch
             downloadManager.enqueue(
                 profileId = pid,
                 mediaType = MediaType.EPISODE,
@@ -1320,7 +1348,7 @@ class SeriesViewModel(
         val showDir = StorageAccess.sanitize(series.name)
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
-            if (!tv.own.owntv.core.content.AdultCategoryClassifier.allows(pid, series.categoryId, profileDao, categoryDao) || customize.sealsCategory(pid, series.categoryId)) return@launch
+            if (!mayDownload(pid, series.id)) return@launch
             seriesDao.episodesBySeries(series.id).first().filter { season == null || it.seasonNumber == season }.forEach { ep ->
                 val ext = ep.containerExt ?: StorageAccess.extOf(ep.streamUrl)
                 downloadManager.enqueue(

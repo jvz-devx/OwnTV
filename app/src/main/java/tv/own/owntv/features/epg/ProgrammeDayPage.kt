@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
@@ -67,7 +68,7 @@ import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.core.parser.EpgDetails
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.features.live.LiveViewModel
-import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.OwnScope
 import tv.own.owntv.ui.components.chNavPaging
@@ -113,8 +114,12 @@ internal fun openingIndex(list: List<EpgProgrammeEntity>, wantedStartMs: Long?, 
     return 0
 }
 
-/** What was read for the day that starts at [dayStart]. */
-private class DayList(val dayStart: Long, val programmes: List<EpgProgrammeEntity>)
+/** What was read for the day that starts at [dayStart], when [EpgViewModel.guideWrites] was [guideWrites]. */
+internal class DayList(val dayStart: Long, val programmes: List<EpgProgrammeEntity>, private val guideWrites: Int) {
+    /** Whether a page can open with it: the day is right, no guide was written since, and not all of it is over by [now]. */
+    fun opensPage(dayStart: Long, guideWrites: Int, now: Long): Boolean =
+        this.dayStart == dayStart && this.guideWrites == guideWrites && programmes.any { it.stopMs > now }
+}
 
 internal enum class PageAction { WATCH, WATCH_FROM_START, RECORD, RECORD_SERIES, RECORD_FROM_CATCHUP, REMIND }
 
@@ -132,6 +137,25 @@ private val PageDays = listOf(0, 1)
 
 /** Local midnight of the day [offset] days from [today]; the noon step keeps a 23 or 25 hour day from slipping a date. */
 private fun dayStartAt(today: Long, offset: Int): Long = localMidnight(today + offset * DAY_MS + DAY_MS / 2)
+
+/** The day of the page that [startMs] is on, else today. */
+internal fun openingDay(today: Long, startMs: Long?): Int =
+    startMs?.let { daysBetween(today, localMidnight(it)).toInt() }?.coerceIn(PageDays.first(), PageDays.last()) ?: 0
+
+/**
+ * The day [ProgrammeDayPage] would open on with [startMs], read while the menu with "Program details" is open: the page
+ * then has its rows before anything of it can be seen. Null until it is there, and when the provider has to be asked:
+ * the page does that.
+ */
+@Composable
+internal fun rememberDayAhead(vm: EpgViewModel, channel: ChannelEntity, startMs: Long?): State<DayList?> =
+    produceState<DayList?>(null, channel.id, startMs) {
+        val today = localMidnight(System.currentTimeMillis())
+        val day = openingDay(today, startMs)
+        val dayStart = dayStartAt(today, day)
+        val writes = vm.guideWrites // before the read: a sync can write during it
+        value = vm.storedDay(channel, dayStart, dayStartAt(today, day + 1))?.let { DayList(dayStart, it, writes) }
+    }
 
 /**
  * Tells the page's own key presses from one that began before it opened: the key held to open it is still
@@ -220,6 +244,13 @@ internal fun programmeScrollTargetFromKey(key: Long): Int? {
     return (line - 2).coerceAtLeast(0)
 }
 
+/**
+ * The line the list can start at when it opens on programme [index]: the one it would scroll to. Null when too little
+ * comes after it to fill the page: the list would slide down again as it grows ([inTurns]).
+ */
+internal fun openingLine(list: List<EpgProgrammeEntity>, lines: List<PageLine>, index: Int): Int? =
+    if (list.lastIndex - index < 4) null else programmeScrollTargetFromKey(programmeScrollKey(lines, index))
+
 /** Non-snapshot holder for the open programme's button handler, read only inside key events. */
 private class ProgrammeActionsSlot {
     var count: Int = 0
@@ -247,6 +278,8 @@ internal fun ProgrammeDayPage(
     onWatch: () -> Unit,
     onPlayFromStart: (EpgProgrammeEntity) -> Unit,
     onDismiss: () -> Unit,
+    /** From [rememberDayAhead], when a menu led here. */
+    ahead: DayList? = null,
 ) {
     // Keep the page's 30-second cadence so off-minute programme boundaries and live progress updates
     // keep their timing, while storing it as State so stationary ticks do not recompose the page.
@@ -258,11 +291,7 @@ internal fun ProgrammeDayPage(
         }
     }
     val today = remember { localMidnight(System.currentTimeMillis()) }
-    var day by remember {
-        mutableIntStateOf(
-            focusStartMs?.let { daysBetween(today, localMidnight(it)).toInt() }?.coerceIn(PageDays.first(), PageDays.last()) ?: 0,
-        )
-    }
+    var day by remember { mutableIntStateOf(openingDay(today, focusStartMs)) }
     val wantedSlot = remember { arrayOfNulls<Long>(1).apply { this[0] = focusStartMs } }
     val dayStart = remember(today, day) { dayStartAt(today, day) }
     // The day ends at the next local midnight, so a 23 or 25 hour day neither loses nor doubles an hour.
@@ -273,11 +302,18 @@ internal fun ProgrammeDayPage(
     val actionState = remember { mutableIntStateOf(0) }
     // A CH+ / CH− page or a jump to an end scrolls at once: animating a long way janks on low-end TVs.
     val pagingJump = remember { booleanArrayOf(false) }
+    val listState = rememberLazyListState()
+    val earlier = stringResource(R.string.content_programmes_earlier)
+    val onNow = stringResource(R.string.home_row_on_now)
+    val later = stringResource(R.string.content_programmes_later)
     // The list and the row of the cursor change together, so a key can never act on a row of the list before.
     val read by produceState<DayList?>(null, channel.id, dayStart) {
+        // What the menu has read is for the first list only.
+        val writes = vm.guideWrites
+        val there = ahead?.takeIf { value == null && it.opensPage(dayStart, writes, System.currentTimeMillis()) }?.programmes
         var at = 0L
         val programmes = try {
-            val raw = vm.dayProgrammes(channel, dayStart, dayEnd)
+            val raw = there ?: vm.dayProgrammes(channel, dayStart, dayEnd)
             // Read the same page clock once after the query returns so filtering, selection, headings and buttons agree.
             at = Snapshot.withoutReadObservation { clock.longValue }
             filterDayProgrammes(raw, at)
@@ -289,10 +325,13 @@ internal fun ProgrammeDayPage(
             value?.takeIf { it.dayStart == dayStart }?.programmes.orEmpty()
         }
         pagingJump[0] = false
-        indexState.intValue = openingIndex(programmes, wantedSlot[0], at)
+        val index = openingIndex(programmes, wantedSlot[0], at)
+        indexState.intValue = index
+        // The first list starts at its row. Going there would compose every row on the way while the page comes in.
+        if (value == null) openingLine(programmes, buildPageLines(programmes, day, at, earlier, onNow, later), index)?.let { listState.requestScrollToItem(it) }
         wantedSlot[0] = null
         inActionsState.value = false
-        value = DayList(dayStart, programmes)
+        value = DayList(dayStart, programmes, writes)
     }
     // Another day has nothing to show until it is read. The same day keeps its list until the new one is there.
     val loaded = read?.takeIf { it.dayStart == dayStart }?.programmes
@@ -307,9 +346,6 @@ internal fun ProgrammeDayPage(
     val onDaysState = remember { mutableStateOf(false) }
     val dayOrder = PageDays
 
-    val earlier = stringResource(R.string.content_programmes_earlier)
-    val onNow = stringResource(R.string.home_row_on_now)
-    val later = stringResource(R.string.content_programmes_later)
     val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
     val phaseKey by remember(list, day, clock) {
         derivedStateOf { if (day == 0) programmePhaseKey(list, clock.value) else 0L }
@@ -320,7 +356,6 @@ internal fun ProgrammeDayPage(
     }
     // One for all the rows: cached per locale, time zone and 12/24 h setting in TimeFormat.
     val formatTime = rememberSystemTimeFormatter()
-    val listState = rememberLazyListState()
     val linesState = rememberUpdatedState(lines)
     LaunchedEffect(read, dayStart) {
         val current = read ?: return@LaunchedEffect
@@ -334,10 +369,10 @@ internal fun ProgrammeDayPage(
             runCatching { if (jump) listState.scrollToItem(to) else listState.animateScrollToItem(to) }
         }
     }
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
-    val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
-    val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
 
     // The open programme's buttons, filled in by the open row (they read the guide's live state).
     val actionsSlot = remember { ProgrammeActionsSlot() }
@@ -628,14 +663,11 @@ private fun OpenProgramme(
     LaunchedEffect(buttons.size) {
         onActions(buttons.size) { i -> latest.value.getOrNull(i)?.takeIf { it.second }?.let { it.third(); true } ?: false }
     }
-    // The stored copy carries the synopsis and details; the times stay this row's (they carry the EPG offset).
-    val full by produceState<EpgProgrammeEntity?>(null, p.id) { value = if (p.description == null && p.id > 0) vm.programmeFull(p.id) else null }
-    val shown = full?.copy(startMs = p.startMs, stopMs = p.stopMs) ?: p
-    val length = shown.details.lengthMin?.let { stringResource(R.string.player_duration_minutes, it) }
+    val length = p.details.lengthMin?.let { stringResource(R.string.player_duration_minutes, it) }
     val facts = listOfNotNull(
         stringResource(R.string.content_live_now).takeIf { time == ProgrammeTime.NOW },
-        stringResource(R.string.content_live_time_range_plain, formatTime(shown.startMs), formatTime(shown.stopMs)),
-    ) + programmeFacts(shown.details, length)
+        stringResource(R.string.content_live_time_range_plain, formatTime(p.startMs), formatTime(p.stopMs)),
+    ) + programmeFacts(p.details, length)
     // The block has the focus until one of its buttons does. Then it steps back and the button is filled.
     val outer = LocalStagePalette.current
     CompositionLocalProvider(LocalStagePalette provides if (inActions) outer else outer.onFocus) {
@@ -646,22 +678,22 @@ private fun OpenProgramme(
         horizontalArrangement = Arrangement.spacedBy(20.mpx),
     ) {
         Column(Modifier.width(130.mpx)) {
-            Text(formatTime(shown.startMs), style = stageText(26, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(formatTime(shown.stopMs), style = stageText(22, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(formatTime(p.startMs), style = stageText(26, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(formatTime(p.stopMs), style = stageText(22, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(Modifier.weight(1f)) {
-            Text(shown.title, style = stageText(34, 700, (-0.5).mpxSp).copy(textDirection = TextDirection.Content), color = StageColors.Text)
+            Text(p.title, style = stageText(34, 700, (-0.5).mpxSp).copy(textDirection = TextDirection.Content), color = StageColors.Text)
             Text(facts.joinToString(" · "), style = stageText(24, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
             if (time == ProgrammeTime.NOW) {
-                OwnScope { StageProgress(progressOf(shown, clock.value), Modifier.width(560.mpx).padding(top = 10.mpx)) }
+                OwnScope { StageProgress(progressOf(p, clock.value), Modifier.width(560.mpx).padding(top = 10.mpx)) }
             }
-            val tags = shown.details.categoryList
+            val tags = p.details.categoryList
             if (tags.isNotEmpty()) {
                 FlowRow(Modifier.padding(top = 12.mpx), horizontalArrangement = Arrangement.spacedBy(10.mpx), verticalArrangement = Arrangement.spacedBy(8.mpx)) {
                     tags.forEach { StageTag(it) }
                 }
             }
-            shown.description?.takeIf { it.isNotBlank() }?.let {
+            p.description?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     it, style = stageText(24, 400).copy(lineHeight = 35.mpxSp, textDirection = TextDirection.Content),
                     color = StageColors.ItemText, modifier = Modifier.padding(top = 12.mpx).widthIn(max = 1300.mpx),

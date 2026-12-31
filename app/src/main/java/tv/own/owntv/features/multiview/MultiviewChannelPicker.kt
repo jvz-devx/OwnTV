@@ -55,6 +55,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.epg.displayLogoUrl
@@ -71,7 +72,7 @@ import tv.own.owntv.features.live.LiveViewModel
 import tv.own.owntv.features.live.OnEachMinute
 import tv.own.owntv.features.live.channelCount
 import tv.own.owntv.features.live.rememberMinuteClockState
-import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.features.shell.LocalShowChannelNumbers
 import tv.own.owntv.ui.components.OwnScope
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -253,10 +254,10 @@ internal fun MultiviewChannelPicker(
     BackHandler { if (pane.value == Pane.CHANNELS) toOpenGroup() else onDismiss() }
 
     val direction = LocalLayoutDirection.current
-    val settings: SettingsViewModel = koinViewModel()
-    val paging by settings.chNavEnabled.collectAsStateWithLifecycle()
-    val pageUp by settings.chNavUpSkip.collectAsStateWithLifecycle()
-    val pageDown by settings.chNavDownSkip.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val paging by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val pageUp by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val pageDown by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
     val title = stringResource(if (current == null) R.string.multiview_add_channel else R.string.multiview_tile_change_channel)
     val currentChannelId = current?.id
 

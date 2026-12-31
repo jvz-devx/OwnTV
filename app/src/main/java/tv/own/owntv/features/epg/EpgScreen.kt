@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
@@ -71,7 +72,7 @@ import tv.own.owntv.features.live.channelCount
 import tv.own.owntv.features.live.displayLabel
 import tv.own.owntv.features.live.liveEpgShiftLabel
 import tv.own.owntv.features.live.okAction
-import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.features.shell.components.RailCategoryMenu
 import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.InAppToast
@@ -307,6 +308,8 @@ fun EpgScreen(
     // --- Overlays --------------------------------------------------------------------------------------
     var menuFor by remember { mutableStateOf<Pair<ChannelEntity, EpgProgrammeEntity>?>(null) }
     var detailsFor by remember { mutableStateOf<Pair<ChannelEntity, EpgProgrammeEntity>?>(null) }
+    // Of the menu that opened the details, null when a key did.
+    var detailsAhead by remember { mutableStateOf<DayList?>(null) }
     var channelMenuFor by remember { mutableStateOf<ChannelEntity?>(null) }
     var matchingChannel by remember { mutableStateOf<ChannelEntity?>(null) }
     var offsetChannel by remember { mutableStateOf<ChannelEntity?>(null) }
@@ -355,10 +358,10 @@ fun EpgScreen(
 
     // --- The groups: a panel over the left side --------------------------------------------------------
     val lockVm: CategoryLockViewModel = koinViewModel()
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
-    val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
-    val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
     val categoryMove by liveVm.categoryMoveState.collectAsStateWithLifecycle()
     val column = rememberGroupColumnState(MediaType.LIVE)
     var groupsOpen by remember { mutableStateOf(false) }
@@ -639,6 +642,7 @@ fun EpgScreen(
     // --- Menus and popups ------------------------------------------------------------------------------
     menuFor?.let { (ch, p) ->
         val formatTime = rememberSystemTimeFormatter()
+        val ahead = rememberDayAhead(vm, ch, p.startMs)
         GuideProgrammeMenu(
             title = p.title,
             subtitle = listOf(
@@ -654,7 +658,7 @@ fun EpgScreen(
                 onFavorite = { toggleFavourite(ch) },
             ),
             leadMinutes = leadMinutes,
-            onDetails = { detailsFor = ch to p },
+            onDetails = { detailsAhead = ahead.value; detailsFor = ch to p },
             onDismiss = { menuFor = null },
         )
     }
@@ -666,7 +670,8 @@ fun EpgScreen(
             focusStartMs = p.startMs,
             onWatch = { watch(ch) },
             onPlayFromStart = { prog -> playFromStart(ch, prog) },
-            onDismiss = { detailsFor = null },
+            onDismiss = { detailsFor = null; detailsAhead = null },
+            ahead = detailsAhead,
         )
     }
     if (orderOpen) {
@@ -850,7 +855,8 @@ private fun GuideCursorBand(
             val video = if (preview) previewChannel ?: channel else channel
             // The cache says nothing when it gets the programmes of a channel. Its row does, so that is a key too.
             val loaded by remember(video?.id) { derivedStateOf { video?.let { grid.programmesOfChannel(it.id) } } }
-            val nowTitle = remember(video, loaded, channel, programme, now) { video?.let { programmeAt(vm.cachedProgrammes(it), now)?.title } }
+            // When memory runs out the cache is emptied, and only the row still has them.
+            val nowTitle = remember(video, loaded, channel, programme, now) { video?.let { programmeAt(vm.cachedProgrammes(it) ?: loaded, now)?.title } }
             GuideVideo(
                 channel = video,
                 channelLine = video?.let(::channelLine),

@@ -10,6 +10,8 @@ import tv.own.owntv.core.database.dao.HistoryDao
 import tv.own.owntv.core.database.dao.MovieDao
 import tv.own.owntv.core.database.dao.ProgressDao
 import tv.own.owntv.core.database.dao.SeriesDao
+import tv.own.owntv.core.database.entity.MovieEntity
+import tv.own.owntv.core.database.entity.SeriesEntity
 import tv.own.owntv.core.home.TrendingHomeItem
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.features.groups.GroupPreferencesStore
@@ -38,7 +40,7 @@ class HomeSuggestions(
         return withContext(Dispatchers.IO) {
             val languages = WatchedLanguages(groupPreferences.current(profileId).languages, Locale.getDefault().language)
             // Most of the time everything fits, and then this is all there is to it.
-            val groups = items.mapNotNull { it.categoryId }.distinct().associateWith { categoryDao.getById(it)?.name }
+            val groups = categoryDao.getByIds(items.mapNotNull { it.categoryId }.distinct()).associate { it.id to it.name }
             val wrong = items.filter { languages.rank(WatchedLanguages.of(it.name, it.categoryId?.let(groups::get))) == null }
                 .filterNot { isTheirs(profileId, it) }
             if (wrong.isEmpty()) return@withContext rows
@@ -49,29 +51,15 @@ class HomeSuggestions(
     }
 
     private suspend fun replacements(wrong: List<TrendingHomeItem>, languages: WatchedLanguages): Map<String, TrendingHomeItem> {
-        val out = HashMap<String, TrendingHomeItem>()
+        val chosen = ArrayList<Pair<TrendingHomeItem, VodVersions.Version>>()
         for ((type, items) in wrong.groupBy { it.snapshot.mediaType }) {
             val signatures = items.associate { it.stableKey to it.signature }
             val found = versions.of(type, signatures.values).groupBy { it.row.titleSignature }
             for (item in items) {
-                val best = bestVersion(found[signatures[item.stableKey]].orEmpty(), item.year, languages) ?: continue
-                item.withVersion(best)?.let { out[item.stableKey] = it }
+                bestVersion(found[signatures[item.stableKey]].orEmpty(), item.year, languages)?.let { chosen += item to it }
             }
         }
-        return out
-    }
-
-    private suspend fun TrendingHomeItem.withVersion(version: VodVersions.Version): TrendingHomeItem? {
-        // The row checks these against the title it opens.
-        val now = snapshot.copy(
-            sourceId = version.row.sourceId, providerItemId = version.row.id, providerRemoteId = version.row.remoteId,
-            providerRawName = version.row.name, providerLanguage = version.row.providerLanguage, advertisedQuality = null,
-            advertisedCapabilities = version.row.advertisedCapabilities,
-        )
-        return when (this) {
-            is TrendingHomeItem.Movie -> movieDao.getById(version.row.id)?.let { copy(snapshot = now, movie = it) }
-            is TrendingHomeItem.Series -> seriesDao.getSeriesById(version.row.id)?.let { copy(snapshot = now, series = it) }
-        }
+        return withVersions(chosen, movieDao::getByIds, seriesDao::getSeriesByIds)
     }
 
     private suspend fun isTheirs(profileId: Long, item: TrendingHomeItem): Boolean = when (item) {
@@ -103,3 +91,35 @@ internal fun bestVersion(versions: List<VodVersions.Version>, year: Int?, langua
     versions.filter { year == null || it.year == null || it.year == year }
         .mapNotNull { version -> languages.rank(WatchedLanguages.of(version.row.name, version.group))?.let { it to version } }
         .minWithOrNull(compareBy<Pair<Int, VodVersions.Version>> { it.first }.thenByDescending { it.second.row.qualityRank })?.second
+
+/**
+ * The titles of [chosen] as the version beside each, by the key of the title. The films are read in one go, and so are
+ * the shows. A version that is gone by now is left out.
+ */
+internal suspend fun withVersions(
+    chosen: List<Pair<TrendingHomeItem, VodVersions.Version>>,
+    films: suspend (List<Long>) -> List<MovieEntity>,
+    shows: suspend (List<Long>) -> List<SeriesEntity>,
+): Map<String, TrendingHomeItem> {
+    val (ofFilms, ofShows) = chosen.partition { it.first is TrendingHomeItem.Movie }
+    val filmIds = ofFilms.map { it.second.row.id }.distinct()
+    val showIds = ofShows.map { it.second.row.id }.distinct()
+    val film: Map<Long, MovieEntity> = if (filmIds.isEmpty()) emptyMap() else films(filmIds).associateBy { it.id }
+    val show: Map<Long, SeriesEntity> = if (showIds.isEmpty()) emptyMap() else shows(showIds).associateBy { it.id }
+    val out = HashMap<String, TrendingHomeItem>()
+    for ((item, version) in chosen) {
+        val row = version.row
+        // The row on Home checks these against the title it opens.
+        val now = item.snapshot.copy(
+            sourceId = row.sourceId, providerItemId = row.id, providerRemoteId = row.remoteId,
+            providerRawName = row.name, providerLanguage = row.providerLanguage, advertisedQuality = null,
+            advertisedCapabilities = row.advertisedCapabilities,
+        )
+        val instead = when (item) {
+            is TrendingHomeItem.Movie -> film[row.id]?.let { item.copy(snapshot = now, movie = it) }
+            is TrendingHomeItem.Series -> show[row.id]?.let { item.copy(snapshot = now, series = it) }
+        }
+        if (instead != null) out[item.stableKey] = instead
+    }
+    return out
+}

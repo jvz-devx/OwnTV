@@ -125,8 +125,10 @@ internal class GuideGridState {
 
     fun programmesOf(index: Int): List<EpgProgrammeEntity> = channels.getOrNull(index)?.let { loaded[it.id] }.orEmpty()
 
-    /** What the row of this channel showed last, or null when it was not on screen. */
-    fun programmesOfChannel(channelId: Long): List<EpgProgrammeEntity>? = loaded[channelId]
+    /** What the row of this channel shows, or null when it is not on screen: what it showed before can be an older guide. */
+    fun programmesOfChannel(channelId: Long): List<EpgProgrammeEntity>? = loaded[channelId]?.takeIf {
+        (firstRow until minOf(firstRow + visibleRows, channels.size)).any { channels[it].id == channelId }
+    }
 
     /** Called by a row for what it shows. */
     fun loaded(channelId: Long, programmes: List<EpgProgrammeEntity>?) {
