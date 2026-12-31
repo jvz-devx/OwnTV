@@ -149,8 +149,9 @@
 
 # --- Kotlin checks every parameter that may not be null, again at every call. Kotlin itself never
 #     passes a null there. Java and native code that call in (media3, mpv, SMB, WebView, Android) were
-#     gone through one by one; a null from there still ends in the same NullPointerException, one line
-#     later. Only this check: `!!` and what Java gives back are still checked, because code catches those.
+#     gone through, and none was found that passes one. A null from there would now fail where it is used,
+#     and a value that is only stored later or not at all: look here first when a null turns up where
+#     Kotlin says it cannot. Only this check: `!!` and what Java gives back are still checked, because code catches those.
 #     -processkotlinnullchecks remove would take them away as well. ---
 -assumenosideeffects class kotlin.jvm.internal.Intrinsics {
     public static void checkNotNullParameter(java.lang.Object, java.lang.String);
