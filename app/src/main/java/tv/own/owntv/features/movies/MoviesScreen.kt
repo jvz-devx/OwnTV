@@ -59,10 +59,8 @@ fun MoviesScreen(
     val vm: MovieViewModel = koinViewModel()
     val browseSettings: BrowseSettings = koinInject()
     val rememberPlaces by browseSettings.rememberLastMovies.collectAsStateWithLifecycle()
-    val externalPlayerOn by vm.externalPlayerOn.collectAsStateWithLifecycle()
     val resumeMode by vm.resumeMode.collectAsStateWithLifecycle()
     val progress by vm.movieProgress.collectAsStateWithLifecycle()
-    val downloads by vm.downloadStates.collectAsStateWithLifecycle()
     val toast = rememberInAppToast()
     val alreadyDownloaded = stringResource(R.string.content_already_downloaded)
     // The film whose downloaded subtitles are listed for deleting.
@@ -73,7 +71,7 @@ fun MoviesScreen(
     fun play(movie: MovieEntity, fromMs: Long) {
         vm.play(movie, fromMs)
         // An external player shows the film itself: the one in the app would only start for nothing.
-        if (!externalPlayerOn || isJellyfinCatalogItem(movie.streamUrl)) onFullscreen()
+        if (!vm.externalPlayerOn.value || isJellyfinCatalogItem(movie.streamUrl)) onFullscreen()
     }
 
     val kind = VodKind<MovieEntity>(
@@ -98,6 +96,8 @@ fun MoviesScreen(
         },
         menuActions = { movie, close ->
             val watched = progress[movie.id]?.let { vm.isMovieCompleted(it) } == true
+            // Followed while the menu is open: only a press on Download asks for it.
+            val downloads by vm.downloadStates.collectAsStateWithLifecycle()
             buildList {
                 // Once, whatever the setting says. A Jellyfin film has no address another player could open.
                 if (!isJellyfinCatalogItem(movie.streamUrl)) {
