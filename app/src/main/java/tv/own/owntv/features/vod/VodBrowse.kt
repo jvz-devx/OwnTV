@@ -111,6 +111,7 @@ import tv.own.owntv.features.shell.components.VodTitleInfo
 import tv.own.owntv.ui.stage.ChangingList
 import tv.own.owntv.ui.stage.FocusTrail
 import tv.own.owntv.ui.stage.LocalFocusTrail
+import tv.own.owntv.ui.stage.LocalPageTurns
 import tv.own.owntv.ui.stage.POSTER_ROW_GLIDE_MS
 import tv.own.owntv.ui.stage.PosterSpot
 import tv.own.owntv.ui.stage.ROW_GLIDE_MS
@@ -482,6 +483,11 @@ internal fun <T : Any> VodBrowse(
             val posters = posterGrid((maxWidth - StageFrame.Main - StageFrame.End) / 1.mpx)
             val columns = if (asList) 1 else posters.columns
             focus.columns = columns
+            // A title further down is scrolled to, and that takes the whole height.
+            val inTurns = remember(grid) { !restoreFocus && reveal == null && (vm.places[shownKey]?.index ?: 0) < columns }
+            // The title can have moved down since. A grid that is whole leaves the groups their own turns.
+            val turns = LocalPageTurns.current
+            focus.complete = { if (inTurns) turns?.finish() }
             // Another view puts the same title somewhere else.
             LaunchedEffect(asList) { withFrameNanos { }; vm.places[shownKey]?.let { focus.show(it.index.coerceIn(0, titles.itemCount - 1)) } }
             VodTitles(
@@ -494,8 +500,7 @@ internal fun <T : Any> VodBrowse(
                 columns = columns,
                 asList = asList,
                 inFavourites = shownKey == LiveKey.Favorites,
-                // A title further down is scrolled to, and that takes the whole height.
-                inTurns = !restoreFocus && reveal == null && (vm.places[shownKey]?.index ?: 0) < columns,
+                inTurns = inTurns,
                 onFocused = { title, index -> vm.onTitleFocused(title); vm.places[shownKey] = VodPlace(vm.idOf(title), index) },
                 onLeave = { if (it == GridMove.Up) runCatching { listTool.requestFocus() } else column.focus(); true },
                 onOpen = { title, poster -> onOpen?.invoke(title) ?: run { window = VodWindow.Details(title, poster) } },
