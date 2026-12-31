@@ -153,18 +153,18 @@ internal fun LiveChannelRow(
         ) {
             val number = if (showNumber) channel.number?.toString().orEmpty() else null
             val atMs = if (trailing == null && now != null) (clock?.value ?: nowMs) else 0L
-            ChannelWords(
-                number = number,
+            LiveChannelRowBody(
+                channel = channel,
                 name = name,
-                catchup = channel.catchup,
+                line = now?.title,
                 mark = mark,
-                now = now?.title,
+                number = number,
+                catchup = channel.catchup,
                 end = trailing ?: now?.let { timeLeftInRowText(minutesLeft(it, atMs)) },
                 progress = if (trailing == null && now != null) progressOf(now, atMs) else null,
                 marked = onHeart || playing,
                 endMarked = trailing != null && playing,
             )
-            Box(Modifier.padding(start = numberRoom(number).mpx)) { LivePlate(channel.displayLogoUrl, PLATE_WIDTH.mpx, PLATE_HEIGHT.mpx, StageRadii.Plate, channel.name) }
         }
         if (onToggleFavorite != null) StageHeartCell(
             favorite = favorite,
@@ -183,6 +183,39 @@ internal fun LiveChannelRow(
 
 private const val PLATE_WIDTH = 96
 private const val PLATE_HEIGHT = 60
+
+/**
+ * The inside of a channel row: the logo plate, the name with its tags and marks, and [line] under it.
+ * Reused by Live TV (with what is on now) and Watch back (with how far back it goes).
+ */
+@Composable
+internal fun LiveChannelRowBody(
+    channel: ChannelEntity,
+    name: ProviderName,
+    line: String?,
+    mark: PlaylistMark?,
+    number: String? = null,
+    catchup: Boolean = channel.catchup,
+    end: String? = null,
+    progress: Float? = null,
+    marked: Boolean = false,
+    endMarked: Boolean = false,
+) {
+    ChannelWords(
+        number = number,
+        name = name,
+        catchup = catchup,
+        mark = mark,
+        now = line,
+        end = end,
+        progress = progress,
+        marked = marked,
+        endMarked = endMarked,
+    )
+    Box(Modifier.padding(start = numberRoom(number).mpx)) {
+        LivePlate(channel.displayLogoUrl, PLATE_WIDTH.mpx, PLATE_HEIGHT.mpx, StageRadii.Plate, channel.name)
+    }
+}
 
 /** The place of the number. Five digits take a wider one, so they do not touch the logo. */
 private fun numberRoom(number: String?): Int = when {
