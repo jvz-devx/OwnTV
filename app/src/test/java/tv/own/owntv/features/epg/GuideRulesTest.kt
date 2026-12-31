@@ -83,4 +83,20 @@ class GuideRulesTest {
         assertEquals(marksA, marksB)
         assertEquals(mapOf(10L to setOf(1_000L), 20L to setOf(3_000L)), recordingStartsByChannel(marksA))
     }
+
+    @Test
+    fun `series rule matching uses channel id and folded title directly from observed rules`() {
+        val rule = tv.own.owntv.core.database.entity.RecordingRuleEntity(
+            id = 7L,
+            profileId = 1L,
+            sourceId = 1L,
+            channelId = 10L,
+            channelName = "BBC One",
+            title = "Evening News",
+            titleKey = tv.own.owntv.core.recording.RecordingRuleMatcher.fold("Evening News"),
+        )
+        assertEquals(rule, seriesRuleIn(listOf(rule), 10L, "  evening   news "))
+        assertEquals(null, seriesRuleIn(listOf(rule), 20L, "Evening News"))
+        assertEquals(null, seriesRuleIn(emptyList(), 10L, "Evening News"))
+    }
 }

@@ -293,4 +293,77 @@ class GuideLoadingTest {
         assertEquals(300, cache.get("2|0|g2")?.size)
         assertTrue(cache.programmeCount() <= 500)
     }
+
+    @Test
+    fun `write tracker forces cache clear on equal-count sync and catches delayed prunes after busy loads`() = runBlocking {
+        val tracker = GuideWriteTracker()
+        var storedCount = 1_000
+        var newestId: Long? = 5_000L
+        var lastStored = -1
+        var lastNewest: Long? = null
+        var lastHas = false
+        var fullCountQueries = 0
+
+        suspend fun simulateLoad(forceFull: Boolean = false, reset: Boolean = false): Pair<Boolean, Boolean> {
+            val token = tracker.beginLoad(forceFullCount = forceFull, windowOrSourceReset = reset)
+            val stamp = checkGuideDataStamp(
+                needFullCount = token.needFullCount,
+                lastStored = lastStored,
+                lastNewestId = lastNewest,
+                lastHasProgrammes = lastHas,
+                countForSources = { fullCountQueries++; storedCount },
+                newestProgrammeId = { newestId },
+                hasProgrammes = { storedCount > 0 },
+            )
+            val writeChanged = tracker.finishLoad(token, fullCountChecked = stamp.fullCount != null)
+            val invalidated = stamp.changed || writeChanged
+            lastNewest = stamp.newestId
+            lastHas = stamp.hasProgrammes
+            if (stamp.fullCount != null) lastStored = stamp.fullCount
+            return token.needFullCount to invalidated
+        }
+
+        // 1. Initial load runs full count and acknowledges gen 0.
+        val (firstFull, firstInvalidated) = simulateLoad(reset = true)
+        assertTrue(firstFull)
+        assertTrue(firstInvalidated)
+        assertEquals(1, fullCountQueries)
+
+        // 2. Idle filter load skips full count and reuses cache.
+        val (idleFull, idleInvalidated) = simulateLoad()
+        assertFalse(idleFull)
+        assertFalse(idleInvalidated)
+        assertEquals(1, fullCountQueries)
+
+        // 3. In-place sync updates descriptions reusing IDs: count AND MAX(id) stay equal.
+        assertFalse(tracker.onSyncActive(true))
+        assertTrue(tracker.onSyncActive(false))
+        val (afterEqualSyncFull, afterEqualSyncInvalidated) = simulateLoad()
+        assertTrue(afterEqualSyncFull)
+        assertTrue(afterEqualSyncInvalidated)
+        assertEquals(2, fullCountQueries)
+
+        // 4. Busy sync + overlapping filter load before final prune (count drops, MAX(id) unchanged).
+        assertFalse(tracker.onSyncActive(true))
+        // Filter load runs while sync is still active (before final prune): must NOT acknowledge sync completion.
+        val (duringBusyFull, duringBusyInvalidated) = simulateLoad()
+        assertTrue(duringBusyFull)
+        assertTrue(duringBusyInvalidated)
+        assertEquals(3, fullCountQueries)
+        // Final prune deletes older rows without moving MAX(id), then sync finishes.
+        storedCount = 800
+        assertTrue(tracker.onSyncActive(false))
+        // Subsequent filter load still runs full count, detects the prune and invalidates rows.
+        val (afterPruneFull, afterPruneInvalidated) = simulateLoad()
+        assertTrue(afterPruneFull)
+        assertTrue(afterPruneInvalidated)
+        assertEquals(4, fullCountQueries)
+        assertEquals(800, lastStored)
+
+        // 5. Once idle and acknowledged, filter loads skip full count again.
+        val (settledFull, settledInvalidated) = simulateLoad()
+        assertFalse(settledFull)
+        assertFalse(settledInvalidated)
+        assertEquals(4, fullCountQueries)
+    }
 }

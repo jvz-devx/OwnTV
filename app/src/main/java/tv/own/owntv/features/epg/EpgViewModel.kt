@@ -153,7 +153,7 @@ class EpgViewModel(
         lastStored = -1
         lastNewestId = null
         lastHasProgrammes = false
-        pendingFullCount = true
+        writeTracker.reset()
         _state.value = EpgUiState()
         if (reading && onScreen.value) load(checkFullCount = true)
     }
@@ -196,6 +196,13 @@ class EpgViewModel(
         .map(::recordingStartsByChannel)
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** This profile's standing series rules, observed directly so byte ticks never touch them. */
+    val recordingRules: StateFlow<List<tv.own.owntv.core.database.entity.RecordingRuleEntity>> =
+        settings.activeProfileId
+            .flatMapLatest { pid -> if (pid < 0) flowOf(emptyList()) else recordings.observeRules(pid) }
+            .distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** The recording already covering this programme, if there is one. */
     fun recordingFor(
@@ -408,6 +415,12 @@ class EpgViewModel(
      */
     private val rowCache = GuideRowCache(MAX_CACHED_ROWS, MAX_CACHED_PROGRAMMES)
 
+    /** Small LRU of full programme details (synopsis/facts) for nearby cells, cleared with [rowCache]. */
+    private val fullProgrammeCache = object : LinkedHashMap<Long, EpgProgrammeEntity>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, EpgProgrammeEntity>?): Boolean =
+            size > MAX_FULL_PROGRAMMES
+    }
+
     /** Lower the programme ceiling on low-memory devices; trims cached off-screen rows at once. */
     fun setLowMemory(lowMemory: Boolean) {
         rowCache.setMaxProgrammes(if (lowMemory) LOW_MEM_CACHED_PROGRAMMES else MAX_CACHED_PROGRAMMES)
@@ -428,6 +441,7 @@ class EpgViewModel(
 
     private fun clearRows() {
         rowCache.clear()
+        synchronized(fullProgrammeCache) { fullProgrammeCache.clear() }
     }
 
     private fun cachedRowCount(): Int = rowCache.rowCount()
@@ -473,7 +487,7 @@ class EpgViewModel(
     @Volatile private var lastStored = -1 // stored programme count at the last full check (first load / sync)
     @Volatile private var lastNewestId: Long? = null // O(1) change mark for filter, sort and search loads
     @Volatile private var lastHasProgrammes = false
-    @Volatile private var pendingFullCount = true
+    private val writeTracker = GuideWriteTracker()
     // Bumped when cached rows are dropped, so visible rows know to ask again.
     private val _cacheRevision = MutableStateFlow(0)
     val cacheRevision: StateFlow<Int> = _cacheRevision.asStateFlow()
@@ -544,8 +558,12 @@ class EpgViewModel(
     fun hasGuideId(channel: ChannelEntity): Boolean = !(custom.value.epgMatchResolver.epgIdFor(channel) ?: channel.epgChannelId).isNullOrBlank()
 
     /** The whole programme — synopsis and details — for the programme block (the grid load drops both). */
-    suspend fun programmeFull(programmeId: Long): EpgProgrammeEntity? =
-        runCatching { epgDao.programmeById(programmeId) }.getOrNull()
+    suspend fun programmeFull(programmeId: Long): EpgProgrammeEntity? {
+        synchronized(fullProgrammeCache) { fullProgrammeCache[programmeId] }?.let { return it }
+        val loaded = runCatching { epgDao.programmeById(programmeId) }.getOrNull() ?: return null
+        synchronized(fullProgrammeCache) { fullProgrammeCache[programmeId] = loaded }
+        return loaded
+    }
 
     init {
         settings.activeProfileId
@@ -599,10 +617,25 @@ class EpgViewModel(
             startMs = GUIDE_COUNT_START_MS,
             settleMs = GUIDE_DATA_SETTLE_MS,
         )
-            .onEach { load(checkFullCount = true) }
+            .onEach { writeTracker.markWrite(); load(checkFullCount = true) }
             .launchIn(viewModelScope)
         epgActivity.active
-            .onEach { if (it.isNotEmpty()) { outdated = true; pendingFullCount = true } }
+            .map { it.isNotEmpty() }
+            .distinctUntilChanged()
+            .onEach { busy ->
+                val wasBusy = writeTracker.onSyncActive(busy)
+                if (busy) {
+                    outdated = true
+                } else if (wasBusy) {
+                    // A sync finished: even if total count and MAX(id) stayed equal (in-place title/description
+                    // updates reuse programme IDs), drop cached rows and descriptions so visible rows refresh.
+                    outdated = true
+                    if (onScreen.value) {
+                        clearRows()
+                        _cacheRevision.value++
+                    }
+                }
+            }
             .launchIn(viewModelScope)
         // A category lock closed or opened (the relock on leaving the app, a PIN entry). drop(1): the screen
         // triggers the initial load.
@@ -627,7 +660,7 @@ class EpgViewModel(
     }
 
     private fun matchesChanged() {
-        pendingFullCount = true
+        writeTracker.markWrite()
         if (onScreen.value) load(checkFullCount = true) else outdated = true
     }
 
@@ -1026,7 +1059,6 @@ class EpgViewModel(
      */
     private fun load(ahead: GuideReadAhead? = null, checkFullCount: Boolean = false) {
         if (ahead != null) lists.startAhead(ahead) else lists.drop()
-        if (checkFullCount) pendingFullCount = true
         outdated = false
         val previous = loadJob
         loadJob = viewModelScope.launch {
@@ -1105,12 +1137,15 @@ class EpgViewModel(
             lists.put(EpgUiState(loading = false, message = EpgMessage.AddPlaylist), ahead)
             return@coroutineScope
         }
-        val needFullCount = checkFullCount || pendingFullCount || cachedWindow == null || loadedSourceIds != ids || lastStored < 0
+        val writeToken = writeTracker.beginLoad(
+            forceFullCount = checkFullCount,
+            windowOrSourceReset = cachedWindow == null || loadedSourceIds != ids || lastStored < 0,
+        )
         // Only walk every stored programme on first load, source change, or after a sync/prune/match.
         // Filter, sort and search loads use the O(1) newest programme id instead.
         val dataCheck = async {
             checkGuideDataStamp(
-                needFullCount = needFullCount,
+                needFullCount = writeToken.needFullCount,
                 lastStored = lastStored,
                 lastNewestId = lastNewestId,
                 lastHasProgrammes = lastHasProgrammes,
@@ -1215,9 +1250,10 @@ class EpgViewModel(
             epgDao.hasProgrammes(ids)
         }
 
-        // Only clear cached rows when the window, sources, or stored programme set actually changed —
+        val writeGenChanged = writeTracker.finishLoad(writeToken, fullCountChecked = stamp.fullCount != null)
+        // Only clear cached rows when the window, sources, stored data or write generation changed —
         // a sort / filter / category change keeps the same window and reuses cached rows.
-        val windowChanged = cachedWindow != (windowStart to windowEnd) || loadedSourceIds != ids || stamp.changed
+        val windowChanged = cachedWindow != (windowStart to windowEnd) || loadedSourceIds != ids || stamp.changed || writeGenChanged
         val rebuildReason = when {
             !windowChanged -> "cache-reused"
             cachedWindow == null -> "first-load"
@@ -1230,7 +1266,6 @@ class EpgViewModel(
         lastHasProgrammes = hasStored
         if (stamp.fullCount != null) {
             lastStored = stamp.fullCount
-            pendingFullCount = false
         } else if (stamp.changed) {
             lastStored = -1
         }
@@ -1310,6 +1345,7 @@ class EpgViewModel(
         private const val MAX_CACHED_ROWS = 240
         private const val MAX_CACHED_PROGRAMMES = 25_000
         private const val LOW_MEM_CACHED_PROGRAMMES = 12_000
+        private const val MAX_FULL_PROGRAMMES = 64
         // Rows read ahead of the one that came into view. Roughly a screen's worth on a television,
         // measure before making it two screens; do not raise it on a hunch.
         private const val PREFETCH_AHEAD = 10
@@ -1368,4 +1404,15 @@ internal fun recordingStartsByChannel(marks: List<RecordingMark>): Map<Long, Set
         }
     }
     return map
+}
+
+/** Matches a standing series rule for [channelId] and [title] using core's folded title key. */
+internal fun seriesRuleIn(
+    rules: List<tv.own.owntv.core.database.entity.RecordingRuleEntity>,
+    channelId: Long,
+    title: String,
+): tv.own.owntv.core.database.entity.RecordingRuleEntity? {
+    if (rules.isEmpty()) return null
+    val key = tv.own.owntv.core.recording.RecordingRuleMatcher.fold(title)
+    return rules.firstOrNull { it.channelId == channelId && it.titleKey == key }
 }
