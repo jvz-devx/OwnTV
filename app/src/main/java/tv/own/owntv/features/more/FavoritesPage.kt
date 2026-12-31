@@ -84,7 +84,8 @@ internal fun FavoritesPage(
     onPlayMovie: (Long) -> Unit,
     onOpenSeries: (Long) -> Unit,
 ) {
-    val counts by vm.favorites.collectAsStateWithLifecycle()
+    val view by vm.view.collectAsStateWithLifecycle()
+    val counts = vm.favorites.collectAsStateWithLifecycle().value.visibleIn(view)
     val stored by vm.favouriteLists.collectAsStateWithLifecycle()
     val move by vm.move.collectAsStateWithLifecycle()
     val place = vm.place.favorites
@@ -94,17 +95,20 @@ internal fun FavoritesPage(
     val rows = rememberRowFocus(place, list)
 
     // Touched here means its heart was pressed since this tab opened: it stays listed whatever the heart says.
-    var touched by remember(filter) { mutableStateOf(emptySet<FavouriteKey>()) }
-    var removed by remember(filter) { mutableStateOf(emptySet<FavouriteKey>()) }
-    val shown = remember(filter) { arrayOf(stored) }
-    val lists = remember(stored, touched, filter) {
+    // Another profile gets another place, and starts without them.
+    var touched by remember(place, filter) { mutableStateOf(emptySet<FavouriteKey>()) }
+    var removed by remember(place, filter) { mutableStateOf(emptySet<FavouriteKey>()) }
+    val shown = remember(place, filter) { arrayOf(stored) }
+    val lists = remember(stored, touched, place, filter, view) {
         fun ids(type: MediaType) = touched.filter { it.first == type }.mapTo(HashSet()) { it.second }
+        val channels = ids(MediaType.LIVE)
         stored.copy(
-            live = keepListed(shown[0].live, stored.live, ids(MediaType.LIVE)) { it.id },
+            live = keepListed(shown[0].live, stored.live, channels) { it.id },
             movies = keepListed(shown[0].movies, stored.movies, ids(MediaType.MOVIE)) { it.id },
             series = keepListed(shown[0].series, stored.series, ids(MediaType.SERIES)) { it.id },
-            onNow = shown[0].onNow + stored.onNow,
-        )
+            // Only a channel that is kept listed keeps its programme: for the others, not in the answer is nothing on.
+            onNow = shown[0].onNow.filterKeys { it in channels } + stored.onNow,
+        ).visibleIn(view)
     }
     SideEffect { shown[0] = lists }
     fun toggle(key: FavouriteKey) {
@@ -192,7 +196,7 @@ internal fun FavoritesPage(
         },
     ) {
         if (keys.isEmpty()) {
-            LibraryNote(stringResource(R.string.more_fav_empty_title), stringResource(R.string.more_fav_empty_body))
+            if (lists.profileId >= 0) LibraryNote(stringResource(R.string.more_fav_empty_title), stringResource(R.string.more_fav_empty_body))
             return@LibraryPageFrame
         }
         LazyColumn(Modifier.fillMaxSize().focusGroup(), state = list, contentPadding = PaddingValues(bottom = 24.mpx)) {

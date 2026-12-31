@@ -64,8 +64,10 @@ internal fun HistoryPage(
     onPlayEpisode: (Long, Long, Long) -> Unit,
     onOpenSeries: (Long) -> Unit,
 ) {
-    val counts by vm.history.collectAsStateWithLifecycle()
-    val lists by vm.historyLists.collectAsStateWithLifecycle()
+    val view by vm.view.collectAsStateWithLifecycle()
+    val counts = vm.history.collectAsStateWithLifecycle().value.visibleIn(view)
+    val stored by vm.historyLists.collectAsStateWithLifecycle()
+    val lists = remember(stored, view) { stored.visibleIn(view) }
     val place = vm.place.history
     val tab = place.tab
     val entries = remember(lists, tab) {
@@ -140,7 +142,7 @@ internal fun HistoryPage(
         },
     ) {
         if (entries.isEmpty()) {
-            LibraryNote(stringResource(R.string.more_history_empty))
+            if (lists.profileId >= 0) LibraryNote(stringResource(R.string.more_history_empty))
             return@LibraryPageFrame
         }
         LazyColumn(Modifier.fillMaxSize().focusGroup(), state = list, contentPadding = PaddingValues(bottom = 24.mpx)) {

@@ -179,8 +179,9 @@ fun LibraryScreen(
         toColumn()
     }
 
-    val favorites by vm.favorites.collectAsStateWithLifecycle()
-    val history by vm.history.collectAsStateWithLifecycle()
+    val view by vm.view.collectAsStateWithLifecycle()
+    val favorites = vm.favorites.collectAsStateWithLifecycle().value.visibleIn(view)
+    val history = vm.history.collectAsStateWithLifecycle().value.visibleIn(view)
     val sync by vm.sync.collectAsStateWithLifecycle()
     val lastBackup by vm.lastBackup.collectAsStateWithLifecycle()
     val context = LocalContext.current

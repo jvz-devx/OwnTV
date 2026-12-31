@@ -41,7 +41,7 @@ class LibraryRulesTest {
 
     @Test
     fun `only a show without a watched episode opens instead of playing`() {
-        fun entry(type: MediaType, episode: EpisodeEntity? = null) = HistoryEntry(type, 1, "A", null, null, null, episode, 0, 0, 0)
+        fun entry(type: MediaType, episode: EpisodeEntity? = null) = HistoryEntry(type, 1, "A", null, null, null, episode, 0, 0, 0, null)
         assertTrue(entry(MediaType.LIVE).plays)
         assertTrue(entry(MediaType.MOVIE).plays)
         assertFalse(entry(MediaType.SERIES).plays)
@@ -101,7 +101,7 @@ class LibraryRulesTest {
 
     @Test
     fun `history mixes the types by time`() {
-        fun entry(type: MediaType, id: Long, at: Long) = HistoryEntry(type, id, "", null, null, null, null, at, 0L, 0L)
+        fun entry(type: MediaType, id: Long, at: Long) = HistoryEntry(type, id, "", null, null, null, null, at, 0L, 0L, null)
         val lists = HistoryLists(
             live = listOf(entry(MediaType.LIVE, 1, 50), entry(MediaType.LIVE, 2, 10)),
             movies = listOf(entry(MediaType.MOVIE, 3, 40)),
