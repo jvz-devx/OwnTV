@@ -8,6 +8,9 @@ internal enum class LookLevel {
     /** Full look at 60 Hz (up to 6 ms on the heaviest transition frame). */
     FULL,
 
+    /** Full look at an even 30 Hz (native resolution, full density/subdivision) for line patterns that degrade on light tier. */
+    FULL_HALF,
+
     /** Light look at 60 Hz (up to 10 ms on the heaviest transition frame). */
     LIGHT,
 
@@ -21,20 +24,22 @@ internal enum class LookLevel {
     val isLight: Boolean get() = this == LIGHT || this == LIGHT_HALF
 
     /** True when changes run at every second display frame (30 Hz on a 60 Hz TV). */
-    val isHalfRate: Boolean get() = this == LIGHT_HALF
+    val isHalfRate: Boolean get() = this == FULL_HALF || this == LIGHT_HALF
 
     /** Hard per-frame budget for changes at this level, in ms. */
     val budgetMs: Float
         get() = when (this) {
             FULL -> FULL_BUDGET_MS
+            FULL_HALF -> HALF_BUDGET_MS
             LIGHT -> LIGHT_BUDGET_MS
             LIGHT_HALF -> HALF_BUDGET_MS
             STILL -> 0f
         }
 
     /** Next lower quality tier after repeated over-budget changes. */
-    fun lower(): LookLevel = when (this) {
-        FULL -> LIGHT
+    fun lower(preferFullHalf: Boolean = false): LookLevel = when (this) {
+        FULL -> if (preferFullHalf) FULL_HALF else LIGHT
+        FULL_HALF -> LIGHT_HALF
         LIGHT -> LIGHT_HALF
         LIGHT_HALF, STILL -> STILL
     }
@@ -49,6 +54,8 @@ internal enum class LookLevel {
          * - Low-memory devices always stay on [STILL].
          * - [FULL] requires [hasFloatTargets] (when [fullNeedsFloat]) and [level0Ms] <= [fullBudgetMs]: 6 ms, or more
          *   for a pattern that loses its sharp lines on the light tier.
+         * - When [preferFullHalf] is true and [level0Ms] <= [fullHalfBudgetMs], picks [FULL_HALF] (native full quality
+         *   at an even 30 Hz) instead of degrading geometry/density to [LIGHT] or [LIGHT_HALF].
          * - [LIGHT] requires [level1Ms] <= 10 ms (and [hasFloatTargets] only if [lightNeedsFloat]).
          * - [LIGHT_HALF] requires [level1Ms] <= 20 ms (even 30 Hz).
          * - Anything slower stays on [STILL].
@@ -61,9 +68,13 @@ internal enum class LookLevel {
             fullNeedsFloat: Boolean = true,
             lightNeedsFloat: Boolean = false,
             fullBudgetMs: Float = FULL_BUDGET_MS,
+            preferFullHalf: Boolean = false,
+            fullHalfBudgetMs: Float = HALF_BUDGET_MS,
         ): LookLevel {
             if (isSmall) return STILL
-            if ((!fullNeedsFloat || hasFloatTargets) && level0Ms > 0f && level0Ms <= fullBudgetMs) return FULL
+            val canFull = (!fullNeedsFloat || hasFloatTargets) && level0Ms > 0f
+            if (canFull && level0Ms <= fullBudgetMs) return FULL
+            if (preferFullHalf && canFull && level0Ms <= fullHalfBudgetMs) return FULL_HALF
             if (lightNeedsFloat && !hasFloatTargets) return STILL
             if (level1Ms > 0f && level1Ms <= LIGHT_BUDGET_MS) return LIGHT
             if (level1Ms > 0f && level1Ms <= HALF_BUDGET_MS) return LIGHT_HALF
@@ -80,7 +91,12 @@ internal enum class LookLevel {
  * - Drops from 60 Hz to 30 Hz when the smoothed change time exceeds 11 ms, and returns below 8 ms.
  * - Lowers [level] permanently after two consecutive changes whose smoothed time exceeds [LookLevel.budgetMs].
  */
-internal class LookQualityTracker(initial: LookLevel, private val fullBudgetMs: Float = LookLevel.FULL_BUDGET_MS) {
+internal class LookQualityTracker(
+    initial: LookLevel,
+    private val fullBudgetMs: Float = LookLevel.FULL_BUDGET_MS,
+    private val fullHalfBudgetMs: Float = LookLevel.HALF_BUDGET_MS,
+    private val preferFullHalf: Boolean = false,
+) {
     var level: LookLevel = initial
         private set
 
@@ -112,10 +128,15 @@ internal class LookQualityTracker(initial: LookLevel, private val fullBudgetMs: 
         }
         samplesInChange = 0
 
-        if (ms > (if (level == LookLevel.FULL) fullBudgetMs else level.budgetMs)) {
+        val budget = when (level) {
+            LookLevel.FULL -> fullBudgetMs
+            LookLevel.FULL_HALF -> fullHalfBudgetMs
+            else -> level.budgetMs
+        }
+        if (ms > budget) {
             overBudgetStreak++
             if (overBudgetStreak >= STRIKES_TO_LOWER) {
-                level = level.lower()
+                level = level.lower(preferFullHalf)
                 isHalfRate = level.isHalfRate
                 overBudgetStreak = 0
                 ms = 0f

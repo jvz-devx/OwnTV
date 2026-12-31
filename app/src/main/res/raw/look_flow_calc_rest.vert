@@ -153,9 +153,15 @@ void main() {
             : (H[0].w > 0.5 ? smoothstep(0.0, 1.0, H[1].z) : smoothstep(0.0, 0.3, H[1].z * 1.3 - s1.w));
         col = mix(textureLod(colors, vec2(at.x, fract(at.y + 0.5)), 0.0).rgb, col, kk);
     }
-    col -= PG * (1.0 - al);
+    float alEff = al;
+    if (al > 0.0) {
+        vec3 need = max(vec3(0.0), 1.0 - col / max(PG, vec3(1e-4)));
+        alEff = clamp(max(al, max(need.r, max(need.g, need.b))), 0.0, 1.0);
+        sh *= al / max(alEff, 1e-4);
+    }
+    col = max(col - PG * (1.0 - alEff), vec3(0.0));
 
-    a = vec4(p, wide, al);
+    a = vec4(p, wide, alEff);
     b = vec4(col, sh);
     gl_Position = vec4(0.0);
 }

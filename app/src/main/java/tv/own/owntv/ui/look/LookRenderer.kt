@@ -59,8 +59,7 @@ internal class LookRenderer(
             val active = live
             if (!isShown || active == null) return
             // By time and not by turns: a picture that takes longer than one frame has skipped that one already.
-            val skip = active.wantsHalfRate && (active.isChanging || active.restIntervalMs == 0L)
-            if (skip && nanos - lastLiveNanos < HALF_RATE_NS) {
+            if (shouldSkipHalfRate(active.wantsHalfRate, active.isChanging, active.restIntervalMs, nanos - lastLiveNanos)) {
                 screen.postFrameCallback(this)
                 return
             }
@@ -301,8 +300,8 @@ internal class LookRenderer(
         if (stillChanging) {
             screen.postFrameCallback(nextLive)
         } else if (go) {
-            val waitMs = active.restIntervalMs
-            if (waitMs > 0L) screen.postFrameCallbackDelayed(nextLive, waitMs)
+            val delayMs = nextRestDelayMs(active.restIntervalMs, System.nanoTime() - lastLiveNanos)
+            if (delayMs > 0L) screen.postFrameCallbackDelayed(nextLive, delayMs)
             else screen.postFrameCallback(nextLive)
         }
     }
@@ -334,6 +333,25 @@ internal const val SCREEN_HEIGHT = 1080
 
 /** At half as many pictures the next one comes when this much time went by: one and a half frame of a 60 Hz TV. */
 internal const val HALF_RATE_NS = 25_000_000L
+private const val HALF_RATE_MS = HALF_RATE_NS / 1_000_000L
+
+/** True when a half-rate live background woke up too soon (< 25 ms since the last frame) and must skip this vsync. */
+internal fun shouldSkipHalfRate(
+    wantsHalfRate: Boolean,
+    isChanging: Boolean,
+    restIntervalMs: Long,
+    elapsedNs: Long,
+): Boolean = wantsHalfRate && (isChanging || restIntervalMs <= HALF_RATE_MS) && elapsedNs < HALF_RATE_NS
+
+/**
+ * Remaining delay after a rest frame finished so the next callback aims for [restIntervalMs] after frame start
+ * rather than stacking on top of GPU draw time (which would miss vsync 2 and double-skip to 20 Hz on a 17 ms frame).
+ */
+internal fun nextRestDelayMs(restIntervalMs: Long, elapsedNs: Long): Long {
+    if (restIntervalMs <= 0L) return 0L
+    val elapsedMs = (elapsedNs / 1_000_000L).coerceAtLeast(0L)
+    return (restIntervalMs - elapsedMs).coerceAtLeast(0L)
+}
 
 /** What the pictures on one introduction surface have in common: in which look, how far the waves are, and on what. */
 internal class LookFrame(val style: LookStyle, val tempo: LookTempo, val side: Float, val width: Int, val height: Int) {

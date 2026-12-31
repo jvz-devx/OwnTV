@@ -39,7 +39,12 @@ void main() {
     float wd = max(0.8 * px, 0.8 + 0.6 * r);
     float al = clamp(l * 1.6, 0.0, 0.92);
     vec3 c = textureLod(colors, vec2(clamp(l, 0.0, 0.96) * al + 0.002, 0.02 + 0.46 * r2 + R.w), 0.0).rgb;
-    A = vec4(c - PG * (1.0 - al), al);
+    float alEff = al;
+    if (al > 0.0) {
+        vec3 need = max(vec3(0.0), 1.0 - c / max(PG, vec3(1e-4)));
+        alEff = clamp(max(al, max(need.r, max(need.g, need.b))), 0.0, 1.0);
+    }
+    A = vec4(max(c - PG * (1.0 - alEff), vec3(0.0)), alEff);
     D = vec2(e, 0.0);
     vec2 p = q.xy + N * (o * w + (al < 0.004 ? 0.0 : e * wd * 2.1));
     gl_Position = vec4((p.x / 960.0 - 1.0) * side, 1.0 - p.y / 540.0, 0.0, 1.0);

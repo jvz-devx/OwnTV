@@ -197,4 +197,38 @@ class FlowCoreTest {
             light.canGoOn(light.styleOf(flowChoice)!!, LookPattern.FLOW.spotOn(LookScreen.HOME)!!),
         )
     }
+
+    @Test
+    fun `FlowStillPainter renders opaque smooth ribbons in dark and light modes on player and settings`() {
+        val choice = LookChoice(
+            pattern = LookPattern.FLOW,
+            hue = LookHue.MAGENTA,
+            second = LookHue.GREEN,
+            strength = LookStrength.NORMAL,
+        )
+        for (isLight in listOf(false, true)) {
+            val tokens = tokensOf(isLight)
+            val pageOpaque = tokens.page or (0xFF shl 24)
+            for (scene in listOf(FlowScene.LIST, FlowScene.PLAYER)) {
+                val outW = 960
+                val outH = 540
+                val pixels = IntArray(outW * outH)
+                FlowStillPainter.paintToPixels(
+                    scene = scene,
+                    choice = choice,
+                    tokens = tokens,
+                    left = 0,
+                    top = 0,
+                    width = 1920,
+                    height = 1080,
+                    half = true,
+                    outPixels = pixels,
+                )
+                assertTrue("$scene light=$isLight all opaque", pixels.all { it ushr 24 == 255 })
+                val pageCount = pixels.count { it == pageOpaque }
+                assertTrue("$scene light=$isLight keeps open page area", pageCount > pixels.size / 3)
+                assertTrue("$scene light=$isLight draws visible ribbons", pageCount < pixels.size - 500)
+            }
+        }
+    }
 }

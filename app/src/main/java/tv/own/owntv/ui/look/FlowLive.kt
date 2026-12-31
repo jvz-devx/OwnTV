@@ -14,8 +14,8 @@ import tv.own.owntv.R
  * Pass 1 (Transform Feedback, GL_RASTERIZER_DISCARD): evaluates ~19k line midpoints into bMid (32 bytes/point).
  *   Uses look_flow_calc_move during transitions and the lighter look_flow_calc_rest at rest.
  * Pass 2 (Instanced Catmull-Rom ribbons): draws straight onto the cleared page with premultiplied blending.
- *   Level 0 (FULL): SUB = 3, full line density.
- *   Level 1 (LIGHT / LIGHT_HALF): SUB = 2 (look_flow_line_low_v) and 0.72 density for Mali-G31 headroom.
+ *   Level 0 (FULL at 60 Hz, or FULL_HALF at 30 Hz on Mali-G31 class boxes): SUB = 3, full line density at native 1080p.
+ *   Level 1 (LIGHT / LIGHT_HALF): SUB = 2 (look_flow_line_low_v) and 0.72 density if even 30 Hz full exceeds budget.
  * Pass 3 (optional): 8 instanced spark ribbons on film/details openings.
  *
  * Runs solely on LookThread. Zero heap allocations inside draw().
@@ -39,7 +39,7 @@ internal class FlowLive(
     override val warmSteps: Int = WARM_STEPS
 
     private val core = FlowCore()
-    private var tracker = LookQualityTracker(LookLevel.STILL)
+    private var tracker = newTracker(LookLevel.STILL)
     private var style: LookStyle = initialStyle
     private var tintHue: LookHue? = null
     private var device: String = ""
@@ -104,7 +104,7 @@ internal class FlowLive(
     override fun finishWarm(preferences: LookPreferences, isSmall: Boolean): Boolean {
         if (isSmall) {
             level = LookLevel.STILL
-            tracker = LookQualityTracker(LookLevel.STILL)
+            tracker = newTracker(LookLevel.STILL)
             isWarm = true
             return false
         }
@@ -112,7 +112,11 @@ internal class FlowLive(
         cachedLevel = stored
         val chosen = stored ?: measureAndChoose(preferences)
         level = chosen
-        tracker = LookQualityTracker(chosen)
+        tracker = newTracker(chosen)
+        Log.i(
+            LOOK_TAG,
+            "flow level active: $chosen (cached=${stored != null}, halfRate=${chosen.isHalfRate}, light=${chosen.isLight})",
+        )
         if (chosen == LookLevel.STILL) {
             releaseTargets()
             isWarm = true
@@ -120,14 +124,15 @@ internal class FlowLive(
         }
         core.setDensity(if (chosen.isLight) LIGHT_DENSITY else 1f)
         if (chosen.isLight && pLineLow == 0) linkLineLowProgram()
+        if (!chosen.isLight && pLine == 0) linkLineProgram()
         core.stand(core.scene, core.seed)
         isWarm = true
         return true
     }
 
     private fun measureAndChoose(preferences: LookPreferences): LookLevel {
-        if (pLine == 0) linkPrograms()
-        if (pLineLow == 0) linkLineLowProgram()
+        if (pMove == 0 || pRest == 0 || pSpark == 0) linkPrograms()
+        if (pLine == 0) linkLineProgram()
         ensureMidBuffer()
 
         val from = LookPage(LookScreen.HOME, id = 0, place = 0, originY = 260f)
@@ -149,7 +154,8 @@ internal class FlowLive(
         Log.i(LOOK_TAG, "flow level 0 measured: $ms0 ms")
 
         var ms1 = Float.MAX_VALUE
-        if (ms0 > LookLevel.FULL_BUDGET_MS) {
+        if (ms0 > FLOW_FULL_HALF_BUDGET_MS) {
+            if (pLineLow == 0) linkLineLowProgram()
             core.setDensity(LIGHT_DENSITY)
             core.stand(FlowScene.HOME, 1)
             core.go(from, to, explicitSeed = 2, wallX = wallX())
@@ -173,6 +179,8 @@ internal class FlowLive(
             isSmall = false,
             fullNeedsFloat = false,
             lightNeedsFloat = false,
+            preferFullHalf = true,
+            fullHalfBudgetMs = FLOW_FULL_HALF_BUDGET_MS,
         )
         val measured = chosen != LookLevel.STILL || (ms1 > 0f && ms1 < Float.MAX_VALUE)
         if (measured) preferences.keepLevel(pattern, PREF_KEY, device, chosen)
@@ -438,14 +446,10 @@ internal class FlowLive(
         uRestPx = GLES30.glGetUniformLocation(pRest, "px")
         uRestPg = GLES30.glGetUniformLocation(pRest, "PG")
 
-        if (cachedLevel == null || cachedLevel == LookLevel.FULL) {
-            pLine = GlLive.linkProgram(app, R.raw.look_flow_line_v, R.raw.look_flow_line_f)
-            uLinePx = GLES30.glGetUniformLocation(pLine, "px")
-            uLinePage = GLES30.glGetUniformLocation(pLine, "page")
-            uLineEd = GLES30.glGetUniformLocation(pLine, "ed")
-            uLineSide = GLES30.glGetUniformLocation(pLine, "side")
+        if (cachedLevel == null || cachedLevel == LookLevel.FULL || cachedLevel == LookLevel.FULL_HALF) {
+            linkLineProgram()
         }
-        if (cachedLevel == null || cachedLevel?.isLight == true) {
+        if (cachedLevel?.isLight == true) {
             linkLineLowProgram()
         }
 
@@ -459,6 +463,14 @@ internal class FlowLive(
         uSparkPg = GLES30.glGetUniformLocation(pSpark, "PG")
         uSparkPage = GLES30.glGetUniformLocation(pSpark, "page")
         uSparkSide = GLES30.glGetUniformLocation(pSpark, "side")
+    }
+
+    private fun linkLineProgram() {
+        pLine = GlLive.linkProgram(app, R.raw.look_flow_line_v, R.raw.look_flow_line_f)
+        uLinePx = GLES30.glGetUniformLocation(pLine, "px")
+        uLinePage = GLES30.glGetUniformLocation(pLine, "page")
+        uLineEd = GLES30.glGetUniformLocation(pLine, "ed")
+        uLineSide = GLES30.glGetUniformLocation(pLine, "side")
     }
 
     private fun linkLineLowProgram() {
@@ -569,10 +581,18 @@ internal class FlowLive(
         isWarm = false
     }
 
+    private fun newTracker(initial: LookLevel) = LookQualityTracker(
+        initial = initial,
+        fullHalfBudgetMs = FLOW_FULL_HALF_BUDGET_MS,
+        preferFullHalf = true,
+    )
+
     private companion object {
         const val PREF_KEY = "FLOW_LIVE"
         const val WARM_STEPS = 5
         const val REST_INTERVAL_MS = 20L // the next frame after this: 30 Hz at rest
         const val LIGHT_DENSITY = 0.72f
+        /** Budget for native 1080p full-density Flow at 30 Hz (33.3 ms slot), leaving ~9 ms headroom on Mali-G31. */
+        const val FLOW_FULL_HALF_BUDGET_MS = 24f
     }
 }

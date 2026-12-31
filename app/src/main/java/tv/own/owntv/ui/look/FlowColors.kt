@@ -176,7 +176,7 @@ internal object FlowColors {
         }
     }
 
-    /** Sample an ARGB int from a packed 256x16 table produced by [packTable], for the CPU still painter. */
+    /** Sample an ARGB int from a packed 256x16 table produced by [packTable], for tests and simple lookups. */
     fun sampleArgb(table: IntArray, u01: Float, v01: Float): Int {
         val col = (u01.coerceIn(0f, 1f) * (TABLE_WIDTH - 1) + 0.5f).toInt()
         val row = (v01.coerceIn(0f, 1f) * (TABLE_ROWS - 1) + 0.5f).toInt()
@@ -185,6 +185,33 @@ internal object FlowColors {
         val g = ((p shr 10 and 1023) * 255 + 511) / 1023
         val b = ((p shr 20 and 1023) * 255 + 511) / 1023
         return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    /**
+     * Bilinear sRGB [0..1] lookup from a packed 256x16 RGB10_A2 table produced by [packTable], matching
+     * `textureLod(colors, at, 0.0)` in the Flow shaders with zero allocations.
+     */
+    fun sampleRgb(table: IntArray, u01: Float, v01: Float, out: FloatArray) {
+        val fx = u01.coerceIn(0f, 1f) * (TABLE_WIDTH - 1)
+        val fy = v01.coerceIn(0f, 1f) * (TABLE_ROWS - 1)
+        val x0 = fx.toInt().coerceIn(0, TABLE_WIDTH - 2)
+        val y0 = fy.toInt().coerceIn(0, TABLE_ROWS - 2)
+        val tx = fx - x0
+        val ty = fy - y0
+        val w00 = (1f - tx) * (1f - ty)
+        val w10 = tx * (1f - ty)
+        val w01 = (1f - tx) * ty
+        val w11 = tx * ty
+        val row0 = y0 * TABLE_WIDTH
+        val row1 = row0 + TABLE_WIDTH
+        val p00 = table[row0 + x0]
+        val p10 = table[row0 + x0 + 1]
+        val p01 = table[row1 + x0]
+        val p11 = table[row1 + x0 + 1]
+        val inv = 1f / 1023f
+        out[0] = ((p00 and 1023) * w00 + (p10 and 1023) * w10 + (p01 and 1023) * w01 + (p11 and 1023) * w11) * inv
+        out[1] = ((p00 ushr 10 and 1023) * w00 + (p10 ushr 10 and 1023) * w10 + (p01 ushr 10 and 1023) * w01 + (p11 ushr 10 and 1023) * w11) * inv
+        out[2] = ((p00 ushr 20 and 1023) * w00 + (p10 ushr 20 and 1023) * w10 + (p01 ushr 20 and 1023) * w01 + (p11 ushr 20 and 1023) * w11) * inv
     }
 
     private fun toSrgb(linear: Float): Float {

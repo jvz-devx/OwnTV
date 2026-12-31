@@ -99,6 +99,99 @@ class LookQualityTest {
     }
 
     @Test
+    fun `Flow chooses native full quality at 30 Hz on Chromecast HD timings without immediate downgrade`() {
+        // Chromecast HD measured 17.24 ms at level 0 and 10.35 ms at level 1 -> FULL_HALF (native, 30 Hz).
+        val chromecast = LookLevel.choose(
+            level0Ms = 17.24f,
+            level1Ms = 10.35f,
+            hasFloatTargets = false,
+            isSmall = false,
+            fullNeedsFloat = false,
+            lightNeedsFloat = false,
+            preferFullHalf = true,
+            fullHalfBudgetMs = 24f,
+        )
+        assertEquals(LookLevel.FULL_HALF, chromecast)
+        assertFalse("FULL_HALF keeps native full shader and density", chromecast.isLight)
+        assertTrue("FULL_HALF runs at even 30 Hz", chromecast.isHalfRate)
+
+        // Faster TVs still resolve to FULL at 60 Hz.
+        val fastTv = LookLevel.choose(
+            level0Ms = 4.2f,
+            level1Ms = 3.0f,
+            hasFloatTargets = false,
+            isSmall = false,
+            fullNeedsFloat = false,
+            lightNeedsFloat = false,
+            preferFullHalf = true,
+            fullHalfBudgetMs = 24f,
+        )
+        assertEquals(LookLevel.FULL, fastTv)
+        assertFalse(fastTv.isHalfRate)
+
+        // Boxes slower than the 30 Hz full budget still fall back cleanly to LIGHT_HALF / STILL.
+        assertEquals(
+            LookLevel.LIGHT_HALF,
+            LookLevel.choose(
+                level0Ms = 26f,
+                level1Ms = 15f,
+                hasFloatTargets = false,
+                isSmall = false,
+                fullNeedsFloat = false,
+                lightNeedsFloat = false,
+                preferFullHalf = true,
+                fullHalfBudgetMs = 24f,
+            ),
+        )
+        assertEquals(
+            LookLevel.STILL,
+            LookLevel.choose(
+                level0Ms = 28f,
+                level1Ms = 22f,
+                hasFloatTargets = false,
+                isSmall = false,
+                fullNeedsFloat = false,
+                lightNeedsFloat = false,
+                preferFullHalf = true,
+                fullHalfBudgetMs = 24f,
+            ),
+        )
+
+        // Live 17-21 ms transition frames do not immediately downgrade FULL_HALF.
+        val tracker = LookQualityTracker(LookLevel.FULL_HALF, fullHalfBudgetMs = 24f, preferFullHalf = true)
+        assertTrue(tracker.isHalfRate)
+        repeat(4) {
+            repeat(10) { tracker.took(20.5f) }
+            assertFalse("headroom inside 24 ms 30 Hz budget avoids downgrade", tracker.endChange())
+            assertEquals(LookLevel.FULL_HALF, tracker.level)
+            assertTrue(tracker.isHalfRate)
+        }
+
+        // Sustained frames above 24 ms lower FULL_HALF -> LIGHT_HALF.
+        repeat(10) { tracker.took(26f) }
+        assertFalse("one slow change is tolerated", tracker.endChange())
+        repeat(10) { tracker.took(26f) }
+        assertTrue("two consecutive over-budget changes lower FULL_HALF -> LIGHT_HALF", tracker.endChange())
+        assertEquals(LookLevel.LIGHT_HALF, tracker.level)
+        assertTrue(tracker.isHalfRate)
+    }
+
+    @Test
+    fun `half-rate cadence avoids double skipping on 17 ms transition and rest frames`() {
+        // Transition frame took 17.24 ms -> next vsync is at 33.33 ms (>= 25 ms), must NOT skip again.
+        assertFalse(shouldSkipHalfRate(wantsHalfRate = true, isChanging = true, restIntervalMs = 20L, elapsedNs = 33_333_333L))
+        // Faster transition frame finished before vsync 1 (16.67 ms < 25 ms) -> skips once to hit 30 Hz.
+        assertTrue(shouldSkipHalfRate(wantsHalfRate = true, isChanging = true, restIntervalMs = 20L, elapsedNs = 16_666_667L))
+        // Full 60 Hz tier never skips.
+        assertFalse(shouldSkipHalfRate(wantsHalfRate = false, isChanging = true, restIntervalMs = 20L, elapsedNs = 16_666_667L))
+
+        // Rest frame at 20 ms target: subtract already-elapsed draw time so a 17 ms frame still hits vsync 2 (33.3 ms).
+        assertEquals(19L, nextRestDelayMs(restIntervalMs = 20L, elapsedNs = 1_000_000L))
+        assertEquals(3L, nextRestDelayMs(restIntervalMs = 20L, elapsedNs = 17_240_000L))
+        assertEquals(0L, nextRestDelayMs(restIntervalMs = 20L, elapsedNs = 21_000_000L))
+    }
+
+    @Test
     fun `quality level is stored per GPU and app version in LookPreferences`() {
         val stored = HashMap<String, Any?>()
         fun open() = LookPreferences(object : ContextWrapper(null) {
