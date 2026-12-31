@@ -13,10 +13,12 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -25,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -63,6 +66,9 @@ import tv.own.owntv.features.look.intro.rememberProfileEnd
 import tv.own.owntv.features.shell.PlayerMode
 import tv.own.owntv.ui.components.PageLayer
 import tv.own.owntv.ui.components.PagesOver
+import tv.own.owntv.ui.stage.PageMotion
+import tv.own.owntv.ui.stage.glide
+import tv.own.owntv.ui.stage.pageMotionMs
 import tv.own.owntv.ui.stage.stageBackground
 import tv.own.owntv.ui.theme.LocalUiFontScaleFactor
 import tv.own.owntv.ui.theme.OwnTVTheme
@@ -537,7 +543,7 @@ open class MainActivity : ComponentActivity() {
                                 firstRun = false,
                                 onDone = { profileId -> gateSession.completeAddingProfile(profileId) },
                                 onCancel = { gateSession.cancelAddingProfile() },
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxSize().profileArrival(startupSettled && intro == null),
                             )
                             // First run (no profile yet) → full onboarding.
                             profile < 0L -> Onboarding(
@@ -561,7 +567,7 @@ open class MainActivity : ComponentActivity() {
                             gateRequired && !authenticatedForActiveProfile -> ProfileGate(
                                 onEnter = { profileId -> gateSession.authenticateProfile(profileId) },
                                 onAddProfile = { gateSession.startAddingProfile() },
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxSize().profileArrival(startupSettled && intro == null),
                             )
                             shellReady -> OwnTVShell(
                                 section = selectedSection,
@@ -603,7 +609,7 @@ open class MainActivity : ComponentActivity() {
                                     // authentication and raises the request.
                                     gateSession.requestSwitchProfile()
                                 },
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxSize().profileArrival(startupSettled && intro == null),
                             )
                             // No unexpected combination of asynchronous state may fall through to
                             // the shell. The known loading/onboarding/gate cases are above; a blank
@@ -634,5 +640,21 @@ open class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+}
+
+/** Only draw the incoming screen. A profile switch must never retain a picture of the previous profile. */
+@Composable
+private fun Modifier.profileArrival(enabled: Boolean): Modifier {
+    val ms = pageMotionMs(PageMotion.LIST_MS)
+    var arriving by remember { mutableStateOf(enabled && ms > 0) }
+    if (!arriving) return this
+    val progress = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(ms) {
+        glide(ms) { progress.floatValue = it }
+        arriving = false
+    }
+    return graphicsLayer {
+        alpha = PageMotion.START + (1f - PageMotion.START) * progress.floatValue
     }
 }
