@@ -268,7 +268,7 @@ internal fun SeriesPage(
     val latestShown by rememberUpdatedState(shown)
     val latestSeason by rememberUpdatedState(season)
     val titles = rememberShownTitles()
-    val seriesName = titles.of(series.name)
+    val seriesName = remember(titles, series.name) { titles.of(series.name) }
     val names = rememberEpisodeNames(series, titles, metadataMode.tmdbWins)
     val times = remember(series.id) { EpisodeTimes() }.also { it.update(progress, completed) }
 
@@ -813,7 +813,7 @@ private fun EpisodeList(
         ) {
             itemsIndexed(episodes, key = { _, episode -> episode.id }) { index, episode ->
                 val known = meta[episode.id]
-                val name = names.of(episode, known)
+                val name = remember(names, episode, known) { names.of(episode, known) }
                 val watched = episode.id in completed
                 val aired = airDateLabel(episode, known)
                 val item = Modifier.gridItem(focus, index, episodes.size, onFocused = { onFocused(episode) }, onLeave = onLeave, onMenu = { onMenu(episode) })
