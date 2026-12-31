@@ -1468,6 +1468,11 @@ class LiveViewModel(
         _multiviewSelection.value = emptyList()
     }
 
+    /** The channels of [categoryIds], the folders sealed now, no longer wait for the grid. */
+    private fun dropFromMultiview(categoryIds: Set<Long>) {
+        _multiviewSelection.value = _multiviewSelection.value.filterNot { it.categoryId in categoryIds }
+    }
+
     /** The playlist a channel came from, so a caller can ask what it allows (Multiview's tile budget). */
     fun sourceOf(channel: ChannelEntity): SourceEntity? = sourceById[channel.sourceId]
 
@@ -1483,9 +1488,14 @@ class LiveViewModel(
      * latency, its User-Agent, the channel's own headers and DRM, and — for Stalker — a `cmd` that
      * has to be resolved to a link per play. All of that already lives here, and a second copy in the
      * grid would drift the first time one of them changed.
+     *
+     * False when this profile may not play it: a tile is asked for each time it starts, also when the app comes back.
      */
-    suspend fun tuneTile(engine: tv.own.owntv.player.LivePreviewEngine, channel: ChannelEntity, muted: () -> Boolean) =
+    suspend fun tuneTile(engine: tv.own.owntv.player.LivePreviewEngine, channel: ChannelEntity, muted: () -> Boolean): Boolean {
+        if (viewerOf(channel) == null) return false
         live.playTile(engine, channel, muted)
+        return true
+    }
 
     // The ordered channel list the player zaps within (CH+/CH-, D-pad up/down) and shows in the
     // left-hand overlay. This is playback CONTEXT: the Favorites/History/All/folder/custom rail that
@@ -1544,7 +1554,7 @@ class LiveViewModel(
     val peekKey: StateFlow<LiveKey?> = peek.key
 
     init {
-        viewModelScope.launch { sealedCategoryIds.collect { peek.dropCategories(it) } }
+        viewModelScope.launch { sealedCategoryIds.collect { peek.dropCategories(it); dropFromMultiview(it) } }
     }
 
     /** ◀ from the in-player channel list: categories beside the list CH± zaps in, on its category. */
@@ -1710,6 +1720,7 @@ class LiveViewModel(
         viewModelScope.onProfileSwitch(ctx.map { it.profileId }) {
             picks.next()
             clearTimeshift()
+            clearMultiviewSelection()
             nowPlaying.clear()
         }
         // A match or shift was changed, here or in the Guide: `custom` has the new one now, so the rows can ask again.

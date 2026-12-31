@@ -888,12 +888,18 @@ fun OwnTVShell(
         liveVm.clearLiveOnExo()
         liveVm.previewEngine.stop()
         player.stop()
-        val state = tv.own.owntv.player.MultiviewGrid(
+        lateinit var state: tv.own.owntv.player.MultiviewGrid
+        state = tv.own.owntv.player.MultiviewGrid(
             pool = enginePool,
             registry = streamRegistry,
             maxTiles = multiviewTileCount,
             sourceOf = liveVm::sourceOf,
-            tune = liveVm::tuneTile,
+            tune = { engine, channel, muted ->
+                // A channel this profile may not play leaves its tile empty, and gives its connection back.
+                if (!liveVm.tuneTile(engine, channel, muted)) {
+                    state.tiles.indexOfFirst { it.channel == channel }.takeIf { it >= 0 }?.let(state::clear)
+                }
+            },
         )
         var tile = 0
         first?.let { state.fill(tile++, it) }
