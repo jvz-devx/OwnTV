@@ -120,7 +120,7 @@ internal class LookRenderer(
         }
     }
 
-    /** How fast this device is with it has to be known before the first change, not halfway. That is measured once. */
+    /** How fast this device is with it has to be known before the first change, not halfway. Only a good result is kept. */
     private fun measure(kit: DrawnKit): LookStride? = try {
         val pattern = kit.style.choice.pattern
         val isSmall = isSmallDevice(app)
@@ -130,9 +130,8 @@ internal class LookRenderer(
         val known = preferences.speedOf(pattern.name, device)
         // Also when it is known: a driver does some of its work only when it draws a thing for the first time.
         val ms = if (known > 0f) known.also { kit.time(width / 8, height / 8, times = 1) } else kit.time(width, height, times = 4)
-        if (known == 0f) preferences.keepSpeed(pattern.name, device, ms)
         Log.i(LOOK_TAG, "a change: $ms ms a picture")
-        LookStride(ms)
+        LookStride(ms).also { if (known == 0f && !it.isHalf) preferences.keepSpeed(pattern.name, device, ms) }
     } catch (e: LookGraphicsException) {
         Log.w(LOOK_TAG, "no measurement", e)
         chip.forgetErrors()
@@ -291,7 +290,8 @@ internal class LookRenderer(
         if (wasGliding) {
             LookChip.check("change")
             spot?.let { main.post { onGlided(it) } }
-            if (stride.decide()) kit?.let { preferences.keepSpeed(it.style.choice.pattern.name, device, stride.ms) }
+            // A poor one is not kept: then it is measured again at the next start.
+            if (stride.decide()) kit?.let { preferences.keepSpeed(it.style.choice.pattern.name, device, if (stride.isHalf) 0f else stride.ms) }
         }
         if (tempo.isMoving(go) || chip.tint.isMoving) slowly(next, now)
     }

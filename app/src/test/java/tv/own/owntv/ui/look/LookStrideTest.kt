@@ -36,11 +36,27 @@ class LookStrideTest {
         val fast = LookStride(10f)
         assertFalse(fast.change(10.5f))
         assertFalse(fast.isHalf)
-        val slow = LookStride(12f)
+        val slow = LookStride(9f)
+        assertTrue(slow.change(16f))
         assertFalse(slow.change(8.5f))
         assertTrue(slow.isHalf)
         assertTrue(slow.change(5f))
         assertFalse(slow.isHalf)
+    }
+
+    /** It was measured when the app had just started. After that only a change that really took too long counts. */
+    @Test
+    fun `a poor measurement is forgotten when a change goes well`() {
+        val stride = LookStride(12f)
+        assertTrue(stride.change(9f, pictures = 17))
+        assertFalse(stride.isHalf)
+        repeat(20) { assertFalse(stride.change(9f)) }
+
+        val busy = LookStride(30f)
+        busy.change(9f, pictures = 17)
+        busy.change(9f, pictures = 17)
+        assertFalse("also one that was far off", busy.isHalf)
+        assertFalse("a device that is slow stays slow", LookStride(12f).change(12f))
     }
 
     @Test

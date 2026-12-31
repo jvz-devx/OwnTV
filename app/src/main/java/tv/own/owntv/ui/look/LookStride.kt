@@ -5,13 +5,17 @@ package tv.own.owntv.ui.look
  * many, evenly, and leaves the rest of its time to the page that opens. That is only decided between two changes: one that
  * turns from the one into the other halfway stutters more than either.
  *
- * [known]: how long one takes on this device, in ms, as measured before; 0 when it never was.
+ * [known]: how long one takes on this device, in ms, as measured before; 0 when it never was. That was not in a real change,
+ * and a poor one may be of a moment in which the device had a lot to do: real changes that go well enough are believed first.
  */
 internal class LookStride(known: Float = 0f) {
     var ms = known
         private set
     var isHalf = known > SLOW_MS
         private set
+
+    /** Under this it gets every picture again. */
+    private var enoughMs = SLOW_MS
 
     /** A picture took [ms]. */
     fun took(ms: Float) {
@@ -21,7 +25,9 @@ internal class LookStride(known: Float = 0f) {
     /** A change is over. True when the next one goes in another way than this one. */
     fun decide(): Boolean {
         val was = isHalf
-        isHalf = ms > if (was) FAST_MS else SLOW_MS
+        isHalf = ms > if (was) enoughMs else SLOW_MS
+        // Every picture was too much in a real change. Only a lot of room makes that worth another try.
+        if (isHalf && !was) enoughMs = FAST_MS
         return isHalf != was
     }
 

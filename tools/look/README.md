@@ -115,8 +115,8 @@ once, and the cells of every way there is are on the chip before the first chang
 A pixel takes four reads instead of three, and six when somebody goes to a third page halfway. In the column beside
 the menu it is one more for glow and two more for silk while the panel comes or goes. Glow draws 0.4 to 0.9 million pixels
 on the way, silk 0.1 to 0.3 and ribbed glass 0.52. It draws every picture of the screen, or every second one when the
-graphics chip needs more than 11 ms. That is measured once for each device, where nobody sees it, and never changes
-during a change (`LookStride.kt`).
+graphics chip needs more than 11 ms. That is measured where nobody sees it, before the first change, and never changes
+during a change (`LookStride.kt`). Only a good result is kept for the next start: a poor one may be of a busy moment.
 
 At its start and its end the change is the picture that stands there. `LookNetTest` checks that. After a change to a recipe,
 look at the way as well: a net is laid along the crest of the glow and the upper fold of the silk.
