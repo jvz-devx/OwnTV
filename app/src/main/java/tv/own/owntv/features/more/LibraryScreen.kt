@@ -57,6 +57,7 @@ import tv.own.owntv.features.shell.MainSection
 import tv.own.owntv.player.PlaybackErrorLog
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.stage.ArrivingPage
+import tv.own.owntv.ui.stage.InTurn
 import tv.own.owntv.ui.stage.LocalFocusTrail
 import tv.own.owntv.ui.stage.StageColumn
 import tv.own.owntv.ui.stage.StageFrame
@@ -178,9 +179,7 @@ fun LibraryScreen(
         toColumn()
     }
 
-    val context = LocalContext.current
     var logVersion by remember { mutableIntStateOf(0) }
-    val logCount by produceState(0, logVersion) { value = withContext(Dispatchers.IO) { PlaybackErrorLog.count(context) } }
 
     Box(
         modifier.fillMaxSize()
@@ -232,24 +231,33 @@ fun LibraryScreen(
                 }
                 if (files != null) item(LibraryPage.FILES, OwnTVIcon.FOLDER, stringResource(R.string.files_title), null, false)
                 item(LibraryPage.CUSTOMIZE, OwnTVIcon.SORT, stringResource(R.string.settings_customize_short_mobile), null, false)
-                StageGroupLabel(stringResource(R.string.more_group_keep_safe), sheet = true)
-                OwnValues {
-                    val lastBackup by vm.lastBackup.collectAsStateWithLifecycle()
-                    item(
-                        // The short name: with the date of the last one behind it there is no room for both words.
-                        LibraryPage.BACKUP, OwnTVIcon.BACKUP, stringResource(R.string.settings_sources_backup),
-                        lastBackup?.let { relativeShort(it.at) } ?: stringResource(R.string.common_never), lastBackup == null,
-                    )
+                // Last in the column, so nothing above moves when they come a frame later.
+                InTurn(enabled = remember { page !in LaterLibraryPages }) {
+                    Column {
+                        StageGroupLabel(stringResource(R.string.more_group_keep_safe), sheet = true)
+                        OwnValues {
+                            val lastBackup by vm.lastBackup.collectAsStateWithLifecycle()
+                            item(
+                                // The short name: with the date of the last one behind it there is no room for both words.
+                                LibraryPage.BACKUP, OwnTVIcon.BACKUP, stringResource(R.string.settings_sources_backup),
+                                lastBackup?.let { relativeShort(it.at) } ?: stringResource(R.string.common_never), lastBackup == null,
+                            )
+                        }
+                        OwnValues {
+                            val sync by vm.sync.collectAsStateWithLifecycle()
+                            item(LibraryPage.LOCAL_SYNC, OwnTVIcon.PHONE, stringResource(R.string.local_sync_title), stringResource(if (sync.listening) R.string.common_on else R.string.common_off), false)
+                        }
+                        StageGroupLabel(stringResource(R.string.settings_app_group), sheet = true)
+                        OwnValues {
+                            val context = LocalContext.current
+                            val logCount by produceState(0, logVersion) { value = withContext(Dispatchers.IO) { PlaybackErrorLog.count(context) } }
+                            item(LibraryPage.ERROR_LOG, OwnTVIcon.WARNING, stringResource(R.string.settings_playback_error_log), logCount.toString(), false)
+                        }
+                        item(LibraryPage.ABOUT, OwnTVIcon.INFO, stringResource(R.string.settings_about), BuildConfig.VERSION_NAME, false)
+                        // Maintainer-only; DEV_TOOLS is a compile-time constant, so R8 removes it from published APKs.
+                        if (BuildConfig.DEV_TOOLS) item(LibraryPage.DEVELOPER, OwnTVIcon.GEAR, "Developer", null, false)
+                    }
                 }
-                OwnValues {
-                    val sync by vm.sync.collectAsStateWithLifecycle()
-                    item(LibraryPage.LOCAL_SYNC, OwnTVIcon.PHONE, stringResource(R.string.local_sync_title), stringResource(if (sync.listening) R.string.common_on else R.string.common_off), false)
-                }
-                StageGroupLabel(stringResource(R.string.settings_app_group), sheet = true)
-                item(LibraryPage.ERROR_LOG, OwnTVIcon.WARNING, stringResource(R.string.settings_playback_error_log), logCount.toString(), false)
-                item(LibraryPage.ABOUT, OwnTVIcon.INFO, stringResource(R.string.settings_about), BuildConfig.VERSION_NAME, false)
-                // Maintainer-only; DEV_TOOLS is a compile-time constant, so R8 removes it from published APKs.
-                if (BuildConfig.DEV_TOOLS) item(LibraryPage.DEVELOPER, OwnTVIcon.GEAR, "Developer", null, false)
             }
             }
         }
@@ -302,6 +310,11 @@ private fun shownTotal(counts: StateFlow<TypeCounts>, view: StateFlow<LibraryVie
     val seen by view.collectAsStateWithLifecycle()
     return counts.collectAsStateWithLifecycle().value.visibleIn(seen).total
 }
+
+/** Column items below the first group, deferred by one frame when none of them is the open page. */
+private val LaterLibraryPages = setOf(
+    LibraryPage.BACKUP, LibraryPage.LOCAL_SYNC, LibraryPage.ERROR_LOG, LibraryPage.ABOUT, LibraryPage.DEVELOPER,
+)
 
 private const val PREVIEW_DELAY_MS = 150L
 

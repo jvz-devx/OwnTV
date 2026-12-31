@@ -44,7 +44,6 @@ import tv.own.owntv.ui.stage.RowsAreComing
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageTool
 import tv.own.owntv.ui.stage.inTurns
-import tv.own.owntv.ui.stage.rememberIsFirstVisit
 import tv.own.owntv.ui.stage.stageStillBackground
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -148,11 +147,10 @@ internal fun HistoryPage(
             if (lists.profileId >= 0) LibraryNote(stringResource(R.string.more_history_empty)) else RowsAreComing()
             return@LibraryPageFrame
         }
-        val firstVisit = rememberIsFirstVisit(LibraryPage.HISTORY)
         LazyColumn(
-            // Not when the list may have to scroll to the row that had the focus, and a second visit is warm already.
+            // Not when the list may have to scroll to the row that had the focus.
             Modifier.fillMaxSize().focusGroup().inTurns(
-                list, first = HistoryRowHeight * 2, step = HistoryRowHeight, enabled = firstVisit && place.row == null && list === firstList,
+                list, first = HistoryRowHeight * 2, step = HistoryRowHeight, enabled = place.row == null && list === firstList,
             ),
             state = list, contentPadding = PaddingValues(bottom = 24.mpx),
         ) {
