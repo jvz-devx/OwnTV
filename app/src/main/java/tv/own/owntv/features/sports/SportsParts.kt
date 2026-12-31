@@ -333,9 +333,7 @@ internal fun formatTimeInZone(
     locale: Locale,
     zone: ZoneId,
     is24Hour: Boolean,
-    formatFactory: () -> java.text.DateFormat = {
-        java.text.SimpleDateFormat(if (is24Hour) "HH:mm" else "h:mm a", locale)
-    },
+    formatFactory: () -> java.text.DateFormat,
 ): String {
     val key = SportsTimeFormatterKey(locale, zone.id, is24Hour)
     val writer = synchronized(sportsTimeFormatters) {

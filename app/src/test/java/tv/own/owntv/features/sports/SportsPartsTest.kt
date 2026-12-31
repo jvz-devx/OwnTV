@@ -265,18 +265,18 @@ class SportsPartsTest {
         assertEquals(1, utcRounds.size)
         assertEquals(LocalDate.of(2026, 10, 26) to LocalDate.of(2026, 10, 27), roundDaySpan(utcRounds[0], utc))
         assertEquals(LocalDate.of(2026, 10, 26), localDate(m1.startMs, utc))
-        assertEquals("00:30", formatTimeInZone(m1.startMs, Locale.US, utc, is24Hour = true))
+        assertEquals("00:30", formatTimeInZone(m1.startMs, Locale.US, utc, is24Hour = true) { java.text.SimpleDateFormat("HH:mm", Locale.US) })
 
         val westRounds = groupRounds(listOf(m1, m2), west)
         assertEquals(2, westRounds.size)
         assertEquals(LocalDate.of(2026, 10, 25) to LocalDate.of(2026, 10, 25), roundDaySpan(westRounds[0], west))
         assertEquals(LocalDate.of(2026, 10, 25), localDate(m1.startMs, west))
         // Both date and kickoff clock shift together to Sunday 19:30 (not Sunday 00:30).
-        assertEquals("19:30", formatTimeInZone(m1.startMs, Locale.US, west, is24Hour = true))
-        assertEquals("7:30 PM", formatTimeInZone(m1.startMs, Locale.US, west, is24Hour = false))
+        assertEquals("19:30", formatTimeInZone(m1.startMs, Locale.US, west, is24Hour = true) { java.text.SimpleDateFormat("HH:mm", Locale.US) })
+        assertEquals("7:30 PM", formatTimeInZone(m1.startMs, Locale.US, west, is24Hour = false) { java.text.SimpleDateFormat("h:mm a", Locale.US) })
         assertEquals(LocalDate.of(2026, 10, 27) to LocalDate.of(2026, 10, 27), roundDaySpan(westRounds[1], west))
         assertEquals(LocalDate.of(2026, 10, 27), localDate(m2.startMs, west))
-        assertEquals("15:00", formatTimeInZone(m2.startMs, Locale.US, west, is24Hour = true))
+        assertEquals("15:00", formatTimeInZone(m2.startMs, Locale.US, west, is24Hour = true) { java.text.SimpleDateFormat("HH:mm", Locale.US) })
     }
 
     @Test fun calendarMonthFlowRestartsGroupingWhenTimeZoneChanges() = runBlocking {

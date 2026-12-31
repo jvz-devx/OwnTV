@@ -522,10 +522,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
     }
 }
 
-private const val TEAM_KEY_PREFIX = "team:"
-
 /** What a team's row in the table is remembered by, next to the keys of the matches. */
-private fun teamKey(id: String) = "$TEAM_KEY_PREFIX$id"
+private fun teamKey(id: String) = "team:$id"
+
+private val TEAM_KEY_PREFIX = teamKey(StringBuilder().toString())
 
 internal fun isStandingTeamKey(
     key: String,
