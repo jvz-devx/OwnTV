@@ -716,8 +716,6 @@ fun StageSettingRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     help: SettingHelp? = null,
-    /** In place of [help], and only made while the row has the focus. For help without an extra and a footer. */
-    helpOf: (@Composable () -> SettingHelp)? = null,
     onLongClick: (() -> Unit)? = null,
     onStep: ((Int) -> Unit)? = null,
     /** The small dot after the title: this row is also pinned to Quick. */
@@ -733,6 +731,9 @@ fun StageSettingRow(
     val stepLayoutDirection = LocalLayoutDirection.current
     val self = remember { FocusRequester() }
     val steps = onStep.takeIf { !LocalBesideSettingsColumn.current }
+    val ok = stringResource(R.string.common_ok)
+    // A row that does not step with the arrows never says it does, whatever its value looks like.
+    val shownHelp = if (help != null && steps == null) help.copy(hints = hintsBesideColumn(help.hints, ok)) else help
     if (panel != null && (help?.extra != null || help?.footer != null)) {
         DisposableEffect(panel) { panel.sideRows++; onDispose { panel.sideRows-- } }
     }
@@ -765,12 +766,7 @@ fun StageSettingRow(
             ),
     ) { focused ->
         // While focused the page follows this row, value changes included.
-        if ((focused || keepPanel) && panel != null) {
-            val said = helpOf?.invoke() ?: help
-            // A row that does not step with the arrows never says it does, whatever its value looks like.
-            val shownHelp = if (said != null && steps == null) said.copy(hints = hintsBesideColumn(said.hints, stringResource(R.string.common_ok))) else said
-            SideEffect { panel.show(shownHelp, desc, self) }
-        }
+        if ((focused || keepPanel) && panel != null) SideEffect { panel.show(shownHelp, desc, self) }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = StageFrame.RowInset),
             horizontalArrangement = Arrangement.spacedBy(20.mpx),
