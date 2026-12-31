@@ -1084,8 +1084,8 @@ class EpgViewModel(
     }
 
     /**
-     * The user is about to open the guide: reads the list of [category] for it, unless it has that already. The
-     * category is only read here. It is placed when the guide opens, as the user can still go elsewhere.
+     * The user is about to open the guide: reads the list of [category] for it, unless a fresh read-ahead already
+     * covers it. The category is only read here. It is placed when the guide opens, as the user can still go elsewhere.
      *
      * Then the rows of the first screen and as many below it, so that the guide does not open with empty ones. Those stop
      * with the caller, when the focus goes on. A list that is being read does not: the guide that opens now waits for it.
@@ -1096,7 +1096,7 @@ class EpgViewModel(
         val profile = followed
         val key = category().takeUnless { it == tv.own.owntv.core.live.LiveKey.All }
         if (onScreen.value || (profile != null && profile != followed)) return
-        if (outdated || !(lists.holds(key, _query.value) || isReadAhead(key))) {
+        if (outdated || !isReadAhead(key)) {
             visit = null
             countDue = true
             load(GuideReadAhead(_query.value, key))
@@ -1326,8 +1326,9 @@ class EpgViewModel(
             channels.isEmpty() -> EpgMessage.MismatchedIds
             else -> null
         }
+        // Leave `now` at its default: the grid uses its own clock, and a changing timestamp would re-emit an unchanged list.
         lists.put(EpgUiState(
-            channels = channels, category = filter, query = q, windowStart = windowStart, windowEnd = windowEnd, now = now,
+            channels = channels, category = filter, query = q, windowStart = windowStart, windowEnd = windowEnd,
             loading = false, message = message, hasEpgSources = hasEpg,
         ), ahead)
 
