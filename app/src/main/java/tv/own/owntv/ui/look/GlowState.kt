@@ -18,6 +18,12 @@ import kotlin.math.sqrt
  * Ported from the approved Glow demo (one small sun behind a dark planet, eclipsing into the horizon of each page).
  */
 
+/**
+ * In how many pieces a spring of stiffness [o] takes a frame of [dt] seconds. Two at 60 Hz, as in the demo. A stiff spring
+ * that takes a slow frame in too few pieces does not come to rest but swings further out each time: from o * h = 0.83 on.
+ */
+private fun springSteps(dt: Float, o: Float): Int = max(2, (dt * o * 2f + 0.95f).toInt())
+
 /** Critically damped double spring: starts softly and settles softly. [o] is stiffness in 1/s. */
 internal class GlowHeavy(initial: Float, var o: Float) {
     var x = initial
@@ -35,10 +41,11 @@ internal class GlowHeavy(initial: Float, var o: Float) {
     }
 
     fun step(dt: Float) {
-        val h = dt * 0.5f
+        val n = springSteps(dt, o)
+        val h = dt / n
         val o2 = o * o
         val twoO = 2f * o
-        for (i in 0 until 2) {
+        for (i in 0 until n) {
             mv += (o2 * (to - m) - twoO * mv) * h
             m += mv * h
             v += (o2 * (m - x) - twoO * v) * h
@@ -60,10 +67,11 @@ internal class GlowSoft(initial: Float, var o: Float) {
     }
 
     fun step(dt: Float) {
-        val h = dt * 0.5f
+        val n = springSteps(dt, o)
+        val h = dt / n
         val o2 = o * o
         val twoO = 2f * o
-        for (i in 0 until 2) {
+        for (i in 0 until n) {
             v += (o2 * (to - x) - twoO * v) * h
             x += v * h
         }

@@ -143,6 +143,33 @@ class GlowStateTest {
     }
 
     @Test
+    fun `slow frames never make the light jump to extremes`() {
+        val pages = listOf(LookScreen.HOME, LookScreen.LISTS, LookScreen.DETAILS, LookScreen.LISTS, LookScreen.SETTINGS, LookScreen.LIVE)
+            .mapIndexed { i, screen -> LookPage(screen, id = i, place = (i * 5) % 7, originY = 200f + 120f * i) }
+        // 50 ms is the longest step there is; a TV that is busy gives many of those in a row, and sometimes a normal one.
+        for (dt in floatArrayOf(1f / 60f, 1f / 40f, 1f / 30f, 1f / 24f, 0.05f)) for (every in 2..12) {
+            val state = GlowState()
+            for (i in 0 until 60) {
+                val from = pages[i % pages.size]
+                val to = pages[(i + 1) % pages.size]
+                state.transition(from, to, hasColumn = i % 2 == 0)
+                repeat(every) { n ->
+                    state.step(if (n % 5 == 4) 1f / 60f else dt)
+                    for (p in arrayOf(state.cur, state.old)) {
+                        val at = "dt $dt every $every change $i step $n"
+                        assertTrue("$at: light ${p.intensity.x}", p.intensity.x in -0.05f..1.4f)
+                        assertTrue("$at: bead ${p.bead.x}", p.bead.x in -0.05f..1.3f)
+                        assertTrue("$at: radius ${p.radius}", p.radius in 4f..4000f)
+                        assertTrue("$at: place ${p.lx} ${p.ly}", abs(p.lx) < 6000f && abs(p.ly) < 6000f)
+                    }
+                    assertTrue("fade ${state.fade.x}", state.fade.x in 0f..40f)
+                    assertTrue("halo ${state.halo.x}", state.halo.x in -0.05f..0.6f)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `GlowLut produces zero at v=0 and valid light or absorption for dark and light themes`() {
         val choice = LookChoice(LookPattern.GLOW, hue = LookHue.TEAL, strength = LookStrength.NORMAL)
         val darkOut = IntArray(GlowLut.SIZE)

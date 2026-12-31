@@ -133,5 +133,5 @@ void main() {
     c *= exp(-dt * (mix(fade, 0.55, near) + out1 * outk + rest * deep * 2.4));
     vec2 dp = P - puff.xy;
     c += dt * puff.w * exp(-dot(dp, dp) / 8100.0) * vec2(1.0, 0.0);
-    o = vec4(max(c - dt * 0.012, 0.0), 0.0, 0.0);
+    o = vec4(clamp(c - dt * 0.012, 0.0, 4.0), 0.0, 0.0);
 }

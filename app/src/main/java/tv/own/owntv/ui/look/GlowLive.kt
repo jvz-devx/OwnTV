@@ -311,6 +311,8 @@ internal class GlowLive(
                 chip.forgetErrors()
                 Float.MAX_VALUE
             }
+            // The measurement leaves its own smoke behind: the first page starts with clean air.
+            needsSmokeWarm = true
             Log.i(LOOK_TAG, "glow level 0 measured: $ms0 ms")
         }
 

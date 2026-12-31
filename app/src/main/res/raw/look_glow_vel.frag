@@ -53,16 +53,18 @@ void main() {
         float R = 1.0 / max(abs(c), 1e-6);
         float spd = bC(b).w;
         float S = clamp(R * 0.13, 9.0, 70.0) + spd * 0.8;
-        float sh = exp(-pow((d + S * 0.5) / S, 2.0)) * min(lit, 1.0);
+        float q = (d + S * 0.5) / S;
+        float sh = exp(-q * q) * min(lit, 1.0);
         vec2 g = (P - bA(b).xy - d * bB(b).xy) / max(1.0 + d * c, 0.02);
         vec2 w = bV(b).xy + bV(b).z * g + bV(b).w * vec2(-g.y, g.x);
         float l = length(w);
         w *= min(1.0, 3000.0 / max(l, 1.0));
         v = mix(v, w * 0.8, sh * (1.0 - exp(-dt * (5.0 + min(l, 2000.0) * 0.012))));
-        float in2 = exp(-pow((d + S * 1.2) / (S * 2.2), 2.0)) * lit;
+        q = (d + S * 1.2) / (S * 2.2);
+        float in2 = exp(-q * q) * lit;
         v += dt * in2 * stir * (cn * 760.0 - e * (50.0 + 260.0 * lift));
     }
     vec2 dp = P - puff.xy;
     v += dt * puff.z * exp(-dot(dp, dp) / 16900.0) * vec2(0.3, -1.0);
-    o = vec4(v, 0.0, 0.0);
+    o = vec4(clamp(v, -6000.0, 6000.0), 0.0, 0.0);
 }
