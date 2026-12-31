@@ -178,16 +178,16 @@ private val ShowPosterHeight = 372.mpx
 private const val SEASONS_OVER_POSTER = 4
 
 /** The wide picture of the show: behind the header and gone where the episodes begin. */
-internal val SeriesSceneWidth = 1180.mpx
-internal val SeriesSceneHeight = 470.mpx
+private val SceneWidth = 1180.mpx
+private val SceneHeight = 470.mpx
 
 /** The clock lies on the brightest part of it, so the picture is a little darker up there; lighter in the light theme. */
 private val ClockShade = 170.mpx
 
 /** The logo stands on the line of the title, and may be higher than that. */
 private val LogoTop = 30.mpx
-internal val SeriesLogoHeight = 84.mpx
-internal val SeriesLogoWidth = 460.mpx
+private val LogoHeight = 84.mpx
+private val LogoWidth = 460.mpx
 
 /** The header from there on: the facts and the plot, the buttons, the name of the season, the episodes. */
 private val FactsTop = 128.mpx
@@ -405,11 +405,11 @@ internal fun SeriesPage(
     LookTint(hue)
 
     BoxWithConstraints(modifier.fillMaxSize().onFocusChanged { pageFocused = it.hasFocus; if (it.hasFocus) onChildFocused() }) {
-        ScenePicture(info.backdropUrl, Modifier.align(Alignment.TopEnd).size(SeriesSceneWidth, SeriesSceneHeight), onHue = { hue = it })
+        ScenePicture(info.backdropUrl, Modifier.align(Alignment.TopEnd).size(SceneWidth, SceneHeight), onHue = { hue = it })
         if (info.backdropUrl != null) {
             val page = StageColors.Page
             val shade = remember(page) { Brush.verticalGradient(listOf(page.copy(alpha = 0.6f), page.copy(alpha = 0.4f), page.copy(alpha = 0f))) }
-            Box(Modifier.align(Alignment.TopEnd).size(SeriesSceneWidth, ClockShade).background(shade))
+            Box(Modifier.align(Alignment.TopEnd).size(SceneWidth, ClockShade).background(shade))
         }
         StageColumn(stringResource(R.string.content_seasons)) {
             val free = this@BoxWithConstraints.maxHeight - StageFrame.BodyTop - StageFrame.HintBottom - ShowPosterHeight - 24.mpx
@@ -667,7 +667,7 @@ private fun ShowTitle(name: String, logoUrl: String?) {
         alignment = Alignment.BottomStart,
         onFailed = { hasLogo = false },
         // It has no width until it is loaded.
-        modifier = Modifier.padding(start = StageFrame.Main, top = LogoTop).height(SeriesLogoHeight).widthIn(max = SeriesLogoWidth)
+        modifier = Modifier.padding(start = StageFrame.Main, top = LogoTop).height(LogoHeight).widthIn(max = LogoWidth)
             .onSizeChanged { hasLogo = it.width > 0 }
             .graphicsLayer {
                 alpha = logo.value

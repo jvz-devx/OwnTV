@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FavouriteTitlesTest {
@@ -38,6 +39,22 @@ class FavouriteTitlesTest {
     @Test
     fun `new favourites come in and others go when they were not touched here`() {
         assertEquals(listOf(9L, 1L, 2L), keep(shown = listOf(1, 2, 3), fresh = listOf(9, 1), 2))
+    }
+
+    @Test
+    fun `one stays behind its neighbour when the others change places`() {
+        assertEquals(listOf(4L, 1L, 2L, 3L), keep(shown = listOf(1, 2, 3, 4), fresh = listOf(4, 1, 3), 2))
+        assertEquals(listOf(3L, 4L, 1L), keep(shown = listOf(1, 3, 4), fresh = listOf(3, 1), 4))
+        assertEquals("the title in front of it is gone too", listOf(1L, 3L, 4L), keep(shown = listOf(1, 2, 3, 4), fresh = listOf(1, 4), 3))
+    }
+
+    @Test
+    fun `a long list costs a few looks at each title and not one at every other`() {
+        val all = (1L..2_000L).toList()
+        var looks = 0
+        val result = keepInPlace(shown = all, fresh = all - 1_000L, kept = setOf(1_000L)) { looks++; it }
+        assertEquals(all, result)
+        assertTrue("$looks looks", looks < 10 * all.size)
     }
 
     @Test

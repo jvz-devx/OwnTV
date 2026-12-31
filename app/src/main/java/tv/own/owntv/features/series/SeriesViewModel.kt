@@ -97,6 +97,7 @@ import tv.own.owntv.features.live.ListRules
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.visibleOffMain
 import tv.own.owntv.features.vod.FavouriteTitles
+import tv.own.owntv.features.vod.RailRules
 import tv.own.owntv.features.vod.StandInPosters
 import tv.own.owntv.features.vod.TitleMeta
 import tv.own.owntv.features.vod.TmdbNamePrefill
@@ -105,8 +106,9 @@ import tv.own.owntv.features.vod.VodCard
 import tv.own.owntv.features.vod.VodMoveState
 import tv.own.owntv.features.vod.VodPlace
 import tv.own.owntv.features.vod.VodProgress
+import tv.own.owntv.features.vod.VodRail
 import tv.own.owntv.features.vod.isVodItemVisible
-import tv.own.owntv.features.vod.mergeRailCounts
+import tv.own.owntv.features.vod.vodRail
 import tv.own.owntv.core.repository.activeProfileSources
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.features.vod.lookUp
@@ -635,7 +637,7 @@ class SeriesViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    override val railItems: StateFlow<List<LiveRailItem>> = railBuild
+    val railItems: StateFlow<List<LiveRailItem>> = railBuild
         .map { it?.items ?: defaultRail }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), defaultRail)
 
@@ -705,60 +707,18 @@ class SeriesViewModel(
         .flatMapLatest { it.throttleLatest() } // Cap live COUNT re-runs during bulk sync
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    /** Folder counts depend only on active playlists, tagged with sourceIds so switches never mix generations. */
-    private val folderCounts: Flow<Pair<List<Long>, Map<LiveKey, Int>>> = ctx
-        .map { it.sourceIds }
-        .distinctUntilChanged()
-        .flatMapLatest { ids ->
+    override val rail: StateFlow<VodRail> = vodRail(
+        viewModelScope, railBuild, defaultRail,
+        rules = rulesRead.map { read -> read?.rules?.let { RailRules(read.ctx.profileId, read.ctx.sourceIds, it) } },
+        folders = { ids ->
             seriesDao.observeCountsByCategory(ids.ifEmpty { listOf(-1L) })
-                .throttleLatest()
-                .map { rows -> ids to rows.associate { LiveKey.Folder(it.categoryId) as LiveKey to it.itemCount } }
-        }
-
-    /** Profile-scoped non-folder counts, paired with matching rules and rail keys so switches never mix contexts. */
-    private val singleCounts: Flow<Pair<Ctx, Map<LiveKey, Int>>> = combine(
-        rulesRead.mapNotNull { snap -> snap?.rules?.let { snap.ctx to it } }.distinctUntilChanged(),
-        railBuild.map { rail ->
-            if (rail == null) Triple(-1L, emptyList<Long>(), defaultRail.map { it.key })
-            else Triple(rail.profileId, rail.sourceIds, rail.items.mapNotNull { it.key.takeIf { k -> k !is LiveKey.Folder } })
-        }.distinctUntilChanged(),
-    ) { (c, rules), (railProfile, railSources, keys) ->
-        when {
-            c.profileId < 0 -> Triple(c, rules, emptyList())
-            railProfile != c.profileId || railSources != c.sourceIds -> null
-            else -> Triple(c, rules, keys)
-        }
-    }
-        .filterNotNull()
-        .flatMapLatest { (c, rules, keys) ->
-            if (keys.isEmpty()) flowOf(c to emptyMap())
-            else combine(
-                keys.map { key ->
-                    countFlow(key, c, rules.hiddenCats, rules.cust.sealedCategoryIds, rules.cust.linkedFolderIds)
-                        .map { key to it }
-                },
-            ) { pairs -> c to pairs.toMap() }.throttleLatest()
-        }
-
-    /** The count beside every category (Stage sheet / column): one grouped query for the folders. */
-    override val railCounts: StateFlow<Map<LiveKey, Int>> = combine(
-        ctx,
-        folderCounts,
-        singleCounts,
-    ) { current, (folderSourceIds, folders), (singleCtx, singles) ->
-        mergeRailCounts(
-            currentProfileId = current.profileId,
-            currentSourceIds = current.sourceIds,
-            folderSourceIds = folderSourceIds,
-            folders = folders,
-            singleProfileId = singleCtx.profileId,
-            singleSourceIds = singleCtx.sourceIds,
-            singles = singles,
-        )
-    }
-        .filterNotNull()
-        .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+                .map { rows -> rows.associate { LiveKey.Folder(it.categoryId) to it.itemCount } }
+        },
+        total = { key, of ->
+            val cust = of.rules.cust
+            seriesCountFlow(key, of.profileId, of.sourceIds, of.rules.hiddenCats, seriesDao, customCategoryDao, { cust.linkedFolderIds[it].orEmpty() }, cust.sealedCategoryIds)
+        },
+    )
 
     /** Which playlist a show or category comes from (GOLD / JR), only while more than one is shown. */
     override val playlistMarks: StateFlow<Map<Long, tv.own.owntv.ui.stage.PlaylistMark>> = activeProfileSources(settings, sourceDao)
@@ -1577,7 +1537,7 @@ class SeriesViewModel(
     // "Remember last category — Series" (Settings → Browsing & lists, on by default), each profile its own.
     // Only a category the user picks is saved; the restore runs at start and again after each profile or
     // playlist switch, as this view model outlives both, and when the languages change: with no category to
-    // go back to it opens on one the user prefers. Declared LAST so railItems is already assigned.
+    // go back to it opens on one the user prefers. Declared LAST so rail is already assigned.
     private val categoryMemory = tv.own.owntv.features.live.LiveCategoryMemory(viewModelScope) {
         settings.setLastSeriesCategory(it.serialize())
     }
@@ -1600,7 +1560,7 @@ class SeriesViewModel(
                                     r.profileId == c.profileId && r.sourceIds == c.sourceIds && r.languages == languages &&
                                         (wanted == null || r.items.any { it.key == wanted })
                                 }.items
-                            } ?: railItems.value
+                            } ?: rail.value.items
                         },
                         // Not the favourites: for titles those are a list to watch later, not the way in.
                         opening = { preferredLanding(it, hasFavourites = false) },

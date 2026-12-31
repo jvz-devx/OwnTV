@@ -47,10 +47,8 @@ import tv.own.owntv.player.LivePreviewEngine
 import tv.own.owntv.ui.components.ChannelLogoTile
 import tv.own.owntv.ui.components.ChannelNamePlate
 import tv.own.owntv.ui.components.FailedPictures
-import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.components.TitleCover
-import tv.own.owntv.ui.components.isResizablePictureUrl
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
@@ -137,9 +135,7 @@ internal fun SearchTitleDetails(info: VodTitleInfo, category: String?, mark: Pla
         val backdrop = info.backdropUrl?.takeIf { it.isNotBlank() }
         val picture = backdrop ?: info.posterUrl?.takeIf { it.isNotBlank() }
         Box(DetailsPicture, contentAlignment = Alignment.Center) {
-            var failed by remember(picture) {
-                mutableStateOf(!isResizablePictureUrl(picture) && picture in FailedPictures.shared)
-            }
+            var failed by remember(picture) { mutableStateOf(picture in FailedPictures.shared) }
             if (picture == null || failed) TitleCover(rememberShownTitles().headline(info.title))
             else AsyncImage(
                 model = picture, contentDescription = null, modifier = Modifier.fillMaxSize(), onError = { failed = true },
