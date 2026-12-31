@@ -69,6 +69,7 @@ import tv.own.owntv.features.groups.GroupRailEditor
 import tv.own.owntv.features.groups.arrangedRail
 import tv.own.owntv.features.groups.keepGroupFoldsFor
 import tv.own.owntv.features.groups.preferredLanding
+import tv.own.owntv.features.profiles.keptForProfile
 import tv.own.owntv.features.profiles.onProfileSwitch
 import tv.own.owntv.core.database.dao.CategoryDao
 import tv.own.owntv.core.database.dao.ChannelDao
@@ -365,6 +366,9 @@ class LiveViewModel(
         }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, Ctx(-1L, emptyList(), emptyMap()))
+
+    /** Groups and numbers stay for a page that opens again, but not past a profile switch. */
+    private val keptHere = keptForProfile(ctx.map { it.profileId })
 
     /**
      * The Stage playlist mark per source; a playlist keeps its colour when the list is reordered.
@@ -787,11 +791,11 @@ class LiveViewModel(
                 }, groups.languages)
             }.flowOn(Dispatchers.Default) // sorts and names every group, and there can be thousands
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RailBuild(null, LiveBuiltIns(), defaultRail))
+        .stateIn(viewModelScope, keptHere, RailBuild(null, LiveBuiltIns(), defaultRail))
 
     val railItems: StateFlow<List<LiveRailItem>> = railSnapshot
         .map { it.items }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), defaultRail)
+        .stateIn(viewModelScope, keptHere, defaultRail)
 
     /**
      * The channels that can go back, for the page Watch back; null until they are read. In the order and under the
@@ -1065,11 +1069,11 @@ class LiveViewModel(
         }
         .flatMapLatest { it }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+        .stateIn(viewModelScope, keptHere, emptyMap())
 
     val count: StateFlow<Int> = combine(_selected, ctx, hiddenCategoryIds, sealedCategoryIds, linkedFolderIds, ::countFlow)
         .flatMapLatest { it.throttleLatest() } // Cap live COUNT re-runs during bulk sync
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+        .stateIn(viewModelScope, keptHere, 0)
 
     val favoriteIds: StateFlow<Set<Long>> = ctx
         .flatMapLatest { favoriteDao.observeFavoriteIds(it.profileId, MediaType.LIVE) }

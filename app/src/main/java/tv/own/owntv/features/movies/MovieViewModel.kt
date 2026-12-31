@@ -119,6 +119,7 @@ import tv.own.owntv.features.search.positionOf
 import tv.own.owntv.core.live.parseLiveKey
 import tv.own.owntv.core.live.serialize
 import tv.own.owntv.core.settings.SourceOverrides
+import tv.own.owntv.features.profiles.keptForProfile
 import tv.own.owntv.features.profiles.onProfileSwitch
 
 // Shared code calls it a title. Here the names say which kind it is.
@@ -185,6 +186,9 @@ class MovieViewModel(
         }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, Ctx(-1L, emptyList(), emptyMap()))
+
+    /** Groups and numbers stay for a page that opens again, but not past a profile switch. */
+    private val keptHere = keptForProfile(ctx.map { it.profileId })
 
     private data class GroupsSnapshot(
         val sourceIds: List<Long>,
@@ -560,7 +564,7 @@ class MovieViewModel(
                 ArrangedRail(c.profileId, c.sourceIds, groups.languages, items)
             }.flowOn(Dispatchers.Default) // sorts and names every group, and there can be thousands
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        .stateIn(viewModelScope, keptHere, null)
 
     /** The Favorites group: a title stays in it with an empty heart until the user leaves it. */
     private val favourites = FavouriteTitles<MovieEntity>({ it.id }, { it.name })
@@ -626,10 +630,10 @@ class MovieViewModel(
 
     override val count: StateFlow<Int> = combine(_selected, ctx, hiddenCategoryIds, sealedCategoryIds, linkedFolderIds, ::countFlow)
         .flatMapLatest { it.throttleLatest() } // Cap live COUNT re-runs during bulk sync
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+        .stateIn(viewModelScope, keptHere, 0)
 
     override val rail: StateFlow<VodRail> = vodRail(
-        viewModelScope, railBuild, defaultRail,
+        viewModelScope, railBuild, defaultRail, kept = keptHere,
         rules = rulesRead.map { read -> read?.rules?.let { RailRules(read.ctx.profileId, read.ctx.sourceIds, it) } },
         folders = { ids ->
             movieDao.observeCountsByCategory(ids.ifEmpty { listOf(-1L) })

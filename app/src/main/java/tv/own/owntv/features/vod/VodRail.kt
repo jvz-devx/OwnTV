@@ -33,7 +33,7 @@ private fun ArrangedRail.isOf(profileId: Long, sourceIds: List<Long>) = this.pro
 /**
  * The groups of [rail], or [noRail] until those are known, each with its number. The provider's folders are counted in
  * one go by [folders] and only again when the playlists change; the other groups one by one by [total]. After a switch
- * the numbers stay away until those of the new groups are in.
+ * the numbers stay away until those of the new groups are in. [kept] says how long the last value stays without a page.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun vodRail(
@@ -42,6 +42,7 @@ internal fun vodRail(
     noRail: List<LiveRailItem>,
     rules: Flow<RailRules?>,
     folders: (List<Long>) -> Flow<Map<LiveKey, Int>>,
+    kept: SharingStarted = SharingStarted.WhileSubscribed(5_000),
     total: (LiveKey, RailRules) -> Flow<Int>,
 ): StateFlow<VodRail> {
     // Both are throttled, as a sync changes the tables many times a second.
@@ -55,10 +56,10 @@ internal fun vodRail(
     }
     val counted = combine(inFolders, inOthers) { (ids, folderCounts), (of, otherCounts) ->
         if (ids == of.sourceIds) RailCounts(of.profileId, ids, folderCounts + otherCounts) else null
-    }.filterNotNull().flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
+    }.filterNotNull().flowOn(Dispatchers.Default).stateIn(scope, kept, null)
 
     return combine(rail, counted) { shown, numbers ->
         val counts = numbers?.takeIf { shown?.isOf(it.profileId, it.sourceIds) == true }?.counts
         VodRail(shown?.items ?: noRail, counts.orEmpty())
-    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), VodRail(noRail, emptyMap()))
+    }.stateIn(scope, kept, VodRail(noRail, emptyMap()))
 }
