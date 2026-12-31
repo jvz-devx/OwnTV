@@ -34,8 +34,11 @@ internal class NowPlaying(private val limit: Int, private val onOtherGuide: (Lon
         }
     }
 
-    /** Channels that are being asked about now. */
-    private val inFlight = HashSet<Long>()
+    /** Channels that are being asked about now, with the guide id they are asked under. */
+    private val inFlight = HashMap<Long, String?>()
+
+    /** This channel is being asked about under another guide id, so what was asked for [ch] no longer counts. */
+    private fun askedOtherwise(ch: ChannelEntity) = ch.id in inFlight && inFlight[ch.id] != ch.epgChannelId
 
     /** Channels whose programme was read before the guide moved. It stays on their row until there is another answer. */
     private val outdated = HashSet<Long>()
@@ -56,28 +59,30 @@ internal class NowPlaying(private val limit: Int, private val onOtherGuide: (Lon
     /**
      * Those of [channels] that have to be asked, with the round to give to [answered], or to [release] when no answer
      * came. A programme that has ended counts as missing: otherwise a list kept open (the in-player channel list) shows
-     * it for good. So does the answer for a channel that an update gave another guide id.
+     * it for good. So does the answer for a channel that an update gave another guide id, also one that is still to come.
      */
     fun claimMissing(channels: List<ChannelEntity>, nowMs: Long): Pair<Int, List<ChannelEntity>> = synchronized(known) {
         _round.value to channels.filter { ch ->
             val answer = known[ch.id]
             val ended = answer?.programme?.let { it.stopMs <= nowMs } == true
-            val otherGuide = answer != null && answer.guideId != ch.epgChannelId
+            val otherGuide = (answer != null && answer.guideId != ch.epgChannelId) || askedOtherwise(ch)
             if (otherGuide) onOtherGuide(ch.id)
-            (ended || ch.id in outdated || answer == null || otherGuide) && inFlight.add(ch.id)
+            val ask = (ended || ch.id in outdated || answer == null || otherGuide) && (ch.id !in inFlight || askedOtherwise(ch))
+            if (ask) inFlight[ch.id] = ch.epgChannelId
+            ask
         }
     }
 
     /** No answer came for [asked]: they may be asked again. */
     fun release(asked: List<ChannelEntity>, askedIn: Int): Unit = synchronized(known) {
-        if (askedIn == _round.value) asked.forEach { inFlight.remove(it.id) }
+        if (askedIn == _round.value) asked.forEach { if (!askedOtherwise(it)) inFlight.remove(it.id) }
     }
 
     /** Keeps the answer for [asked]. The rows hear of it only when it is another one than they show. */
     fun answered(asked: List<ChannelEntity>, found: Map<Long, XtEpgEntry>, askedIn: Int): Unit = synchronized(known) {
         if (askedIn != _round.value) return
         changed = false
-        asked.forEach { ch ->
+        asked.filterNot(::askedOtherwise).forEach { ch ->
             inFlight.remove(ch.id)
             outdated.remove(ch.id)
             val now = found[ch.id]

@@ -60,6 +60,24 @@ class NowPlayingTest {
     }
 
     @Test
+    fun `a channel that gets another guide id while it is asked about is asked again, and the late answer does not count`() {
+        val told = mutableListOf<Long>()
+        val cache = NowPlaying(100) { told += it }
+        val (round, old) = cache.claimMissing(channels(1..2), nowMs = 0)
+        val updated = channels(1..2).map { if (it.id == 1L) it.copy(epgChannelId = "new.1") else it }
+        val (_, asked) = cache.claimMissing(updated, nowMs = 0)
+        assertEquals(listOf(1), ids(asked))
+        assertEquals(listOf(1L), told)
+        cache.answered(old, mapOf(on(1, "Old"), on(2)), round)
+        cache.release(old, round)
+        assertEquals(mapOf(on(2)), cache.programmes.value)
+        // The new question is still open, so nobody has to ask it a second time.
+        assertEquals(emptyList<Int>(), ids(cache.claimMissing(updated, nowMs = 0).second))
+        cache.answered(asked, mapOf(on(1, "New")), round)
+        assertEquals("New", cache.programmes.value[1L]?.title)
+    }
+
+    @Test
     fun `the rows hear only of an answer that changes them`() {
         val cache = NowPlaying(100)
         cache.show(1..2, mapOf(on(1)))
