@@ -11,8 +11,8 @@
 
 A line can have the flags H (hot), S (ran in the start) and P (ran later). With "speed-profile" Android 9 to 14 compile the
 lines with H and nothing else: what the libraries ask for (the build adds their lists) and the little of OwnTV that ran often.
-Giving every method that ran an H was measured on 31 December 2026 and left out. The first visit of a page took 5 ms less,
-but the compiled file grew from 8 to 22 MB, and with little memory free a start read 30 MB more from storage for no gain.
+Giving every method that ran an H was measured on 31 December 2026 and left out. The first visit of a page took 6 ms less,
+but the compiled file grew from 8 to 22 MB, and with little memory free a start read 25 MB more from storage for no gain.
 """
 import argparse, collections, re, shutil, subprocess, sys, zipfile
 from pathlib import Path
