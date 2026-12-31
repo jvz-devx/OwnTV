@@ -1291,14 +1291,19 @@ class SeriesViewModel(
         .map { list -> list.filter { it.mediaType == MediaType.EPISODE }.associateBy { it.itemId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    /** The show is read again, as before playing: a sync can have moved it to a locked folder while its page was open. */
+    private suspend fun mayDownload(pid: Long, seriesId: Long): Boolean {
+        val categoryId = (seriesDao.getSeriesById(seriesId) ?: return false).categoryId
+        return tv.own.owntv.core.content.AdultCategoryClassifier.allows(pid, categoryId, profileDao, categoryDao) && !customize.sealsCategory(pid, categoryId)
+    }
+
     fun downloadEpisode(episode: EpisodeEntity) {
         val show = _openedSeries.value
         val showDir = StorageAccess.sanitize(show?.name ?: "Series")
         val ext = episode.containerExt ?: StorageAccess.extOf(episode.streamUrl)
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
-            val actualShow = show ?: seriesDao.getSeriesById(episode.seriesId)
-            if (!tv.own.owntv.core.content.AdultCategoryClassifier.allows(pid, actualShow?.categoryId, profileDao, categoryDao) || customize.sealsCategory(pid, actualShow?.categoryId)) return@launch
+            if (!mayDownload(pid, episode.seriesId)) return@launch
             downloadManager.enqueue(
                 profileId = pid,
                 mediaType = MediaType.EPISODE,
@@ -1343,7 +1348,7 @@ class SeriesViewModel(
         val showDir = StorageAccess.sanitize(series.name)
         viewModelScope.launch {
             val pid = currentProfileId() ?: return@launch
-            if (!tv.own.owntv.core.content.AdultCategoryClassifier.allows(pid, series.categoryId, profileDao, categoryDao) || customize.sealsCategory(pid, series.categoryId)) return@launch
+            if (!mayDownload(pid, series.id)) return@launch
             seriesDao.episodesBySeries(series.id).first().filter { season == null || it.seasonNumber == season }.forEach { ep ->
                 val ext = ep.containerExt ?: StorageAccess.extOf(ep.streamUrl)
                 downloadManager.enqueue(
