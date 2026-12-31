@@ -35,6 +35,17 @@ class ZapTuneDelayTest {
     }
 
     @Test
+    fun `only the first step of a held key is isolated, also when the first repeat comes late`() {
+        // Android waits the long-press time before the first repeat; the repeats after it come fast. An isolated step
+        // opens at once and has its programme named at once, so a second one would cost a read while stepping.
+        for (firstRepeat in listOf(400L, 500L)) {
+            val presses = listOf(100_000L) + pressesEvery(170, count = 10, startMs = 100_000L + firstRepeat)
+            val isolated = presses.indices.filter { zapTuneDelayMs(presses.getOrNull(it - 1), presses[it]) == 0L }
+            assertEquals(listOf(0), isolated)
+        }
+    }
+
+    @Test
     fun `a held key on a single-connection panel still opens at most two streams`() {
         // The burst that once locked a max_connections=1 account: thirteen opens in 3.6 s. The rule has no
         // per-panel branch, so this is the same simulation the reasons below report as single-connection.

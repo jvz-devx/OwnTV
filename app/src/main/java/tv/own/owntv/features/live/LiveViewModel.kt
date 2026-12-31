@@ -582,14 +582,15 @@ class LiveViewModel(
     val nowNext: StateFlow<EpgNowNext?> = keyedNowNext.map { it.second }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** The channel CH+/- just went to in the player, when it was no step of a held key. Never one reached in a list. */
+    /** The channel CH+/- just went to in the player, when that press opened it at once ([zapTuneDelayMs]), so never a
+     *  later step of a held key. Never one reached in a list. */
     private var guideAtOnceFor: Long? = null
 
     /**
      * Now/next for the channel-change banner. Null until the answer is for the channel actually on
      * screen: [nowNext] is debounced, so for a moment after a zap it still holds the previous channel's
-     * programme, and the banner would otherwise name the new channel over the old one's show. A zap in the
-     * player does not wait for that when the guide is stored here ([guideAtOnceFor]).
+     * programme, and the banner would otherwise name the new channel over the old one's show. An isolated zap in
+     * the player does not wait for that when the guide is stored here ([guideAtOnceFor]).
      */
     val zapGuide: StateFlow<EpgNowNext?> = zapGuideOf(keyedNowNext, _previewChannel, atOnce = { it.id == guideAtOnceFor }) { ch ->
         epgReader.storedNowNext(ch, custom.value, epgOffset.value)
@@ -1944,10 +1945,10 @@ class LiveViewModel(
     private fun zapTo(channel: ChannelEntity) {
         picks.next()
         val now = android.os.SystemClock.elapsedRealtime()
-        guideAtOnceFor = channel.id.takeIf { playerOpen && !miniOpen && isFirstZap(lastZapPressMs, now, REST_MS) }
+        val delayMs = zapTuneDelayMs(lastZapPressMs, now)
+        guideAtOnceFor = channel.id.takeIf { playerOpen && !miniOpen && delayMs == 0L }
         tuned(channel)
         clearTimeshift() // the channel before this one: its rewind may still be loading
-        val delayMs = zapTuneDelayMs(lastZapPressMs, now)
         // Logged only: single-connection panels follow the same rule (see ZAP_ISOLATED_PRESS_MS).
         val singleConnection = sourceById[channel.sourceId]?.maxConnections == 1 ||
             tv.own.owntv.player.LiveStreamQuirks.isSingleSession(channel.streamUrl)

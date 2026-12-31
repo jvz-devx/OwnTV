@@ -37,7 +37,3 @@ internal fun zapGuideOf(
         }
     }
 }
-
-/** Whether a CH+/- press at [nowMs] has none within [restMs] before it, so it is no step of a held key. */
-internal fun isFirstZap(lastPressMs: Long?, nowMs: Long, restMs: Long): Boolean =
-    lastPressMs == null || nowMs - lastPressMs !in 0 until restMs

@@ -10,8 +10,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.live.EpgNowNext
@@ -92,13 +90,5 @@ class LiveZapGuideTest {
         slow.getValue(2).complete(Unit)
         delay(30)
         assertEquals(listOf<String?>(null), told)
-    }
-
-    @Test
-    fun `only the first step of a held key is a zap of its own`() {
-        val presses = List(10) { 100_000L + it * 170 }
-        assertTrue(isFirstZap(null, presses.first(), restMs = 250))
-        presses.zipWithNext().forEach { (before, now) -> assertFalse(isFirstZap(before, now, restMs = 250)) }
-        assertTrue(isFirstZap(presses.last(), presses.last() + 250, restMs = 250))
     }
 }
