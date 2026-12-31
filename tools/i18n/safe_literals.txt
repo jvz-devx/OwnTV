@@ -1470,13 +1470,14 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowStillPainter.kt	flow-profiles
 1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowStillPainter.kt	no graphics memory
 1	empty	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	\0
-1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	C
-8	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	G
+2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	C
+7	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	G
 1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	GLOW
 6	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	L
+3	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	M
 4	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	N
 2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	Q
-6	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	S
+7	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	S
 2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	T
 4	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	U[0]
 4	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	V
