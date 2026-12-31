@@ -50,6 +50,8 @@ import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.ui.components.ChannelLogoTile
 import tv.own.owntv.ui.components.ChannelNamePlate
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.ShownTitles
+import tv.own.owntv.ui.components.TitleCover
 import tv.own.owntv.ui.format.providerName
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StageFocus
@@ -228,7 +230,7 @@ internal fun ChannelTileFace(name: String, line: String?, progress: Float?, favo
 
 /** The picture of a Keep watching tile, the best there is. One that cannot be loaded makes place for the next. */
 @Composable
-internal fun BoxScope.KeepWatchingPicture(item: HeroItem, backdrop: String?) {
+internal fun BoxScope.KeepWatchingPicture(item: HeroItem, backdrop: String?, titles: ShownTitles) {
     val (provider, poster) = when (item) {
         is HeroItem.LiveHero -> return ChannelPicture(item.channel)
         is HeroItem.MovieHero -> item.movie.backdropUrl to item.movie.posterUrl
@@ -244,7 +246,7 @@ internal fun BoxScope.KeepWatchingPicture(item: HeroItem, backdrop: String?) {
         )
     } else {
         val name = if (item is HeroItem.MovieHero) item.movie.name else (item as HeroItem.SeriesHero).series.name
-        tv.own.owntv.ui.components.TitleCover(tv.own.owntv.ui.components.rememberShownTitles().of(name))
+        TitleCover(titles.of(name))
     }
 }
 

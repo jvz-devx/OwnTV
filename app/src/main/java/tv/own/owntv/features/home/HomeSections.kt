@@ -370,7 +370,7 @@ internal fun HomeSectionView(
                         progress = item.durationMs.takeIf { it > 0 }?.let { item.positionMs.toFloat() / it },
                         onClick = { actions.onKeepWatching(item) },
                         modifier = item(i),
-                    ) { KeepWatchingPicture(item, backdrops.value[item.homeKey]) }
+                    ) { KeepWatchingPicture(item, backdrops.value[item.homeKey], titles) }
                 }
             }
             is HomeSection.NewEpisodes -> {
