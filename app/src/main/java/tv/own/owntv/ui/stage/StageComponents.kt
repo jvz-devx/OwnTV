@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -102,10 +103,11 @@ fun Modifier.stageFocusLook(@Suppress("UNUSED_PARAMETER") style: StageFocus, rad
 private const val PICTURE_FRAME = 8
 
 /** The fill, which gives a little at OK and glides through a list that has a [FocusTrail]. */
-private fun Modifier.stageFocusDecor(focused: Boolean, highlighted: Boolean, enabled: Boolean, style: StageFocus, radius: Dp, a: StageAccent) = then(
+private fun Modifier.stageFocusDecor(focused: Boolean, highlighted: Boolean, enabled: Boolean, style: StageFocus, radius: Dp, a: StageAccent, focusState: MutableState<Boolean>) = then(
     FocusFillElement(
         shown = focused, highlighted = highlighted, glides = style != StageFocus.POSTER, gives = enabled,
         radius = radius, out = if (style == StageFocus.POSTER) PICTURE_FRAME.mpx else 0.mpx, color = a.focus,
+        focusState = focusState,
     ),
 )
 
@@ -137,14 +139,13 @@ fun StageSurface(
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     // From the focus itself and not from an interaction source, which takes a coroutine for each surface on screen.
-    var hasFocus by remember { mutableStateOf(false) }
-    val focused = hasFocus || highlighted
+    val focusState = remember { mutableStateOf(false) }
+    val focused = focusState.value || highlighted
     val palette = LocalStagePalette.current
     Box(
         modifier = modifier
-            .stageFocusDecor(focused, highlighted, enabled, focusStyle, radius, accent)
+            .stageFocusDecor(focused, highlighted, enabled, focusStyle, radius, accent, focusState)
             .then(if (focused) Modifier else idle)
-            .onFocusChanged { hasFocus = it.isFocused }
             .stageClickable(enabled, onClick, onLongClick),
         contentAlignment = contentAlignment,
     ) {

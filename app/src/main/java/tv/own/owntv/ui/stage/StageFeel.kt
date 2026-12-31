@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -60,6 +61,7 @@ internal data class FocusFillElement(
     val radius: Dp,
     val out: Dp,
     val color: Color,
+    val focusState: MutableState<Boolean>,
 ) : ModifierNodeElement<FocusFillNode>() {
     override fun create() = FocusFillNode(this)
     override fun update(node: FocusFillNode) = node.become(this)
@@ -77,14 +79,17 @@ internal class FocusFillNode(private var look: FocusFillElement) :
     fun become(look: FocusFillElement) {
         val before = this.look
         this.look = look
+        if (look.focusState !== before.focusState && look.focusState.value != hasFocus) look.focusState.value = hasFocus
         if (look.highlighted != before.highlighted) tell(look.highlighted)
     }
 
     override fun onFocusEvent(focusState: FocusState) {
-        if (focusState.isFocused == hasFocus) return
-        hasFocus = focusState.isFocused
-        if (!hasFocus) release()
-        tell(hasFocus)
+        val isFocused = focusState.isFocused
+        if (isFocused == hasFocus) return
+        hasFocus = isFocused
+        look.focusState.value = isFocused
+        if (!isFocused) release()
+        tell(isFocused)
     }
 
     private fun tell(isHere: Boolean) {
