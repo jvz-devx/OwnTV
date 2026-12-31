@@ -455,6 +455,19 @@ class EpgViewModel(
         return list
     }
 
+    /**
+     * Reads the rows of [channels] from what is stored, for a guide that is about to open. No provider is asked, as the
+     * user may not open it at all: a row that has to be completed by one is left to [readRow].
+     */
+    private suspend fun readStoredRows(channels: List<ChannelEntity>, windowStart: Long, windowEnd: Long) {
+        val clearedBefore = timesCleared
+        val keys = channels.associate { it.id to cacheKey(it, shiftFor(it)) }
+        val rows = guideReader.slice(channels, custom.value, epgOffset.value, windowStart, windowEnd)
+        if (clearedBefore != timesCleared) return
+        val now = System.currentTimeMillis()
+        for ((id, programmes) in rows) if (reachesNow(programmes, now)) putRow(keys.getValue(id), programmes)
+    }
+
     private fun cachedRowCount(): Int = synchronized(rowCache) { rowCache.size }
 
     /**
@@ -1314,6 +1327,12 @@ class EpgViewModel(
                 "rebuilt=$windowChanged reason=$rebuildReason cachedRows=${cachedRowCount()} " +
                 "totalMs=${android.os.SystemClock.elapsedRealtime() - loadStartedAt}"
         }
+
+        // The first screen, and then as many below it: the guide opens with its programmes and not with empty rows.
+        // Once it is open its rows read themselves.
+        if (ahead != null) for (rows in channels.take(2 * ROWS_AHEAD).chunked(ROWS_AHEAD)) {
+            if (!onScreen.value) readStoredRows(rows, windowStart, windowEnd)
+        }
     }
 
     /** Apply per-channel manual EPG overrides to the auto-matched guide list. */
@@ -1407,6 +1426,12 @@ class EpgViewModel(
         private const val QUERY_CHUNK = 500
     }
 }
+
+/** Rows read in one go before the guide opens. A screen has nine, or ten without the video. */
+private const val ROWS_AHEAD = 12
+
+/** Whether a stored row is all there is to show. The provider is asked for the rest of one that ends before [now]. */
+internal fun reachesNow(programmes: List<EpgProgrammeEntity>, now: Long): Boolean = programmes.any { it.stopMs >= now }
 
 /** Rows read ahead of the one that came into view. Roughly a screen's worth on a television. */
 private const val PREFETCH_AHEAD = 10
