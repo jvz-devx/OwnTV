@@ -197,19 +197,22 @@ class EpgViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    /** This profile's standing series rules, observed directly so byte ticks never touch them. */
+    /**
+     * This profile's standing series rules, observed directly so byte ticks never touch them. After a while without
+     * anyone looking these are still the last ones there were, also of the profile before: read them with [seriesRuleFor].
+     */
     val recordingRules: StateFlow<List<tv.own.owntv.core.database.entity.RecordingRuleEntity>> =
         settings.activeProfileId
             .flatMapLatest { pid -> if (pid < 0) flowOf(emptyList()) else recordings.observeRules(pid) }
             .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** The recording already covering this programme, if there is one. */
+    /** The recording of this profile already covering this programme, if there is one. */
     fun recordingFor(
         channel: ChannelEntity,
         programme: EpgProgrammeEntity,
     ): tv.own.owntv.core.database.entity.RecordingEntity? = recordingRows.value.firstOrNull {
-        it.channelId == channel.id && it.programmeStartMs == programme.startMs &&
+        it.profileId == followed && it.channelId == channel.id && it.programmeStartMs == programme.startMs &&
             it.status != tv.own.owntv.core.model.RecordingStatus.CANCELLED
     }
 
@@ -271,14 +274,12 @@ class EpgViewModel(
     fun cancelRecording(recording: tv.own.owntv.core.database.entity.RecordingEntity) =
         recordings.cancel(recording)
 
-    /** The standing "record every showing" rule covering this programme, or null. */
-    suspend fun seriesRuleFor(
+    /** The standing "record every showing" rule of this profile among [rules] that covers this programme, or null. */
+    fun seriesRuleFor(
+        rules: List<tv.own.owntv.core.database.entity.RecordingRuleEntity>,
         channel: ChannelEntity,
         programme: EpgProgrammeEntity,
-    ): tv.own.owntv.core.database.entity.RecordingRuleEntity? {
-        val pid = currentProfileId() ?: return null
-        return recordings.ruleFor(pid, channel.id, programme.title)
-    }
+    ): tv.own.owntv.core.database.entity.RecordingRuleEntity? = seriesRuleIn(rules, followed, channel.id, programme.title)
 
     /** Record every future showing of this title on this channel. */
     fun recordSeries(channel: ChannelEntity, programme: EpgProgrammeEntity) {
@@ -290,7 +291,7 @@ class EpgViewModel(
 
     /** Stop the standing rule, and drop the showings it had queued but not yet recorded. */
     fun stopSeries(rule: tv.own.owntv.core.database.entity.RecordingRuleEntity) {
-        viewModelScope.launch { recordings.removeSeriesRule(rule) }
+        viewModelScope.launch { if (rule.profileId == currentProfileId()) recordings.removeSeriesRule(rule) }
     }
 
     /** Every windowed guide read this screen makes. The caches around it stay here — what to keep
@@ -785,7 +786,7 @@ class EpgViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, tv.own.owntv.core.reminder.ReminderSchedule.DEFAULT_LEAD_MINUTES)
 
     fun reminderFor(channel: ChannelEntity, programme: EpgProgrammeEntity): tv.own.owntv.core.database.entity.ReminderEntity? =
-        reminderRows.value.firstOrNull { it.channelId == channel.id && it.startMs == programme.startMs }
+        reminderRows.value.firstOrNull { it.profileId == followed && it.channelId == channel.id && it.startMs == programme.startMs }
 
     /** Remind me — or, when this programme already has a reminder, take it away again. */
     fun toggleReminder(channel: ChannelEntity, programme: EpgProgrammeEntity) {
@@ -1437,7 +1438,10 @@ internal fun recordingStartsByChannel(marks: List<RecordingMark>): Map<Long, Set
     return map
 }
 
-/** Matches a standing series rule for [channelId] and [title] using core's folded title key. */
+/**
+ * The standing series rule of profile [profileId] for [channelId] and [title], by core's folded title key. The
+ * profile is asked for because [rules] can still be those of the one before, and Stop series would end that one's.
+ */
 internal fun seriesRuleIn(
     rules: List<tv.own.owntv.core.database.entity.RecordingRuleEntity>,
     channelId: Long,
@@ -1445,5 +1449,6 @@ internal fun seriesRuleIn(
 ): tv.own.owntv.core.database.entity.RecordingRuleEntity? {
     if (rules.isEmpty()) return null
     val key = tv.own.owntv.core.recording.RecordingRuleMatcher.fold(title)
-    return rules.firstOrNull { it.channelId == channelId && it.titleKey == key }
+    return rules.firstOrNull { it.profileId == profileId && it.channelId == channelId && it.titleKey == key }
 }
+    profileId: Long?,
