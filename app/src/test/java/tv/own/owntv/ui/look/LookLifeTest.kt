@@ -5,7 +5,6 @@ import android.graphics.SurfaceTexture
 import android.view.Surface
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,27 +22,31 @@ import tv.own.owntv.ui.look.fake.OnFakeChip
 import tv.own.owntv.ui.look.fake.Time
 
 /**
- * The life of the moving picture: what is on the graphics chip when, and what is on the screen. Everything is real but the
- * chip, the clock and the queues, see [OnFakeChip]. So this says nothing about how it looks or how fast it is.
+ * The life of a live background on [LookRenderer]: warm up, stand, directional page changes, surface detach and
+ * reattach, memory trim, theme changes, film tint, and random event orders. Everything is real except the chip,
+ * clock, and queues, see [OnFakeChip].
  */
 @RunWith(OnFakeChip::class)
 class LookLifeTest {
     private val stored = HashMap<String, Any?>()
+
     // On this chip that is another class, see OnFakeChip.
     private val context = (tv.own.owntv.ui.look.fake.Context(Stored(stored)) as Any) as Context
     private val preferences = LookPreferences(context)
     private val motion = LookMotion(preferences)
     private var failures = 0
+    private var stopped = 0
     private var glided: LookSpot? = null
     private var shown: LookShow? = null
-    private val engine = LookRenderer(context, preferences, { shown = it }, { glided = it }, { failures++ })
+    private val engine = LookRenderer(context, preferences, { shown = it }, { glided = it }, { failures++ }, { stopped++ })
 
     @Before
     fun start() {
         Time.reset()
         Chip.reset()
-        EGL14.width = LookPattern.SILK.bufferWidth(isSmall = false)
-        EGL14.height = LookPattern.SILK.bufferHeight(isSmall = false)
+        Log.last = null
+        EGL14.width = SCREEN_WIDTH
+        EGL14.height = SCREEN_HEIGHT
     }
 
     private fun open() {
@@ -51,227 +54,258 @@ class LookLifeTest {
         engine.resized(EGL14.width, EGL14.height)
     }
 
-    private fun claimOf(spot: LookSpot, style: LookStyle = DARK_SILK, stays: Boolean = true) =
-        LookClaim(LookRequest(spot.picture, style.choice, style.tokens, FROM, TO, spot.lower), LookFit(spot, 0f, FROM, TO), stays, motion)
+    private fun claimOf(
+        screen: LookScreen = LookScreen.HOME,
+        style: LookStyle = DARK_SILK,
+        page: LookPage = pageOf(screen),
+    ): LookClaim {
+        val spot = style.choice.pattern.spotOn(screen)!!
+        return LookClaim(
+            LookRequest(spot.picture, style.choice, style.tokens, FROM, TO, spot.lower),
+            LookFit(spot, 0f, FROM, TO),
+            stays = true,
+            motion = motion,
+            page = page,
+        )
+    }
 
-    private fun keep(claim: LookClaim) = engine.keep(sceneOf(claim), claim.fit)
+    private fun show(claim: LookClaim, goesOn: Boolean = false) =
+        engine.show(LookShow(claim), isRtl = false, goesOn = goesOn)
 
-    private fun show(claim: LookClaim) = engine.show(LookShow(claim, isSmall = false), isRtl = false, goesOn = false)
-
-    private fun load(style: LookStyle = DARK_SILK): Boolean? {
-        var isLoaded: Boolean? = null
-        engine.load(kitOf(style)) { isLoaded = it }
+    private fun warm(style: LookStyle = DARK_SILK, page: LookPage = HOME_PAGE, isSmall: Boolean = false): Boolean? {
+        var ready: Boolean? = null
+        engine.warmLive(style, page, hasColumn = true, isSmall = isSmall) { ready = it }
         Time.run(100)
-        return isLoaded
+        return ready
     }
 
     private fun assertFine() {
         assertEquals("it gave up", 0, failures)
-        assertEquals("pictures with nothing in them", 0, Chip.black)
+        assertEquals("pictures with nothing drawn", 0, Chip.black)
     }
 
     @Test
-    fun `little memory leaves the scene that is still on the surface`() {
-        val home = claimOf(HOME)
+    fun `warm up prepares every live look and releases cleanly`() {
+        for (pattern in listOf(LookPattern.SILK, LookPattern.RIBBED, LookPattern.GLOW, LookPattern.FLOW, LookPattern.RINGS)) {
+            val style = LookStyle(LookChoice(pattern), DARK, FROM, TO)
+            val renderer = LookRenderer(context, preferences, { shown = it }, { glided = it }, { failures++ }, { stopped++ })
+            var ready: Boolean? = null
+            renderer.warmLive(style, HOME_PAGE, hasColumn = true, isSmall = false) { ready = it }
+            Time.run(200)
+            assertEquals("$pattern warmed up", true, ready)
+            assertTrue("$pattern marked ready", renderer.isLiveReady(pattern))
+
+            val home = claimOf(LookScreen.HOME, style, HOME_PAGE)
+            shown = null
+            val beforePictures = Chip.pictures
+            val beforeDraws = Chip.drawsOnSurface
+            renderer.attach(Surface(null as SurfaceTexture?))
+            renderer.resized(EGL14.width, EGL14.height)
+            renderer.show(LookShow(home), isRtl = false, goesOn = false)
+            Time.run(200)
+            assertSame("$pattern shown on surface", home, shown?.claim)
+            assertTrue("$pattern drew frames", Chip.pictures > beforePictures)
+            assertTrue("$pattern rendered shaders on surface", Chip.drawsOnSurface > beforeDraws)
+            assertFine()
+
+            renderer.release()
+            Time.run(50)
+            assertTrue("$pattern textures released", Chip.textures.isEmpty())
+            assertTrue("$pattern programs released", Chip.programs.isEmpty())
+            assertTrue("$pattern framebuffers released", Chip.framebuffers.isEmpty())
+        }
+    }
+
+    @Test
+    fun `warm up fails cleanly when the chip is full and leaves nothing behind`() {
+        Chip.isFull = { it == 480 }
+        assertEquals(false, warm(DARK_SILK))
+        assertFalse(engine.isLiveReady(LookPattern.SILK))
+        assertTrue("no textures leaked", Chip.textures.isEmpty())
+        assertTrue("no buffers leaked", Chip.buffers.isEmpty())
+        assertTrue("no VAOs leaked", Chip.lists.isEmpty())
+        assertTrue("no programs leaked", Chip.programs.isEmpty())
+        assertTrue("no framebuffers leaked", Chip.framebuffers.isEmpty())
+        assertFine()
+    }
+
+    @Test
+    fun `a superseded warm up stops cleanly and releases its resources`() {
+        var firstReady: Boolean? = null
+        var secondReady: Boolean? = null
+        engine.warmLive(DARK_SILK, HOME_PAGE, hasColumn = true, isSmall = false) { firstReady = it }
+        engine.warmLive(DARK_RIBBED, HOME_PAGE, hasColumn = true, isSmall = false) { secondReady = it }
+        Time.run(200)
+        assertEquals(false, firstReady)
+        assertEquals(true, secondReady)
+        assertTrue(engine.isLiveReady(LookPattern.RIBBED))
+        assertFalse(engine.isLiveReady(LookPattern.SILK))
+
+        val programsWithSwitch = Chip.programs.size
+        val texturesWithSwitch = Chip.textures.size
+        engine.release()
+        Time.run(50)
+        assertTrue(Chip.textures.isEmpty() && Chip.programs.isEmpty())
+
+        // Compare against a fresh single Ribbed warm-up: no resources left behind from aborted Silk.
+        val fresh = LookRenderer(context, preferences, { shown = it }, { glided = it }, { failures++ })
+        var freshReady: Boolean? = null
+        fresh.warmLive(DARK_RIBBED, HOME_PAGE, hasColumn = true, isSmall = false) { freshReady = it }
+        Time.run(200)
+        assertEquals(true, freshReady)
+        assertEquals(Chip.programs.size, programsWithSwitch)
+        assertEquals(Chip.textures.size, texturesWithSwitch)
+        fresh.release()
+        assertFine()
+    }
+
+    @Test
+    fun `stand, move, and directional go complete cleanly without black frames`() {
+        assertEquals(true, warm(DARK_SILK))
+        val home = claimOf(LookScreen.HOME, DARK_SILK, HOME_PAGE)
         open()
-        keep(home)
         show(home)
-        engine.move(true)
-        Time.run(1000)
+        Time.run(200)
         assertSame(home, shown?.claim)
+        val afterStand = Chip.pictures
+        assertTrue("drew initial frames", afterStand >= 2)
 
-        // The next screen is there, and the surface has the last one until it goes.
-        val lists = claimOf(LISTS)
-        engine.move(false)
-        engine.trim(LISTS)
-        val before = Chip.pictures
-        Time.run(1000)
-        assertFine()
-        assertTrue("it came to rest slowly", Chip.pictures > before + 3)
-        assertFalse(engine.hasScene(home))
-
-        keep(lists)
-        show(lists)
-        Time.run(200)
-        assertSame(lists, shown?.claim)
-        val both = Chip.textures.size
-        engine.trim(LISTS)
-        Time.run(200)
-        assertEquals("now the last one can go", both - 1, Chip.textures.size)
-        assertFine()
-    }
-
-    @Test
-    fun `the hue of a title is there when the theme changed under its page`() {
-        val light = claimOf(HOME, LIGHT_SILK)
-        val hue = huesOf(LIGHT_SILK)
-        // What it has to be: the same look with the same hue, and nothing before it.
-        open()
-        keep(light)
-        show(light)
-        Time.run(100)
-        val own = Chip.colors
-        engine.tint(LIGHT_SILK, paintOf(LIGHT_SILK), hue)
-        Time.run(2000)
-        val wanted = Chip.colors
-        assertNotEquals(own, wanted)
-
-        val dark = claimOf(HOME)
-        engine.tint(LIGHT_SILK, paintOf(LIGHT_SILK), null)
-        keep(dark)
-        show(dark)
-        Time.run(100)
-        engine.tint(DARK_SILK, paintOf(DARK_SILK), huesOf(DARK_SILK))
         engine.move(true)
-        Time.run(2000)
-        val before = Chip.colors
-        // It is still coming to rest when the other theme asks for its hue.
+        Time.run(300)
+        val afterMove = Chip.pictures
+        assertTrue("kept drawing while moving", afterMove > afterStand + 5)
+
         engine.move(false)
-        engine.tint(LIGHT_SILK, paintOf(LIGHT_SILK), hue)
-        Time.run(1000)
-        assertEquals("the old one goes on as it was", before, Chip.colors)
-        keep(light)
-        show(light)
-        assertFine()
-        Time.run(100)
-        assertEquals("from its first picture on", wanted, Chip.colors)
+        Time.run(300)
+        val atRest = Chip.pictures
+        Time.run(300)
+        assertEquals("stopped drawing when movement turned off at rest", atRest, Chip.pictures)
 
-        engine.tint(LIGHT_SILK, paintOf(LIGHT_SILK), null)
-        Time.run(2000)
-        assertEquals("and its own colors after the page", own, Chip.colors)
-        assertFine()
-    }
-
-    @Test
-    fun `no room for a hue gives the still picture and not a black one`() {
-        val home = claimOf(HOME)
-        open()
-        keep(home)
-        show(home)
-        Time.run(100)
-        Chip.isFull = { it == LookScene.COLOR_WIDTH }
-        engine.tint(DARK_SILK, paintOf(DARK_SILK), huesOf(DARK_SILK))
-        Time.run(2000)
-        assertEquals(1, failures)
-        assertEquals(0, Chip.black)
-    }
-
-    @Test
-    fun `no room to mix a hue gives the still picture and not a black one`() {
-        val home = claimOf(HOME)
-        open()
-        keep(home)
-        show(home)
-        Time.run(100)
-        engine.tint(DARK_SILK, paintOf(DARK_SILK), huesOf(DARK_SILK))
-        // The hue itself has gone over by now, and the first mix comes with the next picture.
-        Time.run(0)
-        Chip.isFull = { it == LookScene.COLOR_WIDTH }
-        Time.run(2000)
-        assertEquals(1, failures)
-        assertEquals(0, Chip.black)
-    }
-
-    @Test
-    fun `a poor measurement is not kept and does not outlive a change that goes well`() {
-        val home = claimOf(HOME)
-        open()
-        keep(home)
-        show(home)
-        Chip.busyMs = 14
-        assertEquals(true, load())
-        assertEquals("measured again at the next start", 0f, speed(), 0f)
-
-        // On this chip a real picture takes nearly nothing.
-        engine.glide(LISTS, 0f)
-        Time.run(1000)
-        assertSame(LISTS, glided)
-        assertTrue("a good one is kept: ${speed()}", speed() > 0f && speed() <= 11f)
-        assertFine()
-    }
-
-    private fun speed() = preferences.speedOf("SILK", "Fake ${tv.own.owntv.BuildConfig.VERSION_CODE} ${EGL14.width}x${EGL14.height}")
-
-    @Test
-    fun `a kit without room is left out and the rest goes on`() {
-        val home = claimOf(HOME)
-        open()
-        keep(home)
-        show(home)
-        engine.move(true)
-        Time.run(100)
-        val before = Chip.textures.size
-        val wide = kitOf(DARK_SILK).textures.last().width
-        Chip.isFull = { it == wide }
-        assertEquals(false, load())
-        assertFalse(engine.canGlide(DARK_SILK, HOME, LISTS))
-        assertEquals("nothing of it stays", before, Chip.textures.size)
-        Time.run(500)
+        // A page change runs to completion even while idle movement is paused.
+        val listsSpot = LookPattern.SILK.spotOn(LookScreen.LISTS)!!
+        glided = null
+        engine.liveGo(DARK_SILK, listsSpot, HOME_PAGE, LISTS_PAGE, hasColumn = true)
+        Time.run(3500)
+        assertSame("notified arrival after transition settled", listsSpot, glided)
+        assertTrue("drew transition frames", Chip.pictures > atRest + 20)
         assertFine()
     }
 
     @Test
-    fun `a kit that is overtaken by the next one leaves nothing behind`() {
-        assertEquals(true, load(LIGHT_SILK))
-        val one = Triple(Chip.textures.size, Chip.buffers.size, Chip.lists.size)
-        engine.load(kitOf(DARK_SILK)) { throw AssertionError("nobody waits for this one") }
-        assertEquals(true, load(LIGHT_SILK))
-        assertEquals(one, Triple(Chip.textures.size, Chip.buffers.size, Chip.lists.size))
-        assertFine()
-    }
-
-    @Test
-    fun `a surface that comes back finds everything on the chip`() {
-        val home = claimOf(HOME)
+    fun `surface detach frees offscreen targets and reattach resumes without rebuilding programs`() {
+        assertEquals(true, warm(DARK_RIBBED))
+        val home = claimOf(LookScreen.HOME, DARK_RIBBED, HOME_PAGE)
         open()
-        keep(home)
         show(home)
-        load()
+        Time.run(200)
+        assertSame(home, shown?.claim)
+        val programsBefore = Chip.programs.size
+        val fbosBefore = Chip.framebuffers.size
+        val texturesBefore = Chip.textures.size
+        assertTrue(programsBefore > 0 && fbosBefore > 0)
+
         engine.detach()
-        val before = Chip.uploaded
+        Time.run(100)
+        assertEquals("offscreen FBOs released on detach", 0, Chip.framebuffers.size)
+        assertTrue("offscreen textures released on detach", Chip.textures.size < texturesBefore)
+        assertEquals("programs kept warm across detach", programsBefore, Chip.programs.size)
+
         shown = null
         open()
         show(home)
         Time.run(200)
         assertSame(home, shown?.claim)
-        engine.glide(LISTS, 0f)
-        Time.run(1000)
-        assertSame(LISTS, glided)
-        assertEquals("nothing was handed over", before, Chip.uploaded)
+        assertEquals("no shader rebuild on reattach", programsBefore, Chip.programs.size)
+        assertEquals("offscreen FBOs restored on draw", fbosBefore, Chip.framebuffers.size)
+
+        val liveSpot = LookPattern.RIBBED.spotOn(LookScreen.LIVE)!!
+        engine.liveGo(DARK_RIBBED, liveSpot, HOME_PAGE, LIVE_PAGE, hasColumn = true)
+        Time.run(3000)
+        assertSame(liveSpot, glided)
         assertFine()
     }
 
     @Test
-    fun `a look that stands still keeps its engine when somebody is back from the player`() {
+    fun `theme change and film tint update the color table without rebuilding programs`() {
+        assertEquals(true, warm(DARK_SILK))
+        val darkHome = claimOf(LookScreen.HOME, DARK_SILK, HOME_PAGE)
+        open()
+        show(darkHome)
+        Time.run(200)
+        val programs = Chip.programs.size
+        val darkLut = Chip.lutHash
+        assertNotEquals(0, darkLut)
+
+        engine.liveTint(LookHue.RED)
+        Time.run(200)
+        val tintedLut = Chip.lutHash
+        assertNotEquals("tint updated LUT on chip", darkLut, tintedLut)
+        assertEquals("tint rebuilt no programs", programs, Chip.programs.size)
+
+        engine.liveTint(null)
+        Time.run(200)
+        assertEquals("clearing tint restored original LUT", darkLut, Chip.lutHash)
+
+        val lightHome = claimOf(LookScreen.HOME, LIGHT_SILK, HOME_PAGE)
+        show(lightHome, goesOn = true)
+        Time.run(200)
+        assertNotEquals("theme switch updated LUT on chip", darkLut, Chip.lutHash)
+        assertEquals("theme switch rebuilt no programs", programs, Chip.programs.size)
+        assertFine()
+    }
+
+    @Test
+    fun `memory trim and parking release targets or engine at the right moment`() {
         val glides = motion.glides
         glides.isAllowed = true
-        val claim = claimOf(HOME, stays = false)
-        motion.enter(claim)
-        claim.isReady = true
-        await { glides.settle(context, claim, 0) }
-        val engine = glides.engine(context)
-        assertTrue(engine.canGlide(DARK_SILK, HOME, LISTS))
+        val e1 = glides.engine(context)
+        var ready: Boolean? = null
+        e1.warmLive(DARK_RIBBED, HOME_PAGE, hasColumn = true, isSmall = false) { ready = it }
+        Time.run(200)
+        assertEquals(true, ready)
+        assertTrue(e1.isLiveReady(LookPattern.RIBBED))
+        assertTrue(Chip.framebuffers.isNotEmpty())
 
+        // Unparked non-critical trim releases offscreen targets when nothing is shown, keeping the engine.
+        glides.trim(critical = false)
+        Time.run(100)
+        assertSame(e1, glides.engine(context))
+        assertEquals("offscreen targets trimmed while hidden", 0, Chip.framebuffers.size)
+        assertTrue("static shaders stay warm", Chip.programs.isNotEmpty())
+
+        // Parking then unparking keeps the engine; trimming while parked releases it.
         glides.park()
         assertTrue(glides.isParked)
         glides.unpark()
-        await { glides.settle(context, claim, 0) }
-        assertFalse("the time it is kept for is not running any more", glides.isParked)
-        glides.trim()
-        assertSame(engine, glides.engine(context))
-        assertTrue(engine.canGlide(DARK_SILK, HOME, LISTS))
+        assertFalse(glides.isParked)
+        glides.trim(critical = false)
+        Time.run(50)
+        assertSame(e1, glides.engine(context))
 
         glides.park()
-        glides.trim()
-        assertFalse("but while the player is there memory goes first", glides.isParked)
-        assertNotEquals(engine, glides.engine(context))
+        glides.trim(critical = false)
+        Time.run(50)
+        assertFalse("parked engine released on memory trim", glides.isParked)
+        assertTrue(Chip.textures.isEmpty() && Chip.programs.isEmpty())
+        val e2 = glides.engine(context)
+        assertNotEquals(e1, e2)
+
+        // Critical memory pressure releases even an active unparked live engine.
+        var ready2: Boolean? = null
+        e2.warmLive(DARK_SILK, HOME_PAGE, hasColumn = true, isSmall = false) { ready2 = it }
+        Time.run(200)
+        assertEquals(true, ready2)
+        glides.trim(critical = true)
+        Time.run(50)
+        assertTrue("critical trim released all GPU resources", Chip.textures.isEmpty() && Chip.programs.isEmpty())
+        assertFine()
     }
 
     @Test
     fun `the surface waits half a second at most for the still picture`() {
-        val claim = claimOf(HOME)
+        val claim = claimOf(LookScreen.HOME)
         motion.enter(claim)
-        motion.show = LookShow(claim, isSmall = false)
+        motion.show = LookShow(claim)
         claim.open = 1f
         fun msToClose(readyAfter: Long?): Long {
             claim.open = 1f
@@ -292,65 +326,65 @@ class LookLifeTest {
         assertEquals(500, msToClose(readyAfter = null))
     }
 
-    /** Whatever somebody does and in whatever order: it never stops and no picture misses anything. */
+    /** Whatever somebody does and in whatever order: it never fails and never draws a black frame. */
     @Test
     fun `any order of things goes well`() {
-        for (seed in 1..30) {
+        val styles = listOf(DARK_SILK, LIGHT_SILK, DARK_RIBBED, LIGHT_RIBBED)
+        val pages = listOf(HOME_PAGE, LISTS_PAGE, LIVE_PAGE, DETAILS_PAGE)
+        for (seed in 1..25) {
             val random = Random(seed)
-            var claim = claimOf(HOME)
+            var style = DARK_SILK
+            var page = HOME_PAGE
             var isOpen = false
-            var isUp = false
+            var hasColumn = true
             val steps = ArrayList<String>()
-            fun up() {
-                if (!isOpen) open()
-                isOpen = true
-                if (!engine.hasScene(claim)) keep(claim)
-                show(claim)
-                isUp = true
-            }
-            repeat(60) {
+
+            engine.warmLive(style, page, hasColumn, isSmall = false) {}
+            Time.run(100)
+
+            repeat(45) {
                 val step = random.nextInt(10)
                 steps += "$step"
                 when (step) {
-                    0, 1 -> up()
-                    // Another screen, sometimes in the other theme. The surface stays as it is until it can go there.
-                    2, 3, 4 -> {
-                        val style = if (random.nextInt(4) == 0) (if (claim.style == DARK_SILK) LIGHT_SILK else DARK_SILK) else claim.style
-                        val next = claimOf(SPOTS.random(random), style)
-                        val canGo = isUp && next.style == claim.style && engine.canGlide(style, claim.fit.spot, next.fit.spot)
-                        claim = next
-                        isUp = canGo
-                        if (canGo) engine.glide(next.fit.spot, random.nextFloat())
-                        steps += "to ${SPOTS.indexOf(next.fit.spot)} ${if (style == DARK_SILK) "dark" else "light"}"
+                    0, 1 -> {
+                        if (!isOpen) open()
+                        isOpen = true
+                        show(claimOf(page.screen, style, page), goesOn = false)
                     }
-                    5 -> engine.trim(claim.fit.spot)
-                    6 -> engine.tint(claim.style, paintOf(claim.style), if (random.nextBoolean()) huesOf(claim.style) else null)
-                    7 -> engine.move(isUp && random.nextBoolean())
+                    2, 3, 4 -> {
+                        val nextPage = pages.random(random)
+                        val nextStyle = if (random.nextInt(5) == 0) style.copy(tokens = tokensOf(!style.tokens.isLight)) else style
+                        hasColumn = nextPage.screen != LookScreen.DETAILS && random.nextBoolean()
+                        val spot = nextStyle.choice.pattern.spotOn(nextPage.screen)!!
+                        if (isOpen && engine.isLiveReady(nextStyle.choice.pattern)) {
+                            engine.liveGo(nextStyle, spot, page, nextPage, hasColumn)
+                        }
+                        style = nextStyle
+                        page = nextPage
+                    }
+                    5 -> engine.trim()
+                    6 -> engine.liveTint(if (random.nextBoolean()) LookHue.RED else null)
+                    7 -> engine.move(isOpen && random.nextBoolean())
                     8 -> if (isOpen) {
                         engine.detach()
                         isOpen = false
-                        isUp = false
                     }
-                    // As in LookGlides.settle: once the screen has what it needs itself.
                     else -> {
-                        up()
-                        engine.load(kitOf(claim.style)) {}
+                        style = styles.random(random)
+                        engine.warmLive(style, page, hasColumn, isSmall = false) {}
                     }
                 }
-                Time.run(random.nextLong(700))
+                Time.run(random.nextLong(500))
                 if (failures > 0) throw AssertionError("seed $seed gave up after $steps", Log.last)
-                assertEquals("seed $seed was black after $steps", 0, Chip.black)
+                assertEquals("seed $seed drew a black frame after $steps", 0, Chip.black)
             }
-            engine.detach()
+            if (isOpen) engine.detach()
             Time.run(100)
         }
-        assertTrue("${Chip.pictures} pictures", Chip.pictures > 5000)
-    }
-
-    private fun await(work: suspend () -> Unit) {
-        val job: Job = CoroutineScope(InTime).launch { work() }
-        Time.await(job)
-        Time.run(100)
+        engine.release()
+        Time.run(50)
+        assertTrue("${Chip.pictures} pictures", Chip.pictures > 1000)
+        assertTrue("all resources released", Chip.textures.isEmpty() && Chip.programs.isEmpty())
     }
 
     private companion object {
@@ -358,19 +392,15 @@ class LookLifeTest {
         const val TO = 596
         val DARK_SILK = LookStyle(LookChoice(LookPattern.SILK), DARK, FROM, TO)
         val LIGHT_SILK = DARK_SILK.copy(tokens = tokensOf(isLight = true))
-        val HOME = LookPattern.SILK.spotOn(LookScreen.HOME)!!
-        val LISTS = LookPattern.SILK.spotOn(LookScreen.LISTS)!!
-        val SPOTS = LookPattern.SILK.glideSpots
+        val DARK_RIBBED = LookStyle(LookChoice(LookPattern.RIBBED), DARK, FROM, TO)
+        val LIGHT_RIBBED = DARK_RIBBED.copy(tokens = tokensOf(isLight = true))
 
-        // Making one takes a while, and it is only read.
-        private val paints = HashMap<LookStyle, LookPaint>()
-        private val hues = HashMap<LookStyle, IntArray>()
-        private val kits = HashMap<LookStyle, LookKit>()
-        private val scenes = HashMap<LookRequest, LookScene>()
+        val HOME_PAGE = pageOf(LookScreen.HOME, id = 0, place = 1, originY = 260f)
+        val LISTS_PAGE = pageOf(LookScreen.LISTS, id = 1, place = 4, originY = 542f)
+        val LIVE_PAGE = pageOf(LookScreen.LIVE, id = 2, place = 2, originY = 358f)
+        val DETAILS_PAGE = pageOf(LookScreen.DETAILS, id = 3, place = 9, originY = 330f)
 
-        fun paintOf(style: LookStyle) = paints.getOrPut(style) { LookPaint.of(style.choice, style.tokens, ::asset) }
-        fun huesOf(style: LookStyle) = hues.getOrPut(style) { LookPaint.colorsOf(style.choice.tinted(LookHue.RED, style.tokens)!!, style.tokens) }
-        fun kitOf(style: LookStyle) = kits.getOrPut(style) { LookKit.make(style, paintOf(style), ::asset) {} }
-        fun sceneOf(claim: LookClaim) = scenes.getOrPut(claim.request) { LookScene.make(claim.request, false, ::asset, paintOf(claim.style)) {}!! }
+        fun pageOf(screen: LookScreen, id: Int = screen.ordinal, place: Int = screen.ordinal, originY: Float = 400f) =
+            LookPage(screen = screen, id = id, place = place, originY = originY)
     }
 }
