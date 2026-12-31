@@ -359,7 +359,7 @@ fun HomeScreen(
             focusStartMs = null,
             onWatch = { details = null; onPlayChannel(open.channel.id, open.among, open.key) },
             onPlayFromStart = { programme -> onPlayCatchup?.invoke(open.channel, programme) },
-            onDismiss = { details = null },
+            onDismiss = { details = null; detailsAhead = null },
             ahead = detailsAhead,
         )
     }

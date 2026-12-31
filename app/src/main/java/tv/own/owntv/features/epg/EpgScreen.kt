@@ -498,7 +498,7 @@ fun EpgScreen(
         },
         onDetails = {
             returnTo = null
-            grid.channel?.let { ch -> grid.programme?.let { detailsAhead = null; detailsFor = ch to it } }
+            grid.channel?.let { ch -> grid.programme?.let { detailsFor = ch to it } }
         },
         onGroups = ::openGroups,
         onTop = { focusOn { tools.day.requestFocus() } },
@@ -670,7 +670,7 @@ fun EpgScreen(
             focusStartMs = p.startMs,
             onWatch = { watch(ch) },
             onPlayFromStart = { prog -> playFromStart(ch, prog) },
-            onDismiss = { detailsFor = null },
+            onDismiss = { detailsFor = null; detailsAhead = null },
             ahead = detailsAhead,
         )
     }

@@ -292,7 +292,6 @@ internal fun ProgrammeDayPage(
     val dayStart = remember(today, day) { dayStartAt(today, day) }
     // The day ends at the next local midnight, so a 23 or 25 hour day neither loses nor doubles an hour.
     val dayEnd = remember(today, day) { dayStartAt(today, day + 1) }
-    val aheadSlot = remember { arrayOf(ahead) }
     // Read inside small per-row and panel scopes so stepping through programmes does not recompose the page.
     val indexState = remember { mutableIntStateOf(0) }
     val inActionsState = remember { mutableStateOf(false) }
@@ -303,8 +302,7 @@ internal fun ProgrammeDayPage(
     // The list and the row of the cursor change together, so a key can never act on a row of the list before.
     val read by produceState<DayList?>(null, channel.id, dayStart) {
         // What the menu has read is for the first list only, and not when all of it is over by now.
-        val there = aheadSlot[0]?.takeIf { it.dayStart == dayStart }?.programmes?.takeIf { list -> list.any { it.stopMs > System.currentTimeMillis() } }
-        aheadSlot[0] = null
+        val there = ahead?.takeIf { value == null && it.dayStart == dayStart }?.programmes?.takeIf { list -> list.any { it.stopMs > System.currentTimeMillis() } }
         var at = 0L
         val programmes = try {
             val raw = there ?: vm.dayProgrammes(channel, dayStart, dayEnd)
