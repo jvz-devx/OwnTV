@@ -292,27 +292,31 @@ fun DownloadsScreen(
         ).joinToString(stringResource(R.string.content_epg_bits_separator))
     }
 
-    // An empty list is gone before it can say that it lost the focus.
-    val onRow = listFocused && listIds.isNotEmpty()
     LibraryPageFrame(
         title = stringResource(R.string.content_downloads_title),
         count = storageText,
         contentStart = contentStart,
         modifier = modifier.onFocusChanged { if (it.hasFocus) onChildFocused() },
-        hints = listOfNotNull(
-            stringResource(R.string.common_ok) to stringResource(
-                when {
-                    !onRow -> R.string.content_key_select
-                    panel.shown?.playable == true -> R.string.content_key_watch
-                    // OK steps to the first of them on a row that cannot be played.
-                    else -> R.string.settings_key_actions
-                },
-            ),
-            if (onRow && panel.shown?.actions?.isNotEmpty() == true) {
-                HorizontalDirection.END.arrow(LocalLayoutDirection.current) to stringResource(R.string.settings_key_actions)
-            } else null,
-            libraryBackHint(contentStart),
-        ),
+        hints = emptyList(),
+        // Read only in the hint line: the row that records is another one twice a second.
+        hintsOf = {
+            // An empty list is gone before it can say that it lost the focus.
+            val onRow = listFocused && listIds.isNotEmpty()
+            listOfNotNull(
+                stringResource(R.string.common_ok) to stringResource(
+                    when {
+                        !onRow -> R.string.content_key_select
+                        panel.shown?.playable == true -> R.string.content_key_watch
+                        // OK steps to the first of them on a row that cannot be played.
+                        else -> R.string.settings_key_actions
+                    },
+                ),
+                if (onRow && panel.shown?.actions?.isNotEmpty() == true) {
+                    HorizontalDirection.END.arrow(LocalLayoutDirection.current) to stringResource(R.string.settings_key_actions)
+                } else null,
+                libraryBackHint(contentStart),
+            )
+        },
         tools = {
             val tabs = listOf(
                 DownloadsTab.RECORDINGS to recorded.takeIf { loadedRecordings != null },
