@@ -142,11 +142,13 @@ internal fun FavoritesPage(
         }
     }
 
-    var menu by remember { mutableStateOf<Pair<FavouriteKey, String>?>(null) }
-    var returnTo by remember { mutableStateOf<FavouriteKey?>(null) }
-    LaunchedEffect(menu, move) {
+    // Keyed on activeScope so a profile switch or category relock drops any open menu or return target at once.
+    var menu by remember(activeScope) { mutableStateOf<Pair<FavouriteKey, String>?>(null) }
+    var returnTo by remember(activeScope) { mutableStateOf<FavouriteKey?>(null) }
+    val activeMove = move?.takeIf { it.matches(activeScope) }
+    LaunchedEffect(menu, activeMove, activeScope) {
         val target = returnTo
-        if (menu == null && move == null && target != null) {
+        if (menu == null && activeMove == null && target != null) {
             withFrameNanos { }
             // Its new place comes with the next reading of the list, and the focus goes along then.
             rows.reveal(target)
@@ -269,7 +271,7 @@ internal fun FavoritesPage(
         }
     }
 
-    menu?.let { (key, name) ->
+    visibleMenuTarget(menu, activeScope, keys)?.let { (key, name) ->
         val favourite = key !in removed
         LibraryMenu(name, onDismiss = { menu = null }) { first ->
             StagePopupOption(
@@ -285,7 +287,7 @@ internal fun FavoritesPage(
             }
         }
     }
-    move?.let { m ->
+    activeMove?.let { m ->
         MoveOrderOverlay(
             title = stringResource(R.string.content_move),
             // Channels are named without their tags already.
@@ -299,6 +301,14 @@ internal fun FavoritesPage(
 }
 
 private const val ON_NOW_REFRESH_MS = 60_000L
+
+/** Keeps a saved long-press menu visible only while the current access scope is ready and still includes its row. */
+internal fun visibleMenuTarget(
+    menu: Pair<FavouriteKey, String>?,
+    activeScope: LibraryScope,
+    visibleKeys: List<FavouriteKey>,
+): Pair<FavouriteKey, String>? =
+    menu?.takeIf { activeScope.ready && it.first in visibleKeys }
 
 /**
  * Uses [fresh] guide slots for every current channel so ended programmes clear when [GuideReader]

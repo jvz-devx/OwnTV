@@ -100,6 +100,7 @@ internal class LibraryFeeds(
     private val loadOnNow: suspend (profileId: Long, rawLive: List<ChannelEntity>, liveCust: SectionCustomizations, atMs: Long) -> Map<Long, GuideSlot>,
     private val loadHistory: suspend (ctx: ActiveProfileSources, visible: Map<MediaType, SectionCustomizations>, libScope: LibraryScope) -> HistoryLists,
     private val onProfileChanged: () -> Unit = {},
+    private val onScopeInvalidated: (LibraryScope) -> Unit = {},
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val stopTimeoutMs: Long = 5_000L,
@@ -165,16 +166,23 @@ internal class LibraryFeeds(
         }
         .onEach { sv ->
             if (sv == null) {
-                _activeScope.value = LibraryScope(profileId = _activeProfileId.value, ready = false)
+                val cleared = LibraryScope(profileId = _activeProfileId.value, ready = false)
+                _activeScope.value = cleared
                 clearData()
+                onScopeInvalidated(cleared)
             } else if (sv.ctx.profileId == _activeProfileId.value) {
                 val prev = _activeScope.value
                 _activeScope.value = sv.scope
-                if (prev != sv.scope) clearMismatched(sv.scope)
+                if (prev != sv.scope) {
+                    clearMismatched(sv.scope)
+                    onScopeInvalidated(sv.scope)
+                }
             }
         }
         .onCompletion {
-            _activeScope.value = LibraryScope(profileId = _activeProfileId.value, ready = false)
+            val cleared = LibraryScope(profileId = _activeProfileId.value, ready = false)
+            _activeScope.value = cleared
+            onScopeInvalidated(cleared)
         }
         .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 0L, replayExpirationMillis = 0L), replay = 1)
 
@@ -189,8 +197,10 @@ internal class LibraryFeeds(
                 val prev = _activeProfileId.value
                 _activeProfileId.value = pid
                 if (pid != prev) {
-                    _activeScope.value = LibraryScope(profileId = pid, ready = false)
+                    val cleared = LibraryScope(profileId = pid, ready = false)
+                    _activeScope.value = cleared
                     clearRetained()
+                    onScopeInvalidated(cleared)
                     if (pid >= 0L && lastValidProfile >= 0L && pid != lastValidProfile) {
                         onProfileChanged()
                     }

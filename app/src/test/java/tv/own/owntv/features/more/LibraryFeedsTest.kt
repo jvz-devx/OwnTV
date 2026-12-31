@@ -592,4 +592,87 @@ class LibraryFeedsTest {
         assertEquals(0, movieProgressCalls.get())
         assertEquals(0, latestEpisodesCalls.get())
     }
+
+    @Test
+    fun `relocking on the same profile clears an open Move and hides a saved menu target`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val activeProfile = MutableStateFlow(1L)
+            val liveVis = MutableStateFlow(SectionCustomizations())
+            val openChan = channel(1L, 1L, "News", categoryId = 1L)
+            val lockedChan = channel(2L, 1L, "Secret Channel", categoryId = 99L)
+            val moveState = AtomicReference<FavouriteMove?>(null)
+
+            val feeds = LibraryFeeds(
+                scope = scope,
+                activeProfileIds = activeProfile,
+                activeSources = flowOf(ActiveProfileSources(1L, listOf(source(1L)))),
+                observeVisibleSection = { _, type -> if (type == MediaType.LIVE) liveVis else flowOf(SectionCustomizations()) },
+                countItems = { _, type, _, sealedIds ->
+                    flowOf(
+                        if (type != MediaType.LIVE) 0
+                        else listOf(openChan, lockedChan).count { it.categoryId !in sealedIds },
+                    )
+                },
+                loadFavourites = { _, visible, libScope ->
+                    val sealed = LibrarySealed(visible)
+                    val kept = listOf(openChan, lockedChan).filterNot { sealed.holds(MediaType.LIVE, it.categoryId) }
+                    LoadedFavourites(libScope, kept, visible.getValue(MediaType.LIVE), kept, emptyList(), emptyList())
+                },
+                loadOnNow = { _, _, _, _ -> emptyMap() },
+                loadHistory = { _, _, libScope -> HistoryLists(scope = libScope) },
+                onScopeInvalidated = { nextScope ->
+                    val current = moveState.get()
+                    if (current != null && !current.matches(nextScope)) moveState.set(null)
+                },
+                ioDispatcher = Dispatchers.Default,
+                stopTimeoutMs = 5_000L,
+            )
+
+            val collectors = listOf(
+                scope.launch { feeds.activeScope.collect() },
+                scope.launch { feeds.favouriteLists.collect() },
+            )
+            awaitUntil { feeds.favouriteLists.value.live.size == 2 && feeds.activeScope.value.ready }
+
+            val unlockedScope = feeds.activeScope.value
+            val startedMove = FavouriteMove(
+                type = MediaType.LIVE,
+                ids = listOf(1L, 2L),
+                names = listOf("News", "Secret Channel"),
+                index = 1,
+                scope = unlockedScope,
+            )
+            moveState.set(startedMove)
+
+            val savedMenu = (MediaType.LIVE to 2L) to "Secret Channel"
+            val unlockedKeys = listOf(MediaType.LIVE to 1L, MediaType.LIVE to 2L)
+            assertEquals(savedMenu, visibleMenuTarget(savedMenu, unlockedScope, unlockedKeys))
+            assertEquals(startedMove, commitMoveIfValid(startedMove, unlockedScope))
+
+            // Relock category 99 while Move and long-press menu are open (same profile).
+            liveVis.value = SectionCustomizations(
+                lockedCategories = setOf("1:99"),
+                sealedCategories = setOf("1:99"),
+                sealedCategoryIds = setOf(99L),
+            )
+            awaitUntil {
+                feeds.activeScope.value != unlockedScope &&
+                    feeds.activeScope.value.ready &&
+                    feeds.favouriteLists.value.live.map { it.id } == listOf(1L)
+            }
+
+            // Open Move is cleared by scope invalidation, and stale Move cannot commit.
+            assertEquals(null, moveState.get())
+            assertEquals(null, commitMoveIfValid(startedMove, feeds.activeScope.value))
+
+            // Saved menu target for the newly sealed row is hidden immediately.
+            val relockedKeys = feeds.favouriteLists.value.live.map { MediaType.LIVE to it.id }
+            assertEquals(null, visibleMenuTarget(savedMenu, feeds.activeScope.value, relockedKeys))
+
+            collectors.forEach { it.cancel() }
+        } finally {
+            scope.cancel()
+        }
+    }
 }

@@ -99,8 +99,19 @@ data class HistoryLists(
     fun matches(current: LibraryScope): Boolean = current.ready && scope == current
 }
 
-/** A favourite being moved in Library › Favorites: the type's whole list and where the moving one is. */
-data class FavouriteMove(val type: MediaType, val ids: List<Long>, val names: List<String>, val index: Int)
+/** A favourite being moved in Library › Favorites: the type's whole list, where the moving one is, and its access scope. */
+data class FavouriteMove(
+    val type: MediaType,
+    val ids: List<Long>,
+    val names: List<String>,
+    val index: Int,
+    val scope: LibraryScope = LibraryScope(),
+) {
+    fun matches(current: LibraryScope): Boolean = current.ready && scope == current
+}
+
+internal fun commitMoveIfValid(move: FavouriteMove?, currentScope: LibraryScope): FavouriteMove? =
+    move?.takeIf { it.matches(currentScope) }
 
 /**
  * The Library's data: the column's counts, and the Favorites and History pages.
@@ -164,6 +175,9 @@ class MoreCountsViewModel(
         onProfileChanged = {
             place = LibraryPlace()
             _move.value = null
+        },
+        onScopeInvalidated = { nextScope ->
+            if (_move.value?.matches(nextScope) != true) _move.value = null
         },
     )
 
@@ -288,33 +302,40 @@ class MoreCountsViewModel(
 
     /** Move starts on the type's whole favourite list, in its current order. */
     fun startMove(type: MediaType, id: Long) {
+        val currentScope = activeScope.value
         val lists = favouriteLists.value
-        if (!lists.matches(activeScope.value)) return
+        if (!lists.matches(currentScope)) return
         val pairs = when (type) {
             MediaType.LIVE -> lists.live.map { it.id to ProviderTags.parse(it.name).name }
             MediaType.MOVIE -> lists.movies.map { it.id to it.name }
             else -> lists.series.map { it.id to it.name }
         }
         val index = pairs.indexOfFirst { it.first == id }.takeIf { it >= 0 } ?: return
-        _move.value = FavouriteMove(type, pairs.map { it.first }, pairs.map { it.second }, index)
+        _move.value = FavouriteMove(type, pairs.map { it.first }, pairs.map { it.second }, index, scope = currentScope)
     }
 
     fun move(from: Int, to: Int) {
         val m = _move.value ?: return
+        if (!m.matches(activeScope.value)) {
+            _move.value = null
+            return
+        }
         if (from !in m.ids.indices || to !in m.ids.indices || from == to) return
         fun <T> List<T>.moved() = toMutableList().apply { add(to, removeAt(from)) }
         _move.value = m.copy(ids = m.ids.moved(), names = m.names.moved(), index = to)
     }
 
     fun commitMove() {
-        val m = _move.value ?: return
+        val m = _move.value
         _move.value = null
-        val pid = feeds.activeProfileId.value.takeIf { it >= 0 } ?: return
+        val valid = commitMoveIfValid(m, activeScope.value) ?: return
+        val pid = valid.scope.profileId.takeIf { it >= 0L } ?: return
         val key = ContentOrderEntity.FAV_CONTEXT
         viewModelScope.launch {
+            if (!valid.matches(activeScope.value)) return@launch
             contentOrderDao.replaceContext(
-                profileId = pid, type = m.type, contextKey = key,
-                rows = m.ids.mapIndexed { i, id -> ContentOrderEntity(profileId = pid, mediaType = m.type, contextKey = key, itemId = id, position = i) },
+                profileId = pid, type = valid.type, contextKey = key,
+                rows = valid.ids.mapIndexed { i, id -> ContentOrderEntity(profileId = pid, mediaType = valid.type, contextKey = key, itemId = id, position = i) },
             )
         }
     }
