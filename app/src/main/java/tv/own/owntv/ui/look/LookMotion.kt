@@ -149,7 +149,13 @@ internal class LookMotion(val preferences: LookPreferences) {
 
     /** True while the open live surface draws the side column panel itself. */
     val drawsColumn: Boolean
-        get() = claim?.let { it.open == 1f && (it.style.choice.pattern == LookPattern.GLOW || it.style.choice.pattern == LookPattern.SILK) } == true
+        get() = claim?.let {
+            it.open == 1f && (
+                it.style.choice.pattern == LookPattern.GLOW ||
+                    it.style.choice.pattern == LookPattern.SILK ||
+                    it.style.choice.pattern == LookPattern.RIBBED
+                )
+        } == true
 
     private var columnCount = 0
     val hasColumn: Boolean get() = columnCount > 0

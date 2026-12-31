@@ -184,6 +184,7 @@ internal class LookRenderer(
     private fun createLive(style: LookStyle): LookLive? = when (style.choice.pattern) {
         LookPattern.GLOW -> GlowLive(app, chip, preferences, style)
         LookPattern.SILK -> SilkLive(app, chip, preferences, style)
+        LookPattern.RIBBED -> RibbedLive(app, chip, preferences, style)
         else -> null
     }
 

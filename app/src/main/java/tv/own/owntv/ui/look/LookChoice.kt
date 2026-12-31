@@ -8,7 +8,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 enum class LookPattern { NONE, SILK, GLOW, RIBBED }
 
 /** True for patterns rendered by a live procedural GPU engine ([LookLive]) rather than baked `.look` patterns. */
-internal val LookPattern.usesLive: Boolean get() = this == LookPattern.GLOW || this == LookPattern.SILK
+internal val LookPattern.usesLive: Boolean get() = this == LookPattern.GLOW || this == LookPattern.SILK || this == LookPattern.RIBBED
 
 /**
  * Which screen is open and where it stands in the menu, for live looks that move in the menu step's direction
