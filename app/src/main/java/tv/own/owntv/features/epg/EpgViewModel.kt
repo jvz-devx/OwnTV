@@ -557,6 +557,17 @@ class EpgViewModel(
     suspend fun dayProgrammes(channel: ChannelEntity, dayStart: Long, dayEnd: Long = dayStart + DAY_MS): List<EpgProgrammeEntity> =
         guideReader.row(channel, custom.value, epgOffset.value, dayStart, dayEnd, withText = true)
 
+    /** [dayProgrammes] for a page that may open next. Null when the provider would be asked: an open menu is no reason to. */
+    suspend fun storedDay(channel: ChannelEntity, dayStart: Long, dayEnd: Long): List<EpgProgrammeEntity>? = try {
+        // It is only asked when what is stored ends before now.
+        val isStored = storedProgrammes(channel, maxOf(dayStart, System.currentTimeMillis()), dayEnd).isNotEmpty()
+        if (isStored) dayProgrammes(channel, dayStart, dayEnd) else null
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null // The page reads it itself, and says so when that fails.
+    }
+
     /** What the stored guide has of one channel between two moments, without the synopses. The provider is not asked. */
     suspend fun storedProgrammes(channel: ChannelEntity, from: Long, to: Long): List<EpgProgrammeEntity> =
         guideReader.slice(listOf(channel), custom.value, epgOffset.value, from, to)[channel.id].orEmpty()

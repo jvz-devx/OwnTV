@@ -115,7 +115,7 @@ internal fun openingIndex(list: List<EpgProgrammeEntity>, wantedStartMs: Long?, 
 }
 
 /** What was read for the day that starts at [dayStart]. */
-private class DayList(val dayStart: Long, val programmes: List<EpgProgrammeEntity>)
+internal class DayList(val dayStart: Long, val programmes: List<EpgProgrammeEntity>)
 
 internal enum class PageAction { WATCH, WATCH_FROM_START, RECORD, RECORD_SERIES, RECORD_FROM_CATCHUP, REMIND }
 
@@ -133,6 +133,24 @@ private val PageDays = listOf(0, 1)
 
 /** Local midnight of the day [offset] days from [today]; the noon step keeps a 23 or 25 hour day from slipping a date. */
 private fun dayStartAt(today: Long, offset: Int): Long = localMidnight(today + offset * DAY_MS + DAY_MS / 2)
+
+/** The day of the page that [startMs] is on, else today. */
+internal fun openingDay(today: Long, startMs: Long?): Int =
+    startMs?.let { daysBetween(today, localMidnight(it)).toInt() }?.coerceIn(PageDays.first(), PageDays.last()) ?: 0
+
+/**
+ * The day [ProgrammeDayPage] would open on with [startMs], read while the menu with "Program details" is open: the page
+ * then has its rows before anything of it can be seen. Null until it is there, and when the provider has to be asked:
+ * the page does that.
+ */
+@Composable
+internal fun rememberDayAhead(vm: EpgViewModel, channel: ChannelEntity, startMs: Long?): State<DayList?> =
+    produceState<DayList?>(null, channel.id, startMs) {
+        val today = localMidnight(System.currentTimeMillis())
+        val day = openingDay(today, startMs)
+        val dayStart = dayStartAt(today, day)
+        value = vm.storedDay(channel, dayStart, dayStartAt(today, day + 1))?.let { DayList(dayStart, it) }
+    }
 
 /**
  * Tells the page's own key presses from one that began before it opened: the key held to open it is still
@@ -256,6 +274,8 @@ internal fun ProgrammeDayPage(
     onWatch: () -> Unit,
     onPlayFromStart: (EpgProgrammeEntity) -> Unit,
     onDismiss: () -> Unit,
+    /** From [rememberDayAhead], when a menu led here. */
+    ahead: DayList? = null,
 ) {
     // Keep the page's 30-second cadence so off-minute programme boundaries and live progress updates
     // keep their timing, while storing it as State so stationary ticks do not recompose the page.
@@ -267,15 +287,12 @@ internal fun ProgrammeDayPage(
         }
     }
     val today = remember { localMidnight(System.currentTimeMillis()) }
-    var day by remember {
-        mutableIntStateOf(
-            focusStartMs?.let { daysBetween(today, localMidnight(it)).toInt() }?.coerceIn(PageDays.first(), PageDays.last()) ?: 0,
-        )
-    }
+    var day by remember { mutableIntStateOf(openingDay(today, focusStartMs)) }
     val wantedSlot = remember { arrayOfNulls<Long>(1).apply { this[0] = focusStartMs } }
     val dayStart = remember(today, day) { dayStartAt(today, day) }
     // The day ends at the next local midnight, so a 23 or 25 hour day neither loses nor doubles an hour.
     val dayEnd = remember(today, day) { dayStartAt(today, day + 1) }
+    val aheadSlot = remember { arrayOf(ahead) }
     // Read inside small per-row and panel scopes so stepping through programmes does not recompose the page.
     val indexState = remember { mutableIntStateOf(0) }
     val inActionsState = remember { mutableStateOf(false) }
@@ -285,9 +302,12 @@ internal fun ProgrammeDayPage(
     val listState = rememberLazyListState()
     // The list and the row of the cursor change together, so a key can never act on a row of the list before.
     val read by produceState<DayList?>(null, channel.id, dayStart) {
+        // What the menu has read is for the first list only, and not when all of it is over by now.
+        val there = aheadSlot[0]?.takeIf { it.dayStart == dayStart }?.programmes?.takeIf { list -> list.any { it.stopMs > System.currentTimeMillis() } }
+        aheadSlot[0] = null
         var at = 0L
         val programmes = try {
-            val raw = vm.dayProgrammes(channel, dayStart, dayEnd)
+            val raw = there ?: vm.dayProgrammes(channel, dayStart, dayEnd)
             // Read the same page clock once after the query returns so filtering, selection, headings and buttons agree.
             at = Snapshot.withoutReadObservation { clock.longValue }
             filterDayProgrammes(raw, at)

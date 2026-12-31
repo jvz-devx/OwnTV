@@ -48,6 +48,18 @@ class ProgrammeDayPageTest {
     }
 
     @Test
+    fun `the page opens on today or tomorrow, and the menu before it reads that same day`() {
+        val today = localMidnight(1_700_000_000_000L)
+        val noon = today + 12 * 60 * 60 * 1000L
+        val dayMs = 24 * 60 * 60 * 1000L
+        assertEquals(0, openingDay(today, null))
+        assertEquals(0, openingDay(today, noon))
+        assertEquals(1, openingDay(today, noon + dayMs))
+        assertEquals(1, openingDay(today, noon + 5 * dayMs))
+        assertEquals(0, openingDay(today, noon - dayMs))
+    }
+
+    @Test
     fun `the list starts at the line it would scroll to, headings counted`() {
         val now = 50L
         for (page in 0..1) for (index in day.indices) {

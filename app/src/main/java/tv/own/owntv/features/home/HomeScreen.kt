@@ -54,8 +54,10 @@ import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.core.model.HomeRow
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.sports.model.Match
+import tv.own.owntv.features.epg.DayList
 import tv.own.owntv.features.epg.EpgViewModel
 import tv.own.owntv.features.epg.ProgrammeDayPage
+import tv.own.owntv.features.epg.rememberDayAhead
 import tv.own.owntv.features.groups.GroupColumnState
 import tv.own.owntv.features.groups.GroupLanguage
 import tv.own.owntv.features.groups.GroupSection
@@ -232,6 +234,7 @@ fun HomeScreen(
     val pages = remember { HomeTitlePages() }
     var menu by remember { mutableStateOf<ChannelMenu?>(null) }
     var details by remember { mutableStateOf<ChannelMenu?>(null) }
+    var detailsAhead by remember { mutableStateOf<DayList?>(null) }
     val covered = pages.open || menu != null || details != null
     var wasCovered by remember { mutableStateOf(false) }
     LaunchedEffect(covered) {
@@ -328,6 +331,7 @@ fun HomeScreen(
     menu?.let { open ->
         val channel = open.channel
         val favorite = channel.id in favoriteChannels
+        val ahead = if (onPlayCatchup == null) null else rememberDayAhead(koinViewModel<EpgViewModel>(), channel, startMs = null)
         HomeChannelMenu(
             channel = channel,
             onNow = onNow(channel),
@@ -338,7 +342,7 @@ fun HomeScreen(
                 liveVm.toggleFavorite(channel)
                 menu = null
             },
-            onDetails = if (onPlayCatchup == null) null else { { menu = null; details = open } },
+            onDetails = if (onPlayCatchup == null) null else { { menu = null; detailsAhead = ahead?.value; details = open } },
             onHide = {
                 liveVm.hideChannel(channel)
                 hidden = hidden + channel.id
@@ -356,6 +360,7 @@ fun HomeScreen(
             onWatch = { details = null; onPlayChannel(open.channel.id, open.among, open.key) },
             onPlayFromStart = { programme -> onPlayCatchup?.invoke(open.channel, programme) },
             onDismiss = { details = null },
+            ahead = detailsAhead,
         )
     }
     HomeTitlePages(
