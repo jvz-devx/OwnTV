@@ -4,10 +4,8 @@ import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
@@ -23,13 +21,20 @@ import tv.own.owntv.ui.components.OwnTVIcon
 @Stable
 internal class AutoStartSettingsState(private val context: Context) {
 
-    var options by mutableStateOf(AutoStartStore(context).read())
-        private set
+    // Read lazily when App rows (or search) are built, so opening Settings on Quick runs no system checks.
+    private val optionsState by lazy(LazyThreadSafetyMode.NONE) {
+        mutableStateOf(AutoStartStore(context).read())
+    }
 
-    var canStartFromBackground by mutableStateOf(AutoStart.canStartFromBackground(context))
-        private set
+    private val canStartState by lazy(LazyThreadSafetyMode.NONE) {
+        mutableStateOf(AutoStart.canStartFromBackground(context))
+    }
 
-    val wakeOffered: Boolean = AutoStart.isTelevision(context)
+    val options: AutoStartOptions get() = optionsState.value
+
+    val canStartFromBackground: Boolean get() = canStartState.value
+
+    val wakeOffered: Boolean by lazy(LazyThreadSafetyMode.NONE) { AutoStart.isTelevision(context) }
 
     fun toggleBoot() = change(options.copy(onBoot = !options.onBoot))
 
@@ -37,13 +42,14 @@ internal class AutoStartSettingsState(private val context: Context) {
 
     /** Back from Android's permission screen: a new grant starts the wake listener, a revoked one stops it. */
     fun refresh() {
-        canStartFromBackground = AutoStart.canStartFromBackground(context)
-        AutoStart.syncWakeListener(context, options, canStartFromBackground)
+        val canStart = AutoStart.canStartFromBackground(context)
+        canStartState.value = canStart
+        AutoStart.syncWakeListener(context, options, canStart)
     }
 
     private fun change(after: AutoStartOptions) {
         val before = options
-        options = after
+        optionsState.value = after
         AutoStart.update(context, before, after)
     }
 }
@@ -53,7 +59,15 @@ internal class AutoStartSettingsState(private val context: Context) {
 internal fun rememberAutoStartSettingsState(): AutoStartSettingsState {
     val context = LocalContext.current
     val state = remember(context) { AutoStartSettingsState(context) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { state.refresh() }
+    // Only refresh after leaving and returning (such as Android's overlay permission screen), not on mount.
+    val paused = remember(state) { booleanArrayOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { paused[0] = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (paused[0]) {
+            paused[0] = false
+            state.refresh()
+        }
+    }
     return state
 }
 
