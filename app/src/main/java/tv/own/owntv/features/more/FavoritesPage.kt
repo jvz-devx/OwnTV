@@ -110,6 +110,12 @@ internal fun FavoritesPage(
         stored.keeping(shown[0], touched).visibleIn(view)
     }
     SideEffect { shown[0] = lists }
+    // An update can have moved a title to a locked folder. A Move that names it ends, and it is not kept here either.
+    LaunchedEffect(stored) {
+        if (move?.isIn(stored) == false) vm.cancelMove()
+        val gone = vm.gone(touched)
+        touched = touched - gone
+    }
     fun toggle(key: FavouriteKey) {
         touched = touched + key
         if (key in removed) {

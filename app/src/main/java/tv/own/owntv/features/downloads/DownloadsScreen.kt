@@ -193,13 +193,13 @@ fun DownloadsScreen(
     }
 
     // Going into the page lands on the row it was left on, else on the first one, or on the tabs when this tab is
-    // empty. A row that is scrolled off the page is brought back first. False while the rows are still on their way:
-    // the Library asks again on the next frame.
+    // empty. A row that is scrolled off the page is brought back first. False until all rows are in: a part of them can
+    // have another first row. The Library asks again on the next frame.
     var lastFocusedId by remember { mutableStateOf<Long?>(null) }
     val entry by rememberUpdatedState {
         val id = lastFocusedId?.takeIf { it in listIds } ?: listIds.firstOrNull()
         when {
-            id == null && !loaded -> false
+            !loaded -> false
             id == null -> runCatching { tabFocus.requestFocus() }.getOrDefault(false)
             runCatching { focusOf(id).requestFocus() }.getOrDefault(false) -> true
             else -> { scope.launch { focusRow(id) }; true }
@@ -452,7 +452,16 @@ fun DownloadsScreen(
             onDismiss = vm::folderNoticeRead,
         )
     }
-    confirmDelete?.let { p ->
+    // The question goes with its row: a lock that shut meanwhile takes both away. A download can have the number of
+    // a recording. The button that asked is gone then as well, so the focus goes to the tabs.
+    val asked = confirmDelete?.takeIf { it.recording == (tab == DownloadsTab.RECORDINGS) && it.id in listIds }
+    SideEffect {
+        if (asked == null && confirmDelete != null) {
+            confirmDelete = null
+            scope.launch { withFrameNanos { }; runCatching { tabFocus.requestFocus() } }
+        }
+    }
+    asked?.let { p ->
         tv.own.owntv.features.settings.ConfirmDialog(
             title = stringResource(R.string.content_downloads_delete_title, p.title),
             message = stringResource(when {

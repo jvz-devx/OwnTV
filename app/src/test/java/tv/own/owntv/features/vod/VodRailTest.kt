@@ -84,6 +84,27 @@ class VodRailTest {
     }
 
     @Test
+    fun `nothing is counted any more once the page is closed while the menu still reads ahead`() = runBlocking {
+        val isOpen = MutableStateFlow(true)
+        val inFolders = MutableStateFlow<Map<LiveKey, Int>>(mapOf(folder to 7))
+        val inOthers = MutableStateFlow(500)
+        val ahead = vodRail(scope, rail, always, rules, { inFolders }, isOpen = isOpen) { _, _ -> inOthers }
+        rail.value = railOf(1, 7)
+        rules.value = rulesOf(1, 7)
+        val menu = scope.launch { ahead.collect { } }
+        withTimeout(5_000) { ahead.first { it.counts == counts(500, inFolder = 7) } }
+
+        isOpen.value = false
+        withTimeout(5_000) { listOf(inFolders, inOthers).forEach { read -> read.subscriptionCount.first { it == 0 } } }
+        assertEquals("the numbers stay", counts(500, inFolder = 7), ahead.value.counts)
+
+        inFolders.value = mapOf(folder to 8)
+        isOpen.value = true
+        withTimeout(5_000) { ahead.first { it.counts == counts(500, inFolder = 8) } }
+        menu.cancelAndJoin()
+    }
+
+    @Test
     fun `the groups of the next profile never show the numbers of the one before`() = runBlocking {
         val seen = CopyOnWriteArrayList<VodRail>()
         val page = scope.launch { shown.collect { seen += it } }

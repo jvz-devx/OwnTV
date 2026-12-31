@@ -41,6 +41,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -143,9 +146,9 @@ fun SearchScreen(
     val jumpFocus = remember { FocusRequester() }
     val itemFocus = remember { HashMap<String, FocusRequester>() }
     fun requesterFor(key: String) = itemFocus.getOrPut(key) { FocusRequester() }
-    // Where each line of posters is scrolled to, kept while that line itself is scrolled off the page. Per
-    // search, so the films of another one start at the first.
-    val posterStates = remember { HashMap<Pair<SearchRequest?, String?>, LazyListState>() }
+    // Where each line of posters is scrolled to, kept while that line itself is scrolled off the page. Only of the
+    // search on the page: the films of another one start at the first.
+    val posterStates = remember(lastFound?.request) { HashMap<String, LazyListState>() }
     val toast = rememberInAppToast()
     val sayFavorite = rememberFavouriteToast(toast)
     val nowMs = rememberMinuteClock()
@@ -191,7 +194,7 @@ fun SearchScreen(
 
         SearchFollowsFocus(vm, liveVm, showingResults, previewOn, active, activeChannel)
         val channelRows = remember(shown) { shown.channels.map { it.channel } }
-        LaunchedEffect(remember(channelRows) { channelRows.map { it.id } }) { liveVm.keepNowPlaying(channelRows) }
+        LaunchedEffect(channelRows) { liveVm.keepNowPlaying(channelRows) }
 
         // A list picked on the first page takes that page's place: land on its first result once it is there.
         var landOnFirst by remember { mutableStateOf(false) }
@@ -214,6 +217,7 @@ fun SearchScreen(
         }
         // Back from a "Go to" lands on the result it left from; otherwise the field.
         val latest = rememberUpdatedState(entries)
+        val latestPosters = rememberUpdatedState(posterStates)
         LaunchedEffect(Unit) {
             if (!focusOnOpen) return@LaunchedEffect
             val back = vm.lastFocusKey
@@ -222,7 +226,7 @@ fun SearchScreen(
                     latest.value.placeOf(back)?.let { (line, at) ->
                         runCatching { listState.scrollToItem(line) }
                         withFrameNanos { }
-                        posterStates[lastFound?.request to latest.value.getOrNull(line)?.key]?.let { state -> runCatching { state.scrollToItem(at) }; withFrameNanos { } }
+                        latest.value.getOrNull(line)?.let { latestPosters.value[it.key] }?.let { state -> runCatching { state.scrollToItem(at) }; withFrameNanos { } }
                         if (runCatching { requesterFor(back).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
                     }
                     delay(100)
@@ -238,20 +242,30 @@ fun SearchScreen(
             }
         }
         // Rows that change while one of them has the focus can take it away: an update puts a film on another
-        // line, or removes it. The focus goes back to the same item, or to the field when that is gone.
-        val focusedBefore = remember(entries) { Snapshot.withoutReadObservation { focusedKey.takeIf { listHasFocus } } }
+        // line, or removes it. The focus goes back to the same item, or to the field when that is gone. Not when the
+        // user pressed a key in the list meanwhile: then it is where they went. [putBack] is the item until that is
+        // done, also when the rows change once more before it is. Not drawn, so no state.
+        val putBack = remember { arrayOfNulls<String>(1) }
+        val focusedBefore = remember(entries) {
+            Snapshot.withoutReadObservation { putBack[0] ?: focusedKey.takeIf { listHasFocus } }.also { putBack[0] = it }
+        }
         LaunchedEffect(entries) {
-            if (focusedBefore == null || !showingResults) return@LaunchedEffect
-            withFrameNanos { }
-            val place = entries.placeOf(focusedBefore)
-            if (entries.isNotEmpty() && listHasFocus && (place == null || focusedKey == focusedBefore)) return@LaunchedEffect
-            place?.let { (line, _) ->
-                if (runCatching { requesterFor(focusedBefore).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-                runCatching { listState.scrollToItem(line) }
+            run<Unit> {
+                if (focusedBefore == null || !showingResults) return@run
                 withFrameNanos { }
-                if (runCatching { requesterFor(focusedBefore).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+                if (putBack[0] == null) return@run
+                val place = entries.placeOf(focusedBefore)
+                if (entries.isNotEmpty() && listHasFocus && (place == null || focusedKey == focusedBefore)) return@run
+                place?.let { (line, _) ->
+                    if (runCatching { requesterFor(focusedBefore).requestFocus() }.getOrDefault(false)) return@run
+                    runCatching { listState.scrollToItem(line) }
+                    withFrameNanos { }
+                    if (putBack[0] == null) return@run
+                    if (runCatching { requesterFor(focusedBefore).requestFocus() }.getOrDefault(false)) return@run
+                }
+                runCatching { fieldFocus.requestFocus() }
             }
-            runCatching { fieldFocus.requestFocus() }
+            putBack[0] = null
         }
         // Other results start at the top, not where the last ones were scrolled to.
         var opened by remember { mutableStateOf(false) }
@@ -343,6 +357,7 @@ fun SearchScreen(
                         .width(fit.listWidth.mpx)
                         .fillMaxHeight()
                         .onFocusChanged { listHasFocus = it.hasFocus }
+                        .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) putBack[0] = null; false }
                         // Up out of the results lands on the first button that is on, not the one nearest the row.
                         .focusProperties {
                             onExit = {
@@ -377,7 +392,7 @@ fun SearchScreen(
                                 },
                             )
                             is SearchEntry.Posters -> {
-                                val state = posterStates.getOrPut(lastFound?.request to e.key) { LazyListState() }
+                                val state = posterStates.getOrPut(e.key) { LazyListState() }
                                 key(state) {
                                     SearchPosters(
                                         entry = e,
@@ -485,6 +500,8 @@ private fun SearchFollowsFocus(
         delay(700)
         liveVm.playPreview(channel)
     }
+    // An update can give the channel in focus another guide. Apart, so the preview does not start again.
+    LaunchedEffect(channel?.epgChannelId) { channel?.let(liveVm::onChannelFocused) }
     val item = active()
     LaunchedEffect(item?.key, showingResults) {
         vm.focusVod(

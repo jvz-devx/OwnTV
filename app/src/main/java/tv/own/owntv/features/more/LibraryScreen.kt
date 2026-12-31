@@ -144,12 +144,10 @@ fun LibraryScreen(
     }
     LaunchedEffect(entering, page) {
         if (!entering) return@LaunchedEffect
-        repeat(ENTER_FRAMES) {
+        for (frame in 1..ENTER_FRAMES) {
             withFrameNanos { }
-            if (enterPage()) {
-                entering = false
-                return@LaunchedEffect
-            }
+            // After a longer wait only while the focus is still on this page in the column: the user can have gone on.
+            if (frame > SETTLE_FRAMES && focusedItem != page || enterPage()) break
         }
         entering = false
     }
@@ -311,8 +309,11 @@ private const val PREVIEW_DELAY_MS = 150L
 private const val RESTORE_CHECKS = 4
 private const val RESTORE_CHECK_MS = 100L
 
-/** How long going into a page may wait for it, in frames. */
-private const val ENTER_FRAMES = 30
+/** How long going into a page may wait for its rows, in frames: about ten seconds. */
+private const val ENTER_FRAMES = 600
+
+/** In this many frames a page that was just chosen is drawn. The column can be without the focus for a moment then. */
+private const val SETTLE_FRAMES = 30
 
 /** Stands in for a page the Settings PIN still keeps shut. */
 @Composable

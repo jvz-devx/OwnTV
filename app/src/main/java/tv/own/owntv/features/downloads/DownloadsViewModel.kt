@@ -304,7 +304,11 @@ class DownloadsViewModel(
     fun retry(download: DownloadEntity) = downloadManager.retry(download)
     fun pause(download: DownloadEntity) = downloadManager.pause(download)
     fun resume(download: DownloadEntity) = downloadManager.resume(download)
-    fun delete(download: DownloadEntity) = downloadManager.delete(download)
+
+    /** Only what is still listed: a lock can have shut while the question was on screen. */
+    fun delete(download: DownloadEntity) {
+        if (listed.value.orEmpty().any { it.id == download.id }) downloadManager.delete(download)
+    }
 }
 
 /** See [DownloadsViewModel.details]. */

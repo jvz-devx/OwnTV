@@ -1043,6 +1043,8 @@ class SeriesViewModel(
         viewModelScope.launch {
             _episodesLoading.value = true
             _episodesFailure.value = null
+            // A sync can have moved it to a locked folder since the list it was opened from was read: the page then closes.
+            seriesDao.getSeriesById(s.id)?.let { now -> _openedSeries.compareAndSet(s, s.copy(categoryId = now.categoryId)) }
             val profileId = ctx.value.profileId
             val firstNew = if (atNew) episodeNews.firstNew(profileId, s) else null
             _episodesFailure.value = (seriesRepository.loadEpisodes(s) as? EpisodeLoad.Failed)?.reason
@@ -1174,7 +1176,9 @@ class SeriesViewModel(
         _lastPlayedEpisodeId.value = episode.id
         viewModelScope.launch {
             val pid = currentProfileId()
-            if (pid != null && (!tv.own.owntv.core.content.AdultCategoryClassifier.allows(pid, show.categoryId, profileDao, categoryDao) || customize.sealsCategory(pid, show.categoryId))) return@launch
+            // Read again: a sync can have moved the show to a locked folder while its page was open.
+            val categoryId = (seriesDao.getSeriesById(show.id) ?: return@launch).categoryId
+            if (pid != null && (!tv.own.owntv.core.content.AdultCategoryClassifier.allows(pid, categoryId, profileDao, categoryDao) || customize.sealsCategory(pid, categoryId))) return@launch
             // External player (global toggle): launch only the selected episode (external players are
             // single-item — no prev/next queue). History is still recorded; resume position and the
             // in-app HUD/progress tick are not, since OwnTV can't observe the external app.

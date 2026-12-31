@@ -18,10 +18,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.own.owntv.core.customize.ItemCategory
 import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.MovieEntity
@@ -96,6 +98,28 @@ class LibraryViewTest {
     fun `a finished sync leaves the rows as they are`() {
         val lists = favourites(1)
         assertSame(lists, lists.visibleIn(viewOf(1, syncedAt = 5)))
+    }
+
+    @Test
+    fun `a favorite that is only kept goes when a sync moves it to a locked folder or drops it`() = runBlocking {
+        val view = viewOf(1, mapOf(MediaType.MOVIE to setOf(21L)))
+        val before = favourites(1).copy(movies = listOf(movie(3, 20), movie(4, 20), movie(5, 20)))
+        val stored = before.copy(movies = emptyList())
+        val touched = before.movies.map { MediaType.MOVIE to it.id }.toSet()
+        // By the folder they were in before, none of them is locked.
+        assertEquals(listOf(3L, 4L, 5L), stored.keeping(before, touched).visibleIn(view).movies.map { it.id })
+
+        val gone = touched.goneFrom(view) { (_, id) -> if (id == 5L) ItemCategory.Unresolved else ItemCategory.Found(if (id == 3L) 21L else 20L) }
+        assertEquals(listOf(4L), stored.keeping(before, touched - gone).visibleIn(view).movies.map { it.id })
+    }
+
+    @Test
+    fun `a move ends when one of its titles left the list, not when another came`() {
+        val lists = favourites(1)
+        val move = FavouriteMove(MediaType.MOVIE, ids = listOf(4, 3), names = listOf("Film 4", "Film 3"), index = 0)
+        assertTrue(move.isIn(lists))
+        assertTrue(move.isIn(lists.copy(movies = lists.movies + movie(5, 20))))
+        assertFalse(move.isIn(lists.copy(movies = lists.movies.drop(1))))
     }
 
     @Test

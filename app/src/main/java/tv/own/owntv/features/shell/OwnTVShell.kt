@@ -1281,8 +1281,9 @@ fun OwnTVShell(
     }
     OnSection(section) { selectedSection -> if (selectedSection != MainSection.WATCH_BACK) watchbackReturn = null }
     val openedSeries by seriesVm.openedSeries.collectAsStateWithLifecycle()
-    LaunchedEffect(openedSeries == null) {
-        if (openedSeries == null && searchReturn == MainSection.SERIES && selectedSection == MainSection.SERIES) returnToSearch()
+    // Also when the section opens: a show that is in a locked folder now can have closed before this saw it open.
+    OnSection(section, openedSeries == null) { selectedSection ->
+        if (selectedSection == MainSection.SERIES && searchReturn == MainSection.SERIES && seriesVm.openedSeries.value == null) returnToSearch()
     }
 
     BackHandler {
