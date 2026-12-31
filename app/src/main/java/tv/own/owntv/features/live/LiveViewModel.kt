@@ -834,6 +834,7 @@ class LiveViewModel(
     private val channelPlaces = ChannelPlaces()
     /** The channel whose row had the focus last, and the list as it was built last. */
     private var focusedChannelId: Long? = null
+    @Volatile
     private var builtFor: Args? = null
 
     val channels: Flow<PagingData<ChannelEntity>> = combine(
@@ -1556,12 +1557,25 @@ class LiveViewModel(
         LiveKey.Favorites, LiveKey.History, LiveKey.Catchup, LiveKey.All -> channelsInRail(key)
     }
 
+    /** Loaded query position of [channelId] only when [channelPlaces] holds the exact same unfiltered list. */
+    private fun knownPlace(channelId: Long?, key: LiveKey, c: Ctx, sort: SettingsRepository.SortMode): Int? {
+        if (channelId == null) return null
+        val current = builtFor ?: return null
+        if (current.key != key || current.query.isNotEmpty() || current.sort != sort ||
+            current.ctx.profileId != c.profileId || current.ctx.sourceIds != c.sourceIds
+        ) return null
+        return channelPlaces.of(channelId)
+    }
+
     /** [top] is the start of a group. In a group longer than a list can be, the channel that plays may come after it: then the part around that channel. */
     private suspend fun withPlaying(top: List<ChannelEntity>, key: LiveKey, folderKey: String? = null): List<ChannelEntity> {
         val playing = playingChannel?.id ?: return top
         if (top.isEmpty() || top.any { it.id == playing }) return top
+        val c = ctx.value
+        val sort = sortMode.value
+        val hint = knownPlace(playing, key, c, sort)
         val around = withContext(Dispatchers.IO) {
-            pagingSource(key, ctx.value, "", sortMode.value).windowAround(ZAP_LIST_LIMIT) { it.id == playing }
+            pagingSource(key, c, "", sort).windowAround(ZAP_LIST_LIMIT, hint) { it.id == playing }
         }.asListed(key, custom.value, hiddenCategoryIds.value, folderKey = folderKey)
         return around.takeIf { list -> list.any { it.id == playing } } ?: top
     }
@@ -1594,10 +1608,17 @@ class LiveViewModel(
         if (c.profileId < 0) return emptyList()
         if (key == LiveKey.History) return historyChannels(ZAP_LIST_LIMIT).map { it.channel }
         val sources = c.sourceIds.ifEmpty { listOf(-1L) }
+        val sort = sortMode.value
+        val playing = playingChannel?.id
+        val hint = knownPlace(playing, key, c, sort)
         val raw = withContext(Dispatchers.IO) {
             when (key) {
                 LiveKey.Favorites -> channelDao.snapshotFavoritesManual(c.profileId, ContentOrderEntity.FAV_CONTEXT, sources, ZAP_LIST_LIMIT)
-                else -> playingChannel?.id.let { playing -> pagingSource(key, c, "", sortMode.value).windowAround(ZAP_LIST_LIMIT) { it.id == playing } }
+                else -> pagingSource(key, c, "", sort).windowAround(
+                    ZAP_LIST_LIMIT,
+                    hint = hint,
+                    isCenter = playing?.let { id -> { ch: ChannelEntity -> ch.id == id } },
+                )
             }
         }
         return raw.asListed(key, custom.value, hiddenCategoryIds.value)

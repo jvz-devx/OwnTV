@@ -31,17 +31,51 @@ internal fun List<ChannelEntity>.asListed(
     cust: SectionCustomizations,
     hiddenCats: Set<Long>,
     folderKey: String? = null,
-): List<ChannelEntity> = filter { ch ->
-    isChannelVisible(ch, cust, hiddenCats, key) && (folderKey == null || cust.movedFromOrigin[CustomizeKeys.channel(ch)] != folderKey)
-}.map { ch -> cust.itemNames[CustomizeKeys.channel(ch)]?.let { ch.copy(name = it) } ?: ch }
+): List<ChannelEntity> {
+    if (isEmpty()) return this
+    val hasMoved = folderKey != null && cust.movedFromOrigin.isNotEmpty()
+    val hasRenames = cust.itemNames.isNotEmpty()
+    val out = ArrayList<ChannelEntity>(size)
+    for (ch in this) {
+        if (!isChannelVisible(ch, cust, hiddenCats, key)) continue
+        val stableKey = if (hasMoved || hasRenames) CustomizeKeys.channel(ch) else null
+        if (hasMoved && cust.movedFromOrigin[stableKey] == folderKey) continue
+        val renamed = if (hasRenames) cust.itemNames[stableKey] else null
+        out += if (renamed != null) ch.copy(name = renamed) else ch
+    }
+    return out
+}
 
 /**
  * Up to [limit] items of a long list, with the one [isCenter] finds in the middle. The start of the list when it
- * is not in there. Reads page by page and keeps only what the answer can need, so a very long list is not held
- * in memory for it.
+ * is not in there or when [isCenter] is null. When [hint] names a loaded query position (from [ChannelPlaces]),
+ * probes around that offset first so rows before it are not read; falls back to a sequential scan only if the
+ * hint missed.
  */
-internal suspend fun <T : Any> PagingSource<Int, T>.windowAround(limit: Int, isCenter: (T) -> Boolean): List<T> {
+internal suspend fun <T : Any> PagingSource<Int, T>.windowAround(
+    limit: Int,
+    hint: Int? = null,
+    isCenter: ((T) -> Boolean)? = null,
+): List<T> {
+    if (limit <= 0) return emptyList()
+    if (isCenter == null) {
+        val out = ArrayList<T>(limit.coerceAtMost(2_000))
+        var offset = 0
+        while (out.size < limit && offset < MAX_ROWS) {
+            val page = load(PagingSource.LoadParams.Append(offset, limit - out.size, false)) as? PagingSource.LoadResult.Page
+            val items = page?.data.orEmpty()
+            if (items.isEmpty()) break
+            val take = minOf(items.size, limit - out.size)
+            for (i in 0 until take) out += items[i]
+            offset += items.size
+            if (page?.nextKey == null) break
+        }
+        return out
+    }
     val half = (limit / 2).coerceAtLeast(1)
+    if (hint != null && limit >= 2 && hint in 0 until MAX_ROWS) {
+        windowFromHint(limit, half, hint, isCenter)?.let { return it }
+    }
     var offset = 0
     var more = true
     suspend fun next(): List<T> {
@@ -66,6 +100,51 @@ internal suspend fun <T : Any> PagingSource<Int, T>.windowAround(limit: Int, isC
         before = page
     }
     return start.take(limit)
+}
+
+private suspend fun <T : Any> PagingSource<Int, T>.windowFromHint(
+    limit: Int,
+    half: Int,
+    hint: Int,
+    isCenter: (T) -> Boolean,
+): List<T>? {
+    val start = (hint - half).coerceAtLeast(0)
+    val first = load(PagingSource.LoadParams.Append(start, limit, false)) as? PagingSource.LoadResult.Page ?: return null
+    val data = first.data
+    val at = data.indexOfFirst(isCenter)
+    if (at < 0) return null
+
+    val beforeStart = (at - half).coerceAtLeast(0)
+    val needBefore = (half - at).coerceAtLeast(0).coerceAtMost(start)
+    val window = ArrayList<T>(limit.coerceAtMost(data.size + needBefore))
+    if (needBefore > 0) {
+        var readFrom = start - needBefore
+        var remaining = needBefore
+        while (remaining > 0) {
+            val prev = load(PagingSource.LoadParams.Append(readFrom, remaining, false)) as? PagingSource.LoadResult.Page
+            val prevItems = prev?.data.orEmpty()
+            if (prevItems.isEmpty()) break
+            val take = minOf(prevItems.size, remaining)
+            for (i in 0 until take) window += prevItems[i]
+            readFrom += prevItems.size
+            remaining -= take
+        }
+    }
+    val takeEnd = minOf(data.size, beforeStart + (limit - window.size))
+    for (i in beforeStart until takeEnd) window += data[i]
+
+    var offset = start + data.size
+    var more = data.isNotEmpty() && first.nextKey != null && offset < MAX_ROWS
+    while (more && window.size < limit) {
+        val page = load(PagingSource.LoadParams.Append(offset, limit - window.size, false)) as? PagingSource.LoadResult.Page
+        val items = page?.data.orEmpty()
+        if (items.isEmpty()) break
+        val take = minOf(items.size, limit - window.size)
+        for (i in 0 until take) window += items[i]
+        offset += items.size
+        more = page?.nextKey != null && offset < MAX_ROWS
+    }
+    return window
 }
 
 /**
