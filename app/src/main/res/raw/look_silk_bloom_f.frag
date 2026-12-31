@@ -14,6 +14,6 @@ void main() {
     float n = texture(G, uv * vec2(7.5, 4.21875) + go).r - 0.5;
     b += b * n * 0.34;
     float peak = max(b.r, max(b.g, b.b));
-    b += (n * 0.0075 + 0.0021) * min(1.0, peak * 160.0);
+    b += n * 0.011 * min(1.0, peak * 160.0);
     o = vec4(max(b, 0.0), 0.0);
 }

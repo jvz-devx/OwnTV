@@ -86,6 +86,19 @@ class LookQualityTest {
     }
 
     @Test
+    fun `a pattern with thin lines may take more of a frame before it loses its sharp tier`() {
+        assertEquals(LookLevel.LIGHT, LookLevel.choose(7.2f, 4.9f, hasFloatTargets = true, isSmall = false))
+        assertEquals(LookLevel.FULL, LookLevel.choose(7.2f, 4.9f, hasFloatTargets = true, isSmall = false, fullBudgetMs = 10f))
+
+        val tracker = LookQualityTracker(LookLevel.FULL, fullBudgetMs = 10f)
+        repeat(4) {
+            repeat(10) { tracker.took(9f) }
+            assertFalse(tracker.endChange())
+        }
+        assertEquals(LookLevel.FULL, tracker.level)
+    }
+
+    @Test
     fun `quality level is stored per GPU and app version in LookPreferences`() {
         val stored = HashMap<String, Any?>()
         fun open() = LookPreferences(object : ContextWrapper(null) {

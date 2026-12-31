@@ -32,6 +32,6 @@ void main() {
     vec3 m = clamp(L - 0.58, 0.0, 0.7);
     L = min(L, 0.58) + m * (0.873 - 0.622 * m);
     float g = texture(grain, gq.zw).r - 0.5;
-    L += g * (0.004 + 0.05 * L) * min(dot(L, vec3(50.0)), 1.0);
+    L += g * (0.011 + 0.05 * L) * min(dot(L, vec3(50.0)), 1.0);
     o = vec4(max(L, 0.0), 0.0);
 }

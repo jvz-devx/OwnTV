@@ -13,7 +13,7 @@ import tv.own.owntv.R
  *
  * Level 0 (FULL, Shield class): direct 1920x1080 rendering with NF=2, NG=112 band mesh (2,240 tris/disc),
  *   trilinear mipmapped disc texture, 0 target switches.
- * Level 1 (LIGHT / LIGHT_HALF, Mali-G31 class): 960x540 RGBA8 half target with NF=2, NG=72 band mesh
+ * Level 1 (LIGHT / LIGHT_HALF, Mali-G31 class): 1280x720 RGBA8 target with NF=2, NG=72 band mesh
  *   (1,440 tris/disc), bilinear-nearest-mip disc texture, scissored full-screen blit, 1 target switch.
  *
  * Runs solely on LookThread. Zero heap allocations inside draw().
@@ -77,7 +77,7 @@ internal class RingsLive(
     private var colorTex = 0
 
     // Dynamic offscreen FBO for Level 1 (released when video covers screen via releaseTargets()).
-    private var halfTarget: GlTarget? = null
+    private var lightTarget: GlTarget? = null
 
     // Linked programs and cached uniform locations.
     private var pMain = 0
@@ -165,7 +165,7 @@ internal class RingsLive(
             5 -> {
                 if (cachedLevel == LookLevel.STILL) return
                 if (cachedLevel == null || cachedLevel?.isLight == true) {
-                    ensureHalfTarget()
+                    ensureLightTarget()
                 }
                 setDiscFilter(isLight = cachedLevel?.isLight == true)
                 rehearsePrograms()
@@ -185,7 +185,7 @@ internal class RingsLive(
 
         val chosen = stored ?: measureAndChoose(preferences)
         level = chosen
-        tracker = LookQualityTracker(chosen)
+        tracker = LookQualityTracker(chosen, RINGS_FULL_BUDGET_MS)
         if (chosen == LookLevel.STILL) {
             releaseTargets()
             isWarm = true
@@ -195,7 +195,7 @@ internal class RingsLive(
         if (chosen.isLight) {
             if (pBlit == 0) linkBlitProgram()
             setDiscFilter(isLight = true)
-            ensureHalfTarget()
+            ensureLightTarget()
         } else {
             releaseTargets()
             setDiscFilter(isLight = false)
@@ -232,10 +232,10 @@ internal class RingsLive(
         }
         Log.i(LOOK_TAG, "rings level 0 measured: $ms0 ms")
 
-        if (ms0 > LookLevel.FULL_BUDGET_MS) {
+        if (ms0 > RINGS_FULL_BUDGET_MS) {
             if (pBlit == 0) linkBlitProgram()
             setDiscFilter(isLight = true)
-            ensureHalfTarget()
+            ensureLightTarget()
             setupHeavyFrame()
             ms1 = try {
                 GlLive.timeOffscreen(SCREEN_WIDTH, SCREEN_HEIGHT, times = 4) { fbo ->
@@ -256,6 +256,7 @@ internal class RingsLive(
             isSmall = false,
             fullNeedsFloat = false,
             lightNeedsFloat = false,
+            fullBudgetMs = RINGS_FULL_BUDGET_MS,
         )
         val measured = chosen != LookLevel.STILL || (ms1 > 0f && ms1 < Float.MAX_VALUE)
         if (measured) preferences.keepLevel(pattern, PREF_KEY, device, chosen)
@@ -344,7 +345,7 @@ internal class RingsLive(
         if (next.isLight) {
             if (pBlit == 0) linkBlitProgram()
             setDiscFilter(isLight = true)
-            ensureHalfTarget()
+            ensureLightTarget()
         }
         return true
     }
@@ -353,7 +354,7 @@ internal class RingsLive(
 
     override fun draw(dtSec: Float, width: Int, height: Int, isRtl: Boolean, moving: Boolean) {
         if (level == LookLevel.STILL) return
-        if (level.isLight && halfTarget == null) ensureHalfTarget()
+        if (level.isLight && lightTarget == null) ensureLightTarget()
 
         if (pendingColorChoice != null) {
             val finished = colorSlots.work(LUT_ROWS_PER_FRAME, slotHold)
@@ -405,7 +406,7 @@ internal class RingsLive(
     }
 
     private fun renderLight(width: Int, height: Int, isRtl: Boolean, targetFbo: Int) {
-        val half = halfTarget
+        val half = lightTarget
         val hasDiscs = half != null && state.boundingBox(box)
 
         if (hasDiscs) {
@@ -416,7 +417,7 @@ internal class RingsLive(
             GLES30.glDisable(GLES30.GL_BLEND)
             GLES30.glClearColor(0f, 0f, 0f, 0f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-            drawActiveDiscs(dev = 2f, isRtl = isRtl, vao = mesh1Vao, indexCount = mesh1Indices)
+            drawActiveDiscs(dev = SCREEN_HEIGHT.toFloat() / LIGHT_HEIGHT, isRtl = isRtl, vao = mesh1Vao, indexCount = mesh1Indices)
         }
 
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFbo)
@@ -811,9 +812,9 @@ internal class RingsLive(
         )
     }
 
-    private fun ensureHalfTarget() {
-        if (halfTarget != null) return
-        halfTarget = GlLive.target(HALF_WIDTH, HALF_HEIGHT, GLES30.GL_RGBA8, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
+    private fun ensureLightTarget() {
+        if (lightTarget != null) return
+        lightTarget = GlLive.target(LIGHT_WIDTH, LIGHT_HEIGHT, GLES30.GL_RGBA8, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
     }
 
     /** Draws 1x1 pixel per linked program in its real blend mode and target so driver compilation completes ahead of time. */
@@ -875,12 +876,12 @@ internal class RingsLive(
 
             if (pBlit != 0) {
                 GLES30.glUseProgram(pBlit)
-                GlLive.bindTex(0, halfTarget?.texture ?: paperTex)
+                GlLive.bindTex(0, lightTarget?.texture ?: paperTex)
                 GLES30.glBindVertexArray(emptyVao)
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
             }
 
-            halfTarget?.let { half ->
+            lightTarget?.let { half ->
                 half.bind()
                 GlLive.bindTex(0, discTex)
                 GlLive.bindTex(1, paperTex)
@@ -952,8 +953,8 @@ internal class RingsLive(
     }
 
     override fun releaseTargets() {
-        halfTarget?.release()
-        halfTarget = null
+        lightTarget?.release()
+        lightTarget = null
     }
 
     override fun release() {
@@ -1015,8 +1016,11 @@ internal class RingsLive(
         const val NF = 2
         const val NG_FULL = 112
         const val NG_LIGHT = 72
-        const val HALF_WIDTH = 960
-        const val HALF_HEIGHT = 540
+        const val LIGHT_WIDTH = 1280
+        const val LIGHT_HEIGHT = 720
+
+        /** The brush lines are one pixel wide, so the sharp tier may take more of a frame than in the soft patterns. */
+        const val RINGS_FULL_BUDGET_MS = 10f
         const val COVER = 0.42f
         const val LUT_ROWS_PER_FRAME = 8
     }

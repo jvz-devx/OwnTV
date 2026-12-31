@@ -47,7 +47,8 @@ internal enum class LookLevel {
         /**
          * Picks the highest quality tier that fits the measured frame times:
          * - Low-memory devices always stay on [STILL].
-         * - [FULL] requires [hasFloatTargets] (when [fullNeedsFloat]) and [level0Ms] <= 6 ms.
+         * - [FULL] requires [hasFloatTargets] (when [fullNeedsFloat]) and [level0Ms] <= [fullBudgetMs]: 6 ms, or more
+         *   for a pattern that loses its sharp lines on the light tier.
          * - [LIGHT] requires [level1Ms] <= 10 ms (and [hasFloatTargets] only if [lightNeedsFloat]).
          * - [LIGHT_HALF] requires [level1Ms] <= 20 ms (even 30 Hz).
          * - Anything slower stays on [STILL].
@@ -59,9 +60,10 @@ internal enum class LookLevel {
             isSmall: Boolean,
             fullNeedsFloat: Boolean = true,
             lightNeedsFloat: Boolean = false,
+            fullBudgetMs: Float = FULL_BUDGET_MS,
         ): LookLevel {
             if (isSmall) return STILL
-            if ((!fullNeedsFloat || hasFloatTargets) && level0Ms > 0f && level0Ms <= FULL_BUDGET_MS) return FULL
+            if ((!fullNeedsFloat || hasFloatTargets) && level0Ms > 0f && level0Ms <= fullBudgetMs) return FULL
             if (lightNeedsFloat && !hasFloatTargets) return STILL
             if (level1Ms > 0f && level1Ms <= LIGHT_BUDGET_MS) return LIGHT
             if (level1Ms > 0f && level1Ms <= HALF_BUDGET_MS) return LIGHT_HALF
@@ -78,7 +80,7 @@ internal enum class LookLevel {
  * - Drops from 60 Hz to 30 Hz when the smoothed change time exceeds 11 ms, and returns below 8 ms.
  * - Lowers [level] permanently after two consecutive changes whose smoothed time exceeds [LookLevel.budgetMs].
  */
-internal class LookQualityTracker(initial: LookLevel) {
+internal class LookQualityTracker(initial: LookLevel, private val fullBudgetMs: Float = LookLevel.FULL_BUDGET_MS) {
     var level: LookLevel = initial
         private set
 
@@ -110,7 +112,7 @@ internal class LookQualityTracker(initial: LookLevel) {
         }
         samplesInChange = 0
 
-        if (ms > level.budgetMs) {
+        if (ms > (if (level == LookLevel.FULL) fullBudgetMs else level.budgetMs)) {
             overBudgetStreak++
             if (overBudgetStreak >= STRIKES_TO_LOWER) {
                 level = level.lower()

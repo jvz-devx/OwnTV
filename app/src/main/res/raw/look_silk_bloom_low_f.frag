@@ -13,8 +13,7 @@ float ign(highp vec2 p) {
 
 void main() {
     vec3 b = texture(S, vec2(uv.x, 1.0 - uv.y)).rgb;
-    float n = ign(gl_FragCoord.xy) - 0.5;
-    float peak = max(b.r, max(b.g, b.b));
-    b += (n * 0.0042 + 0.0021) * min(1.0, peak * 160.0);
+    // One step of the screen of noise around the colour itself: a little extra on top showed as a step of its own.
+    b += (ign(gl_FragCoord.xy) - 0.5) * 0.0039;
     o = vec4(max(b, 0.0), 0.0);
 }
