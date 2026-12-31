@@ -42,6 +42,15 @@ class GuideGridStateTest {
     }
 
     @Test
+    fun `the programmes of a channel are known from its row only while that is on screen`() {
+        val s = state()
+        s.loaded(1, hourly)
+        assertEquals(hourly, s.programmesOfChannel(1))
+        s.scrollRows(5)
+        assertNull(s.programmesOfChannel(1))
+    }
+
+    @Test
     fun `the time line for now moves on with the clock, another time stays`() {
         val s = state()
         val later = now + 20 * min

@@ -855,7 +855,8 @@ private fun GuideCursorBand(
             val video = if (preview) previewChannel ?: channel else channel
             // The cache says nothing when it gets the programmes of a channel. Its row does, so that is a key too.
             val loaded by remember(video?.id) { derivedStateOf { video?.let { grid.programmesOfChannel(it.id) } } }
-            val nowTitle = remember(video, loaded, channel, programme, now) { video?.let { programmeAt(vm.cachedProgrammes(it), now)?.title } }
+            // When memory runs out the cache is emptied, and only the row still has them.
+            val nowTitle = remember(video, loaded, channel, programme, now) { video?.let { programmeAt(vm.cachedProgrammes(it) ?: loaded, now)?.title } }
             GuideVideo(
                 channel = video,
                 channelLine = video?.let(::channelLine),
