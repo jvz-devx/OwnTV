@@ -27,13 +27,6 @@ class GuideLoadingTest {
     private fun ids(channels: List<ChannelEntity>) = channels.map { it.id }
 
     @Test
-    fun `the rows below are read ahead`() {
-        assertEquals((6L..15L).toList(), ids(channelsAfter(list, 5, 4, 10)))
-        assertEquals(listOf(29L, 30L), ids(channelsAfter(list, 28, 27, 10)))
-        assertEquals(emptyList<Long>(), ids(channelsAfter(list, 30, 29, 10)))
-    }
-
-    @Test
     fun `directional prefetch leads with travel direction and keeps a small buffer behind`() {
         // Scrolling down from row 10 (id 11): 5 below (12..16), then 2 above (10, 9).
         assertEquals(listOf(12L, 13L, 14L, 15L, 16L, 10L, 9L), ids(channelsInDirection(list, 11, 10, movingUp = false, ahead = 5, behind = 2)))
@@ -46,10 +39,11 @@ class GuideLoadingTest {
 
     @Test
     fun `a row of the list before finds its channel in the new one`() {
-        assertEquals(listOf(6L, 7L), ids(channelsAfter(list.drop(2), 5, 4, 2)))
-        assertEquals(listOf(6L, 7L), ids(channelsAfter(list, 5, 99, 2)))
-        assertEquals(emptyList<Long>(), ids(channelsAfter(list.take(3), 5, 4, 2)))
-        assertEquals(emptyList<Long>(), ids(channelsAfter(emptyList(), 5, 4, 2)))
+        fun below(channels: List<ChannelEntity>, index: Int) = ids(channelsInDirection(channels, 5, index, movingUp = false, ahead = 2, behind = 0))
+        assertEquals(listOf(6L, 7L), below(list.drop(2), 4))
+        assertEquals(listOf(6L, 7L), below(list, 99))
+        assertEquals(emptyList<Long>(), below(list.take(3), 4))
+        assertEquals(emptyList<Long>(), below(emptyList(), 4))
     }
 
     @Test
@@ -197,10 +191,15 @@ class GuideLoadingTest {
     }
 
     @Test
-    fun `a feed that changed nothing reloads nothing`() = watching {
+    fun `a feed that was read again reloads once each time, also with as many programmes as before`() = watching {
+        reading.value = true
+        stored.getValue(1).value = 0
+        stored.getValue(1).value = 100
+        reading.value = false
+        assertEquals(listOf(150), changes)
         reading.value = true
         reading.value = false
-        assertEquals(emptyList<Int>(), changes)
+        assertEquals(listOf(150, 150), changes)
     }
 
     @Test
@@ -303,78 +302,5 @@ class GuideLoadingTest {
         assertNull(cache.get("1|0|g1"))
         assertEquals(300, cache.get("2|0|g2")?.size)
         assertTrue(cache.programmeCount() <= 500)
-    }
-
-    @Test
-    fun `write tracker forces cache clear on equal-count sync and catches delayed prunes after busy loads`() = runBlocking {
-        val tracker = GuideWriteTracker()
-        var storedCount = 1_000
-        var newestId: Long? = 5_000L
-        var lastStored = -1
-        var lastNewest: Long? = null
-        var lastHas = false
-        var fullCountQueries = 0
-
-        suspend fun simulateLoad(forceFull: Boolean = false, reset: Boolean = false): Pair<Boolean, Boolean> {
-            val token = tracker.beginLoad(forceFullCount = forceFull, windowOrSourceReset = reset)
-            val stamp = checkGuideDataStamp(
-                needFullCount = token.needFullCount,
-                lastStored = lastStored,
-                lastNewestId = lastNewest,
-                lastHasProgrammes = lastHas,
-                countForSources = { fullCountQueries++; storedCount },
-                newestProgrammeId = { newestId },
-                hasProgrammes = { storedCount > 0 },
-            )
-            val writeChanged = tracker.finishLoad(token, fullCountChecked = stamp.fullCount != null)
-            val invalidated = stamp.changed || writeChanged
-            lastNewest = stamp.newestId
-            lastHas = stamp.hasProgrammes
-            if (stamp.fullCount != null) lastStored = stamp.fullCount
-            return token.needFullCount to invalidated
-        }
-
-        // 1. Initial load runs full count and acknowledges gen 0.
-        val (firstFull, firstInvalidated) = simulateLoad(reset = true)
-        assertTrue(firstFull)
-        assertTrue(firstInvalidated)
-        assertEquals(1, fullCountQueries)
-
-        // 2. Idle filter load skips full count and reuses cache.
-        val (idleFull, idleInvalidated) = simulateLoad()
-        assertFalse(idleFull)
-        assertFalse(idleInvalidated)
-        assertEquals(1, fullCountQueries)
-
-        // 3. In-place sync updates descriptions reusing IDs: count AND MAX(id) stay equal.
-        assertFalse(tracker.onSyncActive(true))
-        assertTrue(tracker.onSyncActive(false))
-        val (afterEqualSyncFull, afterEqualSyncInvalidated) = simulateLoad()
-        assertTrue(afterEqualSyncFull)
-        assertTrue(afterEqualSyncInvalidated)
-        assertEquals(2, fullCountQueries)
-
-        // 4. Busy sync + overlapping filter load before final prune (count drops, MAX(id) unchanged).
-        assertFalse(tracker.onSyncActive(true))
-        // Filter load runs while sync is still active (before final prune): must NOT acknowledge sync completion.
-        val (duringBusyFull, duringBusyInvalidated) = simulateLoad()
-        assertTrue(duringBusyFull)
-        assertTrue(duringBusyInvalidated)
-        assertEquals(3, fullCountQueries)
-        // Final prune deletes older rows without moving MAX(id), then sync finishes.
-        storedCount = 800
-        assertTrue(tracker.onSyncActive(false))
-        // Subsequent filter load still runs full count, detects the prune and invalidates rows.
-        val (afterPruneFull, afterPruneInvalidated) = simulateLoad()
-        assertTrue(afterPruneFull)
-        assertTrue(afterPruneInvalidated)
-        assertEquals(4, fullCountQueries)
-        assertEquals(800, lastStored)
-
-        // 5. Once idle and acknowledged, filter loads skip full count again.
-        val (settledFull, settledInvalidated) = simulateLoad()
-        assertFalse(settledFull)
-        assertFalse(settledInvalidated)
-        assertEquals(4, fullCountQueries)
     }
 }

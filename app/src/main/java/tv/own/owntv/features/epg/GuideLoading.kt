@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import tv.own.owntv.core.customize.SectionCustomizations
@@ -29,6 +30,7 @@ import java.util.IdentityHashMap
 /**
  * The stored programmes changed under the open guide and the writing has stopped for [settleMs]: a feed was added,
  * read again or deleted. What was there when the guide opened is no change, unless a feed was being read then.
+ * A feed that was read again is a change also when there are as many programmes as before: they can be other ones.
  *
  * A count walks every programme of a feed and Room repeats it after each batch that is written, so nothing is
  * counted while a feed is being read, nor while the guide is not on screen: it reads its list when it opens.
@@ -43,86 +45,21 @@ internal fun guideDataChanges(
     settleMs: Long,
 ): Flow<Int> = onScreen.distinctUntilChanged().flatMapLatest { shown ->
     if (!shown) return@flatMapLatest emptyFlow()
-    var wasReading = false
+    var timesRead = 0
     var first = true
     combine(feeds.distinctUntilChanged(), reading.distinctUntilChanged(), ::Pair)
         .flatMapLatest { (ids, busy) ->
             when {
-                busy -> { wasReading = true; emptyFlow() }
+                busy -> { timesRead++; emptyFlow() }
                 ids.isEmpty() -> flowOf(0)
                 else -> combine(ids.map(count)) { it.sum() }.onStart { delay(startMs) }
-            }
+            }.map { timesRead to it }
         }
         .distinctUntilChanged()
         // Before the pause and not after it: a change soon after the opening would be taken for the first count.
-        .filter { (!first || wasReading).also { first = false } }
+        .filter { (!first || timesRead > 0).also { first = false } }
         .debounce(settleMs)
-}
-
-/**
- * Tracks guide write and sync generations independently of stored programme counts.
- * A load that starts while a sync is still active or before a newer write generation never
- * acknowledges that generation, so equal-count in-place updates and delayed prunes cannot
- * leave stale cached rows on screen.
- */
-internal class GuideWriteTracker {
-    internal data class LoadToken(
-        val genAtStart: Long,
-        val busyAtStart: Boolean,
-        val needFullCount: Boolean,
-    )
-
-    private var writeGen: Long = 0L
-    private var acknowledgedGen: Long = -1L
-    private var syncBusy: Boolean = false
-
-    /** Records sync busy/idle transitions. Returns true when an active sync just finished. */
-    @Synchronized
-    fun onSyncActive(active: Boolean): Boolean {
-        if (active) {
-            syncBusy = true
-            writeGen++
-            return false
-        }
-        if (syncBusy) {
-            syncBusy = false
-            writeGen++
-            return true
-        }
-        return false
-    }
-
-    @Synchronized
-    fun markWrite() {
-        writeGen++
-    }
-
-    @Synchronized
-    fun reset() {
-        writeGen++
-        acknowledgedGen = -1L
-    }
-
-    @Synchronized
-    fun beginLoad(forceFullCount: Boolean, windowOrSourceReset: Boolean): LoadToken {
-        val needFull = forceFullCount || syncBusy || writeGen != acknowledgedGen || windowOrSourceReset
-        return LoadToken(genAtStart = writeGen, busyAtStart = syncBusy, needFullCount = needFull)
-    }
-
-    /**
-     * Completes a load started with [token]. Returns true when a write or sync occurred since the
-     * last acknowledged load, forcing cached rows to clear even when stored counts and MAX(id) did
-     * not move. Acknowledges [token.genAtStart] only when no sync was active and no newer write
-     * landed while the load ran.
-     */
-    @Synchronized
-    fun finishLoad(token: LoadToken, fullCountChecked: Boolean): Boolean {
-        val changed = token.genAtStart != acknowledgedGen || writeGen != token.genAtStart
-        if (fullCountChecked && !token.busyAtStart && !syncBusy && writeGen == token.genAtStart) {
-            acknowledgedGen = token.genAtStart
-        }
-        return changed
-    }
+        .map { it.second }
 }
 
 /**
