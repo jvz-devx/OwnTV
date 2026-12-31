@@ -254,22 +254,31 @@ fun LiveScreen(
     // state map (so A→B→A lands back where you were in A). OFF → reset the shared state to the top whenever
     // the category changes (fixes the cross-category scroll-leak bug). Both follow the list on screen
     // ([listKey]), which stays the old one until the new group's channels are in — observed inside snapshotFlow
-    // only while switching groups so scrolling appends never recompose the page.
+    // only while switching groups, and the old snapshot reference is cleared immediately when the switch lands.
     var listKey by remember { mutableStateOf(selectedKey) }
-    val snapshotBeforeSwitch = remember(selectedKey) {
-        Snapshot.withoutReadObservation { channels.itemSnapshotList }
+    val pendingSwitchSnapshot = remember { arrayOfNulls<Any>(1) }
+    if (listKey != selectedKey && pendingSwitchSnapshot[0] == null) {
+        pendingSwitchSnapshot[0] = Snapshot.withoutReadObservation { channels.itemSnapshotList }
     }
     LaunchedEffect(selectedKey, channels) {
-        if (listKey == selectedKey) return@LaunchedEffect
-        val arrived = withTimeoutOrNull(1_000L) {
-            snapshotFlow { channels.itemSnapshotList !== snapshotBeforeSwitch }.first { it }
-        } != null
-        if (!arrived) {
-            snapshotFlow {
-                channels.itemSnapshotList !== snapshotBeforeSwitch || channels.loadState.refresh !is LoadState.Loading
-            }.first { it }
+        if (listKey == selectedKey) {
+            pendingSwitchSnapshot[0] = null
+            return@LaunchedEffect
         }
-        listKey = selectedKey
+        val before = pendingSwitchSnapshot[0] ?: Snapshot.withoutReadObservation { channels.itemSnapshotList }
+        try {
+            val arrived = withTimeoutOrNull(1_000L) {
+                snapshotFlow { channels.itemSnapshotList !== before }.first { it }
+            } != null
+            if (!arrived) {
+                snapshotFlow {
+                    channels.itemSnapshotList !== before || channels.loadState.refresh !is LoadState.Loading
+                }.first { it }
+            }
+            listKey = selectedKey
+        } finally {
+            pendingSwitchSnapshot[0] = null
+        }
     }
     val latestListKey = androidx.compose.runtime.rememberUpdatedState(listKey)
     val perCategoryStates = remember { mutableStateMapOf<LiveKey, androidx.compose.foundation.lazy.LazyListState>() }
@@ -277,6 +286,7 @@ fun LiveScreen(
     val effectiveListState =
         if (rememberLive) perCategoryStates.getOrPut(listKey) { androidx.compose.foundation.lazy.LazyListState() }
         else listState
+    val latestListState by androidx.compose.runtime.rememberUpdatedState(effectiveListState)
     LaunchedEffect(listKey, rememberLive) {
         if (!rememberLive) runCatching { listState.scrollToItem(0) }
     }
@@ -324,17 +334,18 @@ fun LiveScreen(
     LaunchedEffect(moveState) { if (moveState != null) enteringMoveMode = false }
     val turns = LocalPageTurns.current
     // Bring row [idx] on screen only when it is not already fully there: returning focus to a row
-    // that is visible must not yank the list so that row jumps to the top.
+    // that is visible must not yank the list so that row jumps to the top. Always reads [latestListState]
+    // so a category switch during a suspended restore cannot scroll the previous category's LazyListState.
     suspend fun revealRow(idx: Int) {
         fun isOnScreen(): Boolean {
-            val info = effectiveListState.layoutInfo
+            val info = latestListState.layoutInfo
             val row = info.visibleItemsInfo.firstOrNull { it.index == idx } ?: return false
             return row.offset >= info.viewportStartOffset && row.offset + row.size <= info.viewportEndOffset
         }
         if (isOnScreen()) return
         // A list that still gets its rows is too low to tell.
         turns?.finish()
-        if (!isOnScreen()) runCatching { effectiveListState.scrollToItem(idx) }
+        if (!isOnScreen()) runCatching { latestListState.scrollToItem(idx) }
     }
     // One requester per row position, for ▲/▼ stepping, and one for its heart. Only composed rows are attached.
     val rowRequesters = remember { HashMap<Int, RowFocus>() }
@@ -373,9 +384,13 @@ fun LiveScreen(
         if (channels.itemSnapshotList.getOrNull(at) == null) return false
         revealRow(at)
         withFrameNanos { }
+        // Re-check after the frame in case the list changed while waiting to lay out.
+        if (!wanted()) return false
+        val finalAt = target() ?: return false
+        if (channels.itemSnapshotList.getOrNull(finalAt) == null) return false
         // Coming from outside, the first request lands on the row the list prefers. The second one is from inside.
-        runCatching { rowFocus(at).requestFocus() }
-        return runCatching { rowFocus(at).requestFocus() }.getOrDefault(false)
+        runCatching { rowFocus(finalAt).requestFocus() }
+        return runCatching { rowFocus(finalAt).requestFocus() }.getOrDefault(false)
     }
     // Move to row [i]: scroll just enough to show it with one row of room (the edge-scroll rule), wait for
     // it to be laid out, then focus it. Works for a held key: nothing depends on focus search.
@@ -536,30 +551,48 @@ fun LiveScreen(
             if (!lockVm.prompting) column.release()
         }
     }
-    // Returning from fullscreen: scroll to and focus the channel you were watching (waits for the list to load).
-    // Also used by "Startup → Live · Favorites": there's no remembered channel yet, so land on the first row
-    // (not the nav panel). Derived booleans keep append loadState / itemCount changes from recomposing the page.
+    // Returning from fullscreen: scroll to and focus the channel you were watching (waits for the intended list
+    // and its LazyListState). Derived booleans keep append loadState / itemCount changes from recomposing the page.
     val hasItems by remember(channels) { derivedStateOf { channels.itemCount > 0 } }
     val refreshNotLoading by remember(channels) { derivedStateOf { channels.loadState.refresh is LoadState.NotLoading } }
     val nothingHere = sealed || (!hasItems && refreshNotLoading)
     val focusHeld = LocalFocusHeld.current
-    LaunchedEffect(restoreFocus, hasItems, nothingHere, focusHeld) {
-        if (!restoreFocus || focusHeld) return@LaunchedEffect
+    LaunchedEffect(restoreFocus, selectedKey, listKey, effectiveListState, hasItems, nothingHere, focusHeld) {
+        if (!restoreFocus || focusHeld || listKey != selectedKey) return@LaunchedEffect
+        val stillIntended = { latestListKey.value == selectedKey }
         if (nothingHere) {
             // Wait for a list that is still being chosen, then settle for the groups.
             delay(1_500)
-            focusNear(0)
-            onRestored()
+            if (!stillIntended()) return@LaunchedEffect
+            focusNear(0, wanted = stillIntended)
+            if (stillIntended()) onRestored()
             return@LaunchedEffect
         }
         if (!hasItems) return@LaunchedEffect
-        if (!focusNear(0, channelId = previewChannel?.id)) column.focus()
+        val focused = focusNear(0, channelId = previewChannel?.id, wanted = stillIntended)
+        if (!stillIntended()) return@LaunchedEffect
+        if (!focused) column.focus()
         onRestored()
     }
     // Search's "Go to channel": scroll to where the channel sits so that part of the list loads, find
     // its row by id and focus it. The list can still be the old category's for a moment, so focus is
     // re-asserted for a short while; nothing found after ~5 s lands on the first row.
     val reveal by vm.reveal.collectAsStateWithLifecycle()
+    // Keep the per-row focus requester maps bounded as the user scrolls long lists or switches groups.
+    LaunchedEffect(listKey, effectiveListState) {
+        snapshotFlow {
+            val info = effectiveListState.layoutInfo.visibleItemsInfo
+            val first = info.firstOrNull()?.index ?: 0
+            val last = info.lastOrNull()?.index ?: 0
+            first to last
+        }.distinctUntilChanged().collect { (first, last) ->
+            if (rowRequesters.size <= FOCUS_MAP_LIMIT && heartRequesters.size <= FOCUS_MAP_LIMIT) return@collect
+            if (restoreFocus || reveal != null || stepTarget != null) return@collect
+            val keep = intArrayOf(0, place?.index ?: 0)
+            pruneIndexMap(rowRequesters, first, last, keep, FOCUS_MAP_LIMIT)
+            pruneIndexMap(heartRequesters, first, last, keep, FOCUS_MAP_LIMIT)
+        }
+    }
     LaunchedEffect(reveal, listKey) {
         val r = reveal ?: return@LaunchedEffect
         if (listKey != r.key) return@LaunchedEffect
@@ -1482,5 +1515,31 @@ internal fun liveEpgShiftLabel(minutes: Int): String {
             number.format(hours),
             number.format(remainder),
         )
+    }
+}
+
+private const val FOCUS_MAP_LIMIT = 64
+
+/**
+ * Drops detached index keys from [map] once it grows past [limit], retaining a window around
+ * `[visibleStart, visibleEnd]` plus any explicit indices in [keepIndices].
+ */
+internal fun <T> pruneIndexMap(
+    map: MutableMap<Int, T>,
+    visibleStart: Int,
+    visibleEnd: Int,
+    keepIndices: IntArray,
+    limit: Int = FOCUS_MAP_LIMIT,
+) {
+    if (map.size <= limit) return
+    val low = (visibleStart - 8).coerceAtLeast(0)
+    val high = visibleEnd + 8
+    val it = map.keys.iterator()
+    while (it.hasNext()) {
+        val idx = it.next()
+        if (idx in low..high) continue
+        var keep = false
+        for (k in keepIndices) if (k == idx) { keep = true; break }
+        if (!keep) it.remove()
     }
 }
