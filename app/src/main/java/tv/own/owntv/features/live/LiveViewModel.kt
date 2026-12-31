@@ -202,7 +202,7 @@ class LiveViewModel(
             val pid = currentProfileId() ?: return@launch
             // The programme is only known for the channel the guide pane is showing; from the list
             // this is a channel like any other, so its own now-programme is looked up here.
-            startRecordingNow(channel, pid, epgReader.nowNext(channel, custom.value, epgOffset.value)?.now)
+            startRecordingNow(channel, pid, epgReader.nowNext(channel, custom.value, epgOffset.value, withPast = false)?.now)
         }
     }
 
@@ -235,7 +235,7 @@ class LiveViewModel(
         }
         (recordings.canRecordOn(channel.sourceId) as? StreamGrant.Refused)?.let { return RecordToggle.Refused(it) }
         val pid = currentProfileId() ?: return RecordToggle.Failed
-        val programme = epgReader.nowNext(channel, custom.value, epgOffset.value)?.now
+        val programme = epgReader.nowNext(channel, custom.value, epgOffset.value, withPast = false)?.now
         return if (startRecordingNow(channel, pid, programme) != null) RecordToggle.Started else RecordToggle.Failed
     }
 
@@ -482,6 +482,7 @@ class LiveViewModel(
     /** Focus moved [_previewChannel] to [channel]; keep what the mini player is playing first. */
     private fun browseTo(channel: ChannelEntity) {
         if (miniOpen && miniPlaying == null) _previewChannel.value?.takeIf { it.id != channel.id }?.let { miniPlaying = it }
+        guideAtOnceFor = null
         _previewChannel.value = channel
     }
 
@@ -575,19 +576,23 @@ class LiveViewModel(
         .distinctUntilChanged { a, b ->
             a.first?.id == b.first?.id && a.first?.epgChannelId == b.first?.epgChannelId && a.second == b.second && a.third == b.third
         }
-        .mapLatest { (ch, _, _) -> ch?.id to ch?.let { epgReader.nowNext(it, custom.value, epgOffset.value) } }
+        .mapLatest { (ch, _, _) -> ch?.id to ch?.let { epgReader.nowNext(it, custom.value, epgOffset.value, withPast = false) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null to null)
 
     val nowNext: StateFlow<EpgNowNext?> = keyedNowNext.map { it.second }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** The channel CH+/- just went to in the player, when it was no step of a held key. Never one reached in a list. */
+    private var guideAtOnceFor: Long? = null
+
     /**
      * Now/next for the channel-change banner. Null until the answer is for the channel actually on
      * screen: [nowNext] is debounced, so for a moment after a zap it still holds the previous channel's
-     * programme, and the banner would otherwise name the new channel over the old one's show.
+     * programme, and the banner would otherwise name the new channel over the old one's show. A zap in the
+     * player does not wait for that when the guide is stored here ([guideAtOnceFor]).
      */
-    val zapGuide: StateFlow<EpgNowNext?> = combine(keyedNowNext, _previewChannel) { (id, epg), ch ->
-        epg.takeIf { id != null && id == ch?.id }
+    val zapGuide: StateFlow<EpgNowNext?> = zapGuideOf(keyedNowNext, _previewChannel, atOnce = { it.id == guideAtOnceFor }) { ch ->
+        epgReader.storedNowNext(ch, custom.value, epgOffset.value)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
@@ -1938,9 +1943,10 @@ class LiveViewModel(
      */
     private fun zapTo(channel: ChannelEntity) {
         picks.next()
+        val now = android.os.SystemClock.elapsedRealtime()
+        guideAtOnceFor = channel.id.takeIf { playerOpen && !miniOpen && isFirstZap(lastZapPressMs, now, REST_MS) }
         tuned(channel)
         clearTimeshift() // the channel before this one: its rewind may still be loading
-        val now = android.os.SystemClock.elapsedRealtime()
         val delayMs = zapTuneDelayMs(lastZapPressMs, now)
         // Logged only: single-connection panels follow the same rule (see ZAP_ISOLATED_PRESS_MS).
         val singleConnection = sourceById[channel.sourceId]?.maxConnections == 1 ||
