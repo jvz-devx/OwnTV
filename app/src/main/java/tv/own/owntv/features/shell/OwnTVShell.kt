@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -337,6 +338,14 @@ fun OwnTVShell(
     val playbackSession = koinInject<tv.own.owntv.player.PlaybackSession>()
     val launcherIntegrationRepository = koinInject<LauncherIntegrationRepository>()
     val homeVm = org.koin.androidx.compose.koinViewModel<HomeViewModel>()
+    // Home reads its rows while the rest of the shell is composed. The effect further down asks from then on, under the
+    // same conditions. The shell is only composed once the profile is known and its PIN was given.
+    val homeRequests = remember(homeVm) {
+        HomeRequests { homeVm.refresh(it) }.also { requests ->
+            val isHome = Snapshot.withoutReadObservation { section.value == MainSection.HOME && playerMode == PlayerMode.NONE }
+            if (isHome && activeProfileId != null && activeProfileId >= 0) requests.early(activeProfileId, activePlaylistId)
+        }
+    }
     val movieVm = org.koin.androidx.compose.koinViewModel<MovieViewModel>()
     val seriesVm = org.koin.androidx.compose.koinViewModel<SeriesViewModel>()
     val searchVm = org.koin.androidx.compose.koinViewModel<SearchViewModel>()
@@ -1263,9 +1272,8 @@ fun OwnTVShell(
     }
 
     OnSection(section, playerMode, activeProfileId, activePlaylistId) { selectedSection ->
-        if (selectedSection == MainSection.HOME && playerMode == PlayerMode.NONE && (activeProfileId?.let { it >= 0 } == true)) {
-            homeVm.refresh(activeProfileId)
-        }
+        val isHome = selectedSection == MainSection.HOME && playerMode == PlayerMode.NONE
+        homeRequests.now(activeProfileId?.takeIf { isHome && it >= 0 }, activePlaylistId)
     }
 
     // The section a Search result opened ("Go to"), so the first Back there returns to Search. Leaving

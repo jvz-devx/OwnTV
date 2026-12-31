@@ -227,8 +227,9 @@ class ShellViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** The chosen active-playlist filter: -1 = All playlists (merged view), else a single playlist id. */
+    // Eagerly, so the shell opens with the stored one: seeing "all" first, Home would read its rows twice.
     val activePlaylistId: StateFlow<Long> = settings.defaultSourceId
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), -1L)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, -1L)
 
     /** Switch the active-playlist filter from the top-bar picker. Persists (survives restart). */
     fun setActivePlaylist(id: Long) {
