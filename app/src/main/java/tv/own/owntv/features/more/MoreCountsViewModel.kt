@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import tv.own.owntv.core.backup.UserDataWriter
 import tv.own.owntv.core.companion.CompanionServerState
 import tv.own.owntv.core.customize.CustomizationStore
+import tv.own.owntv.core.customize.ItemCategory
 import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.customize.sealsItemIn
 import tv.own.owntv.core.database.dao.ChannelDao
@@ -283,6 +284,18 @@ class MoreCountsViewModel(
     fun addFavourite(type: MediaType, id: Long) {
         val pid = ctx.value.profileId.takeIf { it >= 0 } ?: return
         viewModelScope.launch { favoriteDao.add(FavoriteEntity(profileId = pid, mediaType = type, itemId = id)) }
+    }
+
+    /** Which of [keys], kept on the page after their heart was pressed, may not be shown any more. */
+    internal suspend fun gone(keys: Set<FavouriteKey>): Set<FavouriteKey> {
+        val now = view.value ?: return emptySet()
+        return keys.goneFrom(now) { (type, id) ->
+            when (type) {
+                MediaType.LIVE -> channelDao.getById(id)?.let { ItemCategory.Found(it.categoryId) }
+                MediaType.MOVIE -> movieDao.getById(id)?.let { ItemCategory.Found(it.categoryId) }
+                else -> seriesDao.getSeriesById(id)?.let { ItemCategory.Found(it.categoryId) }
+            } ?: ItemCategory.Unresolved
+        }
     }
 
     /** Reads the lists again, for what is on each channel by now. */
