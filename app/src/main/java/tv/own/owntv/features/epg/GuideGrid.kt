@@ -17,14 +17,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -36,6 +37,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -68,6 +70,7 @@ import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.epg.displayLogoUrl
 import tv.own.owntv.features.live.LivePlate
+import tv.own.owntv.ui.components.OwnScope
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.drawStageGlyph
 import tv.own.owntv.ui.format.providerName
@@ -75,11 +78,11 @@ import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.stage.rememberKeptMeasurer
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.ui.theme.StagePalette
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.mpxSp
 import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
-import tv.own.owntv.ui.theme.stageTone
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -147,21 +150,20 @@ internal fun GuideGrid(
     val px = with(density) { 1.mpx.toPx() }
     val rowPitch = (GuideSize.ROW + GuideSize.ROW_GAP) * px
     val halfHour = 30 * GuideSize.PX_PER_MIN * px
-    var rowRest by remember { mutableStateOf(0f) }
-    var timeRest by remember { mutableStateOf(0f) }
+    val dragRest = remember { FloatArray(2) }
     val latestNow by rememberUpdatedState(now)
     val latest by rememberUpdatedState(actions)
     // The time line runs from left to right in every language, so a drag means the same everywhere.
     val rows = rememberScrollableState { delta ->
-        rowRest -= delta
-        val by = (rowRest / rowPitch).toInt()
-        if (by != 0) { rowRest -= by * rowPitch; state.scrollRows(by) }
+        dragRest[0] -= delta
+        val by = (dragRest[0] / rowPitch).toInt()
+        if (by != 0) { dragRest[0] -= by * rowPitch; state.scrollRows(by) }
         delta
     }
     val times = rememberScrollableState { delta ->
-        timeRest -= delta
-        val by = (timeRest / halfHour).toInt()
-        if (by != 0) { timeRest -= by * halfHour; state.scrollTime(by, latestNow) }
+        dragRest[1] -= delta
+        val by = (dragRest[1] / halfHour).toInt()
+        if (by != 0) { dragRest[1] -= by * halfHour; state.scrollTime(by, latestNow) }
         delta
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -198,16 +200,16 @@ internal fun GuideGrid(
 @Composable
 private fun Modifier.guideGridKeys(state: GuideGridState, now: () -> Long, actions: () -> GuideGridActions): Modifier {
     // OK went down here and is not used up yet by holding it.
-    var pressed by remember { mutableStateOf(false) }
+    val pressed = remember { booleanArrayOf(false) }
     return onKeyEvent { e ->
         val down = e.type == KeyEventType.KeyDown
         val again = e.nativeKeyEvent.repeatCount > 0
         when (e.key) {
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                 when {
-                    down && !again -> pressed = true
-                    down && pressed -> if (state.channels.isNotEmpty()) { pressed = false; actions().onMenu() }
-                    !down && pressed -> { pressed = false; actions().onOk() }
+                    down && !again -> pressed[0] = true
+                    down && pressed[0] -> if (state.channels.isNotEmpty()) { pressed[0] = false; actions().onMenu() }
+                    !down && pressed[0] -> { pressed[0] = false; actions().onOk() }
                 }
                 true
             }
@@ -228,6 +230,7 @@ private fun Modifier.guideGridKeys(state: GuideGridState, now: () -> Long, actio
 }
 
 /** What every row is written and drawn with, the same for all of them. */
+@Immutable
 internal class GuideLook(
     val measurer: TextMeasurer,
     /** The name of a channel, and the smaller one for a name that takes two lines. */
@@ -245,14 +248,15 @@ internal class GuideLook(
 private fun rememberGuideLook(): GuideLook {
     val measurer = rememberKeptMeasurer()
     val name = stageText(30, 600)
-    val smallName = stageText(24, 600).copy(lineHeight = 28.mpxSp)
-    val title = stageText(25, 600).copy(textDirection = TextDirection.Content)
+    val smallNameBase = stageText(24, 600)
+    val titleBase = stageText(25, 600)
     val palette = LocalStagePalette.current
     val accent = stageAccent.accent
-    val cells = guideCellColors()
     val nothing = stringResource(R.string.content_epg_no_programme)
-    return remember(measurer, name, smallName, title, palette, accent, nothing) {
-        GuideLook(measurer, name, smallName, palette.text, accent, palette.favorite, title, cells, nothing)
+    return remember(measurer, name, smallNameBase, titleBase, palette, accent, nothing) {
+        val smallName = smallNameBase.copy(lineHeight = 28.mpxSp)
+        val title = titleBase.copy(textDirection = TextDirection.Content)
+        GuideLook(measurer, name, smallName, palette.text, accent, palette.favorite, title, guideCellColors(palette), nothing)
     }
 }
 
@@ -263,10 +267,17 @@ internal fun GuideRows(state: GuideGridState, row: @Composable (index: Int, chan
     Column(verticalArrangement = Arrangement.spacedBy(GuideSize.ROW_GAP.mpx)) {
         for (i in state.firstRow until minOf(state.firstRow + state.visibleRows, state.channels.size)) {
             val channel = state.channels[i]
-            key(channel.id) { row(i, channel, i == state.row, look) }
+            key(channel.id) {
+                OwnScope {
+                    val selected by remember(state, i) { derivedStateOf { state.row == i } }
+                    row(i, channel, selected, look)
+                }
+            }
         }
     }
 }
+
+private val GuideCellsStartPadding = Modifier.padding(start = (GuideSize.CHANNEL + GuideSize.CHANNEL_OUT).mpx)
 
 /**
  * One row: the channel, and its programmes along the time line. The programmes are read when the row comes on
@@ -303,11 +314,18 @@ internal fun GuideRow(
         }
     }
     SideEffect { state.loaded(channel.id, programmes) }
+    // Read selection, focus, favorite, dot and clock in draw so stepping rows or ticking the minute skips
+    // recomposing the channel cell (and its text layout cache) and the programme canvas.
+    val activeState = rememberUpdatedState(selected && focused)
+    val nowState = rememberUpdatedState(now)
+    val dotState = rememberUpdatedState(dot ?: Color.Unspecified)
+    val favoriteState = rememberUpdatedState(favorite)
+    val canReplay = remember(vm, channel, nowState) { { p: EpgProgrammeEntity -> vm.canCatchup(channel, p, nowState.value) } }
     Box(Modifier.fillMaxWidth().height(GuideSize.ROW.mpx)) {
-        GuideChannelCell(look, channel, name, dot, favorite, active = selected && focused)
+        GuideChannelCell(look, channel, name, dotState, favoriteState, activeState)
         GuideCells(
-            look, state, programmes, now, focused = selected && focused, { vm.canCatchup(channel, it, now) }, recordingStarts, reminderStarts,
-            Modifier.padding(start = (GuideSize.CHANNEL + GuideSize.CHANNEL_OUT).mpx),
+            look, state, programmes, nowState, activeState, canReplay, recordingStarts, reminderStarts,
+            GuideCellsStartPadding,
         )
     }
 }
@@ -318,7 +336,14 @@ internal fun GuideRow(
  * canvas, and as a layer of its own: a step through the rows then draws two of them again, not the page.
  */
 @Composable
-private fun GuideChannelCell(look: GuideLook, channel: ChannelEntity, name: String, dot: Color?, favorite: Boolean, active: Boolean) {
+private fun GuideChannelCell(
+    look: GuideLook,
+    channel: ChannelEntity,
+    name: String,
+    dot: State<Color>,
+    favorite: State<Boolean>,
+    active: State<Boolean>,
+) {
     Box(
         Modifier.width(GuideSize.CHANNEL_CELL.mpx).fillMaxHeight().graphicsLayer { }
             .semantics { text = AnnotatedString(name) }
@@ -329,17 +354,26 @@ private fun GuideChannelCell(look: GuideLook, channel: ChannelEntity, name: Stri
                 val room = Constraints(maxWidth = (heartStart - GuideSize.CELL_GAP.mpx.roundToPx() - start).coerceAtLeast(0), maxHeight = size.height.toInt())
                 val title = look.nameLayout(name, room, (GuideSize.NAME - NAME_ROUNDING).mpx.toPx(), layoutDirection)
                 val dotSize = 8.mpx.roundToPx()
+                val dotRadius = dotSize / 2f
+                val rtl = layoutDirection == LayoutDirection.Rtl
                 /** Something of this size, in the middle of the height and so far from the start. */
                 fun at(from: Int, width: Int, height: Int) = Offset(
-                    if (layoutDirection == LayoutDirection.Rtl) size.width - from - width else from.toFloat(),
+                    if (rtl) size.width - from - width else from.toFloat(),
                     ((size.height - height) / 2f).roundToInt().toFloat(),
                 )
+                val dotCenter = at(0, dotSize, dotSize) + Offset(dotRadius, dotRadius)
+                val titleAt = at(start, title.size.width, title.size.height)
+                val heartAt = at(heartStart, heart, heart)
+                val heartSize = heart.toFloat()
                 onDrawBehind {
-                    if (dot != null) drawCircle(dot, dotSize / 2f, at(0, dotSize, dotSize) + Offset(dotSize / 2f, dotSize / 2f))
-                    drawText(title, if (active) look.activeName else look.nameColor, at(start, title.size.width, title.size.height))
-                    if (favorite || active) {
-                        val color = if (favorite) look.favorite else look.nameColor
-                        drawStageGlyph(OwnTVIcon.FAVORITE, color, at(heartStart, heart, heart), heart.toFloat(), filled = favorite)
+                    val dotColor = dot.value
+                    if (dotColor != Color.Unspecified) drawCircle(dotColor, dotRadius, dotCenter)
+                    val isActive = active.value
+                    drawText(title, if (isActive) look.activeName else look.nameColor, titleAt)
+                    val isFavorite = favorite.value
+                    if (isFavorite || isActive) {
+                        val color = if (isFavorite) look.favorite else look.nameColor
+                        drawStageGlyph(OwnTVIcon.FAVORITE, color, heartAt, heartSize, filled = isFavorite)
                     }
                 }
             },
@@ -362,23 +396,247 @@ private fun GuideLook.nameLayout(name: String, room: Constraints, oneLine: Float
     )
 }
 
+@Immutable
 internal class GuideCellColors(
     val idle: Color, val idleText: Color, val past: Color, val pastText: Color, val running: Color, val runningText: Color,
     val elapsed: Color, val focus: Color, val focusText: Color, val focusElapsed: Color, val mark: Color, val focusMark: Color,
     val recording: Color, val focusRecording: Color,
 )
 
-@Composable
-private fun guideCellColors(): GuideCellColors {
-    val p = LocalStagePalette.current
+private fun guideCellColors(p: StagePalette): GuideCellColors {
+    fun tone(dark: Color, light: Color) = if (p.isLight) light else dark
     return GuideCellColors(
-        idle = stageTone(Color(0xFF161C1C), Color(0xFFE4E7DE)), idleText = stageTone(Color(0xFFC4CAC5), p.body),
-        past = stageTone(Color(0xFF121717), Color(0xFFECEEE7)), pastText = stageTone(Color(0xFF87918E), p.dim),
-        running = stageTone(Color(0xFF253030), Color(0xFFD2D9CF)), runningText = p.text,
-        elapsed = stageTone(Color(0xFF1A2222), Color(0xFFE0E5DB)),
-        focus = p.focusFill, focusText = p.focusInk, focusElapsed = stageTone(Color(0xFFDFD2B4), Color(0xFF33433D)),
+        idle = tone(Color(0xFF161C1C), Color(0xFFE4E7DE)), idleText = tone(Color(0xFFC4CAC5), p.body),
+        past = tone(Color(0xFF121717), Color(0xFFECEEE7)), pastText = tone(Color(0xFF87918E), p.dim),
+        running = tone(Color(0xFF253030), Color(0xFFD2D9CF)), runningText = p.text,
+        elapsed = tone(Color(0xFF1A2222), Color(0xFFE0E5DB)),
+        focus = p.focusFill, focusText = p.focusInk, focusElapsed = tone(Color(0xFFDFD2B4), Color(0xFF33433D)),
         mark = p.muted, focusMark = p.focusInk2, recording = p.danger, focusRecording = p.onFocus.danger,
     )
+}
+
+internal const val GUIDE_MARK_REC = 1
+internal const val GUIDE_MARK_REMINDER = 2
+internal const val GUIDE_MARK_REPLAY = 4
+
+internal fun guideMarkFlags(recording: Boolean, reminder: Boolean, replay: Boolean): Int {
+    var flags = 0
+    if (recording) flags = flags or GUIDE_MARK_REC
+    if (reminder) flags = flags or GUIDE_MARK_REMINDER
+    if (replay) flags = flags or GUIDE_MARK_REPLAY
+    return flags
+}
+
+internal fun guideMarkCount(flags: Int): Int =
+    (flags and 1) + ((flags ushr 1) and 1) + ((flags ushr 2) and 1)
+
+private val EMPTY_LONG_ARRAY = LongArray(0)
+
+private fun Set<Long>.toLongArrayOrEmpty(): LongArray {
+    if (isEmpty()) return EMPTY_LONG_ARRAY
+    val out = LongArray(size)
+    var i = 0
+    for (v in this) out[i++] = v
+    return out
+}
+
+private fun LongArray.containsLong(value: Long): Boolean {
+    for (i in indices) {
+        if (this[i] == value) return true
+    }
+    return false
+}
+
+/**
+ * Prefix maximum of [EpgProgrammeEntity.stopMs] for a row sorted by [EpgProgrammeEntity.startMs].
+ * Overlapping feeds can have a long earlier programme that ends past shorter later ones, so `stopMs`
+ * itself is not monotonic; the prefix maximum is, so lower-bound binary search finds the exact first
+ * programme with `stopMs > t` in O(log n) with zero draw-time allocations.
+ */
+internal fun programmePrefixMaxStops(programmes: List<EpgProgrammeEntity>): LongArray {
+    if (programmes.isEmpty()) return EMPTY_LONG_ARRAY
+    val maxStops = LongArray(programmes.size)
+    var running = Long.MIN_VALUE
+    for (i in programmes.indices) {
+        val stop = programmes[i].stopMs
+        if (stop > running) running = stop
+        maxStops[i] = running
+    }
+    return maxStops
+}
+
+/** Smallest index `i` with `programmes[i].stopMs > time`, or `prefixMaxStops.size` if none. */
+internal fun firstProgrammeEndingAfter(prefixMaxStops: LongArray, time: Long): Int {
+    var lo = 0
+    var hi = prefixMaxStops.size
+    while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        if (prefixMaxStops[mid] <= time) lo = mid + 1 else hi = mid
+    }
+    return lo
+}
+
+/** Smallest index `i` with `programmes[i].startMs > time`, or `programmes.size` if none. */
+internal fun firstProgrammeStartingAfter(programmes: List<EpgProgrammeEntity>, time: Long): Int {
+    var lo = 0
+    var hi = programmes.size
+    while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        if (programmes[mid].startMs <= time) lo = mid + 1 else hi = mid
+    }
+    return lo
+}
+
+/**
+ * First programme in [programmes] (sorted by [EpgProgrammeEntity.startMs]) covering [time],
+ * matching [programmeAt] identically across overlaps and gaps in O(log n).
+ */
+internal fun programmeAtIndexed(
+    programmes: List<EpgProgrammeEntity>,
+    prefixMaxStops: LongArray,
+    time: Long,
+): EpgProgrammeEntity? {
+    var i = firstProgrammeEndingAfter(prefixMaxStops, time)
+    while (i < programmes.size) {
+        val p = programmes[i]
+        if (p.startMs > time) return null
+        if (time < p.stopMs) return p
+        i++
+    }
+    return null
+}
+
+/** Start of the empty stretch under [cursor] when no programme covers [cursor]. */
+internal fun guideGapStart(
+    programmes: List<EpgProgrammeEntity>,
+    cursor: Long,
+    view: Long,
+    nextIdx: Int = firstProgrammeStartingAfter(programmes, cursor),
+): Long = if (nextIdx > 0) programmes[nextIdx - 1].stopMs else view
+
+/** End of the empty stretch under [cursor] when no programme covers [cursor]. */
+internal fun guideGapEnd(
+    programmes: List<EpgProgrammeEntity>,
+    viewEnd: Long,
+    nextIdx: Int,
+): Long = if (nextIdx < programmes.size) programmes[nextIdx].startMs else viewEnd + HALF_HOUR_MS
+
+/** Small flat cache of measured cell titles per row so redraws on cursor moves allocate nothing. */
+private class CellTextCache(private val capacity: Int = 20) {
+    private val texts = arrayOfNulls<String>(capacity)
+    private val rooms = IntArray(capacity)
+    private val results = arrayOfNulls<TextLayoutResult>(capacity)
+    private var next = 0
+
+    fun getOrMeasure(
+        measurer: TextMeasurer,
+        style: TextStyle,
+        text: String,
+        room: Int,
+    ): TextLayoutResult {
+        for (i in 0 until capacity) {
+            if (rooms[i] == room && texts[i] == text) {
+                results[i]?.let { return it }
+            }
+        }
+        val measured = measurer.measure(
+            text, style, TextOverflow.Ellipsis, softWrap = false, maxLines = 1,
+            constraints = Constraints(maxWidth = room),
+        )
+        texts[next] = text
+        rooms[next] = room
+        results[next] = measured
+        next = (next + 1) % capacity
+        return measured
+    }
+}
+
+/** Small flat cache of formatted and measured time-line labels keyed by epoch timestamp. */
+private class TimeLabelCache(private val capacity: Int = 24) {
+    private val times = LongArray(capacity) { Long.MIN_VALUE }
+    private val results = arrayOfNulls<TextLayoutResult>(capacity)
+    private var next = 0
+
+    fun getOrMeasure(
+        measurer: TextMeasurer,
+        style: TextStyle,
+        formatTime: (Long) -> String,
+        time: Long,
+    ): TextLayoutResult {
+        for (i in 0 until capacity) {
+            if (times[i] == time) {
+                results[i]?.let { return it }
+            }
+        }
+        val measured = measurer.measure(formatTime(time), style, maxLines = 1, softWrap = false)
+        times[next] = time
+        results[next] = measured
+        next = (next + 1) % capacity
+        return measured
+    }
+}
+
+private fun guideXAt(t: Long, view: Long, ppm: Float): Float = (t - view) / 60_000f * ppm
+
+private fun DrawScope.drawGuideCell(
+    look: GuideLook,
+    colors: GuideCellColors,
+    textCache: CellTextCache,
+    px: Float,
+    ppm: Float,
+    view: Long,
+    now: Long,
+    textEnd: Float,
+    corner: CornerRadius,
+    from: Long,
+    to: Long,
+    fill: Color,
+    elapsed: Color,
+    text: String,
+    textColor: Color,
+    markFlags: Int,
+    focusedMark: Boolean,
+) {
+    val x = guideXAt(maxOf(from, view), view, ppm)
+    val right = minOf(guideXAt(to, view, ppm) - GuideSize.ROW_GAP * px, size.width + corner.x)
+    if (right - x < 2 * px) return
+    val box = Size(right - x, size.height)
+    drawRoundRect(fill, Offset(x, 0f), box, corner)
+    if (elapsed != Color.Unspecified) {
+        val gone = guideXAt(now, view, ppm)
+        if (gone > x) clipRect(left = x, right = minOf(gone, right)) { drawRoundRect(elapsed, Offset(x, 0f), box, corner) }
+    }
+    val inner = minOf(right, textEnd) - 11 * px
+    var textRight = inner
+    if (markFlags != 0) {
+        val icon = 24 * px
+        val maxMarks = (((inner - x - 11 * px) / (icon + 8 * px)).toInt()).coerceAtLeast(0)
+        val shownCount = minOf(guideMarkCount(markFlags), maxMarks)
+        if (shownCount > 0) {
+            var markX = inner - shownCount * icon - (shownCount - 1) * 8 * px
+            textRight = markX - 10 * px
+            val iconY = (size.height - icon) / 2f
+            val step = icon + 8 * px
+            var remaining = shownCount
+            if (remaining > 0 && (markFlags and GUIDE_MARK_REC) != 0) {
+                drawStageGlyph(OwnTVIcon.REC, if (focusedMark) colors.focusRecording else colors.recording, Offset(markX, iconY), icon, filled = true)
+                markX += step
+                remaining--
+            }
+            if (remaining > 0 && (markFlags and GUIDE_MARK_REMINDER) != 0) {
+                drawStageGlyph(OwnTVIcon.BELL, if (focusedMark) colors.focusMark else colors.mark, Offset(markX, iconY), icon, filled = false)
+                markX += step
+                remaining--
+            }
+            if (remaining > 0 && (markFlags and GUIDE_MARK_REPLAY) != 0) {
+                drawStageGlyph(OwnTVIcon.REWIND, if (focusedMark) colors.focusMark else colors.mark, Offset(markX, iconY), icon, filled = false)
+            }
+        }
+    }
+    val room = (textRight - x - 11 * px).toInt()
+    if (room < TITLE_ROOM * px || text.isEmpty()) return
+    val title = textCache.getOrMeasure(look.measurer, look.title, text, room)
+    drawText(title, textColor, topLeft = Offset(x + 11 * px, (size.height - title.size.height) / 2f))
 }
 
 /**
@@ -391,8 +649,8 @@ private fun GuideCells(
     look: GuideLook,
     state: GuideGridState,
     programmes: List<EpgProgrammeEntity>?,
-    now: Long,
-    focused: Boolean,
+    nowState: State<Long>,
+    focusedState: State<Boolean>,
     /** Asked for the cells that are drawn only: a row holds days of programmes. */
     canReplay: (EpgProgrammeEntity) -> Boolean,
     recordingStarts: Set<Long>,
@@ -402,6 +660,10 @@ private fun GuideCells(
     val colors = look.cells
     // Mirrored, the cells end at the other edge of the screen, where the first of them would touch it.
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val prefixMaxStops = remember(programmes) { programmes?.let(::programmePrefixMaxStops) ?: EMPTY_LONG_ARRAY }
+    val recordingArr = remember(recordingStarts) { recordingStarts.toLongArrayOrEmpty() }
+    val reminderArr = remember(reminderStarts) { reminderStarts.toLongArrayOrEmpty() }
+    val textCache = remember(look.measurer, look.title) { CellTextCache() }
     Canvas(modifier.fillMaxSize().padding(end = if (rtl) GuideSize.END_ROOM.mpx else 0.mpx).clipToBounds()) {
         val px = 1.mpx.toPx()
         val ppm = GuideSize.PX_PER_MIN * px
@@ -409,70 +671,74 @@ private fun GuideCells(
         val viewEnd = view + (size.width / ppm * 60_000f).toLong()
         val textEnd = size.width - if (rtl) 0f else GuideSize.END_ROOM * px
         val corner = CornerRadius(8 * px)
-        fun xAt(t: Long) = (t - view) / 60_000f * ppm
+        val now = nowState.value
+        val focused = focusedState.value
 
-        fun cell(from: Long, to: Long, fill: Color, elapsed: Color?, text: String, textColor: Color, marks: List<Triple<OwnTVIcon, Color, Boolean>>) {
-            val x = xAt(maxOf(from, view))
-            val right = minOf(xAt(to) - GuideSize.ROW_GAP * px, size.width + corner.x)
-            if (right - x < 2 * px) return
-            val box = Size(right - x, size.height)
-            drawRoundRect(fill, Offset(x, 0f), box, corner)
-            if (elapsed != null) {
-                val gone = xAt(now)
-                if (gone > x) clipRect(left = x, right = minOf(gone, right)) { drawRoundRect(elapsed, Offset(x, 0f), box, corner) }
-            }
-            val inner = minOf(right, textEnd) - 11 * px
-            var textRight = inner
-            val icon = 24 * px
-            val shown = marks.take((((inner - x - 11 * px) / (icon + 8 * px)).toInt()).coerceAtLeast(0))
-            var markX = inner - shown.size * icon - (shown.size - 1).coerceAtLeast(0) * 8 * px
-            if (shown.isNotEmpty()) textRight = markX - 10 * px
-            for ((glyph, tint, filled) in shown) {
-                drawStageGlyph(glyph, tint, Offset(markX, (size.height - icon) / 2f), icon, filled)
-                markX += icon + 8 * px
-            }
-            val room = (textRight - x - 11 * px).toInt()
-            if (room < TITLE_ROOM * px || text.isEmpty()) return
-            val title = look.measurer.measure(text, look.title, TextOverflow.Ellipsis, softWrap = false, maxLines = 1, constraints = Constraints(maxWidth = room))
-            drawText(title, textColor, topLeft = Offset(x + 11 * px, (size.height - title.size.height) / 2f))
+        if (programmes == null) {
+            drawGuideCell(
+                look, colors, textCache, px, ppm, view, now, textEnd, corner,
+                from = view, to = viewEnd + HALF_HOUR_MS,
+                fill = if (focused) colors.focus else colors.past,
+                elapsed = Color.Unspecified, text = "", textColor = colors.pastText,
+                markFlags = 0, focusedMark = false,
+            )
+            return@Canvas
         }
-
-        if (programmes == null) return@Canvas cell(view, viewEnd + HALF_HOUR_MS, if (focused) colors.focus else colors.past, null, "", colors.pastText, emptyList())
         // Only the row with the focus reads the cursor, so a key press redraws that row and not all of them.
-        val under = if (focused) programmeAt(programmes, state.cursor) else null
+        val under = if (focused) programmeAtIndexed(programmes, prefixMaxStops, state.cursor) else null
         // Feeds sometimes have two programmes for the same time. Each is drawn from where the one before it
         // ends, so they never lie on top of each other.
+        val firstVisible = firstProgrammeEndingAfter(prefixMaxStops, view)
         var until = view
-        for (p in programmes) {
+        var i = firstVisible
+        while (i < programmes.size) {
+            val p = programmes[i]
             if (p.startMs >= viewEnd) break
             val from = maxOf(p.startMs, until)
-            if (p.stopMs <= from) continue
-            until = p.stopMs
-            val here = p === under
-            val running = now in p.startMs until p.stopMs
-            val past = p.stopMs <= now
-            cell(
-                from, p.stopMs,
-                fill = if (here) colors.focus else if (running) colors.running else if (past) colors.past else colors.idle,
-                elapsed = if (!running) null else if (here) colors.focusElapsed else colors.elapsed,
-                text = p.title,
-                textColor = if (here) colors.focusText else if (running) colors.runningText else if (past) colors.pastText else colors.idleText,
-                marks = listOfNotNull(
-                    Triple(OwnTVIcon.REC, if (here) colors.focusRecording else colors.recording, true).takeIf { p.startMs in recordingStarts },
-                    Triple(OwnTVIcon.BELL, if (here) colors.focusMark else colors.mark, false).takeIf { p.startMs in reminderStarts },
-                    Triple(OwnTVIcon.REWIND, if (here) colors.focusMark else colors.mark, false).takeIf { canReplay(p) },
-                ),
-            )
+            if (p.stopMs > from) {
+                until = p.stopMs
+                val here = p === under
+                val running = now >= p.startMs && now < p.stopMs
+                val past = p.stopMs <= now
+                val flags = guideMarkFlags(
+                    recording = recordingArr.isNotEmpty() && recordingArr.containsLong(p.startMs),
+                    reminder = reminderArr.isNotEmpty() && reminderArr.containsLong(p.startMs),
+                    replay = canReplay(p),
+                )
+                drawGuideCell(
+                    look, colors, textCache, px, ppm, view, now, textEnd, corner,
+                    from = from, to = p.stopMs,
+                    fill = if (here) colors.focus else if (running) colors.running else if (past) colors.past else colors.idle,
+                    elapsed = if (!running) Color.Unspecified else if (here) colors.focusElapsed else colors.elapsed,
+                    text = p.title,
+                    textColor = if (here) colors.focusText else if (running) colors.runningText else if (past) colors.pastText else colors.idleText,
+                    markFlags = flags, focusedMark = here,
+                )
+            }
+            i++
         }
-        val empty = programmes.none { it.stopMs > view && it.startMs < viewEnd }
+        val empty = firstVisible >= programmes.size || programmes[firstVisible].startMs >= viewEnd
         if (focused && under == null) {
             val cursor = state.cursor
             // The cursor is on a stretch with nothing on, so that stretch is the cell with the focus.
-            val from = programmes.lastOrNull { it.stopMs <= cursor }?.stopMs ?: view
-            val to = programmes.firstOrNull { it.startMs > cursor }?.startMs ?: (viewEnd + HALF_HOUR_MS)
-            cell(from, to, colors.focus, null, look.nothing, colors.focusText, emptyList())
+            val nextIdx = firstProgrammeStartingAfter(programmes, cursor)
+            val from = guideGapStart(programmes, cursor, view, nextIdx)
+            val to = guideGapEnd(programmes, viewEnd, nextIdx)
+            drawGuideCell(
+                look, colors, textCache, px, ppm, view, now, textEnd, corner,
+                from = from, to = to,
+                fill = colors.focus, elapsed = Color.Unspecified,
+                text = look.nothing, textColor = colors.focusText,
+                markFlags = 0, focusedMark = false,
+            )
         } else if (empty) {
-            cell(view, viewEnd + HALF_HOUR_MS, colors.past, null, look.nothing, colors.pastText, emptyList())
+            drawGuideCell(
+                look, colors, textCache, px, ppm, view, now, textEnd, corner,
+                from = view, to = viewEnd + HALF_HOUR_MS,
+                fill = colors.past, elapsed = Color.Unspecified,
+                text = look.nothing, textColor = colors.pastText,
+                markFlags = 0, focusedMark = false,
+            )
         }
     }
 }
@@ -485,10 +751,16 @@ private fun GuideCells(
 internal fun GuideTimeLine(state: GuideGridState, now: Long, modifier: Modifier = Modifier) {
     val formatTime = rememberSystemTimeFormatter()
     val measurer = rememberKeptMeasurer()
-    val timeStyle = stageText(24, 500).copy(color = StageColors.Muted, fontFeatureSettings = "tnum")
+    val timeBase = stageText(24, 500)
+    val muted = StageColors.Muted
+    val timeStyle = remember(timeBase, muted) { timeBase.copy(color = muted, fontFeatureSettings = "tnum") }
     val accent = stageAccent.accent
-    val nowStyle = stageText(24, 700).copy(color = accent)
+    val nowBase = stageText(24, 700)
+    val nowStyle = remember(nowBase, accent) { nowBase.copy(color = accent) }
     val nowText = stringResource(R.string.content_epg_now_short)
+    val nowLabel = remember(measurer, nowText, nowStyle) { measurer.measure(nowText, nowStyle, maxLines = 1, softWrap = false) }
+    val timeLabels = remember(measurer, timeStyle, formatTime) { TimeLabelCache() }
+    val nowState = rememberUpdatedState(now)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // A layer, so it is not drawn again for what changes around it.
     Canvas(modifier.graphicsLayer { }.height(GuideSize.TIMES.mpx).padding(end = if (rtl) GuideSize.END_ROOM.mpx else 0.mpx)) {
@@ -497,23 +769,22 @@ internal fun GuideTimeLine(state: GuideGridState, now: Long, modifier: Modifier 
         val view = state.viewStart
         if (view == 0L) return@Canvas
         val end = size.width - if (rtl) 0f else GuideSize.END_ROOM * px / 2f
-        fun xAt(t: Long) = (t - view) / 60_000f * ppm
-        val nowShown = now >= view && xAt(now) < end
+        val currentNow = nowState.value
+        val nowX = guideXAt(currentNow, view, ppm)
+        val nowShown = currentNow >= view && nowX < end
         var t = view
-        while (xAt(t) < end) {
+        while (guideXAt(t, view, ppm) < end) {
             // Eight minutes is half the width of a time.
-            if (!nowShown || abs(t + 8 * 60_000L - now) > 18 * 60_000L) {
-                val label = measurer.measure(formatTime(t), timeStyle, maxLines = 1, softWrap = false)
-                val x = xAt(t) + 11 * px
+            if (!nowShown || abs(t + 8 * 60_000L - currentNow) > 18 * 60_000L) {
+                val label = timeLabels.getOrMeasure(measurer, timeStyle, formatTime, t)
+                val x = guideXAt(t, view, ppm) + 11 * px
                 if (x + label.size.width <= end) drawText(label, topLeft = Offset(x, px))
             }
             t += HALF_HOUR_MS
         }
         if (nowShown) {
-            val x = xAt(now)
-            val label = measurer.measure(nowText, nowStyle, maxLines = 1, softWrap = false)
-            drawText(label, topLeft = Offset((x - label.size.width / 2f).coerceAtLeast(0f), 0f))
-            drawRoundRect(accent, Offset(x - 2 * px, 29 * px), Size(4 * px, 12 * px), CornerRadius(2 * px))
+            drawText(nowLabel, topLeft = Offset((nowX - nowLabel.size.width / 2f).coerceAtLeast(0f), 0f))
+            drawRoundRect(accent, Offset(nowX - 2 * px, 29 * px), Size(4 * px, 12 * px), CornerRadius(2 * px))
         }
     }
 }
