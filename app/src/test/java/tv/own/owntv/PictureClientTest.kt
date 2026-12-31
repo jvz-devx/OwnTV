@@ -32,6 +32,13 @@ class PictureClientTest {
     }
 
     @Test
+    fun `the threads are the quiet ones and stop soon after the last picture`() {
+        val threads = pictures.dispatcher.executorService as java.util.concurrent.ThreadPoolExecutor
+        assertEquals("picture-call", threads.threadFactory.newThread {}.name)
+        assertEquals(15L, threads.getKeepAliveTime(java.util.concurrent.TimeUnit.SECONDS))
+    }
+
+    @Test
     fun `the rest stays shared`() {
         assertSame(shared.connectionPool, pictures.connectionPool)
         assertSame(shared.dns, pictures.dns)
