@@ -37,6 +37,7 @@ import tv.own.owntv.ui.components.PictureSizeInterceptor
 import tv.own.owntv.ui.components.PictureTurnsInterceptor
 import tv.own.owntv.ui.components.pictureCalls
 import tv.own.owntv.ui.components.pictureThreads
+import tv.own.owntv.ui.components.quietThreads
 import tv.own.owntv.ui.stage.forgetLightTitleArt
 import tv.own.owntv.ui.theme.asComposeFamily
 import tv.own.owntv.ui.theme.subtitleFontResource
@@ -68,6 +69,10 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
     override val workManagerConfiguration: androidx.work.Configuration
         get() = androidx.work.Configuration.Builder()
             .setWorkerFactory(tv.own.owntv.core.sync.work.KoinWorkerFactory())
+            // Where the workers run anyway. Named here, WorkManager makes no pool of its own beside it.
+            .setWorkerCoroutineContext(kotlinx.coroutines.Dispatchers.Default)
+            // Its bookkeeping: as many threads as by default, but they give way to the screen and stop when it is done.
+            .setTaskExecutor(quietThreads("work-tasks", (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 4), seconds = 30))
             .build()
 
     /**
