@@ -79,6 +79,7 @@ import tv.own.owntv.ui.components.formatCount
 import tv.own.owntv.ui.components.rememberFavouriteToast
 import tv.own.owntv.ui.components.rememberInAppToast
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
+import tv.own.owntv.ui.stage.InTurn
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHintLine
@@ -323,6 +324,8 @@ fun SearchScreen(
                     onRecent = { runCatching { fieldFocus.requestFocus() }; vm.setQuery(it) },
                     onClearRecent = { runCatching { jumpFocus.requestFocus() }; vm.clearRecentSearches() },
                     modifier = Modifier.padding(start = listStart, top = listTop, bottom = StageFrame.BodyBottom).width(fit.listWidth.mpx),
+                    // Only on a page that opens: after a search is cleared all of it is there at once.
+                    inTurns = remember { Snapshot.withoutReadObservation { !opened } },
                 )
             } else if (shown.isEmpty) {
                 if (foundAll) NothingFound(
@@ -429,22 +432,28 @@ fun SearchScreen(
         }
 
         if (fit.showsDetails) {
-            Box(Modifier.align(Alignment.TopEnd).padding(top = listTop, end = StageFrame.End, bottom = StageFrame.BodyBottom).width(SearchFit.DETAILS_WIDTH.mpx)) {
-                SearchFocusDetails(
-                    active = active,
-                    activeChannel = activeChannel,
-                    showingResults = showingResults,
-                    nowNext = { nowNext },
-                    nowProgrammes = { nowProgrammes },
-                    focusedMeta = { focusedMeta },
-                    tmdbWins = metadataMode.tmdbWins,
-                    categoryNames = categoryNames,
-                    marks = marks,
-                    engine = liveVm.previewEngine,
-                    previewOn = previewOn,
-                    singleSessionBlocked = singleSessionBlocked,
-                    nowMs = nowMs,
-                )
+            // Not in turns when the page opens on results: the picture of the item in focus is there then.
+            InTurn(
+                Modifier.align(Alignment.TopEnd).padding(top = listTop, end = StageFrame.End, bottom = StageFrame.BodyBottom).width(SearchFit.DETAILS_WIDTH.mpx),
+                enabled = !showingResults,
+            ) {
+                Box {
+                    SearchFocusDetails(
+                        active = active,
+                        activeChannel = activeChannel,
+                        showingResults = showingResults,
+                        nowNext = { nowNext },
+                        nowProgrammes = { nowProgrammes },
+                        focusedMeta = { focusedMeta },
+                        tmdbWins = metadataMode.tmdbWins,
+                        categoryNames = categoryNames,
+                        marks = marks,
+                        engine = liveVm.previewEngine,
+                        previewOn = previewOn,
+                        singleSessionBlocked = singleSessionBlocked,
+                        nowMs = nowMs,
+                    )
+                }
             }
         }
 
