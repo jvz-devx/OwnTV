@@ -395,7 +395,7 @@ dependencies {
 
     // The recorded start and first minutes. Record again when pages or movements change, as described in
     // BaselineProfileGenerator. A recording goes through tools/release/compile_list.py, never straight into
-    // src/main/generated: `./gradlew :app:generateBaselineProfile` writes a list that Android 9 to 14 hardly use.
+    // src/main/generated: `./gradlew :app:generateBaselineProfile` does not see that a page was missed.
     baselineProfile(project(":baselineprofile"))
 
     // Database (Room, via KSP) + Paging
