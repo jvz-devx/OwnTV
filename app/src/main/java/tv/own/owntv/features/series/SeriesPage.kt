@@ -73,7 +73,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.content.AirDate
 import tv.own.owntv.core.content.EpisodeOrder
@@ -92,7 +92,7 @@ import tv.own.owntv.core.metadata.MetadataImages
 import tv.own.owntv.core.model.ContentMenu
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.features.epg.GuideMenuHost
-import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.features.settings.TheIntroDbCheckRequests
 import tv.own.owntv.features.shell.components.DetailsAction
 import tv.own.owntv.features.shell.components.MediaDetailsScreen
@@ -243,10 +243,10 @@ internal fun SeriesPage(
     val seasonMeta by vm.seasonEpisodeMeta.collectAsStateWithLifecycle()
     val groups by vm.railItems.collectAsStateWithLifecycle()
     val asList = vm.episodeViewMode.collectAsStateWithLifecycle().value == SettingsRepository.VodViewMode.LIST
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
-    val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
-    val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val toast = rememberInAppToast()
     val sayFavourite = rememberFavouriteToast(toast)

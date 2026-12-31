@@ -31,14 +31,15 @@ import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.customize.MoveKind
 import tv.own.owntv.core.customize.SpanSelector
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.features.more.LibraryPageFrame
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.features.settings.PickerDialog
 import tv.own.owntv.features.settings.SettingsBackHandler
-import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.TextInputDialog
 import tv.own.owntv.ui.components.chNavPaging
@@ -94,10 +95,10 @@ fun CustomizeItemsScreen(
     if (selectedCategory == null) return
 
     val items = vm.items.collectAsLazyPagingItems()
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
-    val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
-    val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var listPaneFocused by remember { mutableStateOf(false) }

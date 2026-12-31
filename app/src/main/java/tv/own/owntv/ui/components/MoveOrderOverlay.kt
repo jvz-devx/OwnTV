@@ -27,11 +27,11 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
-import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.horizontalDirection
-import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StagePopup
 import tv.own.owntv.ui.stage.StagePopupIcon
@@ -56,10 +56,10 @@ fun MoveOrderOverlay(
     onCommit: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
-    val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
-    val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
     val start = remember { activeIndex.coerceIn(0, itemNames.lastIndex.coerceAtLeast(0)) }
     // Positions in itemNames: the row being carried, and the row that has the focus.
     var picked by remember { mutableStateOf<Int?>(start) }

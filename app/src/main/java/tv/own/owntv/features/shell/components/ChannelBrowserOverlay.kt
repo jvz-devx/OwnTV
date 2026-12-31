@@ -22,7 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
-import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.i18n.HorizontalDirection
@@ -38,7 +38,7 @@ import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.LiveViewModel
 import tv.own.owntv.features.live.NoFavorites
 import tv.own.owntv.features.live.displayLabel
-import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.stageText
@@ -179,10 +179,10 @@ internal fun OverlayGroupColumn(
     onOpen: ((LiveRailItem) -> Unit)? = null,
 ) {
     val layoutDirection = LocalLayoutDirection.current
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
-    val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
-    val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
     // Its own search: the one in Live TV stays as the user left it.
     var query by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {

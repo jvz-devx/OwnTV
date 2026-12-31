@@ -43,6 +43,7 @@ import tv.own.owntv.features.series.SeriesViewModel
 import tv.own.owntv.features.settings.LocalAutoSyncViewModel
 import tv.own.owntv.features.settings.LocalSyncViewModel
 import tv.own.owntv.features.settings.BackupViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.features.settings.ChannelNameCleanupViewModel
 import tv.own.owntv.features.settings.DeleteSubtitlesViewModel
 import tv.own.owntv.features.settings.EpgSourcesViewModel
@@ -89,6 +90,8 @@ val appModule = module {
     singleOf(::SportsPlayback)
     // Favourite groups and preferred languages, per profile: every group list reads this one instance.
     singleOf(::GroupPreferencesStore)
+    // What every page with a list reads, so that the first one does not make the whole SettingsViewModel for it.
+    singleOf(::BrowseSettings)
     // Another version of a channel or film that does not work, and titles in the languages the user watches.
     singleOf(::SourceSwitchPreferences)
     singleOf(::SourceGate)

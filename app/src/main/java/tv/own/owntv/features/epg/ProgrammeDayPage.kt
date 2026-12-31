@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
@@ -67,7 +68,7 @@ import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.core.parser.EpgDetails
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.features.live.LiveViewModel
-import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.OwnScope
 import tv.own.owntv.ui.components.chNavPaging
@@ -334,10 +335,10 @@ internal fun ProgrammeDayPage(
             runCatching { if (jump) listState.scrollToItem(to) else listState.animateScrollToItem(to) }
         }
     }
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
-    val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
-    val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
 
     // The open programme's buttons, filled in by the open row (they read the guide's live state).
     val actionsSlot = remember { ProgrammeActionsSlot() }

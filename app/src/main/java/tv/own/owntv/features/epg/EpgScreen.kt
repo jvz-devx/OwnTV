@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
@@ -71,7 +72,7 @@ import tv.own.owntv.features.live.channelCount
 import tv.own.owntv.features.live.displayLabel
 import tv.own.owntv.features.live.liveEpgShiftLabel
 import tv.own.owntv.features.live.okAction
-import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.features.shell.components.RailCategoryMenu
 import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.InAppToast
@@ -355,10 +356,10 @@ fun EpgScreen(
 
     // --- The groups: a panel over the left side --------------------------------------------------------
     val lockVm: CategoryLockViewModel = koinViewModel()
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
-    val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
-    val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
+    val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
+    val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
     val categoryMove by liveVm.categoryMoveState.collectAsStateWithLifecycle()
     val column = rememberGroupColumnState(MediaType.LIVE)
     var groupsOpen by remember { mutableStateOf(false) }

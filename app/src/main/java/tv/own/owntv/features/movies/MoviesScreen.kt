@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.database.dao.LinkedSubtitle
 import tv.own.owntv.core.database.entity.MetadataCacheEntity
@@ -21,7 +22,7 @@ import tv.own.owntv.core.metadata.MetadataCast
 import tv.own.owntv.core.metadata.MetadataImages
 import tv.own.owntv.core.model.ContentMenu
 import tv.own.owntv.core.model.MediaType
-import tv.own.owntv.features.settings.SettingsViewModel
+import tv.own.owntv.features.settings.BrowseSettings
 import tv.own.owntv.features.settings.TheIntroDbCheckRequests
 import tv.own.owntv.features.shell.components.DetailsAction
 import tv.own.owntv.features.shell.components.VodGroupDetails
@@ -56,8 +57,8 @@ fun MoviesScreen(
     backToGroups: Boolean = true,
 ) {
     val vm: MovieViewModel = koinViewModel()
-    val settingsVm: SettingsViewModel = koinViewModel()
-    val rememberPlaces by settingsVm.rememberLastMovies.collectAsStateWithLifecycle()
+    val browseSettings: BrowseSettings = koinInject()
+    val rememberPlaces by browseSettings.rememberLastMovies.collectAsStateWithLifecycle()
     val externalPlayerOn by vm.externalPlayerOn.collectAsStateWithLifecycle()
     val resumeMode by vm.resumeMode.collectAsStateWithLifecycle()
     val progress by vm.movieProgress.collectAsStateWithLifecycle()
