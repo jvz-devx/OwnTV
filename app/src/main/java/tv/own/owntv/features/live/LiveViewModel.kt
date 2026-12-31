@@ -2602,8 +2602,10 @@ class LiveViewModel(
         }
     }
 
+    /** The picture in the page stops. A channel on its way to another app still opens there: Search comes here with each
+     *  step off a channel, and nothing of the page is needed for it. */
     fun stopPreview() {
-        picks.next()
+        cancelPendingZap()
         clearTimeshift()
         sourceSwitch.end()
         live.stop() // both engines, every watcher and the give-up alarm, and the reconnect link
