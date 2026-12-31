@@ -77,7 +77,7 @@ import tv.own.owntv.whenMemoryIsCritical
  * that stands still has the surface only for that.
  */
 
-/** A screen that has a picture behind it which may move. [stays]: it moves all the time, not only on the way to it. */
+/** A screen that has a live picture behind it which may move. */
 internal class LookClaim(
     val request: LookRequest,
     val fit: LookFit,
@@ -87,13 +87,6 @@ internal class LookClaim(
 ) : RememberObserver {
     val style = LookStyle(request.choice, request.tokens, fit.columnFrom, fit.columnTo)
 
-    /** What the screen draws when the surface is closed, and what it begins with: the picture before it. */
-    var shown: ShownLook? = null
-    val start: ShownPicture?
-
-    /** How much of the panel color the screen before it had over its column. */
-    val panel = motion.panelNow()
-
     /** The still picture is on the screen, whole. Nothing may lie behind it before that. */
     var isReady by mutableStateOf(false)
 
@@ -101,15 +94,11 @@ internal class LookClaim(
     var open by mutableFloatStateOf(0f)
 
     init {
-        start = Snapshot.withoutReadObservation { motion.glides.startOf(this) }
         // The surface just goes on, with the same picture or on its way to this one.
         Snapshot.withoutReadObservation {
             if (motion.glides.takesOver(this)) open = 1f
         }
     }
-
-    /** The same picture at the same place. */
-    fun isLike(other: LookClaim) = request == other.request && fit == other.fit && (!request.choice.pattern.usesLive || page == other.page)
 
     override fun onRemembered() = motion.enter(this)
     override fun onForgotten() = motion.leave(this)
@@ -167,7 +156,7 @@ internal class LookMotion(val preferences: LookPreferences) {
     fun lightLeft(host: LookLightHost) {
         main.post {
             if (light !== host) return@post
-            claim?.takeIf { it.open == 1f }?.let { glides.go(it, 0f) }
+            claim?.takeIf { it.open == 1f }?.let(glides::go)
             pace()
         }
     }
@@ -192,7 +181,7 @@ internal class LookMotion(val preferences: LookPreferences) {
         // While the picture changes the old screen leaves its place empty as well, for as long as it is there.
         claims.forEach { it.open = new.open }
         claims += new
-        if (new.open == 1f) glides.go(new, new.panel) else glides.stop()
+        if (new.open == 1f) glides.go(new) else glides.stop()
         flows = glides.isGliding
         pace()
     }
@@ -200,7 +189,7 @@ internal class LookMotion(val preferences: LookPreferences) {
     fun leave(old: LookClaim) {
         val wasInFront = claim === old
         claims -= old
-        if (wasInFront) claim?.takeIf { it.open == 1f }?.let { glides.go(it, panelNow()) }
+        if (wasInFront) claim?.takeIf { it.open == 1f }?.let(glides::go)
         pace()
     }
 
@@ -243,8 +232,6 @@ internal class LookMotion(val preferences: LookPreferences) {
         if (this.show !== show || show.claim !== claim) return
         hasMoved = false
         show.claim.open = 1f
-        // The surface began with the panel already in it.
-        if (show.from != null) glides.go(show.claim, panel = 0f)
         pace()
     }
 
@@ -431,7 +418,7 @@ private fun LookMemory(motion: LookMotion) {
     if (!motion.glides.isParked) return
     val look = LocalLook.current
     val isSmall = remember(context) { isSmallDevice(context) }
-    val comesBack = lookStillness() == null && lookIsSeen() && motion.light == null && look.pattern != LookPattern.NONE && (look.moves || !isSmall)
+    val comesBack = lookStillness() == null && lookIsSeen() && motion.light == null && look.moves && !isSmall
     LaunchedEffect(comesBack) {
         if (comesBack) delay(if (isSmall) KEPT_SMALL_MS else KEPT_MS)
         motion.glides.letGo()
@@ -656,9 +643,7 @@ private class LookSurfaceView(context: Context, private val motion: LookMotion) 
         if (this.show === show && this.isRtl == isRtl) return
         this.show = show
         this.isRtl = isRtl
-        val pattern = show.claim.style.choice.pattern
-        holder.setFixedSize(pattern.surfaceWidth(show.isSmall), pattern.surfaceHeight(show.isSmall))
-        // Open already: then this only brings the scene for the shape that is there.
+        holder.setFixedSize(SCREEN_WIDTH, SCREEN_HEIGHT)
         renderer?.show(show, isRtl, goesOn = show.claim.open == 1f)
     }
 

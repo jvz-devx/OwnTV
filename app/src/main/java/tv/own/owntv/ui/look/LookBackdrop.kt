@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
@@ -36,7 +35,6 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.roundToInt
-import kotlinx.coroutines.async
 import org.koin.compose.koinInject
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.theme.LocalAnimationLevel
@@ -69,24 +67,18 @@ fun Modifier.lookBackdrop(
     val pictures = koinInject<LookPictures>()
     val (request, spot, ground, fit) = still
     val menu = fit.menu
-    val isLive = choice.pattern.usesLive
-    // A device with little memory gets no surface for the way to a picture that then stands still.
-    // Live looks (Glow, Flow) also stay on the still picture when movement is off or memory is tight.
-    val stays = if (isLive) (screen.canMove || screen == LookScreen.DETAILS) && choice.moves && !pictures.small else screen.canMove && choice.moves
-    val claim = if (screen.canGlide && LocalLookOnSurface.current && (stays || (!isLive && !pictures.small))) lookClaim(request, fit, stays, page) else null
+    // Live looks stay on the still picture when movement is off or device memory is tight.
+    val stays = screen.canGlide && choice.moves && !pictures.small
+    val claim = if (stays && LocalLookOnSurface.current) lookClaim(request, fit, stays, page) else null
     val first = remember(request) { pictures.ready(request) }
-    // Until the surface is there for the way from the last picture, that one stays.
-    val shown = remember { ShownLook(claim?.start ?: first?.let { ShownPicture(it, spot, ground) }) }
-    claim?.shown = shown
-    val context = LocalContext.current
+    val shown = remember { ShownLook(first?.let { ShownPicture(it, spot, ground) }) }
     val fadeMs by rememberUpdatedState(LocalAnimationLevel.current.scale(LOOK_FADE_MS))
     LaunchedEffect(request, spot, claim) {
         val motion = claim?.motion
-        val glides = motion?.let { async { it.glides.begin(context, claim, shown.now?.spot) } }
         // Making it is a lot of work, and while the picture changes on the surface nobody sees it.
         if (first == null) motion?.glides?.awaitChanged(claim)
         pictures.use(request, first) { image ->
-            shown.show(image?.let { ShownPicture(it, spot, ground) }, if (glides?.await() == true) 0 else fadeMs)
+            shown.show(image?.let { ShownPicture(it, spot, ground) }, fadeMs)
             // From here on the moving picture may take over: it starts as exactly this one.
             claim?.isReady = image != null
             if (image == null) motion?.missing(claim)
@@ -339,8 +331,7 @@ internal fun LookReportColumn(present: Boolean) {
 @Composable
 private fun lookClaim(request: LookRequest, fit: LookFit, stays: Boolean, page: LookPage): LookClaim {
     val motion = koinInject<LookMotion>()
-    val livePage = if (request.choice.pattern.usesLive) page else null
-    return remember(motion, request, fit, stays, livePage) { LookClaim(request, fit, stays, motion, page) }
+    return remember(motion, request, fit, stays, page) { LookClaim(request, fit, stays, motion, page) }
 }
 
 private const val DESIGN_WIDTH = 1920
