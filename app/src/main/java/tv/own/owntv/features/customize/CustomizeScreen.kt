@@ -177,7 +177,7 @@ fun CustomizeScreen(
         }
     }
     LaunchedEffect(rows) {
-        when (val outcome = reconcileCustomizeFocus(focusCursor, rows.map { it.key }, pageFocused, selectedCategory != null)) {
+        when (val outcome = reconcileCustomizeFocus(focusCursor, rows, pageFocused, selectedCategory != null) { it.key }) {
             CustomizeFocusOutcome.None, CustomizeFocusOutcome.Cleared -> Unit
             is CustomizeFocusOutcome.Kept -> {
                 val key = focusCursor.key ?: return@LaunchedEffect
@@ -783,21 +783,22 @@ internal fun isCustomizeRowCurrent(focusedKey: String?, rowKey: String, index: I
  * A surviving key stays selected at its new index; a replacement is chosen only once [rowKeys] shows
  * the previous key disappeared.
  */
-internal fun reconcileCustomizeFocus(
+internal inline fun <T> reconcileCustomizeFocus(
     cursor: CustomizeFocusCursor,
-    rowKeys: List<String>,
+    rows: List<T>,
     pageFocused: Boolean,
     selectedCategoryOpen: Boolean,
+    keyOf: (T) -> String,
 ): CustomizeFocusOutcome {
     val key = cursor.key ?: return CustomizeFocusOutcome.None
-    val index = rowKeys.indexOf(key)
+    val index = rows.indexOfFirst { keyOf(it) == key }
     if (index >= 0) {
         cursor.lastIndex = index
         return CustomizeFocusOutcome.Kept(index)
     }
     if (selectedCategoryOpen) return CustomizeFocusOutcome.None
     if (pageFocused) {
-        val nextKey = rowKeys.getOrNull(cursor.lastIndex.coerceAtMost(rowKeys.lastIndex))
+        val nextKey = rows.getOrNull(cursor.lastIndex.coerceAtMost(rows.lastIndex))?.let(keyOf)
         cursor.key = nextKey
         return CustomizeFocusOutcome.Replaced(nextKey)
     }

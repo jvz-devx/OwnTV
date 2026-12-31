@@ -177,6 +177,21 @@ fun StageFocusPalette(focused: Boolean, content: @Composable () -> Unit) {
     )
 }
 
+/** Wraps card artwork in either [StageFocusPalette] (arbitrary artwork) or [LocalPictureFocus] (skip-safe artwork). */
+@Composable
+internal fun PictureFocusScope(
+    focused: Boolean,
+    usesFocusPalette: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (usesFocusPalette) {
+        StageFocusPalette(focused, content)
+    } else {
+        val pictureFocus = rememberUpdatedState(focused)
+        CompositionLocalProvider(LocalPictureFocus provides pictureFocus, content = content)
+    }
+}
+
 private fun Modifier.stageClickable(
     enabled: Boolean,
     onClick: () -> Unit,
@@ -815,12 +830,7 @@ private fun PictureCard(
             .stageClickable(true, onClick, onLongClick),
     ) {
         Box(Modifier.size(width, height).then(frame)) {
-            if (pictureUsesFocusPalette) {
-                StageFocusPalette(focused) { picture() }
-            } else {
-                val pictureFocus = rememberUpdatedState(focused)
-                CompositionLocalProvider(LocalPictureFocus provides pictureFocus) { picture() }
-            }
+            PictureFocusScope(focused, pictureUsesFocusPalette) { picture() }
             overlay?.invoke(this, focused, lift)
         }
         CompositionLocalProvider(LocalStagePalette provides if (focused) palette.onFocus else palette) { content() }

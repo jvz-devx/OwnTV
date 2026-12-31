@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -29,7 +30,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import tv.own.owntv.R
@@ -64,7 +68,13 @@ import tv.own.owntv.ui.theme.stageText
 internal typealias FavouriteKey = Pair<MediaType, Long>
 
 /** What the focus is on, as far as the key hints care. [removed]: its heart was taken away. */
-private data class FavouriteSpot(val type: MediaType, val onHeart: Boolean, val removed: Boolean)
+internal data class FavouriteSpot(val type: MediaType, val onHeart: Boolean, val removed: Boolean)
+
+internal fun favouriteSpotOf(
+    focused: FavouriteKey?,
+    onCell: Boolean,
+    removed: Set<FavouriteKey>,
+): FavouriteSpot? = focused?.let { FavouriteSpot(it.first, onCell, it in removed) }
 
 /** A film or show, as one kind of card. */
 private data class PosterItem(val key: FavouriteKey, val name: String, val art: String?)
@@ -91,7 +101,8 @@ internal fun FavoritesPage(
     val rawStored by vm.favouriteLists.collectAsStateWithLifecycle()
     // Refuse snapshots from another profile or an older lock state before the first composition paints them.
     val counts = if (rawCounts.matches(activeScope)) rawCounts else TypeCounts()
-    val stored = if (rawStored.matches(activeScope)) rawStored else FavouriteLists()
+    val loaded = rawStored.matches(activeScope)
+    val stored = if (loaded) rawStored else FavouriteLists()
     val move by vm.move.collectAsStateWithLifecycle()
     val place = vm.place.favorites
     val filter = place.tab
@@ -102,7 +113,8 @@ internal fun FavoritesPage(
     // Touched here means its heart was pressed since this tab opened: it stays listed whatever the heart says.
     // Keyed on activeScope as well so a profile switch or category relock drops retained rows immediately.
     var touched by remember(filter, activeScope) { mutableStateOf(emptySet<FavouriteKey>()) }
-    var removed by remember(filter, activeScope) { mutableStateOf(emptySet<FavouriteKey>()) }
+    val removedState = remember(filter, activeScope) { mutableStateOf(emptySet<FavouriteKey>()) }
+    var removed by removedState
     val touchedLive = remember(touched) { touched.filter { it.first == MediaType.LIVE }.mapTo(HashSet()) { it.second } }
     val touchedMovies = remember(touched) { touched.filter { it.first == MediaType.MOVIE }.mapTo(HashSet()) { it.second } }
     val touchedSeries = remember(touched) { touched.filter { it.first == MediaType.SERIES }.mapTo(HashSet()) { it.second } }
@@ -142,11 +154,13 @@ internal fun FavoritesPage(
         }
     }
 
-    var menu by remember { mutableStateOf<Pair<FavouriteKey, String>?>(null) }
-    var returnTo by remember { mutableStateOf<FavouriteKey?>(null) }
-    LaunchedEffect(menu, move) {
+    // Keyed on activeScope so a profile switch or category relock drops any open menu or return target at once.
+    var menu by remember(activeScope) { mutableStateOf<Pair<FavouriteKey, String>?>(null) }
+    var returnTo by remember(activeScope) { mutableStateOf<FavouriteKey?>(null) }
+    val activeMove = move?.takeIf { it.matches(activeScope) }
+    LaunchedEffect(menu, activeMove, activeScope) {
         val target = returnTo
-        if (menu == null && move == null && target != null) {
+        if (menu == null && activeMove == null && target != null) {
             withFrameNanos { }
             // Its new place comes with the next reading of the list, and the focus goes along then.
             rows.reveal(target)
@@ -165,24 +179,30 @@ internal fun FavoritesPage(
     val posterChunks = remember(posters) { posters.chunked(POSTERS_PER_ROW) }
     val keys = remember(live, posters) { live.map { MediaType.LIVE to it.id } + posters.map { it.key } }
 
-    // What is on a channel now changes while live channels are actually on screen.
-    val hasVisibleLive = live.isNotEmpty()
-    LaunchedEffect(hasVisibleLive) {
+    // Tick the guide only while the page is started and showing live rows, preserving the due deadline across tab switches.
+    val latestRefreshedAt by rememberUpdatedState(stored.now)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val hasVisibleLive = loaded && live.isNotEmpty()
+    LaunchedEffect(hasVisibleLive, lifecycleOwner) {
         if (!hasVisibleLive) return@LaunchedEffect
-        if (stored.now > 0L && System.currentTimeMillis() - stored.now >= ON_NOW_REFRESH_MS) {
-            vm.refreshOnNow()
-        }
-        while (true) {
-            delay(ON_NOW_REFRESH_MS)
-            vm.refreshOnNow()
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var lastBaseline = latestRefreshedAt
+            while (true) {
+                val now = System.currentTimeMillis()
+                val waitMs = remainingGuideDelayMs(maxOf(lastBaseline, latestRefreshedAt), now)
+                if (waitMs > 0L) delay(waitMs)
+                lastBaseline = System.currentTimeMillis()
+                vm.refreshOnNow()
+            }
         }
     }
     val toTabs: () -> Boolean = { runCatching { tabFocus.requestFocus() }.getOrDefault(false) }
-    rows.Follow(keys, toTabs) { favouriteItemOf(keys.indexOf(it), channels = live.size, perRow = POSTERS_PER_ROW) }
-    SideEffect { setEntry { rows.enter(keys, toTabs) } }
+    rows.Follow(keys, loaded = loaded, otherwise = toTabs) { favouriteItemOf(keys.indexOf(it), channels = live.size, perRow = POSTERS_PER_ROW) }
+    SideEffect { setEntry { rows.enter(keys, loaded = loaded, otherwise = toTabs) } }
     // Read only inside the hint line so moving to the heart cell and back does not recompose the page.
-    val spot = remember(rows, filter) {
-        derivedStateOf { rows.focused?.let { FavouriteSpot(it.first, rows.onCell, it in removed) } }
+    // Keyed on activeScope and removedState so a cold-open unready->ready transition never captures an older holder.
+    val spot = remember(rows, filter, activeScope, removedState) {
+        derivedStateOf { favouriteSpotOf(rows.focused, rows.onCell, removedState.value) }
     }
 
     val add = stringResource(R.string.content_add_favourite)
@@ -226,6 +246,7 @@ internal fun FavoritesPage(
             )
         },
     ) {
+        if (!loaded) return@LibraryPageFrame
         if (keys.isEmpty()) {
             LibraryNote(stringResource(R.string.more_fav_empty_title), stringResource(R.string.more_fav_empty_body))
             return@LibraryPageFrame
@@ -269,7 +290,7 @@ internal fun FavoritesPage(
         }
     }
 
-    menu?.let { (key, name) ->
+    visibleMenuTarget(menu, activeScope, keys)?.let { (key, name) ->
         val favourite = key !in removed
         LibraryMenu(name, onDismiss = { menu = null }) { first ->
             StagePopupOption(
@@ -285,7 +306,7 @@ internal fun FavoritesPage(
             }
         }
     }
-    move?.let { m ->
+    activeMove?.let { m ->
         MoveOrderOverlay(
             title = stringResource(R.string.content_move),
             // Channels are named without their tags already.
@@ -299,6 +320,25 @@ internal fun FavoritesPage(
 }
 
 private const val ON_NOW_REFRESH_MS = 60_000L
+
+/** Remaining milliseconds until the next guide refresh is due, or 0 when overdue. */
+internal fun remainingGuideDelayMs(
+    lastRefreshedMs: Long,
+    nowMs: Long,
+    intervalMs: Long = ON_NOW_REFRESH_MS,
+): Long {
+    if (lastRefreshedMs <= 0L) return intervalMs
+    val elapsed = (nowMs - lastRefreshedMs).coerceAtLeast(0L)
+    return (intervalMs - elapsed).coerceAtLeast(0L)
+}
+
+/** Keeps a saved long-press menu visible only while the current access scope is ready and still includes its row. */
+internal fun visibleMenuTarget(
+    menu: Pair<FavouriteKey, String>?,
+    activeScope: LibraryScope,
+    visibleKeys: List<FavouriteKey>,
+): Pair<FavouriteKey, String>? =
+    menu?.takeIf { activeScope.ready && it.first in visibleKeys }
 
 /**
  * Uses [fresh] guide slots for every current channel so ended programmes clear when [GuideReader]

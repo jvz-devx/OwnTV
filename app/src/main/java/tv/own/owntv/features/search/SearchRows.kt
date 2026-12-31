@@ -223,6 +223,7 @@ internal fun SearchPosters(
                 compact = true,
                 rating = poster.rating?.takeIf { it > 0 }?.let { vodRating(it) },
                 onLongClick = {},
+                artworkUsesFocusPalette = false,
                 modifier = Modifier
                     .focusRequester(requesterFor(item.key))
                     .onFocusChanged { if (it.isFocused) { last = item.key; onFocus(item) } },

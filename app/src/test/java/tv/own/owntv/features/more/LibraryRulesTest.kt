@@ -164,4 +164,68 @@ class LibraryRulesTest {
         assertEquals(a, ba.byKey[rowKey(a)])
         assertEquals(b, ba.byKey[rowKey(b)])
     }
+
+    @Test
+    fun `pending enter waits for loaded data, falls back on loaded empty, and cancels on user navigation`() {
+        val place = ListPlace<String>().apply { row = "row-20" }
+        val rows = RowFocus(place, list = null, scope = CoroutineScope(EmptyCoroutineContext))
+        var fallbackCalls = 0
+        val toTabs = { fallbackCalls++; true }
+
+        // Pending (not loaded yet): arm pending enter instead of falling back to tabs.
+        assertTrue(rows.enter(emptyList(), loaded = false, otherwise = toTabs))
+        assertTrue(rows.hasPendingEnter)
+        assertEquals(0, fallbackCalls)
+
+        // Still not loaded: consumePendingEnter is a no-op.
+        assertFalse(rows.consumePendingEnter(emptyList(), loaded = false, fallback = toTabs))
+        assertEquals(0, fallbackCalls)
+
+        // Loaded and truly empty: consumePendingEnter invokes the tab fallback once.
+        assertTrue(rows.consumePendingEnter(emptyList(), loaded = true, fallback = toTabs))
+        assertFalse(rows.hasPendingEnter)
+        assertEquals(1, fallbackCalls)
+
+        // Pending enter cancelled by user navigation before data arrives: never steals focus later.
+        assertTrue(rows.enter(emptyList(), loaded = false, otherwise = toTabs))
+        assertTrue(rows.hasPendingEnter)
+        place.cancelPendingEnter()
+        assertFalse(rows.hasPendingEnter)
+        assertFalse(rows.consumePendingEnter(listOf("row-1", "row-20"), loaded = true, fallback = toTabs))
+        assertEquals(1, fallbackCalls)
+
+        // Pending enter cancelled by focusing tabs/tools (rows.left()).
+        assertTrue(rows.enter(emptyList(), loaded = false, otherwise = toTabs))
+        rows.left()
+        assertFalse(rows.hasPendingEnter)
+        assertFalse(rows.consumePendingEnter(listOf("row-1", "row-20"), loaded = true, fallback = toTabs))
+        assertEquals(1, fallbackCalls)
+    }
+
+    @Test
+    fun `favourite heart hint tracks both remove and re-add toggles on the current scope holder`() {
+        val key = MediaType.LIVE to 42L
+        val unreadyRemoved = emptySet<FavouriteKey>()
+        val readyRemovedAfterRemove = setOf(key)
+        val readyRemovedAfterReAdd = emptySet<FavouriteKey>()
+
+        assertEquals(FavouriteSpot(MediaType.LIVE, onHeart = true, removed = false), favouriteSpotOf(key, onCell = true, unreadyRemoved))
+        assertEquals(FavouriteSpot(MediaType.LIVE, onHeart = true, removed = true), favouriteSpotOf(key, onCell = true, readyRemovedAfterRemove))
+        assertEquals(FavouriteSpot(MediaType.LIVE, onHeart = true, removed = false), favouriteSpotOf(key, onCell = true, readyRemovedAfterReAdd))
+        assertNull(favouriteSpotOf(null, onCell = true, readyRemovedAfterRemove))
+    }
+
+    @Test
+    fun `guide refresh waits only the remaining interval after tab round trips and fires immediately when overdue`() {
+        val loadedAt = 1_000_000L
+        // Returned after 20 s, 40 s, and 59 s: deadline stays at loadedAt + 60 s.
+        assertEquals(40_000L, remainingGuideDelayMs(loadedAt, loadedAt + 20_000L))
+        assertEquals(20_000L, remainingGuideDelayMs(loadedAt, loadedAt + 40_000L))
+        assertEquals(1_000L, remainingGuideDelayMs(loadedAt, loadedAt + 59_000L))
+        // Exactly due or overdue: refresh immediately.
+        assertEquals(0L, remainingGuideDelayMs(loadedAt, loadedAt + 60_000L))
+        assertEquals(0L, remainingGuideDelayMs(loadedAt, loadedAt + 95_000L))
+        // Uninitialized timestamp waits one interval.
+        assertEquals(60_000L, remainingGuideDelayMs(0L, loadedAt))
+    }
 }

@@ -68,7 +68,8 @@ internal fun HistoryPage(
     val rawLists by vm.historyLists.collectAsStateWithLifecycle()
     // Refuse snapshots from another profile or an older lock state before the first composition paints them.
     val counts = if (rawCounts.matches(activeScope)) rawCounts else TypeCounts()
-    val lists = if (rawLists.matches(activeScope)) rawLists else HistoryLists()
+    val loaded = rawLists.matches(activeScope)
+    val lists = if (loaded) rawLists else HistoryLists()
     val place = vm.place.history
     val tab = place.tab
     val entries = remember(lists, tab) {
@@ -103,8 +104,8 @@ internal fun HistoryPage(
         }
     }
     val toTabs: () -> Boolean = { runCatching { tabFocus.requestFocus() }.getOrDefault(false) }
-    rows.Follow(keys, toTabs, keys::indexOf)
-    SideEffect { setEntry { rows.enter(keys, toTabs) } }
+    rows.Follow(keys, loaded = loaded, otherwise = toTabs, itemOf = keys::indexOf)
+    SideEffect { setEntry { rows.enter(keys, loaded = loaded, otherwise = toTabs) } }
 
     val titles = rememberShownTitles()
     val remove = stringResource(R.string.settings_customize_remove)
@@ -148,6 +149,7 @@ internal fun HistoryPage(
             }
         },
     ) {
+        if (!loaded) return@LibraryPageFrame
         if (entries.isEmpty()) {
             LibraryNote(stringResource(R.string.more_history_empty))
             return@LibraryPageFrame

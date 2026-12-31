@@ -169,7 +169,8 @@ fun SyncStatusPill(modifier: Modifier = Modifier) {
     val shown = structure.rows.take(MAX_ROWS)
     val hidden = structure.rows.size - shown.size
     val step = rememberSpinnerStep()
-    val sizeFormat = rememberRecordingSizeFormat()
+    // Allocate a recording size formatter only while a recording row is actually shown.
+    val sizeFormat = if (shown.any { it is SyncRowKey.Recording }) rememberRecordingSizeFormat() else null
 
     Column(
         modifier = modifier
@@ -336,10 +337,10 @@ private fun SyncRowText(
     downloadTracker: DownloadActivityTracker,
     recordingTracker: RecordingActivityTracker,
     named: PillNamedTitles,
-    sizeFormat: NumberFormat,
+    sizeFormat: NumberFormat?,
 ) {
     when (row) {
-        is SyncRowKey.Recording -> RecordingRowText(row.id, recordingTracker.active, row.id in named.recordings, sizeFormat)
+        is SyncRowKey.Recording -> RecordingRowText(row.id, recordingTracker.active, row.id in named.recordings, checkNotNull(sizeFormat))
         is SyncRowKey.Download -> DownloadRowText(row.id, downloadTracker.active, row.id in named.downloads)
         is SyncRowKey.Catalog -> CatalogRowText(row.sourceId, catalogTracker.active)
         is SyncRowKey.Trending -> TrendingRowText(row.sourceId, trendingTracker.active, detail = false)

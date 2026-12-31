@@ -294,6 +294,8 @@ class HomeViewModel(
 
     /** What TMDB said of the titles of Home, by [StageItem.Title.about], for as long as the app runs. */
     private val metas = ConcurrentHashMap<String, MetadataCacheEntity>()
+    /** Loaded stage logo URLs tied to [metas], cleared whenever [metas] is cleared so the cache stays bounded. */
+    private val loadedLogos = ConcurrentHashMap<String, String>()
     @Volatile private var tmdbWins = false
 
     /** Where the D-pad was on Home, so it is there again after the player or another screen. */
@@ -418,6 +420,14 @@ class HomeViewModel(
     /** Whether TMDB was asked about [title] already. */
     internal fun isKnown(title: StageItem.Title): Boolean = metas.containsKey(title.about)
 
+    /** Records that [url] loaded for [about] while its metadata entry lives in [metas]. */
+    internal fun markLogoLoaded(about: String, url: String) {
+        if (metas.containsKey(about)) loadedLogos[about] = url
+    }
+
+    /** True when [url] was already loaded for [about]'s currently cached metadata entry. */
+    internal fun hasLoadedLogo(about: String, url: String): Boolean = loadedLogos[about] == url
+
     /** The same with what TMDB knows of it. Null when the film or show is gone. */
     internal suspend fun findInfo(title: StageItem.Title): VodTitleInfo? {
         val whole = withContext(Dispatchers.IO) { runCatching { title.withEntity() }.getOrDefault(title) }
@@ -445,8 +455,18 @@ class HomeViewModel(
     private suspend fun metaOf(about: String, ask: suspend () -> MetadataCacheEntity?): MetadataCacheEntity? {
         val found = withContext(Dispatchers.IO) { runCatching { ask() } }
         if (found.isFailure) return metas[about]
-        if (metas.size > MOST_METAS) metas.clear()
-        return found.getOrNull().also { if (it == null) metas.remove(about) else metas[about] = it }
+        if (metas.size > MOST_METAS) {
+            metas.clear()
+            loadedLogos.clear()
+        }
+        return found.getOrNull().also {
+            if (it == null) {
+                metas.remove(about)
+                loadedLogos.remove(about)
+            } else {
+                metas[about] = it
+            }
+        }
     }
 
     /**
