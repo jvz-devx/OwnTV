@@ -1,6 +1,8 @@
 package tv.own.owntv.features.groups
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShownKeyTest {
@@ -53,5 +55,16 @@ class ShownKeyTest {
         val shown = ShownKey("one")
         assertEquals("one", shown.of("one", new, waited = false))
         assertEquals("one", shown.of("two", new, waited = false))
+    }
+
+    @Test
+    fun `a group that is already shown does not wait for the timer`() {
+        val shown = ShownKey("one")
+        assertEquals("one", shown.of("one", old, waited = false))
+        assertFalse(shown.isWaiting("one"))
+        assertEquals("one", shown.of("two", old, waited = false))
+        assertTrue(shown.isWaiting("two"))
+        assertEquals("two", shown.of("two", new, waited = false))
+        assertFalse(shown.isWaiting("two"))
     }
 }
