@@ -1742,13 +1742,16 @@ class LiveViewModel(
             clearMultiviewSelection()
             zapList.forget()
             nowPlaying.clear()
-            epgReader.clearCache()
-            epgRefresh.value++
             _playerRecording.value = null // it goes on, but Record in the player is not about it any more
         }
-        // A match or shift was changed, here or in the Guide: `custom` has the new one now, so the rows can ask again.
+        // A match or shift is another one, changed here or in the Guide or by a switch of profile: `custom` has the new
+        // one now, so the details and the rows can ask again.
         viewModelScope.launch {
-            custom.map { it.epgMatches to it.epgShifts }.distinctUntilChanged().drop(1).collect { nowPlaying.askAgain() }
+            custom.map { it.epgMatches to it.epgShifts }.distinctUntilChanged().drop(1).collect {
+                epgReader.clearCache()
+                epgRefresh.value++
+                nowPlaying.askAgain()
+            }
         }
         // The previewed channel's category was just locked: its picture and its info pane go.
         viewModelScope.launch { _previewChannel.whileSealed(sealedCategoryIds) { it.categoryId }.collect { if (_previewChannel.value?.id == it.id) stopPreview() } }
