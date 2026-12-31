@@ -223,13 +223,28 @@ android {
 
     packaging {
         jniLibs {
-            // Every .so we package is a prebuilt from a dependency (libmpv/FFmpeg, libc++_shared,
-            // androidx graphics-path and datastore) and all of them are already stripped at the
-            // source — none carries a .debug_info or .symtab section. AGP's strip step therefore has
-            // nothing to remove, and on a machine without an NDK it can't run at all, which is where
-            // the "Unable to strip the following libraries, packaging them as they are" line on every
-            // release task came from. Skipping it packages byte-identical libraries without the noise.
-            keepDebugSymbols += "**/*.so"
+            // Every .so we package is a prebuilt from a dependency. These are already stripped at the
+            // source, so AGP's strip step has nothing to remove and is skipped for them.
+            // Not in the list: libsqliteJni.so, which comes with 0.2 MB of symbols per processor. AGP
+            // strips it where an NDK is installed; without one it says so and packages it as it is.
+            keepDebugSymbols += listOf(
+                "**/libav*.so", "**/libsw*.so", "**/libmpv.so", "**/libplayer.so", "**/libowntvffmpeg.so",
+                "**/libc++_shared.so", "**/libandroidx.graphics.path.so",
+            )
+            // For a DataStore shared between processes. Ours are all read by one.
+            excludes += "**/libdatastore_shared_counter.so"
+        }
+        resources {
+            // Files that libraries bring along and nothing in the app opens. The licence texts stay.
+            excludes += listOf(
+                // Tables of a signature method (Picnic) and texts of a certificate checker in Bouncy
+                // Castle. SMB, which it is here for, uses neither.
+                "org/bouncycastle/pqc/legacy/picnic/*.properties",
+                "org/bouncycastle/x509/CertPathReviewerMessages*.properties",
+                // For the coroutine debugger and for kotlin-reflect. The app has neither.
+                "DebugProbesKt.bin",
+                "**/*.kotlin_builtins",
+            )
         }
     }
 
@@ -248,6 +263,10 @@ android {
 androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.androidResources.localeFilters.addAll("en-rXA", "ar-rXB")
+    }
+    onVariants(selector().withBuildType("release")) { variant ->
+        // Version numbers of the libraries. Only Android Studio reads them, in a debug build.
+        variant.packaging.resources.excludes.add("META-INF/*.version")
     }
 }
 
