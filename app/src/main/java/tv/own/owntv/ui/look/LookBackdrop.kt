@@ -254,9 +254,17 @@ internal data class LookFit(val spot: LookSpot, val menu: Float, val columnFrom:
 internal fun lookSurface(width: Float, height: Float): IntRect =
     IntRect(0, (height - DESIGN_HEIGHT * width / DESIGN_WIDTH).roundToInt(), width.roundToInt(), height.roundToInt())
 
+/** True when a live background surface may open for the current look on this device. */
+@Composable
+private fun lookCanMove(): Boolean {
+    val choice = LocalLook.current
+    return choice.moves && LocalLookOnSurface.current && koinInject<LookMotion>().mayOpenSurface(choice)
+}
+
 /** Tells the picture behind the page how much of the panel color lies over its column, so that it can go on from that. */
 @Composable
 internal fun LookPanelOnScreen(share: () -> Float) {
+    if (LocalLook.current.pattern == LookPattern.NONE || !LocalLookOnSurface.current) return
     val motion = koinInject<LookMotion>()
     DisposableEffect(motion) {
         motion.panels += share
@@ -299,6 +307,7 @@ internal fun BoxScope.LookColumnFill() {
  */
 @Composable
 internal fun BoxScope.LookColumnLeaves() {
+    if (!lookCanMove()) return
     val motion = koinInject<LookMotion>()
     // While this is composed for the first time the column before it is still there. Without the surface the still
     // picture takes care of this: see LastPanel.
@@ -316,12 +325,12 @@ internal fun BoxScope.LookColumnLeaves() {
 
 /** True while an open live surface draws the side column panel itself (so Compose yields its opaque fill). */
 @Composable
-internal fun lookDrawsColumn(): Boolean = LocalLookOnSurface.current && koinInject<LookMotion>().drawsColumn
+internal fun lookDrawsColumn(): Boolean = lookCanMove() && koinInject<LookMotion>().drawsColumn
 
 /** Tells the live background whether the current screen displays a side column beside the menu. */
 @Composable
 internal fun LookReportColumn(present: Boolean) {
-    if (!present || !LocalLookOnSurface.current) return
+    if (!present || !lookCanMove()) return
     val motion = koinInject<LookMotion>()
     DisposableEffect(motion) {
         motion.columnChanged(true)

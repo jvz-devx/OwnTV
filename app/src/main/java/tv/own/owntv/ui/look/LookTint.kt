@@ -32,9 +32,10 @@ import tv.own.owntv.ui.stage.pageMotionMs
  */
 @Composable
 fun LookTint(hue: Color?) {
+    if (hue == null || LocalLook.current.pattern == LookPattern.NONE) return
     val tints = koinInject<LookMotion>().tints
     // One of the hues of the settings, because text is known to be readable on those.
-    val near = remember(hue) { hue?.let { labOf(it.toArgb()) }?.takeIf { it.chroma >= COLORLESS }?.let { nearestHue(it.hue) } } ?: return
+    val near = remember(hue) { labOf(hue.toArgb()).takeIf { it.chroma >= COLORLESS }?.let { nearestHue(it.hue) } } ?: return
     DisposableEffect(tints, near) {
         val tint = LookTints.Tint(near)
         tints.all += tint
