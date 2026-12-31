@@ -130,6 +130,8 @@ import tv.own.owntv.ui.format.forOneLine
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.format.rememberAirDateFormatter
 import tv.own.owntv.ui.look.LookTint
+import tv.own.owntv.ui.stage.InTurn
+import tv.own.owntv.ui.stage.LocalPageTurns
 import tv.own.owntv.ui.stage.LocalPictureFocus
 import tv.own.owntv.ui.stage.POSTER_ROW_GLIDE_MS
 import tv.own.owntv.ui.stage.ROW_GLIDE_MS
@@ -284,7 +286,12 @@ internal fun SeriesPage(
     val orderTool = remember { FocusRequester() }
     var otherFocused by remember { mutableStateOf(false) }
 
-    fun toButtons() { runCatching { firstButton.requestFocus() } }
+    val turns = LocalPageTurns.current
+    fun toButtons() {
+        // They come a moment after the page.
+        turns?.finish()
+        runCatching { firstButton.requestFocus() }
+    }
     fun toSeasons(): Boolean {
         if (latestSeasons.isEmpty()) return false
         seasonFocus.moveTo(latestSeasons.indexOf(latestSeason))
@@ -452,48 +459,51 @@ internal fun SeriesPage(
             onExit = { if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange() }
         }.focusGroup()
         Box(Modifier.onFocusChanged { otherFocused = it.hasFocus }) {
-            Row(
-                Modifier.padding(start = StageFrame.Main, end = StageFrame.End, top = ButtonsTop).fillMaxWidth()
-                    .onPreviewKeyEvent { e ->
-                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (e.key) {
-                            Key.DirectionUp -> true
-                            Key.DirectionDown -> { if (seasons.isNotEmpty()) toEpisode(shown.getOrNull(episodeFocus.index)?.id); true }
-                            else -> false
+            // The focus goes to an episode first, so these need not be in the frame of the key press.
+            InTurn(Modifier.padding(start = StageFrame.Main, end = StageFrame.End, top = ButtonsTop).fillMaxWidth().height(72.mpx), enabled = !restoreFocus) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .onPreviewKeyEvent { e ->
+                            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (e.key) {
+                                Key.DirectionUp -> true
+                                Key.DirectionDown -> { if (seasons.isNotEmpty()) toEpisode(shown.getOrNull(episodeFocus.index)?.id); true }
+                                else -> false
+                            }
                         }
+                        .then(stayInRow)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(16.mpx),
+                ) {
+                    val first = Modifier.focusRequester(firstButton).onDpadLeft({ seasons.isNotEmpty() }) { toSeasons() }
+                    if (target != null) {
+                        val code = stringResource(R.string.content_season_episode, target.seasonNumber, target.episodeNumber)
+                        StageButton(
+                            text = stringResource(if (resumeAt > 0) R.string.content_resume_episode else R.string.content_play_episode, code),
+                            trailing = if (resumeAt > 0) times.secondsLeft(target)?.let { "· " + stringResource(R.string.home_time_left, vodRuntime(it)) } else null,
+                            onClick = { play(target, resumeAt) },
+                            icon = OwnTVIcon.PLAY, iconFilled = true, tinted = true, height = 72.mpx, textSize = 28, modifier = first,
+                        )
                     }
-                    .then(stayInRow)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(16.mpx),
-            ) {
-                val first = Modifier.focusRequester(firstButton).onDpadLeft({ seasons.isNotEmpty() }) { toSeasons() }
-                if (target != null) {
-                    val code = stringResource(R.string.content_season_episode, target.seasonNumber, target.episodeNumber)
+                    val favourite = series.id in favourites
                     StageButton(
-                        text = stringResource(if (resumeAt > 0) R.string.content_resume_episode else R.string.content_play_episode, code),
-                        trailing = if (resumeAt > 0) times.secondsLeft(target)?.let { "· " + stringResource(R.string.home_time_left, vodRuntime(it)) } else null,
-                        onClick = { play(target, resumeAt) },
-                        icon = OwnTVIcon.PLAY, iconFilled = true, tinted = true, height = 72.mpx, textSize = 28, modifier = first,
+                        text = stringResource(if (favourite) R.string.content_favorited else R.string.content_favorite),
+                        onClick = { sayFavourite(seriesName, !favourite); vm.toggleFavorite(series) },
+                        icon = OwnTVIcon.FAVORITE, iconFilled = favourite, height = 72.mpx, textSize = 28, modifier = if (target == null) first else Modifier,
+                    )
+                    if (downloadsAllowed && ofSeason.isNotEmpty()) {
+                        StageButton(
+                            text = stringResource(R.string.content_download_season),
+                            onClick = { returnTo = { runCatching { downloadButton.requestFocus() } }; vm.askBulkDownload(series, season) },
+                            icon = OwnTVIcon.DOWNLOADS, height = 72.mpx, textSize = 28, modifier = Modifier.focusRequester(downloadButton),
+                        )
+                    }
+                    StageButton(
+                        text = stringResource(R.string.content_key_options),
+                        onClick = { returnTo = { runCatching { optionsButton.requestFocus() } }; window = VodWindow.Menu(series) },
+                        icon = OwnTVIcon.MORE, height = 72.mpx, textSize = 28, modifier = Modifier.focusRequester(optionsButton),
                     )
                 }
-                val favourite = series.id in favourites
-                StageButton(
-                    text = stringResource(if (favourite) R.string.content_favorited else R.string.content_favorite),
-                    onClick = { sayFavourite(seriesName, !favourite); vm.toggleFavorite(series) },
-                    icon = OwnTVIcon.FAVORITE, iconFilled = favourite, height = 72.mpx, textSize = 28, modifier = if (target == null) first else Modifier,
-                )
-                if (downloadsAllowed && ofSeason.isNotEmpty()) {
-                    StageButton(
-                        text = stringResource(R.string.content_download_season),
-                        onClick = { returnTo = { runCatching { downloadButton.requestFocus() } }; vm.askBulkDownload(series, season) },
-                        icon = OwnTVIcon.DOWNLOADS, height = 72.mpx, textSize = 28, modifier = Modifier.focusRequester(downloadButton),
-                    )
-                }
-                StageButton(
-                    text = stringResource(R.string.content_key_options),
-                    onClick = { returnTo = { runCatching { optionsButton.requestFocus() } }; window = VodWindow.Menu(series) },
-                    icon = OwnTVIcon.MORE, height = 72.mpx, textSize = 28, modifier = Modifier.focusRequester(optionsButton),
-                )
             }
 
             if (seasons.isNotEmpty()) {
