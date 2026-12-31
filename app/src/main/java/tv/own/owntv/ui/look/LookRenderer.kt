@@ -198,7 +198,9 @@ internal class LookRenderer(
             this.show = show
             style = show.claim.style
             spot = show.from ?: show.claim.fit.spot
-            kit?.takeIf { it.style == style }?.indexOf(spot)?.takeIf { it >= 0 }?.let { shares.stand(it, panelOver(show.panel, spot!!.columnShare)) }
+            val at = kit?.takeIf { it.style == style }?.indexOf(spot) ?: -1
+            // What was on its way to something else ends here, also when that was in another look.
+            if (at >= 0) shares.stand(at, panelOver(show.panel, spot!!.columnShare)) else shares.stand(shares.target, shares.column)
             begin()
         }
     }
