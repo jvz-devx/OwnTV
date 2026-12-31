@@ -89,6 +89,7 @@ import tv.own.owntv.ui.stage.StageHintLine
 import tv.own.owntv.ui.stage.StageTab
 import tv.own.owntv.ui.stage.StageTool
 import tv.own.owntv.ui.stage.headLineEnd
+import tv.own.owntv.ui.stage.rememberIsFirstVisit
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
@@ -140,6 +141,7 @@ fun SearchScreen(
     val livePreviewSetting by liveVm.livePreviewEnabled.collectAsStateWithLifecycle()
     val showChannelNumbers by liveVm.showChannelNumbers.collectAsStateWithLifecycle()
     val singleSessionBlocked by liveVm.previewBlockedSingleSession.collectAsStateWithLifecycle()
+    val firstVisit = rememberIsFirstVisit(SearchTurnKey)
 
     val fieldFocus = remember { FocusRequester() }
     val filterFocus = remember { SearchKind.entries.associateWith { FocusRequester() } }
@@ -338,8 +340,8 @@ fun SearchScreen(
                     onRecent = { runCatching { fieldFocus.requestFocus() }; vm.setQuery(it) },
                     onClearRecent = { runCatching { jumpFocus.requestFocus() }; vm.clearRecentSearches() },
                     modifier = Modifier.padding(start = listStart, top = listTop, bottom = StageFrame.BodyBottom).width(fit.listWidth.mpx),
-                    // Only on a page that opens: after a search is cleared all of it is there at once.
-                    inTurns = remember { Snapshot.withoutReadObservation { !opened } },
+                    // Only on the first open: after a search is cleared or on a warm revisit all of it is there at once.
+                    inTurns = remember { firstVisit && Snapshot.withoutReadObservation { !opened } },
                 )
             } else if (shown.isEmpty) {
                 if (foundAll) NothingFound(
@@ -447,10 +449,10 @@ fun SearchScreen(
         }
 
         if (fit.showsDetails) {
-            // Not in turns when the page opens on results: the picture of the item in focus is there then.
+            // Not in turns when the page opens on results or on a warm revisit.
             InTurn(
                 Modifier.align(Alignment.TopEnd).padding(top = listTop, end = StageFrame.End, bottom = StageFrame.BodyBottom).width(SearchFit.DETAILS_WIDTH.mpx),
-                enabled = !showingResults,
+                enabled = firstVisit && !showingResults,
             ) {
                 Box {
                     SearchFocusDetails(
@@ -480,6 +482,8 @@ fun SearchScreen(
         InAppToast(toast)
     }
 }
+
+private data object SearchTurnKey
 
 /** The preview and the details of TMDB for the item in focus. Apart from the page, because it changes with every step. */
 @Composable

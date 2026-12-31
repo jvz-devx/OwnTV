@@ -59,6 +59,7 @@ private const val MOST_STEPS = 60
 @Stable
 class PageTurns internal constructor(internal val owner: Any?) {
     private val parts = mutableStateListOf<TurnPart>()
+    private val seen = HashSet<Any>()
     private var frames = 0
 
     /** True while [finish] runs: what is composed by that has to be complete as well. */
@@ -66,6 +67,10 @@ class PageTurns internal constructor(internal val owner: Any?) {
         private set
 
     private var isUnseen = false
+
+    internal fun hasSeen(page: Any): Boolean = page in seen
+
+    internal fun markSeen(page: Any) { seen += page }
 
     internal fun add(part: TurnPart) { parts.add(part) }
 
@@ -137,6 +142,20 @@ fun PageTurnsHost(modifier: Modifier = Modifier, content: @Composable BoxScope.(
     Box(modifier.onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) turns.finish(); false }) {
         CompositionLocalProvider(LocalPageTurns provides turns) { content() }
     }
+}
+
+/**
+ * True on the first visit to [page] in this host, false on later visits when its code and data are already warm.
+ * Stays true throughout that first visit, and marks [page] once it leaves.
+ */
+@Composable
+fun rememberIsFirstVisit(page: Any): Boolean {
+    val turns = LocalPageTurns.current?.takeIf { it.owner === LocalView.current } ?: return false
+    val first = remember(turns, page) { !turns.hasSeen(page) }
+    if (first) DisposableEffect(turns, page) {
+        onDispose { turns.markSeen(page) }
+    }
+    return first
 }
 
 /** Something that is composed bit by bit. */
