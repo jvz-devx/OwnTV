@@ -86,4 +86,14 @@ class PageTurnsTest {
         repeat(100) { turns.give() }
         assertTrue(list.isDone)
     }
+
+    @Test
+    fun `each page is remembered once it has been opened`() {
+        val turns = PageTurns(null)
+        assertFalse(turns.hasSeen("settings"))
+        assertFalse(turns.hasSeen("search"))
+        turns.markSeen("settings")
+        assertTrue(turns.hasSeen("settings"))
+        assertFalse(turns.hasSeen("search"))
+    }
 }
