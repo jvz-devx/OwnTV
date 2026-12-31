@@ -164,8 +164,11 @@ internal class RibbedLive(
                 if (cachedLevel != LookLevel.STILL) buildStaticGeometryAndTextures()
             }
             1 -> if (cachedLevel != LookLevel.STILL) linkFieldPrograms()
-            2 -> if (cachedLevel != LookLevel.STILL) linkLevel0GlassPrograms()
-            3 -> if (cachedLevel != LookLevel.STILL) linkLevel1AndOverlayPrograms()
+            2 -> if (cachedLevel == null || cachedLevel == LookLevel.FULL) linkLevel0GlassPrograms()
+            3 -> if (cachedLevel != LookLevel.STILL) {
+                linkOverlayPrograms()
+                if (cachedLevel?.isLight == true) linkLevel1GlassPrograms()
+            }
             4 -> {
                 if (cachedLevel == LookLevel.STILL) return
                 val targetLvl = when {
@@ -203,6 +206,8 @@ internal class RibbedLive(
         }
 
         val tierChanged = targetsLevel == null || targetsLevel!!.isLight != chosen.isLight
+        if (chosen.isLight && pGL00 == null) linkLevel1GlassPrograms()
+        if (!chosen.isLight && pG00 == null) linkLevel0GlassPrograms()
         ensureTargetsFor(chosen)
         ensureLutFor(chosen.isLight)
         if (tierChanged) rehearsePrograms()
@@ -238,6 +243,7 @@ internal class RibbedLive(
         Log.i(LOOK_TAG, "ribbed level 0 measured: $ms0 ms")
 
         if (ms0 > LookLevel.FULL_BUDGET_MS) {
+            if (pGL00 == null) linkLevel1GlassPrograms()
             ensureTargetsFor(LookLevel.LIGHT)
             ensureLutFor(true)
             state.reset(from, hasColumn = true)
@@ -326,6 +332,7 @@ internal class RibbedLive(
             return true
         }
         val tierChanged = targetsLevel == null || targetsLevel!!.isLight != next.isLight
+        if (next.isLight && pGL00 == null) linkLevel1GlassPrograms()
         ensureTargetsFor(next)
         ensureLutFor(next.isLight)
         if (tierChanged) rehearsePrograms()
@@ -861,7 +868,7 @@ internal class RibbedLive(
         pG11 = bindGlass(GlLive.linkProgram(app, R.raw.look_ribbed_glass_sf_v, R.raw.look_ribbed_glass_11_f), hasLines = true)
     }
 
-    private fun linkLevel1AndOverlayPrograms() {
+    private fun linkLevel1GlassPrograms() {
         pGL00 = bindGlass(GlLive.linkProgram(app, R.raw.look_ribbed_glass_low_v, R.raw.look_ribbed_glass_low_00_f), hasLines = false)
         pGL10 = bindGlass(GlLive.linkProgram(app, R.raw.look_ribbed_glass_low_v, R.raw.look_ribbed_glass_low_10_f), hasLines = false)
         pGL01 = bindGlass(GlLive.linkProgram(app, R.raw.look_ribbed_glass_low_v, R.raw.look_ribbed_glass_low_01_f), hasLines = true)
@@ -872,7 +879,9 @@ internal class RibbedLive(
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pCopy, "T"), UNIT_T)
         uCopyBx = GLES30.glGetUniformLocation(pCopy, "bx")
         uCopyFlipX = GLES30.glGetUniformLocation(pCopy, "flipX")
+    }
 
+    private fun linkOverlayPrograms() {
         pMenu = GlLive.linkProgram(app, R.raw.look_ribbed_menu_v, R.raw.look_ribbed_menu_f)
         GLES30.glUseProgram(pMenu)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pMenu, "T"), UNIT_T)

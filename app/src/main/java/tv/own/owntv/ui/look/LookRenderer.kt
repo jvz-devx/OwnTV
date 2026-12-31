@@ -6,6 +6,7 @@ import android.util.Log
 import android.view.Choreographer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import tv.own.owntv.R
 
@@ -35,6 +36,12 @@ internal class LookRenderer(
     @Volatile
     private var liveReadyPattern: LookPattern? = null
 
+    /** Bumped on pattern switches or cancellations so queued warm-up steps skip immediately without draining. */
+    private val warmGen = AtomicInteger(0)
+
+    @Volatile
+    private var wantedPattern: LookPattern? = null
+
     fun isLiveReady(pattern: LookPattern): Boolean = liveReadyPattern == pattern
 
     // From here on only used by the thread.
@@ -48,6 +55,7 @@ internal class LookRenderer(
 
     private var live: LookLive? = null
     private var comingLive: LookLive? = null
+    private var comingGen = 0
     private var comingLiveDone: ((Boolean) -> Unit)? = null
     private var livePage: LookPage? = null
     private var liveHasColumn = false
@@ -80,7 +88,17 @@ internal class LookRenderer(
     ) {
         val pattern = style.choice.pattern
         if (liveReadyPattern != pattern) liveReadyPattern = null
+        val gen = if (wantedPattern == pattern) {
+            warmGen.get()
+        } else {
+            wantedPattern = pattern
+            warmGen.incrementAndGet()
+        }
         post {
+            if (warmGen.get() != gen) {
+                main.post { onReady(false) }
+                return@post
+            }
             egl.open()
             liveHasColumn = hasColumn
             livePage = page
@@ -92,7 +110,7 @@ internal class LookRenderer(
                 return@post
             }
             val warming = comingLive
-            if (warming != null && warming.pattern == pattern) {
+            if (warming != null && warming.pattern == pattern && comingGen == gen) {
                 warming.updateStyle(style)
                 comingLiveDone?.let { oldDone -> main.post { oldDone(false) } }
                 comingLiveDone = onReady
@@ -100,21 +118,23 @@ internal class LookRenderer(
             }
             comingLive?.release()
             comingLive = null
+            comingGen = 0
             comingLiveDone?.let { oldDone -> main.post { oldDone(false) } }
             comingLiveDone = null
             live?.release()
             live = null
-            val created = createLive(style)
+            val created = createLive(style, page, hasColumn)
             if (created == null) {
                 main.post { onReady(false) }
                 return@post
             }
             comingLive = created
+            comingGen = gen
             comingLiveDone = onReady
             val steps = created.warmSteps
             for (step in 0 until steps) {
                 post {
-                    if (comingLive !== created) return@post
+                    if (comingLive !== created || warmGen.get() != gen) return@post
                     try {
                         created.warmStep(step)
                     } catch (e: Exception) {
@@ -125,11 +145,12 @@ internal class LookRenderer(
                 }
             }
             post {
-                if (comingLive !== created) return@post
+                if (comingLive !== created || warmGen.get() != gen) return@post
                 try {
                     val ok = created.finishWarm(preferences, isSmall)
                     val done = comingLiveDone
                     comingLive = null
+                    comingGen = 0
                     comingLiveDone = null
                     if (ok) {
                         live = created
@@ -149,8 +170,26 @@ internal class LookRenderer(
         }
     }
 
-    private fun createLive(style: LookStyle): LookLive? = when (style.choice.pattern) {
-        LookPattern.GLOW -> GlowLive(app, chip, preferences, style)
+    /** Aborts an in-flight warm-up for [pattern] (or any pattern if null) so queued steps skip immediately. */
+    fun cancelWarm(pattern: LookPattern? = null) {
+        if (pattern != null && wantedPattern != pattern) return
+        wantedPattern = null
+        val gen = warmGen.incrementAndGet()
+        post {
+            if (warmGen.get() != gen) return@post
+            val warming = comingLive ?: return@post
+            if (pattern != null && warming.pattern != pattern) return@post
+            comingLive = null
+            comingGen = 0
+            val done = comingLiveDone
+            comingLiveDone = null
+            warming.release()
+            done?.let { main.post { it(false) } }
+        }
+    }
+
+    private fun createLive(style: LookStyle, page: LookPage, hasColumn: Boolean): LookLive? = when (style.choice.pattern) {
+        LookPattern.GLOW -> GlowLive(app, chip, preferences, style, page.screen, hasColumn)
         LookPattern.FLOW -> FlowLive(app, chip, preferences, style)
         LookPattern.RINGS -> RingsLive(app, chip, preferences, style)
         LookPattern.SILK -> SilkLive(app, chip, preferences, style)
@@ -162,6 +201,7 @@ internal class LookRenderer(
         Log.w(LOOK_TAG, "live look unavailable", e)
         val done = if (comingLive === created) {
             comingLive = null
+            comingGen = 0
             comingLiveDone.also { comingLiveDone = null }
         } else {
             null
@@ -318,8 +358,10 @@ internal class LookRenderer(
     }
 
     override fun closed() {
+        wantedPattern = null
         comingLive?.release()
         comingLive = null
+        comingGen = 0
         comingLiveDone?.let { oldDone -> main.post { oldDone(false) } }
         comingLiveDone = null
         live?.release()

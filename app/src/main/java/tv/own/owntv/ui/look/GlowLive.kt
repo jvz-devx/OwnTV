@@ -27,6 +27,8 @@ internal class GlowLive(
     private val chip: LookChip,
     private val preferences: LookPreferences,
     initialStyle: LookStyle,
+    initialScreen: LookScreen = LookScreen.HOME,
+    initialHasColumn: Boolean = false,
 ) : LookLive {
 
     override val pattern: LookPattern = LookPattern.GLOW
@@ -46,7 +48,10 @@ internal class GlowLive(
     private var device: String = ""
     private var hasFloatTargets = false
     private var cachedLevel: LookLevel? = null
-    private var activeScreen: LookScreen = LookScreen.HOME
+    private var activeScreen: LookScreen = initialScreen
+    private var activeHasColumn: Boolean = initialHasColumn
+    private var smokeWarmedScreen: LookScreen? = null
+    private var smokeWarmedHasColumn: Boolean = false
     private var veilDirty = true
 
     // Soft/fluid cadence: 60 Hz during changes, 30 Hz at rest (PERF.md rule 4).
@@ -209,7 +214,7 @@ internal class GlowLive(
             1 -> if (cachedLevel != LookLevel.STILL) linkCommonPrograms()
             2 -> if (cachedLevel != LookLevel.STILL) buildStaticTextures()
             3 -> {
-                if (cachedLevel == null || cachedLevel?.isLight == true) linkLevel1Programs()
+                if (cachedLevel?.isLight == true || (cachedLevel == null && !hasFloatTargets)) linkLevel1Programs()
             }
             4 -> {
                 if (hasFloatTargets && (cachedLevel == null || cachedLevel == LookLevel.FULL)) {
@@ -226,14 +231,15 @@ internal class GlowLive(
                 }
                 ensureTargetsFor(targetLvl)
                 rehearsePrograms()
-                if (targetLvl == LookLevel.FULL) {
+                if (targetLvl == LookLevel.FULL && cachedLevel == LookLevel.FULL) {
                     clearFluid()
-                    state.reset(activeScreen, hasColumn = false)
+                    state.reset(activeScreen, hasColumn = activeHasColumn)
                 }
             }
             6, 7, 8, 9 -> {
-                // Warm up level 0 fluid smoke in 4 small slices (4 x 18 = 72 steps).
-                if (targetsLevel == LookLevel.FULL && d0 != null) {
+                // Warm up level 0 fluid smoke in 4 small slices (4 x 18 = 72 steps) only when FULL is already cached;
+                // on an uncached first run, finishWarm() runs measureAndChoose() which overwrites fluid targets anyway.
+                if (cachedLevel == LookLevel.FULL && targetsLevel == LookLevel.FULL && d0 != null) {
                     val base = (step - 6) * WARM_SLICE
                     for (i in 0 until WARM_SLICE) {
                         val idx = base + i
@@ -241,8 +247,10 @@ internal class GlowLive(
                         fluidStep(1f / 30f)
                     }
                     if (step == 9) {
-                        state.reset(activeScreen, hasColumn = false)
+                        state.reset(activeScreen, hasColumn = activeHasColumn)
                         needsSmokeWarm = false
+                        smokeWarmedScreen = activeScreen
+                        smokeWarmedHasColumn = activeHasColumn
                     }
                 }
             }
@@ -282,9 +290,12 @@ internal class GlowLive(
             if (pSoft0 == 0) linkLevel0Programs()
             releaseLevel1Targets()
             ensureTargetsFor(LookLevel.FULL)
-            if (needsSmokeWarm) warmSmokeSync()
+            state.reset(activeScreen, hasColumn = activeHasColumn)
+            if (needsSmokeWarm || smokeWarmedScreen != activeScreen || smokeWarmedHasColumn != activeHasColumn) {
+                warmSmokeSync()
+            }
         }
-        state.reset(activeScreen, hasColumn = false)
+        state.reset(activeScreen, hasColumn = activeHasColumn)
         veilDirty = true
         softDue = true
         isWarm = true
@@ -316,6 +327,7 @@ internal class GlowLive(
             }
             // The measurement leaves its own smoke behind: the first page starts with clean air.
             needsSmokeWarm = true
+            smokeWarmedScreen = null
             Log.i(LOOK_TAG, "glow level 0 measured: $ms0 ms")
         }
 
@@ -362,6 +374,7 @@ internal class GlowLive(
     }
 
     override fun setColumn(hasColumn: Boolean) {
+        activeHasColumn = hasColumn
         state.setColumn(hasColumn)
     }
 
@@ -374,13 +387,21 @@ internal class GlowLive(
     }
 
     override fun stand(page: LookPage, hasColumn: Boolean) {
+        val alreadyWarm = !needsSmokeWarm &&
+            smokeWarmedScreen == page.screen &&
+            smokeWarmedHasColumn == hasColumn &&
+            !level.isLight && targetsLevel == LookLevel.FULL && d0 != null
         activeScreen = page.screen
+        activeHasColumn = hasColumn
         state.reset(page.screen, hasColumn)
         veilDirty = true
         softDue = true
         smokeTick = 0f
-        if (!level.isLight && targetsLevel == LookLevel.FULL && d0 != null) {
+        // Consume freshly warmed smoke once so later stand() calls after drift/transitions still re-warm cleanly.
+        smokeWarmedScreen = null
+        if (!level.isLight && targetsLevel == LookLevel.FULL && d0 != null && !alreadyWarm) {
             warmSmokeSync()
+            smokeWarmedScreen = null
         }
     }
 
@@ -389,6 +410,8 @@ internal class GlowLive(
             activeScreen = to.screen
             veilDirty = true
         }
+        activeHasColumn = hasColumn
+        smokeWarmedScreen = null
         state.transition(from, to, hasColumn)
         softDue = true
         smokeTick = 0f
@@ -1148,6 +1171,8 @@ internal class GlowLive(
             fluidStep(1f / 30f)
         }
         needsSmokeWarm = false
+        smokeWarmedScreen = activeScreen
+        smokeWarmedHasColumn = activeHasColumn
     }
 
     /** Draws 1x1 pixel per linked program on its real target and blend mode so driver compilation finishes ahead of time. */
@@ -1233,6 +1258,7 @@ internal class GlowLive(
             targetsLevel = null
         }
         needsSmokeWarm = false
+        smokeWarmedScreen = null
     }
 
     private fun releaseLevel1Targets() {

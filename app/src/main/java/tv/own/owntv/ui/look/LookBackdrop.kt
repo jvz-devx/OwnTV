@@ -94,8 +94,19 @@ fun Modifier.lookBackdrop(
         val open = claim?.open ?: 0f
         if (open > 0f) {
             // The surface behind the window shows here: nothing is drawn over it.
-            mirrored { ground(ground, listOf(lookSurface(size.width, size.height))) }
-            if (open < 1f) shown.now?.let { mirrored { picture(it, menu, alpha = 1f - open, tint()) } }
+            val surface = lookSurface(size.width, size.height)
+            mirrored { ground(ground, listOf(surface)) }
+            if (open < 1f) {
+                // Fade the entire still composition (including page fill around partial stills like Glow/Ribbed).
+                clipRect(
+                    left = surface.left.toFloat(),
+                    top = surface.top.toFloat(),
+                    right = surface.right.toFloat(),
+                    bottom = surface.bottom.toFloat(),
+                ) {
+                    mirrored { page(shown.now, ground, panel, menu, alpha = 1f - open, tint()) }
+                }
+            }
             return@drawBehind
         }
         val now = shown.now

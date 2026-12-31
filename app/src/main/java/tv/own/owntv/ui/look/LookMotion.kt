@@ -247,6 +247,16 @@ internal class LookMotion(val preferences: LookPreferences) {
     fun shown(show: LookShow) {
         if (this.show !== show || show.claim !== claim) return
         hasMoved = false
+        show.isPresented = true
+        if (!show.fadesIn) {
+            show.claim.open = 1f
+            pace()
+        }
+    }
+
+    /** Completes a crossfaded live-surface reveal and starts resting motion if permitted. */
+    fun revealed(show: LookShow) {
+        if (this.show !== show || show.claim !== claim) return
         show.claim.open = 1f
         pace()
     }
@@ -306,6 +316,8 @@ internal class LookMotion(val preferences: LookPreferences) {
         keys.first { !it }
     }
 
+    private val quietMs: Long get() = if (isTryingOut) TRIAL_QUIET_MS else QUIET_MS
+
     fun keyPressed(window: Window?) {
         lastKey = SystemClock.uptimeMillis()
         val flowed = flows
@@ -315,11 +327,11 @@ internal class LookMotion(val preferences: LookPreferences) {
         measure(window)
         keys.value = true
         pace()
-        main.postDelayed(::checkQuiet, QUIET_MS)
+        main.postDelayed(::checkQuiet, quietMs)
     }
 
     private fun checkQuiet() {
-        val left = lastKey + QUIET_MS - SystemClock.uptimeMillis()
+        val left = lastKey + quietMs - SystemClock.uptimeMillis()
         if (left > 0) {
             main.postDelayed(::checkQuiet, left)
             return
@@ -358,6 +370,9 @@ internal class LookMotion(val preferences: LookPreferences) {
     /** Pages that try looks out: what they do says nothing about how fast the app is, and the picture moves on them. */
     private var trials by mutableIntStateOf(0)
 
+    /** True while actively previewing looks in the Appearance chooser (not during the onboarding intro). */
+    val isTryingOut: Boolean get() = trials > 0 && light == null
+
     fun tryOut(on: Boolean) {
         trials += if (on) 1 else -1
         if (on) watch.end()
@@ -386,6 +401,7 @@ internal class LookMotion(val preferences: LookPreferences) {
 
     private companion object {
         const val QUIET_MS = 1000L
+        const val TRIAL_QUIET_MS = 220L
         const val STILL_MS = 500L
         const val MOST_FAILURES = 2
     }
@@ -599,8 +615,8 @@ private fun MotionSurface(motion: LookMotion) {
 
     // Asked for once, before the first surface: changing it when that comes would show as a flash.
     LaunchedEffect(context) { context.findActivity()?.window?.setFormat(PixelFormat.TRANSLUCENT) }
-    LaunchedEffect(claim, claim?.isReady, motion.lost, motion.glides.isGliding, isRtl) {
-        if (claim != null && claim.isReady && !motion.glides.isGliding) motion.glides.settle(context, claim, fadeMs)
+    LaunchedEffect(claim, motion.lost, motion.glides.isGliding, isRtl) {
+        if (claim != null && !motion.glides.isGliding) motion.glides.settle(context, claim, fadeMs)
     }
     val style = claim?.style
     val hue = motion.tints.hue

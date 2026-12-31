@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -18,7 +19,10 @@ import kotlinx.coroutines.flow.first
  */
 
 /** A claim to show on the live background surface. */
-internal class LookShow(val claim: LookClaim)
+internal class LookShow(val claim: LookClaim, val fadesIn: Boolean = false) {
+    /** True once the live surface has presented its first frame and is ready to reveal behind the still. */
+    var isPresented by mutableStateOf(false)
+}
 
 /** For the main thread. */
 internal class LookGlides(private val motion: LookMotion) {
@@ -154,8 +158,24 @@ internal class LookGlides(private val motion: LookMotion) {
      */
     suspend fun settle(context: Context, claim: LookClaim, fadeMs: Int) {
         val isLight = motion.light != null
-        if (!claim.stays && !isLight) cover(claim, if (motion.hasMoved) fadeMs else 0)
-        // The screen goes first: it is opening at this very moment.
+        if (claim.stays && claim.open >= 1f && !isLight) return
+        if (!claim.stays && !isLight) {
+            if (!claim.isReady) snapshotFlow { claim.isReady || motion.claim !== claim }.first { it }
+            if (motion.claim !== claim) return
+            cover(claim, if (motion.hasMoved) fadeMs else 0)
+        }
+        if (motion.isTryingOut) {
+            // Appearance preview: short debounce skips rapid D-pad taps without wasting shader compiles,
+            // then warms LookThread in parallel while the still picture finishes painting and fading in.
+            delay(TRIAL_SETTLE_MS)
+            motion.awaitQuiet()
+            if (motion.claim !== claim) return
+            settleLive(context, claim, fadeMs)
+            return
+        }
+        // Normal screen: wait for the still picture first, then let the opening screen settle before touching EGL.
+        if (!claim.isReady) snapshotFlow { claim.isReady || motion.claim !== claim }.first { it }
+        if (motion.claim !== claim || !claim.isReady) return
         delay(SETTLE_MS)
         motion.awaitQuiet()
         if (isLight) {
@@ -163,11 +183,12 @@ internal class LookGlides(private val motion: LookMotion) {
             delay(SETTLE_MS)
             motion.awaitQuiet()
         }
-        settleLive(context, claim)
+        if (motion.claim !== claim) return
+        settleLive(context, claim, fadeMs)
     }
 
-    /** Warms up a live background on LookThread in small pieces, then opens the surface when ready. */
-    private suspend fun settleLive(context: Context, claim: LookClaim) {
+    /** Warms up a live background on LookThread in small pieces, then crossfades the live surface in when ready. */
+    private suspend fun settleLive(context: Context, claim: LookClaim, fadeMs: Int) {
         val pattern = claim.style.choice.pattern
         val isSmall = motion.preferences.isSmall
         if (!claim.stays || !motion.mayOpenSurface(claim.style.choice) || pattern in liveDamaged) return
@@ -176,24 +197,50 @@ internal class LookGlides(private val motion: LookMotion) {
             engine(context).warmLive(claim.style, claim.page, motion.hasColumn, isSmall) { ok ->
                 done.complete(ok)
             }
-            val ready = done.await()
+            val ready = try {
+                done.await()
+            } catch (e: CancellationException) {
+                if (motion.claim?.style?.choice?.pattern != pattern) {
+                    engine?.cancelWarm(pattern)
+                }
+                throw e
+            }
             if (!ready) {
                 val isStillVerdict = motion.preferences.isStill(pattern)
                 if (isStillVerdict) motion.updateStillPatterns(motion.preferences.stillPatterns.value)
-                if (motion.claim === claim || isStillVerdict) liveDamaged += pattern
+                // Ignore stale callbacks from a superseded claim so we never tear down a newly warming engine.
+                if (motion.claim !== claim) {
+                    if (isStillVerdict) liveDamaged += pattern
+                    return
+                }
+                liveDamaged += pattern
                 if (isStillVerdict || motion.show == null) letGo()
                 return
             }
+            if (motion.claim !== claim) return
             motion.tints.hue?.let { hue ->
                 isTinted = true
                 engine(context).liveTint(hue)
             }
         }
+        if (!claim.isReady) snapshotFlow { claim.isReady || motion.claim !== claim }.first { it }
+        if (motion.claim !== claim || !claim.isReady) return
         if (claim.open < 1f) {
             motion.awaitQuiet()
+            if (motion.claim !== claim || !claim.isReady) return
             lastLivePage = claim.page
-            motion.show = LookShow(claim)
-            snapshotFlow { claim.open }.first { it == 1f }
+            val show = LookShow(claim, fadesIn = fadeMs > 0)
+            motion.show = show
+            snapshotFlow { show.isPresented || motion.show !== show || motion.claim !== claim }.first { it }
+            if (motion.show !== show || motion.claim !== claim) return
+            if (fadeMs > 0) {
+                animate(claim.open, 1f, animationSpec = tween(fadeMs)) { value, _ ->
+                    if (motion.show === show && motion.claim === claim) claim.open = value
+                }
+            }
+            if (motion.show === show && motion.claim === claim) {
+                motion.revealed(show)
+            }
         }
     }
 
@@ -209,5 +256,6 @@ internal class LookGlides(private val motion: LookMotion) {
 
     private companion object {
         const val SETTLE_MS = 1000L
+        const val TRIAL_SETTLE_MS = 180L
     }
 }

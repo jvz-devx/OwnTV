@@ -499,6 +499,52 @@ class LookLifeTest {
         assertFine()
     }
 
+    @Test
+    fun `cancelling an in-flight warm up aborts queued steps cleanly and re-warming the same pattern recovers`() {
+        var firstReady: Boolean? = null
+        engine.warmLive(DARK_SILK, HOME_PAGE, hasColumn = true, isSmall = false) { firstReady = it }
+        engine.cancelWarm(LookPattern.SILK)
+        Time.run(200)
+        assertEquals(false, firstReady)
+        assertFalse(engine.isLiveReady(LookPattern.SILK))
+        assertTrue("cancelled warm-up left no textures", Chip.textures.isEmpty())
+        assertTrue("cancelled warm-up left no programs", Chip.programs.isEmpty())
+        assertTrue("cancelled warm-up left no FBOs", Chip.framebuffers.isEmpty())
+        assertFalse("cancelled warm-up wrote no STILL verdict", preferences.isStill(LookPattern.SILK))
+
+        // Re-selecting the same pattern after cancel starts a fresh generation and completes.
+        var retryReady: Boolean? = null
+        engine.warmLive(DARK_SILK, HOME_PAGE, hasColumn = true, isSmall = false) { retryReady = it }
+        Time.run(200)
+        assertEquals(true, retryReady)
+        assertTrue(engine.isLiveReady(LookPattern.SILK))
+        engine.release()
+        Time.run(50)
+        assertTrue(Chip.textures.isEmpty() && Chip.programs.isEmpty() && Chip.framebuffers.isEmpty())
+        assertFine()
+    }
+
+    @Test
+    fun `fading LookShow waits for reveal while instant LookShow opens immediately on shown`() {
+        val fadingClaim = claimOf(LookScreen.HOME)
+        motion.enter(fadingClaim)
+        val fadingShow = LookShow(fadingClaim, fadesIn = true)
+        motion.show = fadingShow
+        motion.shown(fadingShow)
+        assertTrue("surface marked presented", fadingShow.isPresented)
+        assertEquals("fading reveal keeps open at 0 until animated", 0f, fadingClaim.open, 0f)
+        motion.revealed(fadingShow)
+        assertEquals("revealed opens surface to 1", 1f, fadingClaim.open, 0f)
+
+        val instantClaim = claimOf(LookScreen.LIVE)
+        motion.enter(instantClaim)
+        val instantShow = LookShow(instantClaim, fadesIn = false)
+        motion.show = instantShow
+        motion.shown(instantShow)
+        assertTrue(instantShow.isPresented)
+        assertEquals("instant reveal opens surface immediately", 1f, instantClaim.open, 0f)
+    }
+
     private companion object {
         const val FROM = 148
         const val TO = 596
