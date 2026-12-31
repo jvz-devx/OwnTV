@@ -2151,7 +2151,7 @@ internal fun KeyedSettingRow(
         onClick = onClick,
         onLongClick = pin?.let { p -> { p.onHold(quickKey!!) } },
         onStep = onStep,
-        help = settingHelp(key, words.title, desc, value, choices, chosen, recommended, pinnable = pin != null),
+        helpOf = { settingHelp(key, words.title, desc, value, choices, chosen, recommended, pinnable = pin != null) },
         pinned = pin != null && quickKey in pin.pinned,
         modifier = modifier.then(if (pin != null && pin.focusKey == quickKey) Modifier.focusRequester(pin.focusRequester) else Modifier),
     )

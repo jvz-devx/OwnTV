@@ -639,8 +639,6 @@ internal fun RootRowStage(
 ) {
     val on = stringResource(R.string.common_on)
     val off = stringResource(R.string.common_off)
-    val pin = stringResource(R.string.settings_row_menu_pin)
-    val unpin = stringResource(R.string.settings_key_unpin)
     val value = extra?.value ?: item.value ?: when {
         item.showChevron || item.key == "catchup_sources" -> SettingValue.Opens(item.chip)
         item.key == "epg_offset" -> SettingValue.Choice(item.chip.orEmpty())
@@ -659,9 +657,12 @@ internal fun RootRowStage(
         onClick = extra?.onClick ?: item.onClick,
         onLongClick = onLongClick,
         pinned = pinned,
-        help = settingHelp(item.key, words.title, item.desc, value).let { h ->
-            val hints = (extra?.hints ?: h.hints).map { if (inQuick && it.second == pin) it.first to unpin else it }
-            h.copy(text = extra?.help ?: h.text, hints = hints)
+        helpOf = {
+            val pin = stringResource(R.string.settings_row_menu_pin)
+            val unpin = stringResource(R.string.settings_key_unpin)
+            val help = settingHelp(item.key, words.title, item.desc, value)
+            val hints = (extra?.hints ?: help.hints).map { if (inQuick && it.second == pin) it.first to unpin else it }
+            help.copy(text = extra?.help ?: help.text, hints = hints)
         },
         modifier = Modifier.focusRequester(focus).onFocusChanged { if (it.hasFocus) item.onFocus?.invoke() }
             .then(if (item.key == INTRODUCTION_ROW) Modifier.introGoal(StageRadii.Row) else Modifier),
