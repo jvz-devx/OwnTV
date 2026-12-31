@@ -86,8 +86,9 @@ internal fun searchScopes(activeProfileId: Flow<Long>, scopeOf: (Long) -> Flow<S
 
 /**
  * Searches for what [requests] ask, and again each time [scopes] changes: another rule, another playlist,
- * or a playlist that finished an update. [last] is what the page has now. The same search again puts its
- * rows in place in one go, so a programme in focus is not away while the guide is read.
+ * or a playlist that finished an update. [last] is what the page has now. The same search again keeps the
+ * programmes it had until the guide is read, so one in focus is not away meanwhile. The rest is new at once: a
+ * title can have moved to a locked folder.
  */
 internal fun searchFound(
     scopes: Flow<SearchScope?>,
@@ -108,8 +109,9 @@ internal fun searchFound(
     }
     val before = last()
     if (before?.request != request) delay(typingMs)
-    val isAgain = before != null && before.request == request && !before.isPending && scope.mayShowRowsOf(before.scope)
+    val kept = before?.takeIf { it.request == request && !it.isPending && scope.mayShowRowsOf(it.scope) }?.results?.programmes
     steps(scope.sources, request.text).collect { step ->
-        if (!isAgain || !step.programmesPending) emit(SearchFound(scope, request, step.results, step.programmesPending))
+        if (kept != null && step.programmesPending) emit(SearchFound(scope, request, step.results.copy(programmes = kept)))
+        else emit(SearchFound(scope, request, step.results, step.programmesPending))
     }
 }

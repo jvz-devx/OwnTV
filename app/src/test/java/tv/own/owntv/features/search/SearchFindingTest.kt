@@ -193,6 +193,25 @@ class SearchFindingTest {
     }
 
     @Test
+    fun afterAnUpdateAFilmThatMovedToALockedFolderGoesBeforeTheGuideIsRead() = runBlocking {
+        val updated = scope(updatedAt = 2)
+        val scopes = MutableStateFlow<SearchScope?>(scope(updatedAt = 1))
+        val search = Running(scopes, steps = { sources, text ->
+            if (sources == updated.sources) listOf(SearchStep(text, films("Newsies"), true))
+            else listOf(SearchStep(text, films("Newsies", "Moved to a locked folder").copy(programmes = listOf(news)), false))
+        })
+        val job = search.openIn(this)
+        search.until { it?.results?.movies?.size == 2 }
+
+        scopes.value = updated
+        val now = search.until { it?.scope == updated }!!
+        assertEquals(listOf("Newsies"), now.results.movies.map { it.name })
+        assertEquals("the programme in focus stays", listOf(news), now.results.programmes)
+        assertFalse(now.isPending)
+        job.cancelAndJoin()
+    }
+
+    @Test
     fun whileTypingTheRowsOfTheTextBeforeStayAndOnlyTheLastTextIsSearched() = runBlocking {
         val search = Running(MutableStateFlow(scope()))
         val job = search.openIn(this)
