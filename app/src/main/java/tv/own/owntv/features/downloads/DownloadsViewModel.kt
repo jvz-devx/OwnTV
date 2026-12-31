@@ -305,9 +305,15 @@ class DownloadsViewModel(
     fun pause(download: DownloadEntity) = downloadManager.pause(download)
     fun resume(download: DownloadEntity) = downloadManager.resume(download)
 
-    /** Only what is still listed: a lock can have shut while the question was on screen. */
+    /** Only what is still listed: a lock can have shut while the question was on screen. The list can be a second
+     *  behind a sync, so the row and its folder are read again. */
     fun delete(download: DownloadEntity) {
-        if (listed.value.orEmpty().any { it.id == download.id }) downloadManager.delete(download)
+        if (listed.value.orEmpty().none { it.id == download.id }) return
+        viewModelScope.launch {
+            val pid = settings.activeProfileId.first()
+            val now = downloadDao.getById(download.id)?.takeIf { it.profileId == pid } ?: return@launch
+            if (isDownloadAllowed(now, pid)) downloadManager.delete(now)
+        }
     }
 }
 
