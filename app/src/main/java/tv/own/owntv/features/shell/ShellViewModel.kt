@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +23,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import tv.own.owntv.core.categorylock.lockAwareCatchupCount
+import tv.own.owntv.core.categorylock.lockAwareCount
 import tv.own.owntv.core.customize.CategoryUnlockSession
 import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.network.ConnectivityObserver
@@ -281,10 +282,10 @@ class ShellViewModel(
         .distinctUntilChanged()
         .flatMapLatest { (profileId, sources) ->
             if (profileId < 0 || sources.isEmpty()) flowOf(false)
-            else channelDao.lockAwareCatchupCount(
+            else channelDao.anyCatchup(
                 sources,
                 customize.observeVisible(profileId, MediaType.LIVE).map { it.sealedCategoryIds }.flowOn(Dispatchers.Default).distinctUntilChanged(),
-            ).map { it > 0 }
+            )
         }
         .distinctUntilChanged()
 
@@ -364,6 +365,10 @@ class ShellViewModel(
         return profileDao.resolveExistingProfileId(preferred)
     }
 }
+
+/** Whether [sources] have a channel with an archive outside the [sealed] categories. Counted only while one of those is closed. */
+internal fun tv.own.owntv.core.database.dao.ChannelDao.anyCatchup(sources: List<Long>, sealed: Flow<Set<Long>>): Flow<Boolean> =
+    lockAwareCount(sealed, { hasCatchup(sources) }) { closed -> observeCatchupCountExcluding(sources, closed).map { it > 0 } }
 
 /**
  * The sections in the menu when the user hid [hidden], and Watch back only where there is something to watch back.
