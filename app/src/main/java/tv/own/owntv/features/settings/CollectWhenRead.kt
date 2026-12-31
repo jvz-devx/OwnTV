@@ -11,7 +11,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 /**
@@ -37,3 +40,9 @@ internal class StateWhenRead<T>(private val flow: StateFlow<T>, private val scop
         return latest
     }
 }
+
+/**
+ * Follows [flows] until it is cancelled, for a page that may open next. Shared ones go on for a few seconds after that, so
+ * the page finds their values in its first frame.
+ */
+internal suspend fun followAll(vararg flows: Flow<*>): Unit = coroutineScope { flows.forEach { launch { it.collect() } } }
