@@ -239,13 +239,12 @@ internal fun programmeScrollTargetFromKey(key: Long): Int? {
     return (line - 2).coerceAtLeast(0)
 }
 
-/** The line at the top of the list when it opens on programme [index]: the one it would scroll to. */
-internal fun openingLine(list: List<EpgProgrammeEntity>, index: Int, day: Int, now: Long): Int {
-    if (list.isEmpty()) return 0
-    // Today has a heading above each group.
-    val headings = if (day != 0) 0 else (0..index).count { it == 0 || programmeTime(list[it], now) != programmeTime(list[it - 1], now) }
-    return (index + headings - 2).coerceAtLeast(0)
-}
+/**
+ * The line the list can start at when it opens on programme [index]: the one it would scroll to. Null when too little
+ * comes after it to fill the page: the list would slide down again as it grows ([inTurns]).
+ */
+internal fun openingLine(list: List<EpgProgrammeEntity>, lines: List<PageLine>, index: Int): Int? =
+    if (list.lastIndex - index < 4) null else programmeScrollTargetFromKey(programmeScrollKey(lines, index))
 
 /** Non-snapshot holder for the open programme's button handler, read only inside key events. */
 private class ProgrammeActionsSlot {
@@ -299,6 +298,9 @@ internal fun ProgrammeDayPage(
     // A CH+ / CH− page or a jump to an end scrolls at once: animating a long way janks on low-end TVs.
     val pagingJump = remember { booleanArrayOf(false) }
     val listState = rememberLazyListState()
+    val earlier = stringResource(R.string.content_programmes_earlier)
+    val onNow = stringResource(R.string.home_row_on_now)
+    val later = stringResource(R.string.content_programmes_later)
     // The list and the row of the cursor change together, so a key can never act on a row of the list before.
     val read by produceState<DayList?>(null, channel.id, dayStart) {
         // What the menu has read is for the first list only, and not when all of it is over by now.
@@ -320,7 +322,7 @@ internal fun ProgrammeDayPage(
         val index = openingIndex(programmes, wantedSlot[0], at)
         indexState.intValue = index
         // The first list starts at its row. Going there would compose every row on the way while the page comes in.
-        if (value == null) listState.requestScrollToItem(openingLine(programmes, index, day, at))
+        if (value == null) openingLine(programmes, buildPageLines(programmes, day, at, earlier, onNow, later), index)?.let { listState.requestScrollToItem(it) }
         wantedSlot[0] = null
         inActionsState.value = false
         value = DayList(dayStart, programmes)
@@ -338,9 +340,6 @@ internal fun ProgrammeDayPage(
     val onDaysState = remember { mutableStateOf(false) }
     val dayOrder = PageDays
 
-    val earlier = stringResource(R.string.content_programmes_earlier)
-    val onNow = stringResource(R.string.home_row_on_now)
-    val later = stringResource(R.string.content_programmes_later)
     val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
     val phaseKey by remember(list, day, clock) {
         derivedStateOf { if (day == 0) programmePhaseKey(list, clock.value) else 0L }

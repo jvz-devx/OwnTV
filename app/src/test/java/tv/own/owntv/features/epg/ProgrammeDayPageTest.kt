@@ -60,16 +60,17 @@ class ProgrammeDayPageTest {
     }
 
     @Test
-    fun `the list starts at the line it would scroll to, headings counted`() {
+    fun `the list starts two lines above its programme, unless too little comes after it`() {
         val now = 50L
-        for (page in 0..1) for (index in day.indices) {
-            val lines = buildPageLines(day, page, now, "Earlier", "On now", "Later")
-            assertEquals(programmeScrollTargetFromKey(programmeScrollKey(lines, index)), openingLine(day, index, page, now))
-        }
-        assertEquals(0, openingLine(day, index = 0, day = 0, now = now))
-        assertEquals(3, openingLine(day, index = 3, day = 0, now = now)) // two headings above it
-        assertEquals(1, openingLine(day, index = 3, day = 1, now = now))
-        assertEquals(0, openingLine(emptyList(), index = 0, day = 0, now = now))
+        val long = (0L..9L).map { prog(it * 100, it * 100 + 100) }
+        fun opensAt(index: Int, page: Int, list: List<EpgProgrammeEntity> = long) =
+            openingLine(list, buildPageLines(list, page, now, "Earlier", "On now", "Later"), index)
+        assertEquals(0, opensAt(index = 0, page = 0))
+        assertEquals(5, opensAt(index = 5, page = 0)) // two headings above it
+        assertEquals(3, opensAt(index = 5, page = 1))
+        assertEquals(null, opensAt(index = 6, page = 0))
+        assertEquals(null, opensAt(index = 9, page = 1))
+        assertEquals(null, opensAt(index = 0, page = 0, list = emptyList()))
     }
 
     @Test
