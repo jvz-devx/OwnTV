@@ -117,6 +117,7 @@ import tv.own.owntv.ui.format.rememberBestDateFormatter
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.lookBackdrop
+import tv.own.owntv.ui.stage.ArrivingPage
 import tv.own.owntv.ui.stage.ChangingList
 import tv.own.owntv.ui.stage.LocalFocusTrail
 import tv.own.owntv.ui.stage.PageTurnsHost
@@ -293,57 +294,59 @@ internal fun WatchbackPage(
     val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
     val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
 
-    if (showGroups) {
-        BrowseView(
-            state = state,
-            liveVm = liveVm,
-            column = column,
-            playlistMarks = playlistMarks,
-            browseListFocus = browseListFocus,
-            browseListFocused = browseListFocused,
-            onBrowseListFocus = { browseListFocused = it },
-            pinFocus = pinFocus,
-            pinFocused = pinFocused,
-            onPinFocus = { pinFocused = it },
-            onEnterGroup = { key ->
-                val wasSealed = state.isSealed
-                state.selectGroup(key)
-                if (wasSealed || state.isSealed) {
-                    listPin.openedFromCategories()
-                } else {
-                    scope.launch {
-                        if (!runCatching { browseListFocus.requestFocus() }.getOrDefault(false)) {
-                            withFrameNanos { }
-                            runCatching { browseListFocus.requestFocus() }
+    ArrivingPage(page = showGroups, place = if (showGroups) 0 else 1, modifier = modifier.fillMaxSize()) {
+        if (showGroups) {
+            BrowseView(
+                state = state,
+                liveVm = liveVm,
+                column = column,
+                playlistMarks = playlistMarks,
+                browseListFocus = browseListFocus,
+                browseListFocused = browseListFocused,
+                onBrowseListFocus = { browseListFocused = it },
+                pinFocus = pinFocus,
+                pinFocused = pinFocused,
+                onPinFocus = { pinFocused = it },
+                onEnterGroup = { key ->
+                    val wasSealed = state.isSealed
+                    state.selectGroup(key)
+                    if (wasSealed || state.isSealed) {
+                        listPin.openedFromCategories()
+                    } else {
+                        scope.launch {
+                            if (!runCatching { browseListFocus.requestFocus() }.getOrDefault(false)) {
+                                withFrameNanos { }
+                                runCatching { browseListFocus.requestFocus() }
+                            }
                         }
                     }
-                }
-            },
-            onAskPinFromList = { key -> listPin.askedFromList(); lockVm.open(MediaType.LIVE, key) },
-            onPinClosed = { _, opened -> listPin.takeClose(opened) },
-            chNavEnabled = chNavEnabled,
-            chNavUpSkip = chNavUpSkip,
-            chNavDownSkip = chNavDownSkip,
-            restoreFocus = restoreFocus,
-            toast = toast,
-            modifier = modifier,
-        )
-    } else {
-        DetailView(
-            state = state,
-            epgVm = epgVm,
-            focus = detailFocus,
-            focused = detailFocused,
-            onFocusChanged = { detailFocused = it },
-            press = ::press,
-            hold = ::hold,
-            besideMenu = besideMenu,
-            allowGroups = allowGroups,
-            chNavEnabled = chNavEnabled,
-            chNavUpSkip = chNavUpSkip,
-            chNavDownSkip = chNavDownSkip,
-            modifier = modifier,
-        )
+                },
+                onAskPinFromList = { key -> listPin.askedFromList(); lockVm.open(MediaType.LIVE, key) },
+                onPinClosed = { _, opened -> listPin.takeClose(opened) },
+                chNavEnabled = chNavEnabled,
+                chNavUpSkip = chNavUpSkip,
+                chNavDownSkip = chNavDownSkip,
+                restoreFocus = restoreFocus,
+                toast = toast,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            DetailView(
+                state = state,
+                epgVm = epgVm,
+                focus = detailFocus,
+                focused = detailFocused,
+                onFocusChanged = { detailFocused = it },
+                press = ::press,
+                hold = ::hold,
+                besideMenu = besideMenu,
+                allowGroups = allowGroups,
+                chNavEnabled = chNavEnabled,
+                chNavUpSkip = chNavUpSkip,
+                chNavDownSkip = chNavDownSkip,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 
     // Leaving the app closes the groups the PIN opened, and a menu about a channel of one closes with it.
