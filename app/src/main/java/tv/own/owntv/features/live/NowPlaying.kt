@@ -78,12 +78,17 @@ internal class NowPlaying(private val limit: Int, private val onOtherGuide: (Lon
         if (askedIn == _round.value) asked.forEach { if (!askedOtherwise(it)) inFlight.remove(it.id) }
     }
 
-    /** Keeps the answer for [asked]. The rows hear of it only when it is another one than they show. */
-    fun answered(asked: List<ChannelEntity>, found: Map<Long, XtEpgEntry>, askedIn: Int): Unit = synchronized(known) {
+    /**
+     * Keeps the answer for [asked]. The rows hear of it only when it is another one than they show.
+     *
+     * An answer to what [claimMissing] gave counts only while that question is open: one under another guide id may
+     * have taken its place and be answered already. The refresh on the minute claims nothing: [claimed] is false.
+     */
+    fun answered(asked: List<ChannelEntity>, found: Map<Long, XtEpgEntry>, askedIn: Int, claimed: Boolean = true): Unit = synchronized(known) {
         if (askedIn != _round.value) return
         changed = false
-        asked.filterNot(::askedOtherwise).forEach { ch ->
-            inFlight.remove(ch.id)
+        asked.filter { !askedOtherwise(it) && (!claimed || it.id in inFlight) }.forEach { ch ->
+            if (claimed) inFlight.remove(ch.id)
             outdated.remove(ch.id)
             val now = found[ch.id]
             if (known.put(ch.id, Answer(ch.epgChannelId, now))?.programme != now) changed = true

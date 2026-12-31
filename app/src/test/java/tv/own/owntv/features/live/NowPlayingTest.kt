@@ -78,13 +78,36 @@ class NowPlayingTest {
     }
 
     @Test
+    fun `the answer under the old guide id does not count either when it comes after the new one`() {
+        val cache = NowPlaying(100)
+        val (round, old) = cache.claimMissing(channels(1..2), nowMs = 0)
+        val updated = channels(1..2).map { if (it.id == 1L) it.copy(epgChannelId = "new.1") else it }
+        val (_, asked) = cache.claimMissing(updated, nowMs = 0)
+        cache.answered(asked, mapOf(on(1, "New")), round)
+        cache.release(asked, round)
+        cache.answered(old, mapOf(on(1, "Old"), on(2)), round)
+        cache.release(old, round)
+        assertEquals(mapOf(on(1, "New"), on(2)), cache.programmes.value)
+        assertEquals(emptyList<Int>(), ids(cache.claimMissing(updated, nowMs = 0).second))
+    }
+
+    @Test
+    fun `the refresh on the minute leaves an open question open`() {
+        val cache = NowPlaying(100)
+        val (round, asked) = cache.claimMissing(channels(1..1), nowMs = 0)
+        cache.answered(channels(1..1), emptyMap(), round, claimed = false)
+        cache.answered(asked, mapOf(on(1)), round)
+        assertEquals(mapOf(on(1)), cache.programmes.value)
+    }
+
+    @Test
     fun `the rows hear only of an answer that changes them`() {
         val cache = NowPlaying(100)
         cache.show(1..2, mapOf(on(1)))
         val shown = cache.programmes.value
-        cache.answered(channels(1..5), mapOf(on(1)), cache.round.value)
+        cache.answered(channels(1..5), mapOf(on(1)), cache.round.value, claimed = false)
         assertSame(shown, cache.programmes.value)
-        cache.answered(channels(listOf(1)), mapOf(on(1, "Next")), cache.round.value)
+        cache.answered(channels(listOf(1)), mapOf(on(1, "Next")), cache.round.value, claimed = false)
         assertNotSame(shown, cache.programmes.value)
         // What a list was given before does not change under it.
         assertEquals("P1", shown[1L]?.title)

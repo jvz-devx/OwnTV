@@ -2718,7 +2718,7 @@ class LiveViewModel(
             val (round, missing) = nowPlaying.claimMissing(loaded, System.currentTimeMillis())
             if (missing.isEmpty()) return@launch
             try {
-                readNowPlaying(missing, round)
+                readNowPlaying(missing, round, claimed = true)
             } finally {
                 nowPlaying.release(missing, round)
             }
@@ -2727,8 +2727,8 @@ class LiveViewModel(
 
     // The ones with no guide are remembered too — otherwise they are re-queried on every single append,
     // which is most of the cost this removes.
-    private suspend fun readNowPlaying(channels: List<ChannelEntity>, round: Int) =
-        nowPlaying.answered(channels, runCatching { nowPlayingFor(channels) }.getOrDefault(emptyMap()), round)
+    private suspend fun readNowPlaying(channels: List<ChannelEntity>, round: Int, claimed: Boolean) =
+        nowPlaying.answered(channels, runCatching { nowPlayingFor(channels) }.getOrDefault(emptyMap()), round, claimed)
 
     /**
      * Re-read [loaded] because the programmes have turned over.
@@ -2743,7 +2743,7 @@ class LiveViewModel(
      */
     fun refreshNowPlaying(loaded: List<ChannelEntity>) {
         if (loaded.isEmpty()) return
-        viewModelScope.launch(Dispatchers.Default) { readNowPlaying(loaded, nowPlaying.round.value) }
+        viewModelScope.launch(Dispatchers.Default) { readNowPlaying(loaded, nowPlaying.round.value, claimed = false) }
     }
 
     private suspend fun currentProfileId(): Long? {
