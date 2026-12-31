@@ -447,6 +447,7 @@ internal class LookChip(private val context: Context) {
         if (!tint.go(style, colors)) return
         table(tint.to)
         fill(colors!!, LookScene.COLOR_WIDTH, rows)
+        LookChip.check("hue")
     }
 
     /** One step to the other hue, all of it on the graphics chip. It comes before the picture, so that is still drawn in one go. */
@@ -472,12 +473,16 @@ internal class LookChip(private val context: Context) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
     }
 
-    /** Selects table [i] of [tint], and makes room for it the first time. */
+    /**
+     * Selects table [i] of [tint], and makes room for it the first time. Asks at once whether there was room: a picture is not
+     * checked, and without a table it would be black.
+     */
     private fun table(i: Int) {
         if (tables[i] != 0) return select(tables[i], 0)
         GLES30.glGenTextures(1, tables, i)
         select(tables[i], 0, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
         tenBits(LookScene.COLOR_WIDTH, rows)
+        LookChip.check("colors")
     }
 
     /** Lets go of the tables that are not drawn with. They are made again for the next hue. */
@@ -491,7 +496,8 @@ internal class LookChip(private val context: Context) {
 
     private fun own(style: LookStyle, paint: LookPaint) {
         if (this.style == style) return
-        this.style = style
+        // Nobody's until all of it is there: what fails halfway is made again.
+        this.style = null
         rows = 256 * paint.tables
         // Those of another look can have another size.
         GLES30.glDeleteTextures(tables.size, tables, 0)
@@ -504,9 +510,11 @@ internal class LookChip(private val context: Context) {
             tint.stand()
         }
         // The grain is the same in every color.
-        if (paint.noise == null || noise[0] != 0) return
-        GLES30.glGenTextures(1, noise, 0)
-        noise(noise[0], 0, paint.noise)
+        if (paint.noise != null && noise[0] == 0) {
+            GLES30.glGenTextures(1, noise, 0)
+            noise(noise[0], 0, paint.noise)
+        }
+        this.style = style
     }
 
     /** Selects the colors of [style], which are those of [paint], and the noise. */
