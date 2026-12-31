@@ -2,13 +2,23 @@ package tv.own.owntv.ui.look
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+private const val V_STRIDE = 9
 
 class RingsStateTest {
 
@@ -384,5 +394,679 @@ class RingsStateTest {
             val meanHalf = half.sumOf { (it shr 8 and 255).toLong() } / half.size.toDouble()
             assertEquals("light=$isLight half-res matches mean luminance", meanFull, meanHalf, 2.5)
         }
+    }
+
+    @Test
+    fun `resting rings stay out of text zones and stay visible across all screens and all 201 seeds`() {
+        // Sanity check that the shared text zone table covers the critical UI controls named across screens.
+        fun containsPoint(zones: List<RingsZone>, x: Int, y: Int): Boolean =
+            zones.any { x in it.left..it.right && y in it.top..it.bottom }
+
+        assertTrue("Settings values at right edge", containsPoint(RingsScenes.textZonesFor(LookScreen.SETTINGS), 1870, 500))
+        assertTrue("Settings help line", containsPoint(RingsScenes.textZonesFor(LookScreen.SETTINGS), 1200, 910))
+        assertTrue("Settings hints", containsPoint(RingsScenes.textZonesFor(LookScreen.SETTINGS), 800, 1010))
+        assertTrue("Library hearts", containsPoint(RingsScenes.textZonesFor(LookScreen.LISTS), 1820, 400))
+        assertTrue("Live preview pane", containsPoint(RingsScenes.textZonesFor(LookScreen.LIVE), 1700, 600))
+        assertTrue("Home hero text", containsPoint(RingsScenes.textZonesFor(LookScreen.HOME), 900, 300))
+        assertTrue("Home rows", containsPoint(RingsScenes.textZonesFor(LookScreen.HOME), 1200, 700))
+        assertTrue("Home hints", containsPoint(RingsScenes.textZonesFor(LookScreen.HOME), 800, 1010))
+        assertTrue("Home clock", containsPoint(RingsScenes.textZonesFor(LookScreen.HOME), 1800, 70))
+
+        val state = RingsState()
+        val scratch = MeshScratch()
+        val screensToCheck: List<Triple<String, LookPage, LookScreen>> =
+            LookScreen.entries.map { Triple(it.name, LookPage(it), it) } +
+                Triple("LIVE_GUIDE", LookPage(LookScreen.LIVE, isGuide = true), LookScreen.LISTS)
+
+        for ((label, page, zoneScreen) in screensToCheck) {
+            val scene = RingsScenes.sceneFor(page)
+            val zones = RingsScenes.textZonesFor(zoneScreen)
+            val vpTop = RingsScenes.viewportTopFor(zoneScreen)
+            val hasColumn = scene.hasRail && page.screen != LookScreen.LISTS && !page.isGuide
+
+            for (isLight in listOf(false, true)) {
+                state.stand(page, isLight = isLight, strength = LookStrength.STRONG, hasColumn = hasColumn, slot = 0, moving = true)
+                for (seed in 0..RingsScenes.SEEDS) {
+                    if (seed > 0) {
+                        state.main.aim(scene, seed, isLight, LookStrength.STRONG, swap = false)
+                        state.main.rest()
+                    }
+                    // Peak resting glint and slow-life breath maximize hot/track/glint reach.
+                    state.main.glintTime = RingsDisc.GLINT_DUR * 0.5
+                    state.main.slowPhase.fill(PI * 0.5)
+
+                    // Level 1 coarse mesh (NG = 72) is worst-case for vertex-interpolated mask bleed.
+                    state.fillDiscUniforms(state.main, dev = 2f, cover = 0.42f, isRtl = false)
+                    val l1 = evaluateLiveMesh(state, zones, vpTop, ng = 72, isRtl = false, scratch = scratch)
+                    assertTrue(
+                        "$label seed=$seed light=$isLight L1 LTR leaked alpha=${l1.maxZoneAlpha} into ${l1.worstZone}",
+                        l1.maxZoneAlpha <= 0.01,
+                    )
+                    assertTrue(
+                        "$label seed=$seed light=$isLight ring disappeared (visArea=${l1.visibleArea})",
+                        l1.visibleArea >= 8_000.0,
+                    )
+
+                    // Verify opposite slow-life breath extreme and Level 0 full mesh (NG = 112).
+                    if (seed % 5 == 0) {
+                        state.main.slowPhase.fill(PI * 1.5)
+                        state.fillDiscUniforms(state.main, dev = 1f, cover = 0.42f, isRtl = false)
+                        val l0 = evaluateLiveMesh(state, zones, vpTop, ng = 112, isRtl = false, scratch = scratch)
+                        assertTrue(
+                            "$label seed=$seed light=$isLight L0 LTR leaked alpha=${l0.maxZoneAlpha} into ${l0.worstZone}",
+                            l0.maxZoneAlpha <= 0.01,
+                        )
+                    }
+
+                    // Verify RTL horizontal mirror keeps every mirrored text zone clear on all 201 seeds.
+                    if (isLight) {
+                        state.main.slowPhase.fill(PI * 0.5)
+                        state.fillDiscUniforms(state.main, dev = 2f, cover = 0.42f, isRtl = true)
+                        val rtl = evaluateLiveMesh(state, zones, vpTop, ng = 72, isRtl = true, scratch = scratch)
+                        assertTrue(
+                            "$label seed=$seed light=true L1 RTL leaked alpha=${rtl.maxZoneAlpha} into ${rtl.worstZone}",
+                            rtl.maxZoneAlpha <= 0.01,
+                        )
+                        assertTrue(
+                            "$label seed=$seed light=true RTL ring disappeared (visArea=${rtl.visibleArea})",
+                            rtl.visibleArea >= 8_000.0,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `RingsStill keeps all text zones clean, stays visible, and fits inside its picture box on every screen`() {
+        val disc0 = RingsTextures.bakeDisc()
+        val paper = RingsTextures.bakePaper()
+        val still = RingsStill()
+        val choice = LookChoice(LookPattern.RINGS, hue = LookHue.TEAL, second = LookHue.ORANGE, strength = LookStrength.STRONG)
+
+        assertTrue("Details spot covers left column behind poster", LookPattern.RINGS.coversColumn(LookScreen.DETAILS))
+
+        for (screen in LookScreen.entries) {
+            val spot = LookPattern.RINGS.spotOn(screen)!!
+            val pic = spot.picture
+            val vpTop = RingsScenes.viewportTopFor(screen)
+            assertEquals("$screen left multiple of 4", 0, pic.left % 4)
+            assertEquals("$screen top multiple of 4", 0, pic.top % 4)
+            assertEquals("$screen width multiple of 4", 0, pic.width % 4)
+            assertEquals("$screen height multiple of 4", 0, pic.height % 4)
+            assertTrue("$screen box in horizontal bounds", pic.left >= 0 && pic.left + pic.width <= 1920)
+            assertTrue("$screen box in vertical viewport", pic.top >= vpTop && pic.top + pic.height <= 1080)
+
+            val zones = RingsScenes.textZonesFor(screen)
+            val rtlZones = zones.map { RingsZone(1920 - it.right, it.top, 1920 - it.left, it.bottom, it.label) }
+            val scene = RingsScenes.sceneFor(screen)
+            val half = pic.width * pic.height > 130_000
+            val step = if (half) 2 else 1
+            val outW = pic.width / step
+            val outH = pic.height / step
+            val pixels = IntArray(outW * outH)
+
+            for (isLight in listOf(false, true)) {
+                val tokens = tokensOf(isLight)
+                val pageArgb = tokens.page or (0xFF shl 24)
+                still.paintToPixels(
+                    scene = scene,
+                    choice = choice,
+                    tokens = tokens,
+                    left = pic.left,
+                    top = pic.top,
+                    width = pic.width,
+                    height = pic.height,
+                    half = half,
+                    disc0 = disc0,
+                    paper = paper,
+                    outPixels = pixels,
+                )
+
+                var maxZoneDiff = 0
+                var maxRtlZoneDiff = 0
+                var maxBorderDiff = 0
+                var visibleArea = 0
+
+                for (sy in 0 until outH) {
+                    val py = pic.top + (sy + 0.5) * step
+                    val onTopBorder = sy == 0 && pic.top > vpTop
+                    val onBottomBorder = sy == outH - 1 && pic.top + pic.height < 1080
+                    val rowOff = sy * outW
+                    for (sx in 0 until outW) {
+                        val px = pic.left + (sx + 0.5) * step
+                        val pxArgb = pixels[rowOff + sx]
+                        val diff = maxChannelDiff(pxArgb, pageArgb)
+                        if (diff == 0) continue
+
+                        if (zones.any { px >= it.left && px <= it.right && py >= it.top && py <= it.bottom }) {
+                            if (diff > maxZoneDiff) maxZoneDiff = diff
+                        }
+                        val rtlX = 1920.0 - px
+                        if (rtlZones.any { rtlX >= it.left && rtlX <= it.right && py >= it.top && py <= it.bottom }) {
+                            if (diff > maxRtlZoneDiff) maxRtlZoneDiff = diff
+                        }
+                        val onLeftBorder = sx == 0 && pic.left > 0
+                        val onRightBorder = sx == outW - 1 && pic.left + pic.width < 1920
+                        if (onLeftBorder || onRightBorder || onTopBorder || onBottomBorder) {
+                            if (diff > maxBorderDiff) maxBorderDiff = diff
+                        }
+                        if (diff >= 12) visibleArea += step * step
+                    }
+                }
+
+                assertEquals("$screen light=$isLight LTR RingsStill painted over text zone", 0, maxZoneDiff)
+                assertEquals("$screen light=$isLight RTL RingsStill painted over mirrored text zone", 0, maxRtlZoneDiff)
+                assertEquals("$screen light=$isLight RingsStill clipped at inner picture box edge", 0, maxBorderDiff)
+                assertTrue("$screen light=$isLight RingsStill ring too faint (visArea=$visibleArea)", visibleArea >= 5_000)
+            }
+        }
+    }
+
+    @Test
+    fun `stand and settled go produce the same kind of resting pose and stay clear of text on every screen`() {
+        val state = RingsState()
+        val scratch = MeshScratch()
+        val expected = DoubleArray(RingsIdx.N)
+        val standBox = IntArray(4)
+        val goBox = IntArray(4)
+
+        val cases: List<Triple<LookPage, LookPage, LookScreen>> = listOf(
+            Triple(LookPage(LookScreen.SETTINGS, id = 10, place = 7, originY = 720f), LookPage(LookScreen.HOME, id = 1, place = 1, originY = 240f), LookScreen.HOME),
+            Triple(LookPage(LookScreen.PROFILES, id = 11, place = 0, originY = 540f), LookPage(LookScreen.HOME, id = 12, place = 1, originY = 240f), LookScreen.HOME),
+            Triple(LookPage(LookScreen.HOME, id = 20, place = 1, originY = 240f), LookPage(LookScreen.LIVE, id = 21, place = 2, originY = 340f), LookScreen.LIVE),
+            Triple(LookPage(LookScreen.PLAYER, id = 22, place = 2, originY = 240f), LookPage(LookScreen.LIVE, id = 23, place = 2, originY = 340f), LookScreen.LIVE),
+            Triple(LookPage(LookScreen.LIVE, id = 30, place = 2, originY = 340f), LookPage(LookScreen.LIVE, id = 31, place = 3, originY = 420f, isGuide = true), LookScreen.LISTS),
+            Triple(LookPage(LookScreen.HOME, id = 40, place = 1, originY = 240f), LookPage(LookScreen.LISTS, id = 41, place = 4, originY = 480f), LookScreen.LISTS),
+            Triple(LookPage(LookScreen.DETAILS, id = 42, place = 4, originY = 400f), LookPage(LookScreen.LISTS, id = 43, place = 4, originY = 480f), LookScreen.LISTS),
+            Triple(LookPage(LookScreen.HOME, id = 50, place = 1, originY = 240f), LookPage(LookScreen.SETTINGS, id = 51, place = 7, originY = 780f), LookScreen.SETTINGS),
+            Triple(LookPage(LookScreen.LIVE, id = 60, place = 2, originY = 340f), LookPage(LookScreen.PROGRAMMES, id = 61, place = 5, originY = 540f), LookScreen.PROGRAMMES),
+            Triple(LookPage(LookScreen.LISTS, id = 70, place = 4, originY = 480f), LookPage(LookScreen.DETAILS, id = 71, place = 4, originY = 400f), LookScreen.DETAILS),
+            Triple(LookPage(LookScreen.HOME, id = 80, place = 1, originY = 240f), LookPage(LookScreen.PROFILES, id = 81, place = 0, originY = 540f), LookScreen.PROFILES),
+            Triple(LookPage(LookScreen.LIVE, id = 90, place = 2, originY = 340f), LookPage(LookScreen.PLAYER, id = 91, place = 2, originY = 240f), LookScreen.PLAYER),
+        )
+
+        for ((from, to, zoneScreen) in cases) {
+            val targetScene = RingsScenes.sceneFor(to)
+            val zones = RingsScenes.textZonesFor(zoneScreen)
+            val vpTop = RingsScenes.viewportTopFor(zoneScreen)
+            val fromCol = RingsScenes.sceneFor(from).hasRail && from.screen != LookScreen.LISTS && !from.isGuide
+            val toCol = targetScene.hasRail && to.screen != LookScreen.LISTS && !to.isGuide
+
+            for (isLight in listOf(false, true)) {
+                state.stand(to, isLight = isLight, strength = LookStrength.STRONG, hasColumn = toCol, slot = 0, moving = true)
+                assertTrue("${to.screen} stand boundingBox", state.boundingBox(standBox))
+                state.fillDiscUniforms(state.main, dev = 2f, cover = 0.42f, isRtl = false)
+                val standEval = evaluateLiveMesh(state, zones, vpTop, ng = 72, isRtl = false, scratch = scratch)
+                assertTrue("${to.screen} light=$isLight stand clear of text", standEval.maxZoneAlpha <= 0.01)
+                assertTrue(
+                    "${to.screen} light=$isLight stand in resting region (${standEval.centroidX}, ${standEval.centroidY})",
+                    inRestingRegion(targetScene, standEval.centroidX, standEval.centroidY),
+                )
+
+                // Visit every view of this target scene via go() and confirm it settles into the same pose family.
+                val views = RingsScenes.viewCount(targetScene)
+                for (visitIdx in 0 until views) {
+                    state.stand(from, isLight = isLight, strength = LookStrength.STRONG, hasColumn = fromCol, slot = 0, moving = true)
+                    state.go(from, to, isLight = isLight, strength = LookStrength.STRONG, hasColumn = toCol, targetSlot = 0)
+                    repeat(120) { state.step(1f / 60f, moving = true) }
+
+                    assertTrue("${from.screen}->${to.screen} visit=$visitIdx settled atRest", state.atRest)
+                    assertTrue("${from.screen}->${to.screen} main settled", state.main.settled)
+                    assertEquals("${from.screen}->${to.screen} main side", 1, state.main.side)
+                    assertFalse("${from.screen}->${to.screen} old off", state.old.on)
+                    assertFalse("${from.screen}->${to.screen} older off", state.older.on)
+                    assertEquals(0.0, state.main.glintOn, 1e-6)
+                    assertEquals(0.0, state.main.ember, 1e-6)
+                    assertEquals(0.0, state.main.bed, 1e-6)
+                    assertEquals(0.0, state.main.cut, 1e-6)
+                    assertEquals(targetScene, state.scene)
+
+                    RingsScenes.compile(expected, targetScene, isLight, state.seed, LookStrength.STRONG)
+                    for (i in 0 until RingsIdx.N) {
+                        assertEquals("${to.screen} param[$i] matches compiled rest", expected[i], state.main.x[i], 1e-9)
+                    }
+
+                    assertTrue("${to.screen} go boundingBox", state.boundingBox(goBox))
+                    val overlaps = min(standBox[2], goBox[2]) > max(standBox[0], goBox[0]) &&
+                        min(standBox[3], goBox[3]) > max(standBox[1], goBox[1])
+                    assertTrue("${to.screen} visit=$visitIdx settled go overlaps stand region", overlaps)
+
+                    for (isRtl in listOf(false, true)) {
+                        state.fillDiscUniforms(state.main, dev = 2f, cover = 0.42f, isRtl = isRtl)
+                        val goEval = evaluateLiveMesh(state, zones, vpTop, ng = 72, isRtl = isRtl, scratch = scratch)
+                        assertTrue(
+                            "${from.screen}->${to.screen} light=$isLight rtl=$isRtl seed=${state.seed} leaked ${goEval.maxZoneAlpha} into ${goEval.worstZone}",
+                            goEval.maxZoneAlpha <= 0.01,
+                        )
+                        assertTrue(
+                            "${from.screen}->${to.screen} light=$isLight rtl=$isRtl seed=${state.seed} visible (${goEval.visibleArea})",
+                            goEval.visibleArea >= 8_000.0,
+                        )
+                        if (!isRtl) {
+                            assertTrue(
+                                "${from.screen}->${to.screen} seed=${state.seed} in same resting region (${goEval.centroidX}, ${goEval.centroidY})",
+                                inRestingRegion(targetScene, goEval.centroidX, goEval.centroidY),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Changing theme in place on Settings (Dark -> Light) must also drift cleanly and stay out of text zones.
+        val settingsPage = LookPage(LookScreen.SETTINGS, id = 99, place = 7, originY = 780f)
+        state.stand(settingsPage, isLight = false, strength = LookStrength.STRONG, hasColumn = true, slot = 0, moving = true)
+        state.changeStyle(isLight = true, strength = LookStrength.STRONG, slot = 1)
+        repeat(180) { state.step(1f / 60f, moving = true) }
+        assertTrue("Settings changeStyle settled", state.atRest)
+        state.fillDiscUniforms(state.main, dev = 2f, cover = 0.42f, isRtl = false)
+        val afterTheme = evaluateLiveMesh(state, RingsScenes.textZonesFor(LookScreen.SETTINGS), 0, ng = 72, isRtl = false, scratch = scratch)
+        assertTrue("Settings after theme switch stays clear of text", afterTheme.maxZoneAlpha <= 0.01)
+        assertTrue("Settings after theme switch stays visible", afterTheme.visibleArea >= 8_000.0)
+    }
+
+    private class MeshEval(
+        val maxZoneAlpha: Double,
+        val worstZone: String,
+        val visibleArea: Double,
+        val centroidX: Double,
+        val centroidY: Double,
+    )
+
+    private class MeshScratch {
+        val verts = DoubleArray(3 * 113 * V_STRIDE)
+        val polyA = DoubleArray(10 * V_STRIDE)
+        val polyB = DoubleArray(10 * V_STRIDE)
+    }
+
+    private fun evaluateLiveMesh(
+        state: RingsState,
+        zones: List<RingsZone>,
+        viewportTop: Int,
+        ng: Int,
+        isRtl: Boolean,
+        scratch: MeshScratch,
+    ): MeshEval {
+        val nf = 2
+        val cols = ng + 1
+        val verts = scratch.verts
+        val polyA = scratch.polyA
+        val polyB = scratch.polyB
+
+        val standX = state.uStand[0].toDouble()
+        val standY = state.uStand[1].toDouble()
+        val rSigned = state.uStand[2].toDouble()
+        val squash = state.uStand[3].toDouble()
+
+        val cosRoll = state.uPose[0].toDouble()
+        val sinRoll = state.uPose[1].toDouble()
+        val dir = state.uPose[2].toDouble()
+        val th0 = state.uPose[3].toDouble()
+        val exDir = cos(dir) * rSigned
+        val eyDir = sin(dir) * squash * rSigned
+
+        val invBefore = state.uReach[0].toDouble()
+        val invAfter = state.uReach[1].toDouble()
+        val floorVal = state.uReach[2].toDouble()
+        val thSpan = state.uReach[3].toDouble()
+
+        val hotVal = state.uHot[0].toDouble()
+        val invHB = state.uHot[1].toDouble()
+        val invHA = state.uHot[2].toDouble()
+        val tracks = state.uHot[3].toDouble()
+
+        val calmX = state.uCalm[0].toDouble()
+        val calmY = state.uCalm[1].toDouble()
+        val calmX2 = calmX + state.uCalm[2].toDouble()
+        val calmY2 = calmY + state.uCalm[3].toDouble()
+
+        val calmAmt = state.uCalmBy[0].toDouble()
+        val invCalmFall = 1.0 / max(1.0, state.uCalmBy[1].toDouble())
+        val railTo = state.uCalmBy[3].toDouble()
+
+        val glintOn = state.uGlint[3].toDouble()
+
+        val footX = state.uFoot[0].toDouble()
+        val footAmt = state.uFoot[1].toDouble()
+        val railAmt = state.uFoot[2].toDouble()
+        val trail = state.uFoot[3].toDouble()
+
+        val viewSide = state.uView[0].toDouble()
+        val clockAmt = state.uView[3].toDouble()
+        val turnW = state.uTurn[3].toDouble()
+
+        val bite = state.uFilm[0].toDouble()
+        val soft = state.uFilm[1].toDouble()
+        val body = state.uFilm[2].toDouble()
+        val lit = state.uFilm[3].toDouble()
+        val shine = state.uFine[3].toDouble()
+        val invCover = state.uCover[0].toDouble()
+        val coverMuch = state.uCover[1].toDouble()
+
+        val checkZones = if (isRtl) {
+            zones.map { RingsZone(1920 - it.right, it.top, 1920 - it.left, it.bottom, it.label) }
+        } else {
+            zones
+        }
+
+        var maxAlpha = 0.0
+        var worstZone = ""
+        var visibleArea = 0.0
+        var sumCx = 0.0
+        var sumCy = 0.0
+
+        for (band in 0 until RingsIdx.BANDS) {
+            val bo = band * 4
+            val rStart = state.uB0[bo].toDouble()
+            val bw = state.uB0[bo + 1].toDouble()
+            val much = state.uB1[bo].toDouble()
+            if (bw <= 0.5 || much <= 0.004) continue
+
+            val invIn = state.uB1[bo + 1].toDouble()
+            val invOut = state.uB1[bo + 2].toDouble()
+            val askew = state.uB1[bo + 3].toDouble()
+            val askPhase = state.uB2[bo + 3].toDouble()
+            val fLag = band * 0.4 + 0.2 - floor(band * 0.4 + 0.2)
+            val lagBase = 1.0 + 0.16 * (fLag * 2.0 - 1.0)
+
+            for (fi in 0..nf) {
+                val atY = fi.toDouble() / nf
+                val r = rStart + bw * atY
+                val lag = lagBase + 0.05 * atY
+                for (gi in 0..ng) {
+                    val atZ = gi.toDouble() / ng
+                    val th = th0 + thSpan * atZ
+                    val along = (th - dir) * rSigned
+                    val late = along + trail * (band + atY - 1.0)
+                    val rr = r + askew * cos(th - askPhase)
+                    val ex = cos(th) * rr - exDir
+                    val ey = sin(th) * squash * rr - eyDir
+                    val px = standX + (ex * cosRoll - ey * sinRoll)
+                    val py = standY + (ex * sinRoll + ey * cosRoll)
+
+                    var still = 1.0
+                    if (calmAmt > 0.0) {
+                        val qx = max(max(calmX - px, px - calmX2), 0.0)
+                        val qy = max(max(calmY - py, py - calmY2), 0.0)
+                        still *= 1.0 - calmAmt * (1.0 - smooth01(hypot(qx, qy) * invCalmFall))
+                    }
+                    if (clockAmt > 0.0) {
+                        val qx = max(max(1672.0 - px, px - 1900.0), 0.0)
+                        val qy = max(max(26.0 - py, py - 126.0), 0.0)
+                        still *= 1.0 - clockAmt * (1.0 - smooth01(hypot(qx, qy) / 64.0))
+                    }
+                    if (footAmt > 0.0) {
+                        val qx = max(max(600.0 - px, px - footX), 0.0)
+                        val qy = max(max(976.0 - py, py - 1080.0), 0.0)
+                        still *= 1.0 - footAmt * (1.0 - smooth01(hypot(qx, qy) * invCalmFall))
+                    }
+                    if (railAmt > 0.0) {
+                        still *= 1.0 - railAmt * (1.0 - smooth01((px - railTo) * invCalmFall))
+                    }
+                    if (turnW > 0.0) {
+                        still *= 1.0 - turnW * (1.0 - smooth01((1.0 - atZ) / 0.22))
+                    }
+
+                    val s = (if (late < 0.0) -late * invBefore else late * invAfter) * lag
+                    val env = floorVal + (1.0 - floorVal) * fall01(s)
+                    val h = if (hotVal >= 0.001) fall01(if (late < 0.0) -late * invHB else late * invHA) else 0.0
+                    val out1 = 1.0 - env
+                    val trim = out1 * out1 * 0.14 * bw
+                    val still2 = still * still
+
+                    val vOff = (fi * cols + gi) * V_STRIDE
+                    verts[vOff] = if (viewSide < 0.0) 1920.0 - px else px
+                    verts[vOff + 1] = py
+                    verts[vOff + 2] = much * still
+                    verts[vOff + 3] = (bw * atY - trim) * invIn
+                    verts[vOff + 4] = (bw * (1.0 - atY) - trim) * invOut
+                    verts[vOff + 5] = h * hotVal * still2
+                    verts[vOff + 6] = tracks * sqrt(max(env, 0.0)) * still2
+                    verts[vOff + 7] = glintOn * still2
+                    verts[vOff + 8] = env
+                }
+            }
+
+            for (fi in 0 until nf) {
+                for (gi in 0 until ng) {
+                    val i00 = (fi * cols + gi) * V_STRIDE
+                    val i10 = ((fi + 1) * cols + gi) * V_STRIDE
+                    val i01 = (fi * cols + gi + 1) * V_STRIDE
+                    val i11 = ((fi + 1) * cols + gi + 1) * V_STRIDE
+                    for (t in 0..1) {
+                        val aIdx = if (t == 0) i00 else i10
+                        val bIdx = if (t == 0) i10 else i11
+                        val cIdx = i01
+
+                        if (verts[aIdx + 2] <= 1e-7 && verts[bIdx + 2] <= 1e-7 && verts[cIdx + 2] <= 1e-7 &&
+                            verts[aIdx + 5] <= 1e-7 && verts[bIdx + 5] <= 1e-7 && verts[cIdx + 5] <= 1e-7 &&
+                            verts[aIdx + 6] <= 1e-7 && verts[bIdx + 6] <= 1e-7 && verts[cIdx + 6] <= 1e-7 &&
+                            verts[aIdx + 7] <= 1e-7 && verts[bIdx + 7] <= 1e-7 && verts[cIdx + 7] <= 1e-7
+                        ) {
+                            continue
+                        }
+
+                        val tx0 = min(verts[aIdx], min(verts[bIdx], verts[cIdx]))
+                        val tx1 = max(verts[aIdx], max(verts[bIdx], verts[cIdx]))
+                        val ty0 = min(verts[aIdx + 1], min(verts[bIdx + 1], verts[cIdx + 1]))
+                        val ty1 = max(verts[aIdx + 1], max(verts[bIdx + 1], verts[cIdx + 1]))
+
+                        for (zone in checkZones) {
+                            if (tx1 <= zone.left || tx0 >= zone.right || ty1 <= zone.top || ty0 >= zone.bottom) continue
+                            val n = clipTriToRect(
+                                verts, aIdx, bIdx, cIdx,
+                                zone.left.toDouble(), zone.top.toDouble(), zone.right.toDouble(), zone.bottom.toDouble(),
+                                polyA, polyB,
+                            )
+                            if (n < 3 || polyArea(polyA, n) <= 1e-3) continue
+                            var mx = 0.0
+                            var my = Double.NEGATIVE_INFINITY
+                            var mz = Double.NEGATIVE_INFINITY
+                            var nz = 0.0
+                            var nw = 0.0
+                            var kz = 0.0
+                            var kw = 0.0
+                            for (p in 0 until n) {
+                                val po = p * V_STRIDE
+                                if (polyA[po + 2] > mx) mx = polyA[po + 2]
+                                if (polyA[po + 3] > my) my = polyA[po + 3]
+                                if (polyA[po + 4] > mz) mz = polyA[po + 4]
+                                if (polyA[po + 5] > nz) nz = polyA[po + 5]
+                                if (polyA[po + 6] > nw) nw = polyA[po + 6]
+                                if (polyA[po + 7] > kz) kz = polyA[po + 7]
+                                if (polyA[po + 8] > kw) kw = polyA[po + 8]
+                            }
+                            val alpha = fragUpperAlpha(mx, my, mz, nz, nw, kz, kw, bite, soft, body, lit, shine, invCover, coverMuch)
+                            if (alpha > maxAlpha) {
+                                maxAlpha = alpha
+                                worstZone = zone.label
+                            }
+                        }
+
+                        if (tx1 > 0.0 && tx0 < 1920.0 && ty1 > viewportTop && ty0 < 1080.0) {
+                            val n = clipTriToRect(
+                                verts, aIdx, bIdx, cIdx,
+                                0.0, viewportTop.toDouble(), 1920.0, 1080.0,
+                                polyA, polyB,
+                            )
+                            if (n >= 3) {
+                                val area = polyArea(polyA, n)
+                                if (area > 1e-3) {
+                                    var mxSum = 0.0
+                                    var kwSum = 0.0
+                                    var cxSum = 0.0
+                                    var cySum = 0.0
+                                    for (p in 0 until n) {
+                                        val po = p * V_STRIDE
+                                        cxSum += polyA[po]
+                                        cySum += polyA[po + 1]
+                                        mxSum += polyA[po + 2]
+                                        kwSum += polyA[po + 8]
+                                    }
+                                    val invN = 1.0 / n
+                                    if (mxSum * invN * kwSum * invN > 0.15) {
+                                        visibleArea += area
+                                        sumCx += cxSum * invN * area
+                                        sumCy += cySum * invN * area
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val cx = if (visibleArea > 0.0) sumCx / visibleArea else 0.0
+        val cy = if (visibleArea > 0.0) sumCy / visibleArea else 0.0
+        return MeshEval(maxAlpha, worstZone, visibleArea, cx, cy)
+    }
+
+    private fun clipTriToRect(
+        verts: DoubleArray,
+        aIdx: Int,
+        bIdx: Int,
+        cIdx: Int,
+        left: Double,
+        top: Double,
+        right: Double,
+        bottom: Double,
+        polyA: DoubleArray,
+        polyB: DoubleArray,
+    ): Int {
+        for (k in 0 until V_STRIDE) {
+            polyA[k] = verts[aIdx + k]
+            polyA[V_STRIDE + k] = verts[bIdx + k]
+            polyA[2 * V_STRIDE + k] = verts[cIdx + k]
+        }
+        var n = clipEdge(polyA, 3, polyB, 0, left, keepGreaterOrEqual = true)
+        n = clipEdge(polyB, n, polyA, 0, right, keepGreaterOrEqual = false)
+        n = clipEdge(polyA, n, polyB, 1, top, keepGreaterOrEqual = true)
+        return clipEdge(polyB, n, polyA, 1, bottom, keepGreaterOrEqual = false)
+    }
+
+    private fun clipEdge(
+        src: DoubleArray,
+        srcCount: Int,
+        dst: DoubleArray,
+        coordOffset: Int,
+        limit: Double,
+        keepGreaterOrEqual: Boolean,
+    ): Int {
+        if (srcCount == 0) return 0
+        var dstCount = 0
+        var prevIdx = srcCount - 1
+        var prevVal = src[prevIdx * V_STRIDE + coordOffset]
+        var prevIn = if (keepGreaterOrEqual) prevVal >= limit else prevVal <= limit
+        for (curIdx in 0 until srcCount) {
+            val curVal = src[curIdx * V_STRIDE + coordOffset]
+            val curIn = if (keepGreaterOrEqual) curVal >= limit else curVal <= limit
+            if (curIn) {
+                if (!prevIn) {
+                    val denom = curVal - prevVal
+                    val f = if (abs(denom) > 1e-12) ((limit - prevVal) / denom).coerceIn(0.0, 1.0) else 0.0
+                    val pBase = prevIdx * V_STRIDE
+                    val cBase = curIdx * V_STRIDE
+                    val dBase = dstCount * V_STRIDE
+                    for (k in 0 until V_STRIDE) {
+                        dst[dBase + k] = src[pBase + k] + (src[cBase + k] - src[pBase + k]) * f
+                    }
+                    dstCount++
+                }
+                val cBase = curIdx * V_STRIDE
+                val dBase = dstCount * V_STRIDE
+                for (k in 0 until V_STRIDE) dst[dBase + k] = src[cBase + k]
+                dstCount++
+            } else if (prevIn) {
+                val denom = curVal - prevVal
+                val f = if (abs(denom) > 1e-12) ((limit - prevVal) / denom).coerceIn(0.0, 1.0) else 0.0
+                val pBase = prevIdx * V_STRIDE
+                val cBase = curIdx * V_STRIDE
+                val dBase = dstCount * V_STRIDE
+                for (k in 0 until V_STRIDE) {
+                    dst[dBase + k] = src[pBase + k] + (src[cBase + k] - src[pBase + k]) * f
+                }
+                dstCount++
+            }
+            prevIdx = curIdx
+            prevVal = curVal
+            prevIn = curIn
+        }
+        return dstCount
+    }
+
+    private fun polyArea(poly: DoubleArray, count: Int): Double {
+        var s = 0.0
+        for (i in 0 until count) {
+            val a = i * V_STRIDE
+            val b = ((i + 1) % count) * V_STRIDE
+            s += poly[a] * poly[b + 1] - poly[b] * poly[a + 1]
+        }
+        return abs(s) * 0.5
+    }
+
+    private fun fragUpperAlpha(
+        mx: Double,
+        my: Double,
+        mz: Double,
+        nz: Double,
+        nw: Double,
+        kz: Double,
+        kw: Double,
+        bite: Double,
+        soft: Double,
+        body: Double,
+        lit: Double,
+        shine: Double,
+        invCover: Double,
+        coverMuch: Double,
+    ): Double {
+        val a1 = my.coerceIn(0.0, 1.0)
+        val a2 = mz.coerceIn(0.0, 1.0)
+        val e = a1 * (2.0 - a1) * a2 * (2.0 - a2)
+        if (e <= 1e-6) return 0.0
+        val q = mx * e * 1.10 * (kw * 1.26).coerceIn(0.0, 1.0)
+        val full = min(1.0, q * 1.12)
+        val dryT = smooth01((q * (1.0 + soft) + soft * 0.5) / max(1e-6, 2.0 * soft))
+        val dry = dryT * min(1.0, q * 14.0)
+        val loadDry = full + (dry * (0.46 + 0.54 * full) - full) * bite * (1.0 - 0.88 * full * full)
+        val load = max(full, loadDry)
+        var tone = load * (body + 0.0575) + lit * load * load * 0.36
+        val hair = (shine + 1.0) * nw * min(1.0, e * 3.0) * (0.30 + 0.70 * min(1.0, q * 3.0))
+        val hotv = nz * e * 2.14
+        val glint = kz * min(1.0, e * 4.0)
+        tone += (1.0 - tone) * min((hair + hotv + glint) * 1.12, 1.0)
+        val a = min(1.0, tone * invCover)
+        return a * a * (3.0 - 2.0 * a) * coverMuch
+    }
+
+    private fun inRestingRegion(scene: RingsSceneId, cx: Double, cy: Double): Boolean = when (scene) {
+        RingsSceneId.HOME -> cx > 1404.0 && cy < 540.0
+        RingsSceneId.LIVE -> cx > 1612.0 && cy > 980.0
+        RingsSceneId.LIST -> cx > 1860.0
+        RingsSceneId.SETTINGS -> cx > 1500.0 && cy > 980.0
+        RingsSceneId.PROGRAMMES -> cx > 1860.0
+        RingsSceneId.FILM, RingsSceneId.SERIES -> cx < 560.0
+        RingsSceneId.PROFILES -> cy > 840.0
+        RingsSceneId.PLAYER -> cx > 1460.0 && cy > 976.0
+        RingsSceneId.ROWS, RingsSceneId.WHEEL -> true
+    }
+
+    private fun maxChannelDiff(a: Int, b: Int): Int {
+        val dr = abs((a shr 16 and 255) - (b shr 16 and 255))
+        val dg = abs((a shr 8 and 255) - (b shr 8 and 255))
+        val db = abs((a and 255) - (b and 255))
+        return max(dr, max(dg, db))
+    }
+
+    private fun smooth01(t: Double): Double {
+        val c = t.coerceIn(0.0, 1.0)
+        return c * c * (3.0 - 2.0 * c)
+    }
+
+    private fun fall01(s: Double): Double {
+        val c = s.coerceIn(0.0, 1.0)
+        return 1.0 - c * c * (3.0 - 2.0 * c)
     }
 }
