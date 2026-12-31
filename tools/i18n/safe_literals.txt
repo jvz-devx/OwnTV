@@ -1333,20 +1333,16 @@
 1	technical	app/src/main/java/tv/own/owntv/features/vod/VodTitleWindows.kt	set_tmdb_name
 1	technical	app/src/main/java/tv/own/owntv/features/vod/VodTitleWindows.kt	tmdb_details
 1	technical	app/src/main/java/tv/own/owntv/features/vod/VodTitleWindows.kt	·
-1	empty	app/src/main/java/tv/own/owntv/features/watchback/WatchbackChannels.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/features/watchback/WatchbackMenu.kt	EEEdMMM
 1	technical	app/src/main/java/tv/own/owntv/features/watchback/WatchbackMenu.kt	·
 1	technical	app/src/main/java/tv/own/owntv/features/watchback/WatchbackMenu.kt	…
-3	technical	app/src/main/java/tv/own/owntv/features/watchback/WatchbackPage.kt	,
+2	technical	app/src/main/java/tv/own/owntv/features/watchback/WatchbackPage.kt	,
 2	technical	app/src/main/java/tv/own/owntv/features/watchback/WatchbackPage.kt	EEEdMMM
 1	log	app/src/main/java/tv/own/owntv/features/watchback/WatchbackPage.kt	Watchback
 1	log	app/src/main/java/tv/own/owntv/features/watchback/WatchbackPage.kt	day not read channelId=${channel.id}
 1	technical	app/src/main/java/tv/own/owntv/features/watchback/WatchbackPage.kt	p${line.part}
 1	technical	app/src/main/java/tv/own/owntv/features/watchback/WatchbackPage.kt	tnum
-2	technical	app/src/main/java/tv/own/owntv/features/watchback/WatchbackPage.kt	▲ ▼
-1	technical	app/src/main/java/tv/own/owntv/features/watchback/WatchbackState.kt	c:${channel.channel.id}
-1	technical	app/src/main/java/tv/own/owntv/features/watchback/WatchbackState.kt	h:$heading
-1	technical	app/src/main/java/tv/own/owntv/features/watchback/WatchbackState.kt	others
+1	technical	app/src/main/java/tv/own/owntv/features/watchback/WatchbackPage.kt	▲ ▼
 1	technical	app/src/main/java/tv/own/owntv/player/AudioNowPlayingBar.kt	tnum
 1	log	app/src/main/java/tv/own/owntv/player/FrameRateController.kt	AFR apply failed: ${it.message}
 1	log	app/src/main/java/tv/own/owntv/player/FrameRateController.kt	AFR reset failed: ${it.message}
