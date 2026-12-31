@@ -356,26 +356,28 @@ internal fun AudioPlayerHud(player: OwnTVPlayer, onMinimize: () -> Unit, onClose
                                         }) { chosenTab = item }
                                 }
                             }
-                            when (tab) {
-                                AudioTab.LYRICS -> LyricsPanel(lyrics, currentLine, player::seekTo)
-                                AudioTab.QUEUE -> AudioQueuePanel(queue, artwork, accent, playing, player::playAudioQueueItem)
-                                AudioTab.INFO -> {
-                                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        tags?.album?.let { AudioDetail(stringResource(R.string.audio_album), it) }
-                                        if (queue.items.isNotEmpty()) AudioDetail(
-                                            stringResource(R.string.audio_track),
-                                            stringResource(R.string.player_time_progress, (queue.index + 1).toString(), queue.items.size.toString()),
-                                        )
-                                        val formatText = streamInfo.firstOrNull { it.label == StreamInfoLabel.AUDIO }
-                                            ?.value?.displayText(resources) ?: format
-                                        formatText?.let { AudioDetail(stringResource(R.string.player_stream_format), it) }
-                                        streamInfo.firstOrNull { it.label == StreamInfoLabel.BITRATE }?.let {
-                                            AudioDetail(stringResource(it.label.titleRes), it.value.displayText(resources))
-                                        }
-                                        file?.location?.let { AudioDetail(stringResource(R.string.audio_file), it) }
-                                        streamInfo.firstOrNull { it.label == StreamInfoLabel.AUDIO_OUTPUT }?.let {
-                                            AudioDetail(stringResource(it.label.titleRes), it.value.displayText(resources))
+                            tv.own.owntv.ui.stage.ChangingList(tab, Modifier.weight(1f).fillMaxWidth()) {
+                                when (tab) {
+                                    AudioTab.LYRICS -> LyricsPanel(lyrics, currentLine, player::seekTo)
+                                    AudioTab.QUEUE -> AudioQueuePanel(queue, artwork, accent, playing, player::playAudioQueueItem)
+                                    AudioTab.INFO -> {
+                                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            tags?.album?.let { AudioDetail(stringResource(R.string.audio_album), it) }
+                                            if (queue.items.isNotEmpty()) AudioDetail(
+                                                stringResource(R.string.audio_track),
+                                                stringResource(R.string.player_time_progress, (queue.index + 1).toString(), queue.items.size.toString()),
+                                            )
+                                            val formatText = streamInfo.firstOrNull { it.label == StreamInfoLabel.AUDIO }
+                                                ?.value?.displayText(resources) ?: format
+                                            formatText?.let { AudioDetail(stringResource(R.string.player_stream_format), it) }
+                                            streamInfo.firstOrNull { it.label == StreamInfoLabel.BITRATE }?.let {
+                                                AudioDetail(stringResource(it.label.titleRes), it.value.displayText(resources))
+                                            }
+                                            file?.location?.let { AudioDetail(stringResource(R.string.audio_file), it) }
+                                            streamInfo.firstOrNull { it.label == StreamInfoLabel.AUDIO_OUTPUT }?.let {
+                                                AudioDetail(stringResource(it.label.titleRes), it.value.displayText(resources))
+                                            }
                                         }
                                     }
                                 }
@@ -536,7 +538,7 @@ private fun AudioPositionLabel(positionMs: () -> Long) {
 }
 
 @Composable
-private fun ColumnScope.LyricsPanel(lyrics: AudioLyrics?, currentLine: () -> Int, onSeek: (Long) -> Unit) {
+private fun LyricsPanel(lyrics: AudioLyrics?, currentLine: () -> Int, onSeek: (Long) -> Unit) {
     if (lyrics == null) {
         HudLabel(stringResource(R.string.audio_no_lyrics), 15, color = HudMuted)
         return
@@ -548,7 +550,7 @@ private fun ColumnScope.LyricsPanel(lyrics: AudioLyrics?, currentLine: () -> Int
         if (lineIndex >= 0 && !manualFocus) scroll.animateScrollToItem((lineIndex - 3).coerceAtLeast(0))
     }
     LazyColumn(
-        Modifier.weight(1f).fillMaxWidth().onFocusChanged { manualFocus = it.hasFocus }.focusGroup(),
+        Modifier.fillMaxSize().onFocusChanged { manualFocus = it.hasFocus }.focusGroup(),
         state = scroll,
         contentPadding = PaddingValues(top = 23.dp, bottom = 38.dp),
     ) {

@@ -737,7 +737,7 @@ fun PlayerHud(
 
         // Stream technical info — drawn over everything (and kept up even when the controls auto-hide), so
         // you can read live bitrate/buffer while watching. Turned on and off in the More panel.
-        if (showInfo) {
+        PlayerPanel(showInfo) {
             // Under the recording badge, which has the corner.
             StreamInfoOverlay(player, modifier = Modifier.align(Alignment.TopEnd).padding(top = 110.mpx, end = StageFrame.End))
         }
@@ -783,103 +783,105 @@ fun PlayerHud(
         // A channel, live or replaying its archive: the sheet names it beside the programme.
         val isChannel = isLive || zapChannel != null
         val failure = error
-        if (controlsVisible && failure != null) {
-            PlaybackErrorSheet(
-                player = player, isChannel = isChannel, error = failure, info = errorInfo, currentError = { player.error.value },
-                retryFocus = retryFocus, sourcesFocus = sourcesFocus, onRetry = onRetry, onClose = onBack,
-                onSources = sources?.takeIf { it.onErrorPage }?.let { { openedFromMore = false; backToSources = true; dialog = HudDialog.SOURCES } },
-            )
-        } else if (controlsVisible) {
-            val calls = HudCalls(
-                open = { openedFromMore = false; dialog = it },
-                favourite = onToggleFavorite,
-                goLive = goLive?.let { live -> { if ((timeshiftOffset() ?: 0) > 1) live.leaveRewind() else live.jump() } },
-                // The guide knows when the programme on air began; without an answer the list of moments opens.
-                fromStart = if (onJumpBack != null && jumpBackProgrammeStart != null) {
-                    {
-                        openedFromMore = false
+        PlayerPanel(controlsVisible) {
+            if (failure != null) {
+                PlaybackErrorSheet(
+                    player = player, isChannel = isChannel, error = failure, info = errorInfo, currentError = { player.error.value },
+                    retryFocus = retryFocus, sourcesFocus = sourcesFocus, onRetry = onRetry, onClose = onBack,
+                    onSources = sources?.takeIf { it.onErrorPage }?.let { { openedFromMore = false; backToSources = true; dialog = HudDialog.SOURCES } },
+                )
+            } else {
+                val calls = HudCalls(
+                    open = { openedFromMore = false; dialog = it },
+                    favourite = onToggleFavorite,
+                    goLive = goLive?.let { live -> { if ((timeshiftOffset() ?: 0) > 1) live.leaveRewind() else live.jump() } },
+                    // The guide knows when the programme on air began; without an answer the list of moments opens.
+                    fromStart = if (onJumpBack != null && jumpBackProgrammeStart != null) {
+                        {
+                            openedFromMore = false
+                            hudScope.launch {
+                                val start = jumpBackProgrammeStart()
+                                if (start != null) onJumpBack(start.offsetSec(System.currentTimeMillis())) else dialog = HudDialog.JUMP_BACK
+                            }
+                        }
+                    } else null,
+                    channels = onOpenChannelList,
+                    rewindLive = onRewindLive, forwardLive = onForwardLive,
+                    catchUp = onOpenArchive,
+                    previousChannel = onPreviousChannel,
+                    otherChannels = onOtherChannels,
+                    hasSources = sources?.inTools == true,
+                    engine = toggleCompat ?: toggleVod,
+                    pip = onPip, audioOnly = onAudioMode, multiview = onMultiview, record = onRecordThis,
+                    info = { showInfo = !showInfo },
+                    report = {
+                        // Read at the press. The readout itself is gathered on the player's own thread, so it is
+                        // written from a coroutine while the message answers the press at once.
+                        val meta = player.currentMeta.value
+                        val at = tv.own.owntv.ui.components.formatTimestamp(reportResources, position.value)
+                        val total = duration.value.takeIf { it > 0 }?.let { tv.own.owntv.ui.components.formatTimestamp(reportResources, it) }
                         hudScope.launch {
-                            val start = jumpBackProgrammeStart()
-                            if (start != null) onJumpBack(start.offsetSec(System.currentTimeMillis())) else dialog = HudDialog.JUMP_BACK
+                            val snapshot = buildString {
+                                appendLine(player.streamInfo().joinToString("\n") { (k, v) -> "  $k: $v" })
+                                appendLine("  position: $at${total?.let { " / $it" }.orEmpty()}")
+                            }
+                            PlaybackErrorLog.report(context = reportContext, engine = engineChip ?: "?", live = isLive, title = meta.title, snapshot = snapshot)
                         }
-                    }
-                } else null,
-                channels = onOpenChannelList,
-                rewindLive = onRewindLive, forwardLive = onForwardLive,
-                catchUp = onOpenArchive,
-                previousChannel = onPreviousChannel,
-                otherChannels = onOtherChannels,
-                hasSources = sources?.inTools == true,
-                engine = toggleCompat ?: toggleVod,
-                pip = onPip, audioOnly = onAudioMode, multiview = onMultiview, record = onRecordThis,
-                info = { showInfo = !showInfo },
-                report = {
-                    // Read at the press. The readout itself is gathered on the player's own thread, so it is
-                    // written from a coroutine while the message answers the press at once.
-                    val meta = player.currentMeta.value
-                    val at = tv.own.owntv.ui.components.formatTimestamp(reportResources, position.value)
-                    val total = duration.value.takeIf { it > 0 }?.let { tv.own.owntv.ui.components.formatTimestamp(reportResources, it) }
-                    hudScope.launch {
-                        val snapshot = buildString {
-                            appendLine(player.streamInfo().joinToString("\n") { (k, v) -> "  $k: $v" })
-                            appendLine("  position: $at${total?.let { " / $it" }.orEmpty()}")
-                        }
-                        PlaybackErrorLog.report(context = reportContext, engine = engineChip ?: "?", live = isLive, title = meta.title, snapshot = snapshot)
-                    }
-                    engineMsg = reportSavedMessage
-                    engineFlash++
-                },
-            )
-            // Only whether it is rewound; the counting offset is read by the timeline.
-            val timeshifting by remember(timeshiftOffsetSec) { derivedStateOf { timeshiftOffsetSec?.invoke() != null } }
-            val buttons = hudButtons(
-                player, calls,
-                HudShown(
-                    favorite = favorite, isLive = isLive, timeshifting = timeshifting,
-                    otherChannelsCount = otherChannelsCount, onExo = if (onToggleCompatMode != null) compatMode != true else vodOnExo == true,
-                    recording = recordingThis, infoOn = showInfo,
-                ),
-            )
-            val layout = rememberHudLayout(buttons, measurer)
-            val guide = if (isChannel) rememberWatchedGuide() else null
-            val positionMs = remember(position) { { position.value } }
-            val durationMs = remember(duration) { { duration.value } }
-            val watchingMs = remember(watchingWallMs) { { watchingWallMs?.invoke() } }
-            val chips = remember(engineChip, streamChips, videoRes) {
-                listOfNotNull(engineChip) + streamChips.ifEmpty { listOfNotNull(videoRes) }
-            }
-            val timeline = remember(positionMs, durationMs, timeshiftOffset, goLive, onScrubLive, liveProgrammes, liveGaps) {
-                HudTimeline(
-                    positionMs = positionMs, durationMs = durationMs, offsetSec = timeshiftOffset, goLive = goLive,
-                    onScrubLive = onScrubLive, programmes = liveProgrammes, gaps = liveGaps,
-                )
-            }
-            HudSheet(
-                player = player, isChannel = isChannel, isLive = isLive,
-                chips = chips,
-                guide = guide,
-                timeline = timeline,
-                watchingMs = watchingMs,
-                buttons = buttons, layout = layout, focus = hudFocus,
-                ownsFocus = !inert && dialog == HudDialog.NONE && !showNextCard,
-                skipFocus = if (showSkipPill) skipFocus else null,
-                onMore = openMore, matchLine = matchLine,
-            )
-            if (dialog == HudDialog.MORE) {
-                val programme = programmeOnScreen(guide, liveProgrammes, System.currentTimeMillis(), 0).takeIf { !timeshifting }
-                HudMoreDialog(
-                    programme = programme,
-                    items = layout.split.more.mapNotNull { buttons[it] },
-                    first = lastInMore,
-                    onPick = { button ->
-                        lastInMore = button.action
-                        if (!button.staysOpen) dialog = HudDialog.NONE
-                        button.onClick()
-                        openedFromMore = true
+                        engineMsg = reportSavedMessage
+                        engineFlash++
                     },
-                    onHold = { button -> lastInMore = button.action; button.onHold?.invoke(); openedFromMore = true },
-                    onDismiss = closeDialog,
                 )
+                // Only whether it is rewound; the counting offset is read by the timeline.
+                val timeshifting by remember(timeshiftOffsetSec) { derivedStateOf { timeshiftOffsetSec?.invoke() != null } }
+                val buttons = hudButtons(
+                    player, calls,
+                    HudShown(
+                        favorite = favorite, isLive = isLive, timeshifting = timeshifting,
+                        otherChannelsCount = otherChannelsCount, onExo = if (onToggleCompatMode != null) compatMode != true else vodOnExo == true,
+                        recording = recordingThis, infoOn = showInfo,
+                    ),
+                )
+                val layout = rememberHudLayout(buttons, measurer)
+                val guide = if (isChannel) rememberWatchedGuide() else null
+                val positionMs = remember(position) { { position.value } }
+                val durationMs = remember(duration) { { duration.value } }
+                val watchingMs = remember(watchingWallMs) { { watchingWallMs?.invoke() } }
+                val chips = remember(engineChip, streamChips, videoRes) {
+                    listOfNotNull(engineChip) + streamChips.ifEmpty { listOfNotNull(videoRes) }
+                }
+                val timeline = remember(positionMs, durationMs, timeshiftOffset, goLive, onScrubLive, liveProgrammes, liveGaps) {
+                    HudTimeline(
+                        positionMs = positionMs, durationMs = durationMs, offsetSec = timeshiftOffset, goLive = goLive,
+                        onScrubLive = onScrubLive, programmes = liveProgrammes, gaps = liveGaps,
+                    )
+                }
+                HudSheet(
+                    player = player, isChannel = isChannel, isLive = isLive,
+                    chips = chips,
+                    guide = guide,
+                    timeline = timeline,
+                    watchingMs = watchingMs,
+                    buttons = buttons, layout = layout, focus = hudFocus,
+                    ownsFocus = !inert && dialog == HudDialog.NONE && !showNextCard,
+                    skipFocus = if (showSkipPill) skipFocus else null,
+                    onMore = openMore, matchLine = matchLine,
+                )
+                if (dialog == HudDialog.MORE) {
+                    val programme = programmeOnScreen(guide, liveProgrammes, System.currentTimeMillis(), 0).takeIf { !timeshifting }
+                    HudMoreDialog(
+                        programme = programme,
+                        items = layout.split.more.mapNotNull { buttons[it] },
+                        first = lastInMore,
+                        onPick = { button ->
+                            lastInMore = button.action
+                            if (!button.staysOpen) dialog = HudDialog.NONE
+                            button.onClick()
+                            openedFromMore = true
+                        },
+                        onHold = { button -> lastInMore = button.action; button.onHold?.invoke(); openedFromMore = true },
+                        onDismiss = closeDialog,
+                    )
+                }
             }
         }
 

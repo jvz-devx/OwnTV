@@ -2393,68 +2393,67 @@ fun OwnTVShell(
                         onGoLive = liveVm::dismissTimeshiftResume,
                     )
                 }
-                // Left — the playing channel's own provider category.
-                if (showChannelList && isLiveChannel) {
-                    if (showCategoryBrowser) {
-                        // Collected only while they are on screen: they are counted again on every change of the
-                        // channels, which is a lot of work next to a film or a playlist being synced.
-                        val browserRailCounts by liveVm.railCounts.collectAsStateWithLifecycle()
-                        // Second Left — every Live TV category beside the chosen one's channels. Back
-                        // closes both panes and the list with them.
-                        tv.own.owntv.features.shell.components.ChannelBrowserOverlay(
-                            railItems = browserRailItems,
-                            railCounts = browserRailCounts,
-                            shownKey = peekKey,
-                            channels = peekChannels,
-                            channelsTitle = peekTitle,
-                            playingId = previewChannel?.id,
-                            entryChannelId = liveVm::peekEntryChannel,
-                            onPickCategory = liveVm::peekCategory,
-                            onEnterCategory = liveVm::enterPeekCategory,
-                            onFocusChannel = { liveVm.rememberPeekFocus(it.id) },
-                            onWatch = { liveVm.watchFromPeek(it); showChannelList = false },
-                            guide = tv.own.owntv.features.shell.components.ChannelListGuide(epgVm, onWatchback = { liveVm.hideCategoryBrowser(); showChannelList = false; openOverPlayer(it) }) { ch, p ->
-                                liveVm.hideCategoryBrowser(); showChannelList = false; playCatchup(ch, p)
-                            },
-                            onDismiss = { liveVm.hideCategoryBrowser(); showChannelList = false },
-                            nowProgrammes = overlayProgrammes,
-                            onMinute = liveVm::refreshNowPlaying,
-                            onNearRows = if (longPeekList) liveVm::ensureNowPlaying else null,
-                            favoriteIds = overlayFavoriteIds,
-                            onToggleFavorite = favoriteInList,
-                            playlistMarks = overlayPlaylistMarks,
-                            showNumbers = directTuneEnabled,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else if (zapChannels.isNotEmpty()) {
-                        // First Left — the channels of the current category. A browsed-to category may
-                        // hold a single channel, so this renders for any non-empty list.
-                        // Counted while the list is open, for the same reason as the groups above.
-                        val listCounts by liveVm.railCounts.collectAsStateWithLifecycle()
-                        val isWindow by liveVm.zapListIsWindow.collectAsStateWithLifecycle()
-                        val isPart = isWindow || zapChannels.size >= LiveViewModel.ZAP_LIST_LIMIT
-                        tv.own.owntv.features.shell.components.ChannelListOverlay(
-                            channels = zapChannels,
-                            currentId = previewChannel?.id,
-                            nowProgrammes = overlayProgrammes,
-                            onMinute = liveVm::refreshNowPlaying,
-                            onNearRows = if (longZapList) liveVm::ensureNowPlaying else null,
-                            favoriteIds = overlayFavoriteIds,
-                            onToggleFavorite = favoriteInList,
-                            playlistMarks = overlayPlaylistMarks,
-                            title = zapOverlayTitle,
-                            total = zapListKey?.let(listCounts::get)?.takeIf { isPart },
-                            showNumbers = directTuneEnabled,
-                            onSelect = { liveVm.ensurePlaying(it); showChannelList = false },
-                            guide = tv.own.owntv.features.shell.components.ChannelListGuide(epgVm, onWatchback = { showChannelList = false; openOverPlayer(it) }) { ch, p -> showChannelList = false; playCatchup(ch, p) },
-                            onDismiss = { showChannelList = false },
-                            onOpenCategories = { liveVm.openChannelBrowser() },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                val browsingChannels = showChannelList && isLiveChannel
+                tv.own.owntv.player.PlayerPanel(browsingChannels && showCategoryBrowser) {
+                    // Collected only while they are on screen: they are counted again on every change of the
+                    // channels, which is a lot of work next to a film or a playlist being synced.
+                    val browserRailCounts by liveVm.railCounts.collectAsStateWithLifecycle()
+                    // Second Left — every Live TV category beside the chosen one's channels. Back
+                    // closes both panes and the list with them.
+                    tv.own.owntv.features.shell.components.ChannelBrowserOverlay(
+                        railItems = browserRailItems,
+                        railCounts = browserRailCounts,
+                        shownKey = peekKey,
+                        channels = peekChannels,
+                        channelsTitle = peekTitle,
+                        playingId = previewChannel?.id,
+                        entryChannelId = liveVm::peekEntryChannel,
+                        onPickCategory = liveVm::peekCategory,
+                        onEnterCategory = liveVm::enterPeekCategory,
+                        onFocusChannel = { liveVm.rememberPeekFocus(it.id) },
+                        onWatch = { liveVm.watchFromPeek(it); showChannelList = false },
+                        guide = tv.own.owntv.features.shell.components.ChannelListGuide(epgVm, onWatchback = { liveVm.hideCategoryBrowser(); showChannelList = false; openOverPlayer(it) }) { ch, p ->
+                            liveVm.hideCategoryBrowser(); showChannelList = false; playCatchup(ch, p)
+                        },
+                        onDismiss = { liveVm.hideCategoryBrowser(); showChannelList = false },
+                        nowProgrammes = overlayProgrammes,
+                        onMinute = liveVm::refreshNowPlaying,
+                        onNearRows = if (longPeekList) liveVm::ensureNowPlaying else null,
+                        favoriteIds = overlayFavoriteIds,
+                        onToggleFavorite = favoriteInList,
+                        playlistMarks = overlayPlaylistMarks,
+                        showNumbers = directTuneEnabled,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                tv.own.owntv.player.PlayerPanel(browsingChannels && !showCategoryBrowser && zapChannels.isNotEmpty()) {
+                    // First Left — the channels of the current category. A browsed-to category may
+                    // hold a single channel, so this renders for any non-empty list.
+                    // Counted while the list is open, for the same reason as the groups above.
+                    val listCounts by liveVm.railCounts.collectAsStateWithLifecycle()
+                    val isWindow by liveVm.zapListIsWindow.collectAsStateWithLifecycle()
+                    val isPart = isWindow || zapChannels.size >= LiveViewModel.ZAP_LIST_LIMIT
+                    tv.own.owntv.features.shell.components.ChannelListOverlay(
+                        channels = zapChannels,
+                        currentId = previewChannel?.id,
+                        nowProgrammes = overlayProgrammes,
+                        onMinute = liveVm::refreshNowPlaying,
+                        onNearRows = if (longZapList) liveVm::ensureNowPlaying else null,
+                        favoriteIds = overlayFavoriteIds,
+                        onToggleFavorite = favoriteInList,
+                        playlistMarks = overlayPlaylistMarks,
+                        title = zapOverlayTitle,
+                        total = zapListKey?.let(listCounts::get)?.takeIf { isPart },
+                        showNumbers = directTuneEnabled,
+                        onSelect = { liveVm.ensurePlaying(it); showChannelList = false },
+                        guide = tv.own.owntv.features.shell.components.ChannelListGuide(epgVm, onWatchback = { showChannelList = false; openOverPlayer(it) }) { ch, p -> showChannelList = false; playCatchup(ch, p) },
+                        onDismiss = { showChannelList = false },
+                        onOpenCategories = { liveVm.openChannelBrowser() },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
                 // Right — recently watched, to hop straight back to the previous channel.
-                if (showHistoryList && isLiveChannel && historyChannels.isNotEmpty()) {
+                tv.own.owntv.player.PlayerPanel(showHistoryList && isLiveChannel && historyChannels.isNotEmpty()) {
                     tv.own.owntv.features.shell.components.ChannelListOverlay(
                         channels = historyChannels,
                         currentId = previewChannel?.id,
