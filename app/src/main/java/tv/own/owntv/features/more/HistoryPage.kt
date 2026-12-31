@@ -83,6 +83,8 @@ internal fun HistoryPage(
     val tabFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val list = rememberListState(place)
+    // Only the tab the page opens with comes bit by bit: nothing hides that when another one is chosen.
+    val firstList = remember(place) { list }
     val rows = rememberRowFocus(place, list)
     val keys = remember(entries) { entries.map(::rowKey) }
     val byKey = remember(entries) { entries.associateBy(::rowKey) }
@@ -147,7 +149,9 @@ internal fun HistoryPage(
         }
         LazyColumn(
             // Not when the list may have to scroll to the row that had the focus.
-            Modifier.fillMaxSize().focusGroup().inTurns(list, first = HistoryRowHeight * 2, step = HistoryRowHeight, enabled = place.row == null),
+            Modifier.fillMaxSize().focusGroup().inTurns(
+                list, first = HistoryRowHeight * 2, step = HistoryRowHeight, enabled = place.row == null && list === firstList,
+            ),
             state = list, contentPadding = PaddingValues(bottom = 24.mpx),
         ) {
             itemsIndexed(entries, key = { _, e -> rowKey(e) }) { i, e ->

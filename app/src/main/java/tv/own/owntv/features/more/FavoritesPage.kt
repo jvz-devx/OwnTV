@@ -97,6 +97,8 @@ internal fun FavoritesPage(
     val filter = place.tab
     val tabFocus = remember { FocusRequester() }
     val list = rememberListState(place)
+    // Only the tab the page opens with comes bit by bit: nothing hides that when another one is chosen.
+    val firstList = remember(place) { list }
     val rows = rememberRowFocus(place, list)
 
     // Touched here means its heart was pressed since this tab opened: it stays listed whatever the heart says.
@@ -205,7 +207,7 @@ internal fun FavoritesPage(
             Modifier.fillMaxSize().focusGroup().inTurns(
                 list, first = if (live.isEmpty()) PosterRowRoom else LibraryFrame.RowHeight * 2, step = LibraryFrame.RowHeight,
                 // The list may have to scroll to the row that had the focus.
-                enabled = place.row == null,
+                enabled = place.row == null && list === firstList,
             ),
             state = list, contentPadding = PaddingValues(bottom = 24.mpx),
         ) {
