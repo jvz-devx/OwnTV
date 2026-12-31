@@ -120,6 +120,7 @@ internal class FlowCore {
         private set
     var breath: Float = 0f
         private set
+    private var waveTime = 0f
     var passAt: Float = 0f
         private set
     var half: Int = 0
@@ -244,6 +245,7 @@ internal class FlowCore {
         kind = FlowKind.DRIFT
         phase = REST_PHASE
         breath = 0f
+        waveTime = 0f
         passAt = 0f
         aim()
         settle()
@@ -579,6 +581,7 @@ internal class FlowCore {
         if (rush < 0.01f) rush = 0f
         phase = (phase + dt * mv * (1f + rush * 9f) / 14f) % 1f
         breath += dt * mv
+        waveTime = (waveTime + dt * mv) % 36f
         passAt = (passAt + dt * mv / 61f) % 1f
         if (change < 1f) {
             change = min(1f, change + dt / (if (hurry) 0.16f else 0.60f))
@@ -674,16 +677,25 @@ internal class FlowCore {
         far.copyInto(seenF)
         val panelScale = if (scene.hasPanel) 1f else 0f
 
-        seen[13] += 0.5f * s(47f, 0f); seenF[13] += 0.5f * s(47f, 0f)
-        seen[15] += 0.55f * s(71f, 1f); seenF[15] += 0.55f * s(71f, 1f)
-        seen[17] += 0.6f * s(53f, 2.1f); seenF[17] += 0.6f * s(53f, 2.1f)
-        seen[19] += 0.6f * s(39f, 0.4f); seenF[19] += 0.6f * s(39f, 0.4f)
+        // A shared 36-second cycle keeps both ends of a strand in step. The transition shader
+        // interpolates these angles, so oscillate them without wrapping across a full turn.
+        val cycle = waveTime * (TAU / 36f)
+        fun sway(index: Int, delta: Float) {
+            seen[index] += delta
+            seenF[index] += delta
+        }
+        sway(13, 1.05f * sin(4f * cycle))
+        sway(15, 0.9f * sin(5f * cycle))
+        sway(17, -0.75f * sin(6f * cycle))
+        sway(19, 0.6f * sin(7f * cycle))
         seen[11] += 0.02f * s(83f, 0.3f); seenF[11] += 0.02f * s(83f, 0.3f)
         val partMul = 1f + 0.22f * s(44f, 0.2f) * panelScale
         seen[20] *= partMul; seenF[20] *= partMul
 
-        seen[I_SHEAR_0 + 3] += 0.5f * s(59f, 0.7f)
-        seen[I_SHEAR_1 + 3] += 0.6f * s(67f, 2.2f)
+        // These phases go directly into sin/cos. Travel along the ribbon even on an idle
+        // page, with a six-second swell and a faster ripple. At time zero both match the still.
+        seen[I_SHEAR_0 + 3] -= 6f * cycle
+        seen[I_SHEAR_1 + 3] += 8f * cycle
         val vLight = sceneSpec(scene).varyLight
         for (i in 0 until 3) {
             val q = I_LIGHT_0 + i * 6
