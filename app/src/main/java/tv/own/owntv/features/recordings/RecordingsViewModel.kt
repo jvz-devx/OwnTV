@@ -2,15 +2,11 @@ package tv.own.owntv.features.recordings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -26,9 +22,13 @@ import tv.own.owntv.core.recording.RecordingManager
 import tv.own.owntv.core.recording.SeriesRecording
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.storage.missingFiles
+import tv.own.owntv.core.util.throttleLatest
 import tv.own.owntv.core.categorylock.PlayingFileCategory
 import tv.own.owntv.core.categorylock.anyLockSealed
+import tv.own.owntv.core.categorylock.sealedCategoryIds
 import tv.own.owntv.core.categorylock.withoutSealed
+import tv.own.owntv.features.downloads.loadsAgain
+import tv.own.owntv.features.downloads.rowsPerProfile
 import tv.own.owntv.features.profiles.onProfileSwitch
 import tv.own.owntv.player.OwnTVPlayer
 
@@ -42,10 +42,11 @@ import tv.own.owntv.player.OwnTVPlayer
  * category is different: it keeps what it holds behind the PIN, so a recording of one of its channels
  * stays out of the list, and will not play, until the PIN opens the category.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 class RecordingsViewModel(
     /** Only to check whether finished files are still there. */
     appContext: android.content.Context,
+    /** Only to hear that a playlist changed. */
+    db: tv.own.owntv.core.database.OwnTVDatabase,
     private val settings: SettingsRepository,
     private val recordings: RecordingManager,
     val player: OwnTVPlayer,
@@ -55,32 +56,26 @@ class RecordingsViewModel(
     private val playingFiles: PlayingFileCategory,
 ) : ViewModel() {
 
+    /** Now, and each time a playlist changes channels, which can put one in a locked category; once a second at most. */
+    private val channelChanges = db.invalidationTracker.createFlow("channels").throttleLatest()
+
     /** Null until the first list is in, so that the screen can tell an empty list from one that is still coming. */
-    val rows: StateFlow<List<RecordingEntity>?> = settings.activeProfileId
-        .flatMapLatest { pid ->
-            if (pid < 0) flowOf(emptyList())
-            else recordings.observe(pid).withoutSealed(
-                customize.observeVisible(pid, MediaType.LIVE).map { it.sealedCategoryIds }.distinctUntilChanged(),
-                customize.anyLockSealed(pid),
-                ::channelCategory,
-            )
+    val rows: StateFlow<List<RecordingEntity>?> = settings.activeProfileId.rowsPerProfile(viewModelScope) { pid ->
+        channelChanges.loadsAgain {
+            recordings.observe(pid).withoutSealed(customize.sealedCategoryIds(pid, MediaType.LIVE), customize.anyLockSealed(pid), ::channelCategory)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }
 
     /**
      * The programmes set to record every showing, kept out of view like recordings while their channel is locked.
      * Null until they are known.
      */
-    val seriesRules: StateFlow<List<SeriesRecording>?> = settings.activeProfileId
-        .flatMapLatest { pid ->
-            if (pid < 0) flowOf(emptyList())
-            else recordings.observeSeriesRecordings(pid).withoutSealed(
-                customize.observeVisible(pid, MediaType.LIVE).map { it.sealedCategoryIds }.distinctUntilChanged(),
-                customize.anyLockSealed(pid),
-                ::channelCategory,
-            )
+    val seriesRules: StateFlow<List<SeriesRecording>?> = settings.activeProfileId.rowsPerProfile(viewModelScope) { pid ->
+        channelChanges.loadsAgain {
+            recordings.observeSeriesRecordings(pid)
+                .withoutSealed(customize.sealedCategoryIds(pid, MediaType.LIVE), customize.anyLockSealed(pid), ::channelCategory)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }
 
     /** Stops recording every showing, and cancels the showings it had scheduled; what was recorded stays. */
     fun stopSeries(rule: RecordingRuleEntity) {

@@ -27,6 +27,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -135,15 +136,17 @@ fun DownloadsScreen(
     val titles = rememberShownTitles()
     val vm: DownloadsViewModel = koinViewModel()
     val recVm: RecordingsViewModel = koinViewModel()
-    val loadedDownloads by vm.listed.collectAsStateWithLifecycle()
+    // The rows are followed for as long as the page exists, also under the player and with the app away. Once nobody
+    // follows them the view model forgets them, and the page would come back empty for a moment and lose its focus.
+    val loadedDownloads by vm.listed.collectAsState()
     val downloads = loadedDownloads.orEmpty()
     val details by vm.details.collectAsStateWithLifecycle()
     // Never mount the in-app player (it spins up mpv) when playback is handed to an external app.
     val externalPlayerOn by vm.externalPlayerOn.collectAsStateWithLifecycle()
     val localStorage by vm.storage.collectAsStateWithLifecycle()
     val downloadRoot by vm.downloadRoot.collectAsStateWithLifecycle()
-    val loadedRecordings by recVm.rows.collectAsStateWithLifecycle()
-    val loadedRules by recVm.seriesRules.collectAsStateWithLifecycle()
+    val loadedRecordings by recVm.rows.collectAsState()
+    val loadedRules by recVm.seriesRules.collectAsState()
     val recordings = loadedRecordings.orEmpty()
     val seriesRules = loadedRules.orEmpty()
     val recExternal by recVm.externalPlayerOn.collectAsStateWithLifecycle()
@@ -218,7 +221,13 @@ fun DownloadsScreen(
     var actedId by remember { mutableStateOf<Long?>(null) }
     var actedIndex by remember { mutableIntStateOf(-1) }
     LaunchedEffect(listIds) {
-        val id = actedId ?: return@LaunchedEffect
+        val id = actedId
+        if (id == null) {
+            // A lock closed, or another profile: the panel does not go on about a row that was taken away.
+            val about = panel.shown?.focus
+            if (about != null && listIds.none { rowFocus[it] === about }) panel.shown = null
+            return@LaunchedEffect
+        }
         if (id in listIds) return@LaunchedEffect
         actedId = null
         withFrameNanos { }
@@ -338,6 +347,7 @@ fun DownloadsScreen(
                 )
             }
             if (listIds.isEmpty()) {
+                if (!loaded) return@Column
                 if (tab == DownloadsTab.RECORDINGS) LibraryNote(stringResource(R.string.recording_card_empty_title), stringResource(R.string.recording_card_body))
                 else LibraryNote(stringResource(R.string.content_downloads_empty))
                 return@Column

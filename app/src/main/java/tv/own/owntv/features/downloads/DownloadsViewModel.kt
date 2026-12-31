@@ -12,9 +12,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -32,8 +31,10 @@ import tv.own.owntv.core.database.entity.DownloadEntity
 import tv.own.owntv.core.download.DownloadManager
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.settings.SettingsRepository
+import tv.own.owntv.core.util.throttleLatest
 import tv.own.owntv.core.categorylock.PlayingFileCategory
 import tv.own.owntv.core.categorylock.anyLockSealed
+import tv.own.owntv.core.categorylock.recheckedOn
 import tv.own.owntv.features.profiles.onProfileSwitch
 import tv.own.owntv.player.OwnTVPlayer
 
@@ -41,6 +42,8 @@ import tv.own.owntv.player.OwnTVPlayer
 class DownloadsViewModel(
     /** Only to check whether finished files are still there. */
     appContext: android.content.Context,
+    /** Only to hear that a playlist changed. */
+    db: tv.own.owntv.core.database.OwnTVDatabase,
     private val downloadDao: DownloadDao,
     private val movieDao: MovieDao,
     private val seriesDao: SeriesDao,
@@ -70,6 +73,9 @@ class DownloadsViewModel(
     /** The one transfer running now, with its speed, for the focused row's "12.4 MB/s · 3 min left". */
     val active: StateFlow<tv.own.owntv.core.download.DownloadActivityTracker.ActiveDownload?> = tracker.active
 
+    /** Now, and each time a playlist changes what is known about films and shows; once a second at most while it is read in. */
+    private val catalogueChanges = db.invalidationTracker.createFlow("movies", "series", "episodes", "categories").throttleLatest()
+
     /**
      * The profile's downloads, minus rows whose movie/series the user has hidden — a hidden title
      * disappears everywhere, Downloads included. The file stays on disk and the row reappears on
@@ -80,25 +86,20 @@ class DownloadsViewModel(
      *
      * Null until the first list is in, so that the screen can tell an empty list from one that is still coming.
      */
-    val listed: StateFlow<List<DownloadEntity>?> = settings.activeProfileId
-        .flatMapLatest { pid ->
-            if (pid < 0) {
-                flowOf(emptyList())
-            } else {
-                combine(
-                downloadDao.observeForProfile(pid),
-                customize.observeVisible(pid, MediaType.MOVIE),
-                customize.observeVisible(pid, MediaType.SERIES),
-                profileDao.observeById(pid),
-                customize.anyLockSealed(pid),
-            ) { list, custMovie, custSeries, profile, anySealed ->
-                val noSeals = !anySealed && custMovie.sealedCategoryIds.isEmpty() && custSeries.sealedCategoryIds.isEmpty()
-                if (custMovie.hiddenItems.isEmpty() && custSeries.hiddenItems.isEmpty() && noSeals && profile?.isKids != true) list
-                else list.filterNot { isHidden(it, custMovie, custSeries, profile?.isKids == true, anySealed) }
-                }
-            }
+    val listed: StateFlow<List<DownloadEntity>?> = settings.activeProfileId.rowsPerProfile(viewModelScope) { pid ->
+        combine(
+            // A playlist can move a title to a category that is locked, or not for kids.
+            downloadDao.observeForProfile(pid).recheckedOn(catalogueChanges),
+            customize.observeVisible(pid, MediaType.MOVIE),
+            customize.observeVisible(pid, MediaType.SERIES),
+            profileDao.observeById(pid),
+            customize.anyLockSealed(pid),
+        ) { list, custMovie, custSeries, profile, anySealed ->
+            val noSeals = !anySealed && custMovie.sealedCategoryIds.isEmpty() && custSeries.sealedCategoryIds.isEmpty()
+            if (custMovie.hiddenItems.isEmpty() && custSeries.hiddenItems.isEmpty() && noSeals && profile?.isKids != true) list
+            else list.filterNot { isHidden(it, custMovie, custSeries, profile?.isKids == true, anySealed) }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }
 
     private val downloads = listed.map { it.orEmpty() }
 
@@ -122,11 +123,6 @@ class DownloadsViewModel(
         else -> false
     }
 
-    /**
-     * What a row shows besides the stored title: the show's name for an episode, 16:9 art, and the
-     * parts of "2026 · 1 h 38 min · 1080p" / "Season 1 · Episode 3". Looked up once per download —
-     * the list re-emits on every progress tick — and absent for a title its playlist no longer has.
-     */
     /** Paths of finished downloads whose file is gone (drive formatted, swapped or unplugged). */
     val missingFiles: StateFlow<Set<String>> = downloads
         .map { rows -> rows// A paused or failed one has a partial file that can go missing too (a formatted stick).
@@ -134,15 +130,17 @@ class DownloadsViewModel(
         .missingFiles(appContext)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
-    val details: StateFlow<Map<Long, DownloadDetails>> = run {
-        val cache = HashMap<Long, DownloadDetails?>()
-        downloads.mapLatest { list ->
-            list.mapNotNull { d ->
-                val found = if (cache.containsKey(d.id)) cache[d.id] else lookUp(d).also { cache[d.id] = it }
-                found?.let { d.id to it }
-            }.toMap()
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
-    }
+    /**
+     * What a row shows besides the stored title: the show's name for an episode, 16:9 art, and the
+     * parts of "2026 · 1 h 38 min · 1080p" / "Season 1 · Episode 3". Looked up when a download is added or
+     * its playlist changes, not each time a running one writes down how far it is. Absent for a title its
+     * playlist no longer has.
+     */
+    val details: StateFlow<Map<Long, DownloadDetails>> = downloads
+        .distinctUntilChangedBy { list -> list.map { Triple(it.id, it.mediaType, it.itemId) } }
+        .recheckedOn(catalogueChanges)
+        .map { list -> list.mapNotNull { d -> lookUp(d)?.let { d.id to it } }.toMap() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     private suspend fun lookUp(d: DownloadEntity): DownloadDetails? = when (d.mediaType) {
         MediaType.MOVIE -> movieDao.getById(d.itemId)?.let { m ->
