@@ -148,8 +148,13 @@ class RecordingsViewModel(
     /** Drops a scheduled recording. Nothing on disk is touched, because nothing is there yet. */
     fun cancel(recording: RecordingEntity) = recordings.cancel(recording)
 
-    /** Removes the row **and** the file. The only thing here that deletes anything. */
-    fun delete(recording: RecordingEntity) = recordings.delete(recording)
+    /**
+     * Removes the row **and** the file. The only thing here that deletes anything. Only what is still listed: a lock
+     * can have shut while the question was on screen.
+     */
+    fun delete(recording: RecordingEntity) {
+        if (rows.value.orEmpty().any { it.id == recording.id }) recordings.delete(recording)
+    }
 
     /**
      * Try a missed or failed recording again — only possible while its window is still open, which

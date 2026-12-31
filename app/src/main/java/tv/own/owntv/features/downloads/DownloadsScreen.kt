@@ -452,7 +452,11 @@ fun DownloadsScreen(
             onDismiss = vm::folderNoticeRead,
         )
     }
-    confirmDelete?.let { p ->
+    // The question goes with its row: a lock that shut meanwhile takes both away. A download can have the number of
+    // a recording.
+    val asked = confirmDelete?.takeIf { it.recording == (tab == DownloadsTab.RECORDINGS) && it.id in listIds }
+    SideEffect { if (asked == null) confirmDelete = null }
+    asked?.let { p ->
         tv.own.owntv.features.settings.ConfirmDialog(
             title = stringResource(R.string.content_downloads_delete_title, p.title),
             message = stringResource(when {
