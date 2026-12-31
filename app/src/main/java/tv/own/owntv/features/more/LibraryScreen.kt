@@ -182,7 +182,7 @@ fun LibraryScreen(
 
     val context = LocalContext.current
     var logVersion by remember { mutableIntStateOf(0) }
-    val logCount by produceState(0, logVersion) { value = withContext(Dispatchers.IO) { PlaybackErrorLog.read(context).size } }
+    val logCount by produceState(0, logVersion) { value = withContext(Dispatchers.IO) { PlaybackErrorLog.count(context) } }
 
     Box(
         modifier.fillMaxSize()

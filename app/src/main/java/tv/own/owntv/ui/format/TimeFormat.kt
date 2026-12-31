@@ -78,9 +78,7 @@ fun rememberSystemTimeFormatter(): (Long) -> String {
     return remember(context, configuration) { timeWriter(context) }
 }
 
-fun formatSystemTime(context: Context, ms: Long): String {
-    return DateFormat.getTimeFormat(context).format(Date(ms))
-}
+fun formatSystemTime(context: Context, ms: Long): String = timeWriter(context)(ms)
 
 @Composable
 fun rememberBestDateFormatter(

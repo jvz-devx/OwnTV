@@ -6,11 +6,13 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.IdentityHashMap
 
 /**
  * Design tokens of the Stage design.
@@ -244,12 +246,22 @@ data class StageAccent(val accent: Color, val onAccent: Color, val focus: Color,
 val stageAccent: StageAccent
     @Composable
     @ReadOnlyComposable
-    get() {
-        val p = LocalStagePalette.current
-        // On a focused surface there is no room for a third colour: bars and marks take its text colour.
-        return if (p.focused) StageAccent(p.focusInk, p.focusInk, p.focusFill, p.focusFill)
-        else OwnTVTheme.colors.let { StageAccent(it.primary, p.focusInk, p.focusFill, it.onPrimary) }
-    }
+    get() = accentOf(LocalStagePalette.current, OwnTVTheme.colors)
+
+private class KeptAccent(val palette: StagePalette, val colors: OwnTVColors, val accent: StageAccent)
+
+/** The last accent on the page and the last one on a focused surface: every row asks for the same two. */
+private val keptAccents = arrayOfNulls<KeptAccent>(2)
+
+internal fun accentOf(p: StagePalette, colors: OwnTVColors): StageAccent {
+    val place = if (p.focused) 1 else 0
+    keptAccents[place]?.let { if (it.palette === p && it.colors === colors) return it.accent }
+    // On a focused surface there is no room for a third colour: bars and marks take its text colour.
+    val accent = if (p.focused) StageAccent(p.focusInk, p.focusInk, p.focusFill, p.focusFill)
+    else StageAccent(colors.primary, p.focusInk, p.focusFill, colors.onPrimary)
+    keptAccents[place] = KeptAccent(p, colors, accent)
+    return accent
+}
 
 /**
  * Stage type: a design size and weight in the user's main font (Plus Jakarta Sans by default).
@@ -260,9 +272,23 @@ val stageAccent: StageAccent
  */
 @Composable
 @ReadOnlyComposable
-fun stageText(size: Number, weight: Int, letterSpacing: TextUnit = TextUnit.Unspecified) = TextStyle(
-    fontFamily = LocalMainFontFamily.current,
-    fontSize = size.toFloat().let { if (it < 22f) 22f - (22f - it) * 0.5f else it }.mpxSp,
-    fontWeight = FontWeight(weight),
-    letterSpacing = letterSpacing,
-)
+fun stageText(size: Number, weight: Int, letterSpacing: TextUnit = TextUnit.Unspecified): TextStyle =
+    textStyleOf(LocalMainFontFamily.current, size.toFloat(), weight, letterSpacing)
+
+private data class TextKey(val size: Float, val weight: Int, val letterSpacing: TextUnit)
+
+/**
+ * Every style asked for so far, a few dozen per font. By the font object itself, because comparing the contents of two
+ * fonts takes long. Only for the main thread, where everything is composed.
+ */
+private val keptStyles = IdentityHashMap<FontFamily, HashMap<TextKey, TextStyle>>()
+
+internal fun textStyleOf(font: FontFamily, size: Float, weight: Int, letterSpacing: TextUnit): TextStyle =
+    keptStyles.getOrPut(font) { HashMap() }.getOrPut(TextKey(size, weight, letterSpacing)) {
+        TextStyle(
+            fontFamily = font,
+            fontSize = (if (size < 22f) 22f - (22f - size) * 0.5f else size).mpxSp,
+            fontWeight = FontWeight(weight),
+            letterSpacing = letterSpacing,
+        )
+    }
