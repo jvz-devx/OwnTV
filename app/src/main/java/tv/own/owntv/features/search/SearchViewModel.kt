@@ -50,7 +50,7 @@ import tv.own.owntv.ui.stage.PlaylistMark
  * debouncing and the recents list. A result is never played here: OK goes to it.
  *
  * It lives as long as the shell, so nothing is read before the page is opened for the first time or is about to be
- * ([readAhead]), and only [scope] is still followed after it closes.
+ * ([readAhead]), and only [scope] is still followed after it closes. [recentSearches] is one small setting.
  */
 class SearchViewModel(
     private val profileDao: ProfileDao,
@@ -93,9 +93,9 @@ class SearchViewModel(
 
     // --- Empty-state launcher (recent search terms + Continue / Unwatched / Channels) ---
 
-    /** Persisted recent search terms (most-recent first). */
+    /** Persisted recent search terms (most-recent first). Always followed: the page has them in its first frame. */
     val recentSearches: StateFlow<List<String>> = settings.recentSearches
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(work, SharingStarted.Eagerly, emptyList())
 
     fun clearRecentSearches() { viewModelScope.launch { settings.clearRecentSearches() } }
 
