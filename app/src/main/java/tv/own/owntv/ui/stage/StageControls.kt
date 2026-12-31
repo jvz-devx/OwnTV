@@ -11,8 +11,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -107,18 +105,16 @@ fun StageSearchField(
     /** The arrow towards the end pressed on the last of the two (the microphone, or the field without one). */
     onEnd: (() -> Unit)? = null,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pillFocused by interaction.collectIsFocusedAsState()
+    var pillFocused by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var textFocused by remember { mutableStateOf(false) }
     // After the page's own focus restore has run, so it cannot take the field straight back.
-    LaunchedEffect(autoEdit) { if (autoEdit) { kotlinx.coroutines.delay(250); editing = true } }
+    if (autoEdit) LaunchedEffect(Unit) { kotlinx.coroutines.delay(250); editing = true }
     val pillFocus = remember { FocusRequester() }
     val fieldFocus = remember { FocusRequester() }
     val bringIntoView = remember { BringIntoViewRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val imeWatcher = LocalTvImeWatcher.current
-    val imeMetrics = LocalTvImeMetrics.current
     val focus = stageAccent.focus
     // A field that hands over to another search would lose what was said.
     val voice = if (onActivate == null) rememberVoiceInput(onQueryChange) else null
@@ -127,7 +123,7 @@ fun StageSearchField(
     val micFocus = remember { FocusRequester() }
     var micPressed by remember { mutableStateOf(false) }
     // The last way of listening failed: the microphone goes, and its focus returns to the field.
-    LaunchedEffect(voice == null) { if (voice == null && micPressed) { micPressed = false; runCatching { pillFocus.requestFocus() } } }
+    if (voice == null && micPressed) LaunchedEffect(Unit) { micPressed = false; runCatching { pillFocus.requestFocus() } }
     val layoutDirection = LocalLayoutDirection.current
     LaunchedEffect(editing) {
         onEditingChange(editing)
@@ -142,10 +138,13 @@ fun StageSearchField(
             imeWatcher?.onImeDismissed()
         }
     }
-    LaunchedEffect(editing, imeMetrics.keyboardTopPx, imeMetrics.visible) {
-        if (editing && imeMetrics.visible) {
-            kotlinx.coroutines.delay(32)
-            runCatching { bringIntoView.bringIntoView() }
+    if (editing) {
+        val imeMetrics = LocalTvImeMetrics.current
+        LaunchedEffect(imeMetrics.keyboardTopPx, imeMetrics.visible) {
+            if (imeMetrics.visible) {
+                kotlinx.coroutines.delay(32)
+                runCatching { bringIntoView.bringIntoView() }
+            }
         }
     }
     val focusManager = LocalFocusManager.current
@@ -161,7 +160,6 @@ fun StageSearchField(
         }
     }
     EndTypingWithKeyboard(editing) { stop() }
-    val typed = rememberTypedText(query, editing, onQueryChange)
     val minVoiceRow = with(LocalDensity.current) { MIN_VOICE_ROW.mpx.roundToPx() }
     Row(
         modifier.onSizeChanged { roomForMic = it.width >= minVoiceRow },
@@ -182,7 +180,8 @@ fun StageSearchField(
                 .background(if (pillFocused && !editing) focus else StageColors.Raised, RoundedCornerShape(radius))
                 .then(if (editing) Modifier.drawBehind { drawInnerRing(focus, 3.mpx.toPx(), radius.toPx()) } else Modifier)
                 .focusRequester(pillFocus)
-                .clickable(interaction, null) { if (onActivate != null) onActivate() else { voice?.stop?.invoke(); editing = true } },
+                .onFocusChanged { pillFocused = it.isFocused }
+                .clickable(null, null) { if (onActivate != null) onActivate() else { voice?.stop?.invoke(); editing = true } },
             contentAlignment = Alignment.CenterStart,
         ) {
             Row(
@@ -202,30 +201,33 @@ fun StageSearchField(
                             Text(placeholder, style = stageText(26, 500), color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         // Empty and not in use it shows nothing, and it is more work than all the rest of the field.
-                        if (editing || query.isNotEmpty()) BasicTextField(
-                            value = typed.value,
-                            onValueChange = typed.onChange,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .bringIntoViewRequester(bringIntoView)
-                                .focusRequester(fieldFocus)
-                                .focusProperties { canFocus = editing }
-                                // The first call says "not focused" of a field that only just appeared: that is not an end.
-                                .onFocusChanged { if (textFocused && !it.isFocused) editing = false; textFocused = it.isFocused }
-                                .onPreviewKeyEvent { e ->
-                                    when (e.key) {
-                                        Key.Back -> { if (e.type == KeyEventType.KeyUp) stop(); true }
-                                        Key.DirectionDown -> { if (e.type == KeyEventType.KeyDown) stop(FocusDirection.Down); true }
-                                        Key.DirectionUp -> { if (e.type == KeyEventType.KeyDown) stop(FocusDirection.Up); true }
-                                        else -> false
-                                    }
-                                },
-                            textStyle = stageText(26, 500).copy(color = strong),
-                            singleLine = true,
-                            cursorBrush = SolidColor(stageAccent.accent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { stop() }),
-                        )
+                        if (editing || query.isNotEmpty()) {
+                            val typed = rememberTypedText(query, editing, onQueryChange)
+                            BasicTextField(
+                                value = typed.value,
+                                onValueChange = typed.onChange,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .bringIntoViewRequester(bringIntoView)
+                                    .focusRequester(fieldFocus)
+                                    .focusProperties { canFocus = editing }
+                                    // The first call says "not focused" of a field that only just appeared: that is not an end.
+                                    .onFocusChanged { if (textFocused && !it.isFocused) editing = false; textFocused = it.isFocused }
+                                    .onPreviewKeyEvent { e ->
+                                        when (e.key) {
+                                            Key.Back -> { if (e.type == KeyEventType.KeyUp) stop(); true }
+                                            Key.DirectionDown -> { if (e.type == KeyEventType.KeyDown) stop(FocusDirection.Down); true }
+                                            Key.DirectionUp -> { if (e.type == KeyEventType.KeyDown) stop(FocusDirection.Up); true }
+                                            else -> false
+                                        }
+                                    },
+                                textStyle = stageText(26, 500).copy(color = strong),
+                                singleLine = true,
+                                cursorBrush = SolidColor(stageAccent.accent),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { stop() }),
+                            )
+                        }
                     }
                 }
             }
