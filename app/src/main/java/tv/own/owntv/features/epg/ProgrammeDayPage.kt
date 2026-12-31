@@ -221,6 +221,14 @@ internal fun programmeScrollTargetFromKey(key: Long): Int? {
     return (line - 2).coerceAtLeast(0)
 }
 
+/** The line at the top of the list when it opens on programme [index]: the one it would scroll to. */
+internal fun openingLine(list: List<EpgProgrammeEntity>, index: Int, day: Int, now: Long): Int {
+    if (list.isEmpty()) return 0
+    // Today has a heading above each group.
+    val headings = if (day != 0) 0 else (0..index).count { it == 0 || programmeTime(list[it], now) != programmeTime(list[it - 1], now) }
+    return (index + headings - 2).coerceAtLeast(0)
+}
+
 /** Non-snapshot holder for the open programme's button handler, read only inside key events. */
 private class ProgrammeActionsSlot {
     var count: Int = 0
@@ -274,6 +282,7 @@ internal fun ProgrammeDayPage(
     val actionState = remember { mutableIntStateOf(0) }
     // A CH+ / CH− page or a jump to an end scrolls at once: animating a long way janks on low-end TVs.
     val pagingJump = remember { booleanArrayOf(false) }
+    val listState = rememberLazyListState()
     // The list and the row of the cursor change together, so a key can never act on a row of the list before.
     val read by produceState<DayList?>(null, channel.id, dayStart) {
         var at = 0L
@@ -290,7 +299,10 @@ internal fun ProgrammeDayPage(
             value?.takeIf { it.dayStart == dayStart }?.programmes.orEmpty()
         }
         pagingJump[0] = false
-        indexState.intValue = openingIndex(programmes, wantedSlot[0], at)
+        val index = openingIndex(programmes, wantedSlot[0], at)
+        indexState.intValue = index
+        // The first list starts at its row. Going there would compose every row on the way while the page comes in.
+        if (value == null) listState.requestScrollToItem(openingLine(programmes, index, day, at))
         wantedSlot[0] = null
         inActionsState.value = false
         value = DayList(dayStart, programmes)
@@ -321,7 +333,6 @@ internal fun ProgrammeDayPage(
     }
     // One for all the rows: cached per locale, time zone and 12/24 h setting in TimeFormat.
     val formatTime = rememberSystemTimeFormatter()
-    val listState = rememberLazyListState()
     val linesState = rememberUpdatedState(lines)
     LaunchedEffect(read, dayStart) {
         val current = read ?: return@LaunchedEffect

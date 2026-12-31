@@ -48,6 +48,19 @@ class ProgrammeDayPageTest {
     }
 
     @Test
+    fun `the list starts at the line it would scroll to, headings counted`() {
+        val now = 50L
+        for (page in 0..1) for (index in day.indices) {
+            val lines = buildPageLines(day, page, now, "Earlier", "On now", "Later")
+            assertEquals(programmeScrollTargetFromKey(programmeScrollKey(lines, index)), openingLine(day, index, page, now))
+        }
+        assertEquals(0, openingLine(day, index = 0, day = 0, now = now))
+        assertEquals(3, openingLine(day, index = 3, day = 0, now = now)) // two headings above it
+        assertEquals(1, openingLine(day, index = 3, day = 1, now = now))
+        assertEquals(0, openingLine(emptyList(), index = 0, day = 0, now = now))
+    }
+
+    @Test
     fun `buttons by where the programme sits`() {
         assertEquals(listOf(PageAction.WATCH_FROM_START, PageAction.RECORD_FROM_CATCHUP), pageActions(ProgrammeTime.PAST))
         assertEquals(listOf(PageAction.WATCH, PageAction.WATCH_FROM_START, PageAction.RECORD, PageAction.RECORD_SERIES), pageActions(ProgrammeTime.NOW))
