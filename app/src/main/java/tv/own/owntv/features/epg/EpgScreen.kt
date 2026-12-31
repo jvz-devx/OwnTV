@@ -34,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -47,7 +46,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -160,11 +158,6 @@ fun EpgScreen(
     onEntryHook: (((() -> Boolean)?) -> Unit)? = null,
 ) {
     val vm: EpgViewModel = koinViewModel()
-    val context = LocalContext.current
-    remember(vm, context) {
-        vm.setLowMemory(tv.own.owntv.core.player.PlayerBudget.of(context).lowSpec)
-        true
-    }
     // Live TV's view model: its preview player (no second decoder), its category list and playlist marks.
     val liveVm: LiveViewModel = koinViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
@@ -253,19 +246,6 @@ fun EpgScreen(
     /** After a menu or a popup: its window can hold on to the focus for a moment. */
     fun focusSoon(target: () -> Boolean) {
         scope.launch { for (attempt in 0 until 3) { withFrameNanos { }; if (focusOn(target)) break } }
-    }
-
-    // Keep the row cache aware of visible rows plus a small bidirectional buffer so neither forward
-    // prefetch nor quick scroll reversals evict rows right next to the viewport.
-    LaunchedEffect(vm, grid) {
-        snapshotFlow {
-            val list = grid.channels
-            val start = (grid.firstRow - ROW_CACHE_BUFFER).coerceIn(0, list.size)
-            val end = (grid.firstRow + grid.visibleRows + ROW_CACHE_BUFFER).coerceAtMost(list.size)
-            LongArray(end - start) { i -> list[start + i].id }
-        }
-            .distinctUntilChanged { a, b -> a.contentEquals(b) }
-            .collect { vm.setVisibleChannels(it) }
     }
 
     // Back from the player: the row of the channel that was playing, zapped-to included, once the reload has
@@ -939,9 +919,6 @@ private const val MATCH_OUT = 8f
 
 /** How wide those lines can be. */
 private const val MATCH_WIDTH = 620f
-
-/** Rows protected above and below the viewport so reversing scroll does not immediately blank rows. */
-private const val ROW_CACHE_BUFFER = 4
 
 /** The keys of the group panel. Apart from the screen, because they change with every row. */
 @Composable

@@ -26,24 +26,44 @@ class GuideLoadingTest {
 
     private fun ids(channels: List<ChannelEntity>) = channels.map { it.id }
 
+    /** The rows that were drawn empty while the cursor went through [path]: not read yet when they came into view. */
+    private fun emptyRows(channels: List<ChannelEntity>, path: IntProgression): List<Int> {
+        val read = HashSet<Long>()
+        var last = path.first
+        return path.filter { index ->
+            val id = channels[index].id
+            if (id in read) return@filter false
+            read.add(id)
+            rowsToReadAhead(channels, id, index, movingUp = index < last).mapTo(read) { it.id }
+            last = index
+            true
+        }
+    }
+
     @Test
-    fun `directional prefetch leads with travel direction and keeps a small buffer behind`() {
-        // Scrolling down from row 10 (id 11): 5 below (12..16), then 2 above (10, 9).
-        assertEquals(listOf(12L, 13L, 14L, 15L, 16L, 10L, 9L), ids(channelsInDirection(list, 11, 10, movingUp = false, ahead = 5, behind = 2)))
-        // Scrolling up from row 10 (id 11): 5 above (10..6), then 2 below (12, 13).
-        assertEquals(listOf(10L, 9L, 8L, 7L, 6L, 12L, 13L), ids(channelsInDirection(list, 11, 10, movingUp = true, ahead = 5, behind = 2)))
-        // Clamped cleanly at the top and bottom edges.
-        assertEquals(listOf(1L, 3L, 4L), ids(channelsInDirection(list, 2, 1, movingUp = true, ahead = 5, behind = 2)))
-        assertEquals(listOf(30L, 28L, 27L), ids(channelsInDirection(list, 29, 28, movingUp = false, ahead = 5, behind = 2)))
+    fun `going through rows that were not read finds ten of every eleven ready, up as well as down`() {
+        val channels = (1L..200L).map(::channel)
+        assertEquals(listOf(100, 111, 122, 133), emptyRows(channels, 100..140))
+        // The first row is no step up yet, so two above it are ready and not ten.
+        assertEquals(listOf(100, 97, 86, 75, 64), emptyRows(channels, 100 downTo 60))
+    }
+
+    @Test
+    fun `the rows it is going to are read first, and the ten below also when it seems to go up`() {
+        assertEquals((12L..21L) + listOf(10L, 9L), ids(rowsToReadAhead(list, 11, 10, movingUp = false)))
+        assertEquals((10L downTo 1L) + (12L..21L), ids(rowsToReadAhead(list, 11, 10, movingUp = true)))
+        // The first row of a new list, opened from further down in the one before.
+        assertEquals((2L..11L).toList(), ids(rowsToReadAhead(list, 1, 0, movingUp = true)))
+        assertEquals(listOf(29L, 28L), ids(rowsToReadAhead(list, 30, 29, movingUp = false)))
     }
 
     @Test
     fun `a row of the list before finds its channel in the new one`() {
-        fun below(channels: List<ChannelEntity>, index: Int) = ids(channelsInDirection(channels, 5, index, movingUp = false, ahead = 2, behind = 0))
-        assertEquals(listOf(6L, 7L), below(list.drop(2), 4))
-        assertEquals(listOf(6L, 7L), below(list, 99))
-        assertEquals(emptyList<Long>(), below(list.take(3), 4))
-        assertEquals(emptyList<Long>(), below(emptyList(), 4))
+        val expected = (6L..15L).toList()
+        assertEquals(expected, ids(rowsToReadAhead(list.drop(2), 5, 4, movingUp = false)).filter { it > 5 })
+        assertEquals(expected, ids(rowsToReadAhead(list, 5, 99, movingUp = false)).filter { it > 5 })
+        assertEquals(emptyList<Long>(), ids(rowsToReadAhead(list.take(3), 5, 4, movingUp = false)))
+        assertEquals(emptyList<Long>(), ids(rowsToReadAhead(emptyList(), 5, 4, movingUp = false)))
     }
 
     @Test
@@ -260,47 +280,5 @@ class GuideLoadingTest {
             assertNull(left.message)
             assertEquals(group, left.category)
         }
-    }
-
-    // --- Row cache memory limits ---
-
-    private fun programmes(count: Int) = (1..count).map {
-        tv.own.owntv.core.database.entity.EpgProgrammeEntity(
-            id = it.toLong(), sourceId = 1, epgChannelId = "g", startMs = it * 1_000L, stopMs = (it + 1) * 1_000L, title = "P$it",
-        )
-    }
-
-    @Test
-    fun `guide row cache caps total programmes as well as rows and lowers on low memory`() {
-        val cache = GuideRowCache(maxRows = 240, maxProgrammes = 25_000)
-        for (i in 1..300) {
-            cache.put("$i|0|g$i", i.toLong(), programmes(500))
-        }
-        assertTrue(cache.programmeCount() <= 25_000)
-        assertTrue(cache.rowCount() <= 50)
-        cache.setMaxProgrammes(12_000)
-        assertTrue(cache.programmeCount() <= 12_000)
-        assertTrue(cache.rowCount() <= 24)
-    }
-
-    @Test
-    fun `guide row cache never evicts rows currently on screen`() {
-        val cache = GuideRowCache(maxRows = 10, maxProgrammes = 500)
-        cache.setVisibleChannels(longArrayOf(1L, 2L))
-        // Two visible rows alone exceed the 500-programme cap; neither may be evicted while on screen.
-        cache.put("1|0|g1", 1L, programmes(300))
-        cache.put("2|0|g2", 2L, programmes(300))
-        // Add off-screen rows that push further past the limit; off-screen rows are evicted first.
-        cache.put("3|0|g3", 3L, programmes(200))
-        cache.put("4|0|g4", 4L, programmes(200))
-        assertEquals(300, cache.get("1|0|g1")?.size)
-        assertEquals(300, cache.get("2|0|g2")?.size)
-        assertNull(cache.get("3|0|g3"))
-        assertNull(cache.get("4|0|g4"))
-        // Once row 1 scrolls off screen, trimming evicts it to return under the limit.
-        cache.setVisibleChannels(longArrayOf(2L))
-        assertNull(cache.get("1|0|g1"))
-        assertEquals(300, cache.get("2|0|g2")?.size)
-        assertTrue(cache.programmeCount() <= 500)
     }
 }

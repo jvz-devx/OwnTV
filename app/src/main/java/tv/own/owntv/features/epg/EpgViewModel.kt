@@ -413,29 +413,25 @@ class EpgViewModel(
      * Keyed by channel id, shift and guide id: two channels can share one guide channel, the same channel
      * at two offsets is two different rows, and so is a channel whose match was made, changed or cleared.
      */
-    private val rowCache = GuideRowCache(MAX_CACHED_ROWS, MAX_CACHED_PROGRAMMES)
+    private val rowCache = object : LinkedHashMap<String, List<EpgProgrammeEntity>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<EpgProgrammeEntity>>?) =
+            size > MAX_CACHED_ROWS
+    }
 
     /** How often [rowCache] was emptied. What was being read before that can be the old guide, so it is not kept. */
     private var timesCleared = 0
 
-    /** Lower the programme ceiling on low-memory devices; trims cached off-screen rows at once. */
-    fun setLowMemory(lowMemory: Boolean) {
-        lowMemoryMode = lowMemory
-        rowCache.setMaxProgrammes(if (lowMemory) LOW_MEM_CACHED_PROGRAMMES else MAX_CACHED_PROGRAMMES)
-    }
-
-    /** Channels currently visible in the grid: never evicted while on screen. */
-    fun setVisibleChannels(channelIds: LongArray) {
-        rowCache.setVisibleChannels(channelIds)
-    }
-
     private fun cacheKey(channel: ChannelEntity, shift: Int) = "${channel.id}|$shift|${currentEpgMatch(channel) ?: channel.epgChannelId.orEmpty()}"
 
-    private fun cachedRow(key: String): List<EpgProgrammeEntity>? = rowCache.get(key)
+    private fun cachedRow(key: String): List<EpgProgrammeEntity>? = synchronized(rowCache) { rowCache[key] }
+
+    private fun putRow(key: String, rows: List<EpgProgrammeEntity>) {
+        synchronized(rowCache) { rowCache[key] = rows }
+    }
 
     private fun clearRows() {
         timesCleared++
-        rowCache.clear()
+        synchronized(rowCache) { rowCache.clear() }
     }
 
     /** Reads one row of the grid, and keeps it. */
@@ -446,11 +442,11 @@ class EpgViewModel(
         val list = guideReader.row(channel, custom.value, epgOffset.value, s.windowStart, s.windowEnd)
         // An empty answer is not kept: while many rows load at once the provider fallback can still be
         // on its way, and a cached empty row stayed blank until something else re-read it.
-        if (list.isNotEmpty() && clearedBefore == timesCleared) rowCache.put(key, channel.id, list)
+        if (list.isNotEmpty() && clearedBefore == timesCleared) putRow(key, list)
         return list
     }
 
-    private fun cachedRowCount(): Int = rowCache.rowCount()
+    private fun cachedRowCount(): Int = synchronized(rowCache) { rowCache.size }
 
     /**
      * Ask for the past days a catch-up [channel]'s guide feed lacks, from its provider's archive, for Watch back. Called
@@ -470,7 +466,6 @@ class EpgViewModel(
     /** The row prefetch in flight. One at a time — see [prefetchAround]. */
     private var prefetchJob: kotlinx.coroutines.Job? = null
     @Volatile private var lastRequestedRow: Int = 0
-    @Volatile private var lowMemoryMode: Boolean = false
 
     /** The load in flight, so the next one can cancel it instead of racing it. */
     private var loadJob: kotlinx.coroutines.Job? = null
@@ -530,12 +525,14 @@ class EpgViewModel(
     }
 
     /**
-     * Warm nearby rows in the direction of travel (plus a small buffer behind) so flinging or
-     * reversing the grid does not draw blanks. One job at a time; the newest wins.
+     * Warm the rows around the one that was asked for ([rowsToReadAhead]), so flinging the grid does not draw blanks.
+     *
+     * One job at a time, and the newest wins: rows come into view one after another, so each request
+     * cancels the previous run rather than adding to it. That is what keeps this a prefetch and not
+     * a storm of queries: they are small indexed reads, one after the other.
      */
     private fun prefetchAround(channel: ChannelEntity, index: Int, movingUp: Boolean) {
-        val ahead = if (lowMemoryMode) LOW_MEM_PREFETCH_AHEAD else PREFETCH_AHEAD
-        val next = channelsInDirection(_state.value.channels, channel.id, index, movingUp, ahead, PREFETCH_BEHIND)
+        val next = rowsToReadAhead(_state.value.channels, channel.id, index, movingUp)
         if (next.isEmpty()) return
         prefetchJob?.cancel()
         prefetchJob = viewModelScope.launch {
@@ -1372,15 +1369,11 @@ class EpgViewModel(
         private const val GUIDE_COUNT_START_MS = 3_000L
         private const val HALF_HOUR_MS = 30L * 60 * 1000
         private const val GUIDE_VISIBLE_PAST_MS = 2L * 60 * 60 * 1000
-        // How many guide rows and programmes to keep read. A screen shows ~8 rows; the row cap handles
-        // sparse channels and the programme cap prevents 7-day catch-up channels from holding 100k+ rows.
+        // How many guide rows to keep read. A screen shows ~8; this is generous enough that scrolling
+        // back does not re-read, and small enough that the grid's memory does not grow with the catalogue.
+        // Not capped by programmes as well: with a week of guide that left some 40 rows on a small box, and
+        // scrolling back drew empty rows.
         private const val MAX_CACHED_ROWS = 240
-        private const val MAX_CACHED_PROGRAMMES = 25_000
-        private const val LOW_MEM_CACHED_PROGRAMMES = 12_000
-        // Rows read ahead in the direction of travel, plus a small buffer behind for quick reversals.
-        private const val PREFETCH_AHEAD = 8
-        private const val LOW_MEM_PREFETCH_AHEAD = 5
-        private const val PREFETCH_BEHIND = 2
         private const val DAY_MS = 24L * 60 * 60 * 1000
         // Generous safety bound only (rows load lazily, so this is about the channel list itself).
         private const val MAX_CHANNELS = 20_000
@@ -1395,33 +1388,23 @@ class EpgViewModel(
     }
 }
 
+/** Rows read ahead of the one that came into view. Roughly a screen's worth on a television. */
+private const val PREFETCH_AHEAD = 10
+
+/** Rows read on the other side as well while going down: those above are nearly always there already. */
+private const val PREFETCH_ABOVE = 2
+
 /**
- * Neighbours of channel [id] around [index], leading with [ahead] rows in the direction of travel
- * ([movingUp]) followed by [behind] rows on the opposite side so quick scroll reversals hit cache.
+ * The channels to read after the one with [id], which was at [index] when its row was drawn: the rows it is going to
+ * first. The [PREFETCH_AHEAD] below are always among them, because [movingUp] is a guess: the first row of a new list,
+ * or a row that asks again, can look like a step up. The list can be another one by now, and only then it is searched.
  */
-internal fun channelsInDirection(
-    channels: List<ChannelEntity>,
-    id: Long,
-    index: Int,
-    movingUp: Boolean,
-    ahead: Int,
-    behind: Int,
-): List<ChannelEntity> {
+internal fun rowsToReadAhead(channels: List<ChannelEntity>, id: Long, index: Int, movingUp: Boolean): List<ChannelEntity> {
     val at = if (channels.getOrNull(index)?.id == id) index else channels.indexOfFirst { it.id == id }
     if (at < 0) return emptyList()
-    val out = ArrayList<ChannelEntity>(ahead + behind)
-    if (movingUp) {
-        val upStart = (at - ahead).coerceAtLeast(0)
-        for (i in at - 1 downTo upStart) out.add(channels[i])
-        val downEnd = (at + 1 + behind).coerceAtMost(channels.size)
-        for (i in at + 1 until downEnd) out.add(channels[i])
-    } else {
-        val downEnd = (at + 1 + ahead).coerceAtMost(channels.size)
-        for (i in at + 1 until downEnd) out.add(channels[i])
-        val upStart = (at - behind).coerceAtLeast(0)
-        for (i in at - 1 downTo upStart) out.add(channels[i])
-    }
-    return out
+    val below = channels.subList(at + 1, (at + 1 + PREFETCH_AHEAD).coerceAtMost(channels.size))
+    val above = channels.subList((at - if (movingUp) PREFETCH_AHEAD else PREFETCH_ABOVE).coerceAtLeast(0), at).asReversed()
+    return if (movingUp) above + below else below + above
 }
 
 /** The fields of a recording that the guide grid and programme menu depend on (never bytes or timestamps). */
