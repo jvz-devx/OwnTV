@@ -2747,7 +2747,7 @@ private const val EPG_MATCH_TOAST_MS = 6_000L
 private val MainSection.lookScreen: LookScreen
     get() = when (this) {
         MainSection.HOME -> LookScreen.HOME
-        MainSection.LIVE_TV -> LookScreen.LIVE
+        MainSection.LIVE_TV, MainSection.WATCH_BACK -> LookScreen.LIVE
         MainSection.SETTINGS -> LookScreen.SETTINGS
         else -> LookScreen.LISTS
     }
