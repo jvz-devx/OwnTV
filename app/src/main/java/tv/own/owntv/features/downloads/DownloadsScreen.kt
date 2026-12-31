@@ -27,6 +27,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -59,8 +60,6 @@ import androidx.tv.material3.Text
 import java.text.NumberFormat
 import kotlin.math.ceil
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.R
@@ -137,15 +136,17 @@ fun DownloadsScreen(
     val titles = rememberShownTitles()
     val vm: DownloadsViewModel = koinViewModel()
     val recVm: RecordingsViewModel = koinViewModel()
-    val loadedDownloads by vm.pageRows.collectAsStateWithLifecycle()
+    // The rows are followed for as long as the page exists, also under the player and with the app away. Once nobody
+    // follows them the view model forgets them, and the page would come back empty for a moment and lose its focus.
+    val loadedDownloads by vm.listed.collectAsState()
     val downloads = loadedDownloads.orEmpty()
     val details by vm.details.collectAsStateWithLifecycle()
     // Never mount the in-app player (it spins up mpv) when playback is handed to an external app.
     val externalPlayerOn by vm.externalPlayerOn.collectAsStateWithLifecycle()
     val localStorage by vm.storage.collectAsStateWithLifecycle()
     val downloadRoot by vm.downloadRoot.collectAsStateWithLifecycle()
-    val loadedRecordings by recVm.pageRows.collectAsStateWithLifecycle()
-    val loadedRules by recVm.seriesRules.collectAsStateWithLifecycle()
+    val loadedRecordings by recVm.rows.collectAsState()
+    val loadedRules by recVm.seriesRules.collectAsState()
     val recordings = loadedRecordings.orEmpty()
     val seriesRules = loadedRules.orEmpty()
     val recExternal by recVm.externalPlayerOn.collectAsStateWithLifecycle()
@@ -192,11 +193,13 @@ fun DownloadsScreen(
     }
 
     // Going into the page lands on the row it was left on, else on the first one, or on the tabs when this tab is
-    // empty. A row that is scrolled off the page is brought back first.
+    // empty. A row that is scrolled off the page is brought back first. False while the rows are still on their way:
+    // the Library asks again on the next frame.
     var lastFocusedId by remember { mutableStateOf<Long?>(null) }
     val entry by rememberUpdatedState {
         val id = lastFocusedId?.takeIf { it in listIds } ?: listIds.firstOrNull()
         when {
+            id == null && !loaded -> false
             id == null -> runCatching { tabFocus.requestFocus() }.getOrDefault(false)
             runCatching { focusOf(id).requestFocus() }.getOrDefault(false) -> true
             else -> { scope.launch { focusRow(id) }; true }
@@ -220,7 +223,13 @@ fun DownloadsScreen(
     var actedId by remember { mutableStateOf<Long?>(null) }
     var actedIndex by remember { mutableIntStateOf(-1) }
     LaunchedEffect(listIds) {
-        val id = actedId ?: return@LaunchedEffect
+        val id = actedId
+        if (id == null) {
+            // A lock closed, or another profile: the panel does not go on about a row that was taken away.
+            val about = panel.shown?.focus
+            if (about != null && listIds.none { rowFocus[it] === about }) panel.shown = null
+            return@LaunchedEffect
+        }
         if (id in listIds) return@LaunchedEffect
         actedId = null
         withFrameNanos { }
@@ -231,17 +240,6 @@ fun DownloadsScreen(
 
     // Delete takes the file off the drive for good, so it asks first; Cancel puts focus back on the row.
     var confirmDelete by remember { mutableStateOf<PendingDelete?>(null) }
-
-    // Drop detached FocusRequesters once rows leave the list and no restore or dialog references them.
-    LaunchedEffect(listIds, actedId, confirmDelete, lastFocusedId) {
-        if (rowFocus.size <= listIds.size + 4) return@LaunchedEffect
-        val keep = HashSet<Long>(listIds.size + 4)
-        keep.addAll(listIds)
-        actedId?.let(keep::add)
-        confirmDelete?.id?.let(keep::add)
-        lastFocusedId?.let(keep::add)
-        rowFocus.keys.retainAll(keep)
-    }
 
     // A row that changes group (a download finishes, a recording ends) is laid out anew and drops focus, which
     // then falls to the tabs. Put it back on that row, only when focus left the list at that very moment.
@@ -294,29 +292,37 @@ fun DownloadsScreen(
         ).joinToString(stringResource(R.string.content_epg_bits_separator))
     }
 
-    // An empty list is gone before it can say that it lost the focus.
-    val onRow = listFocused && listIds.isNotEmpty()
     LibraryPageFrame(
         title = stringResource(R.string.content_downloads_title),
         count = storageText,
         contentStart = contentStart,
         modifier = modifier.onFocusChanged { if (it.hasFocus) onChildFocused() },
-        hints = listOfNotNull(
-            stringResource(R.string.common_ok) to stringResource(
-                when {
-                    !onRow -> R.string.content_key_select
-                    panel.shown?.playable == true -> R.string.content_key_watch
-                    // OK steps to the first of them on a row that cannot be played.
-                    else -> R.string.settings_key_actions
-                },
-            ),
-            if (onRow && panel.shown?.actions?.isNotEmpty() == true) {
-                HorizontalDirection.END.arrow(LocalLayoutDirection.current) to stringResource(R.string.settings_key_actions)
-            } else null,
-            libraryBackHint(contentStart),
-        ),
+        hints = emptyList(),
+        // Read only in the hint line: the row that records is another one twice a second.
+        hintsOf = {
+            // An empty list is gone before it can say that it lost the focus.
+            val onRow = listFocused && listIds.isNotEmpty()
+            listOfNotNull(
+                stringResource(R.string.common_ok) to stringResource(
+                    when {
+                        !onRow -> R.string.content_key_select
+                        panel.shown?.playable == true -> R.string.content_key_watch
+                        // OK steps to the first of them on a row that cannot be played.
+                        else -> R.string.settings_key_actions
+                    },
+                ),
+                if (onRow && panel.shown?.actions?.isNotEmpty() == true) {
+                    HorizontalDirection.END.arrow(LocalLayoutDirection.current) to stringResource(R.string.settings_key_actions)
+                } else null,
+                libraryBackHint(contentStart),
+            )
+        },
         tools = {
-            val tabs = listOf(DownloadsTab.RECORDINGS to recorded, DownloadsTab.MOVIES to movies.size, DownloadsTab.SERIES to series.size)
+            val tabs = listOf(
+                DownloadsTab.RECORDINGS to recorded.takeIf { loadedRecordings != null },
+                DownloadsTab.MOVIES to movies.size.takeIf { loadedDownloads != null },
+                DownloadsTab.SERIES to series.size.takeIf { loadedDownloads != null },
+            )
             LibraryTabs(
                 tabs = tabs.map { (t, n) -> LibraryTab(stringResource(t.labelRes), n) },
                 selected = tab.ordinal,
@@ -351,6 +357,7 @@ fun DownloadsScreen(
                 )
             }
             if (listIds.isEmpty()) {
+                if (!loaded) return@Column
                 if (tab == DownloadsTab.RECORDINGS) LibraryNote(stringResource(R.string.recording_card_empty_title), stringResource(R.string.recording_card_body))
                 else LibraryNote(stringResource(R.string.content_downloads_empty))
                 return@Column
@@ -381,7 +388,7 @@ fun DownloadsScreen(
                                     tv.own.owntv.core.download.isServerDownload(r.filePath)) { recVm.delete(r) } },
                             onStopSeries = { rule -> acted(tv.own.owntv.features.recordings.seriesRowId(rule)); recVm.stopSeries(rule) },
                             missing = recMissing,
-                            recordingBytes = recVm::recordingBytes,
+                            running = recVm.running,
                         )
                     } else {
                         val askDelete: (DownloadEntity) -> Unit = { d ->
@@ -393,7 +400,7 @@ fun DownloadsScreen(
                         }
                         val row: @Composable (DownloadEntity) -> Unit = { d ->
                             DownloadItem(
-                                d, details[d.id], vm.active, downloading, vm, onFullscreen, externalPlayerOn,
+                                d, details[d.id], downloading, vm, onFullscreen, externalPlayerOn,
                                 focusOf(d.id), askDelete, rowFocused, wentExternal, gone = d.filePath in missing,
                             )
                         }
@@ -494,7 +501,6 @@ internal fun StageListLabel(text: String, first: Boolean) = LibraryHeading(text,
 private fun DownloadItem(
     d: DownloadEntity,
     info: DownloadDetails?,
-    active: StateFlow<DownloadActivityTracker.ActiveDownload?>,
     queue: List<DownloadEntity>,
     vm: DownloadsViewModel,
     onFullscreen: () -> Unit,
@@ -506,8 +512,6 @@ private fun DownloadItem(
     /** Its file (finished or partial) is no longer on the drive. Finished: only Delete; stopped: Resume/Retry start over. */
     gone: Boolean = false,
 ) {
-    val titles = rememberShownTitles()
-    val shownTitle = titles.of(info?.title ?: d.title)
     val delete = StageAction(stringResource(R.string.common_delete), OwnTVIcon.TRASH) { onDelete(d) }
     val server = tv.own.owntv.core.download.isServerDownload(d.filePath)
     val actions = if ((gone || server) && d.status == DownloadStatus.COMPLETED) listOf(delete) else when (d.status) {
@@ -517,7 +521,7 @@ private fun DownloadItem(
         DownloadStatus.RUNNING, DownloadStatus.QUEUED -> listOf(StageAction(stringResource(R.string.content_downloads_pause), OwnTVIcon.PAUSE) { vm.pause(d) }, delete)
     }
     StageDownloadRow(
-        title = shownTitle,
+        title = rememberShownTitles().of(info?.title ?: d.title),
         line = downloadLine(d, info),
         // A server download's stored path is a sealed reference, not a place anyone can read.
         path = d.filePath.takeUnless { server },
@@ -530,10 +534,10 @@ private fun DownloadItem(
             if (!externalPlayerOn || tv.own.owntv.core.jellyfin.isJellyfinCatalogItem(d.streamUrl)) onFullscreen() else wentExternal()
         }) else null,
         art = {
-            VodPosterArt(info?.artUrl?.takeIf { it.isNotBlank() } ?: d.posterUrl, OwnTVIcon.MOVIES, title = shownTitle)
+            VodPosterArt(info?.artUrl?.takeIf { it.isNotBlank() } ?: d.posterUrl, OwnTVIcon.MOVIES, title = rememberShownTitles().of(info?.title ?: d.title))
         },
     ) {
-        if (gone) StatusLine(stringResource(R.string.content_downloads_file_missing), StageColors.Danger) else DownloadStatusText(d, active, vm, queue)
+        if (gone) StatusLine(stringResource(R.string.content_downloads_file_missing), StageColors.Danger) else DownloadStatusText(d, vm.active, queue)
     }
 }
 
@@ -550,12 +554,7 @@ private fun downloadLine(d: DownloadEntity, info: DownloadDetails?): String = bu
 
 /** What a row says at its end: how far the download is, what it waits for, that it is ready, or why it failed. */
 @Composable
-private fun DownloadStatusText(
-    d: DownloadEntity,
-    active: StateFlow<DownloadActivityTracker.ActiveDownload?>,
-    vm: DownloadsViewModel,
-    queue: List<DownloadEntity>,
-) {
+private fun DownloadStatusText(d: DownloadEntity, active: StateFlow<DownloadActivityTracker.ActiveDownload?>, queue: List<DownloadEntity>) {
     val titles = rememberShownTitles()
     val sep = stringResource(R.string.content_epg_bits_separator)
     // Why it failed, waits or was paused: core's wording, the same on the phone.
@@ -573,17 +572,10 @@ private fun DownloadStatusText(
                 ?: stringResource(R.string.content_downloads_queued),
         )
         DownloadStatus.RUNNING, DownloadStatus.PAUSED -> {
-            // Read live tracker and Room byte progress only in the running row, so 500 ms ticks never recompose the page.
-            val live = if (d.status == DownloadStatus.RUNNING) {
-                val flow = remember(active, d.id) { active.map { it?.takeIf { a -> a.id == d.id } }.distinctUntilChanged() }
-                flow.collectAsStateWithLifecycle(initialValue = active.value?.takeIf { it.id == d.id }).value
-            } else null
-            val stored = if (d.status == DownloadStatus.RUNNING && live == null) {
-                val flow = remember(vm, d.id) { vm.runningProgress(d.id) }
-                flow.collectAsStateWithLifecycle(initialValue = d.downloadedBytes to d.totalBytes).value
-            } else null
-            val done = live?.downloadedBytes ?: stored?.first ?: d.downloadedBytes
-            val total = live?.totalBytes?.takeIf { it > 0 } ?: stored?.second?.takeIf { it > 0 } ?: d.totalBytes
+            // Read here, so that only this text is drawn again for it, twice a second.
+            val live = active.collectAsStateWithLifecycle().value?.takeIf { it.id == d.id }
+            val done = live?.downloadedBytes ?: d.downloadedBytes
+            val total = live?.totalBytes?.takeIf { it > 0 } ?: d.totalBytes
             val fraction = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
             val rest = buildList {
                 if (d.status == DownloadStatus.PAUSED) add(reason ?: stringResource(R.string.content_downloads_paused))
@@ -736,18 +728,10 @@ internal fun fileSize(bytes: Long): String =
 
 private fun gigabytes(bytes: Long): String = decimal(bytes.coerceAtLeast(0) / 1_073_741_824.0)
 
-private val decimalFormatCache = ThreadLocal<Pair<java.util.Locale, NumberFormat>>()
-
-private fun decimal(value: Double): String {
-    val locale = java.util.Locale.getDefault()
-    val cached = decimalFormatCache.get()
-    val format = if (cached != null && cached.first == locale) cached.second
-    else NumberFormat.getNumberInstance(locale).apply {
-        minimumFractionDigits = 1
-        maximumFractionDigits = 1
-    }.also { decimalFormatCache.set(locale to it) }
-    return format.format(value)
-}
+private fun decimal(value: Double): String = NumberFormat.getNumberInstance().apply {
+    minimumFractionDigits = 1
+    maximumFractionDigits = 1
+}.format(value)
 
 /**
  * The volume's own name as Android words it, in the user's language, "USB drive", "Internal shared

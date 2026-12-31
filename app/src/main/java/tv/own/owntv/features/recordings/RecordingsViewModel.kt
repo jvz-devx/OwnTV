@@ -2,35 +2,38 @@ package tv.own.owntv.features.recordings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.customize.ItemCategory
+import tv.own.owntv.core.customize.SectionCustomizations
+import tv.own.owntv.core.customize.sealsItem
 import tv.own.owntv.core.database.dao.ChannelDao
 import tv.own.owntv.core.database.entity.RecordingEntity
 import tv.own.owntv.core.database.entity.RecordingRuleEntity
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.model.RecordingStatus
 import tv.own.owntv.core.player.ExternalPlayerLauncher
+import tv.own.owntv.core.recording.RecordingActivityTracker
 import tv.own.owntv.core.recording.RecordingManager
+import tv.own.owntv.core.recording.RecordingProgress
 import tv.own.owntv.core.recording.SeriesRecording
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.storage.missingFiles
+import tv.own.owntv.core.util.throttleLatest
 import tv.own.owntv.core.categorylock.PlayingFileCategory
 import tv.own.owntv.core.categorylock.anyLockSealed
-import tv.own.owntv.core.categorylock.withoutSealed
+import tv.own.owntv.core.categorylock.recheckedOn
+import tv.own.owntv.features.downloads.rowsPerProfile
 import tv.own.owntv.features.profiles.onProfileSwitch
 import tv.own.owntv.player.OwnTVPlayer
 
@@ -44,10 +47,11 @@ import tv.own.owntv.player.OwnTVPlayer
  * category is different: it keeps what it holds behind the PIN, so a recording of one of its channels
  * stays out of the list, and will not play, until the PIN opens the category.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 class RecordingsViewModel(
     /** Only to check whether finished files are still there. */
     appContext: android.content.Context,
+    /** Only to hear that a playlist changed. */
+    db: tv.own.owntv.core.database.OwnTVDatabase,
     private val settings: SettingsRepository,
     private val recordings: RecordingManager,
     val player: OwnTVPlayer,
@@ -55,50 +59,29 @@ class RecordingsViewModel(
     private val channelDao: ChannelDao,
     private val customize: CustomizationStore,
     private val playingFiles: PlayingFileCategory,
+    tracker: RecordingActivityTracker,
 ) : ViewModel() {
 
-    /** Zero-row indexed query so Room invalidates recordings when channels move across locked folders. */
-    private val channelTableTicks: Flow<Int> = channelDao.countAll(listOf(-1L))
+    /** What runs now, with its size of this moment: the table only hears of that every few seconds. */
+    val running: StateFlow<Map<Long, RecordingProgress>> = tracker.active
+
+    /** Now, and each time a playlist changes channels, which can put one in a locked category; once a second at most. */
+    private val channelChanges = db.invalidationTracker.createFlow("channels").throttleLatest()
 
     /** Null until the first list is in, so that the screen can tell an empty list from one that is still coming. */
-    val rows: StateFlow<List<RecordingEntity>?> = settings.activeProfileId
-        .flatMapLatest { pid ->
-            if (pid < 0) flowOf(emptyList())
-            else combine(recordings.observe(pid), channelTableTicks) { list, _ -> list }.withoutSealed(
-                customize.observeVisible(pid, MediaType.LIVE).map { it.sealedCategoryIds }.distinctUntilChanged(),
-                customize.anyLockSealed(pid),
-                ::channelCategory,
-            )
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    /**
-     * Stable page rows for the Recordings tab: ignores volatile byte-count and timestamp writes on
-     * active recordings so 500 ms Room progress flushes do not recompose the page or other tabs.
-     */
-    val pageRows: StateFlow<List<RecordingEntity>?> = rows
-        .distinctUntilChanged(::sameRecordingPageRows)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    /** Live byte count for one active recording, collected only inside that row. */
-    fun recordingBytes(recordingId: Long): Flow<Long> = rows
-        .map { list -> list?.firstOrNull { it.id == recordingId }?.bytes ?: 0L }
-        .distinctUntilChanged()
+    val rows: StateFlow<List<RecordingEntity>?> = settings.activeProfileId.rowsPerProfile(viewModelScope) { pid ->
+        recordings.observe(pid).recheckedOn(channelChanges)
+            .withoutLocked(customize.observeVisible(pid, MediaType.LIVE), customize.anyLockSealed(pid), ::channelCategory) { it.channelId }
+    }
 
     /**
      * The programmes set to record every showing, kept out of view like recordings while their channel is locked.
      * Null until they are known.
      */
-    val seriesRules: StateFlow<List<SeriesRecording>?> = settings.activeProfileId
-        .flatMapLatest { pid ->
-            if (pid < 0) flowOf(emptyList())
-            else combine(recordings.observeSeriesRecordings(pid), channelTableTicks) { list, _ -> list }.withoutSealed(
-                customize.observeVisible(pid, MediaType.LIVE).map { it.sealedCategoryIds }.distinctUntilChanged(),
-                customize.anyLockSealed(pid),
-                ::channelCategory,
-            )
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val seriesRules: StateFlow<List<SeriesRecording>?> = settings.activeProfileId.rowsPerProfile(viewModelScope) { pid ->
+        recordings.observeSeriesRecordings(pid).recheckedOn(channelChanges)
+            .withoutLocked(customize.observeVisible(pid, MediaType.LIVE), customize.anyLockSealed(pid), ::channelCategory) { it.rule.channelId }
+    }
 
     /** Stops recording every showing, and cancels the showings it had scheduled; what was recorded stays. */
     fun stopSeries(rule: RecordingRuleEntity) {
@@ -111,9 +94,8 @@ class RecordingsViewModel(
      * the answer cannot change under a running process.
      */
     /** Paths of finished recordings whose file is gone (drive formatted, swapped or unplugged). */
-    val missingFiles: StateFlow<Set<String>> = rows
-        .map { list -> list.orEmpty().filter { it.status == RecordingStatus.COMPLETED }.map { it.filePath }.filterNot { tv.own.owntv.core.download.RemoteFileRelay.isRemote(it) } }
-        .distinctUntilChanged()
+    val missingFiles: StateFlow<Set<String>> = rows.filterNotNull()
+        .map { list -> list.filter { it.status == RecordingStatus.COMPLETED }.map { it.filePath }.filterNot { tv.own.owntv.core.download.RemoteFileRelay.isRemote(it) } }
         .missingFiles(appContext)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
@@ -184,22 +166,16 @@ class RecordingsViewModel(
 }
 
 /**
- * Equality for the Recordings tab layout: ignores volatile `bytes` and `updatedAt` on actively
- * recording rows (which collect live bytes inside their own row composable).
+ * These rows without those of a channel in a locked category. Core's `withoutSealed` remembers the category of a
+ * channel for a minute; this one looks it up each time, so that a channel a playlist moved to a locked category
+ * takes its rows along. What comes in during a look waits for its end, so a playlist being read in cannot hold up the list.
  */
-internal fun sameRecordingPageRows(a: List<RecordingEntity>?, b: List<RecordingEntity>?): Boolean {
-    if (a === b) return true
-    if (a == null || b == null || a.size != b.size) return false
-    for (i in a.indices) {
-        val x = a[i]
-        val y = b[i]
-        if (x === y) continue
-        val same = if (x.status == RecordingStatus.RECORDING && y.status == RecordingStatus.RECORDING) {
-            x.copy(bytes = 0L, updatedAt = 0L) == y.copy(bytes = 0L, updatedAt = 0L)
-        } else {
-            x.copy(updatedAt = 0L) == y.copy(updatedAt = 0L)
-        }
-        if (!same) return false
-    }
-    return true
+internal fun <T> Flow<List<T>>.withoutLocked(
+    live: Flow<SectionCustomizations>,
+    anySealed: Flow<Boolean>,
+    categoryOf: suspend (channelId: Long) -> ItemCategory,
+    channelOf: (T) -> Long,
+): Flow<List<T>> = combine(this, live, anySealed) { rows, section, any ->
+    if (!any && section.sealedCategoryIds.isEmpty()) rows
+    else rows.filterNot { section.sealsItem(categoryOf(channelOf(it)), any) }
 }
