@@ -110,19 +110,20 @@ private class CalendarFocusState {
     var lastRow: String? = null
 }
 
-/** Cached requesters and modifiers per match key so rows skip when the day list recomposes. */
+/** Focus requesters per match key for one open day; modifiers live in keyed item composition. */
 private class CalendarRowFocus(
     private val gridFocus: FocusRequester,
     private val focusState: CalendarFocusState,
 ) {
-    private val requesters = HashMap<String, FocusRequester>()
-    private val modifiers = HashMap<String, Modifier>()
+    private val keys = KeyFocus()
 
-    fun requester(key: String): FocusRequester = requesters.getOrPut(key) { FocusRequester() }
+    fun requester(key: String): FocusRequester = keys.requester(key)
 
-    fun modifier(key: String): Modifier = modifiers.getOrPut(key) {
+    fun retain(activeKeys: Set<String>, keep: String? = null) = keys.retain(activeKeys, keep)
+
+    fun modifier(key: String): Modifier =
         Modifier
-            .focusRequester(requester(key))
+            .focusRequester(keys.requester(key))
             .focusProperties { start = gridFocus }
             .onFocusChanged {
                 if (it.isFocused) {
@@ -134,7 +135,6 @@ private class CalendarRowFocus(
                     focusState.focusedKey = null
                 }
             }
-    }
 }
 
 /**
@@ -159,13 +159,17 @@ internal fun SportsCalendarScreen(
     val day by vm.calendarDay.collectAsStateWithLifecycle()
     // Keep one YearMonth and one LocalDate instance while the month/day stays the same so MonthGrid can skip.
     val month = remember(day.year, day.monthValue) { YearMonth.from(day) }
-    val minuteMs by vm.minuteMs.collectAsStateWithLifecycle()
-    val today = rememberToday(minuteMs)
+    val minuteTick by vm.minuteTick.collectAsStateWithLifecycle()
+    val zone = rememberTimeZone()
+    val today = rememberToday(minuteTick, zone)
     val thisMonth = remember(today) { YearMonth.from(today) }
     val keys = filter.leagueKeys
     val cricket = keys.any { SportsCatalog.league(it)?.sport == Sport.CRICKET }
     // Cricket's feed is per day: the chosen day is fetched first. Other feeds are per month.
-    LaunchedEffect(keys, month, if (cricket) day else null) { vm.showMonth(keys.toSet(), month, if (cricket) day else null) }
+    // Include [zone] so a device time-zone change restarts core's local-day grouping.
+    LaunchedEffect(keys, month, if (cricket) day else null, zone) {
+        vm.showMonth(keys.toSet(), month, if (cricket) day else null, zone)
+    }
     val cal = vm.calendarMonth.collectAsStateWithLifecycle().value?.takeIf { it.month == month }
     val days = remember(cal, filter) { cal?.days.orEmpty().mapValues { (_, l) -> l.filter(filter::passes) }.filterValues { it.isNotEmpty() } }
     val totalMatches = remember(days) { days.values.sumOf { it.size } }
@@ -196,7 +200,8 @@ internal fun SportsCalendarScreen(
     var menuChannels by remember { mutableStateOf<List<WatchOption>>(emptyList()) }
     LaunchedEffect(menuFor) { menuChannels = menuFor?.let { vm.channelsFound(it) }.orEmpty() }
     val gridFocus = remember { FocusRequester() }
-    val rowFocus = remember(gridFocus, focusState) { CalendarRowFocus(gridFocus, focusState) }
+    // Scoped to the chosen day so browsing across days drops previous days' focus requesters.
+    val rowFocus = remember(day, gridFocus, focusState) { CalendarRowFocus(gridFocus, focusState) }
     // Back from a match lands on the row it was opened from.
     LaunchedEffect(restoreKey) {
         val key = restoreKey ?: return@LaunchedEffect
@@ -210,6 +215,9 @@ internal fun SportsCalendarScreen(
     val calLayoutDirection = LocalLayoutDirection.current
     val dayMatches = days[day].orEmpty()
     val dayMatchKeys = remember(dayMatches) { dayMatches.mapTo(HashSet(dayMatches.size * 2)) { it.key } }
+    LaunchedEffect(rowFocus, dayMatchKeys, restoreKey) {
+        rowFocus.retain(dayMatchKeys, restoreKey)
+    }
     val dayGroups = remember(dayMatches, filter) {
         dayMatches.groupBy { it.feed }.toList()
             .sortedWith { a, b -> filter.ranks.compare(a.second.first().sport, a.first, b.second.first().sport, b.first) }
@@ -280,17 +288,18 @@ internal fun SportsCalendarScreen(
 
             // --- The chosen day ----------------------------------------------------------------------
             DayPanel(
-                day = day, today = today, matches = dayMatches, groups = dayGroups, cal = cal, filter = filter, locale = locale,
+                day = day, today = today, zone = zone, matches = dayMatches, groups = dayGroups, cal = cal, filter = filter, locale = locale,
                 nextAfter = nextAfter,
                 onOpenLeague = onOpenLeague, gridFocus = gridFocus, openAt = restoreKey,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             ) { m ->
+                val rowMod = remember(rowFocus, m.key) { rowFocus.modifier(m.key) }
                 CalendarRow(
-                    m = m, filter = filter, reminders = reminders,
+                    m = m, filter = filter, reminders = reminders, zone = zone,
                     hidden = spoilerHidden(m),
                     onClick = { if (spoilerHidden(m)) revealed.add(m.key) else onOpenMatch(m) },
                     onHold = { menuFor = m },
-                    modifier = rowFocus.modifier(m.key),
+                    modifier = rowMod,
                 )
             }
         }
@@ -300,7 +309,7 @@ internal fun SportsCalendarScreen(
 
     menuFor?.let { m ->
         MatchMenu(
-            match = m, config = config, channels = menuChannels, now = minuteMs,
+            match = m, config = config, channels = menuChannels, now = System.currentTimeMillis(),
             onFollow = { vm.toggleTeam(it) },
             onRemind = { vm.remind(m, menuChannels) },
             onOpenTeam = onOpenTeam,
@@ -546,6 +555,7 @@ private fun code(t: tv.own.owntv.core.sports.model.Team): String =
 private fun DayPanel(
     day: LocalDate,
     today: LocalDate,
+    zone: ZoneId,
     matches: List<Match>,
     groups: List<Pair<String, List<Match>>>,
     cal: CalendarMonth?,
@@ -567,7 +577,7 @@ private fun DayPanel(
     ) {
         (cal?.status as? CalendarStatus.Offline)?.let { off ->
             Text(
-                stringResource(R.string.sports_offline_saved, savedText(off.savedAt, locale)),
+                stringResource(R.string.sports_offline_saved, savedText(off.savedAt, locale, zone)),
                 style = stageText(22, 500), color = StageColors.Warn, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.mpx).background(StageColors.Warn.copy(alpha = 0.12f), RoundedCornerShape(StageRadii.Row)).padding(horizontal = 16.mpx, vertical = 12.mpx),
             )
@@ -598,7 +608,7 @@ private fun DayPanel(
                 )
                 Text(stringResource(R.string.sports_change_leagues_hint), style = stageText(24, 500), color = StageColors.Muted, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 nextAfter?.let { n ->
-                    val what = (dayOf(n.startMs, locale, today) ?: stringResource(R.string.content_epg_today)) + stringResource(R.string.content_epg_bits_separator) + MatchNotifications.pair(LocalContext.current, n)
+                    val what = (dayOf(n.startMs, locale, today, zone) ?: stringResource(R.string.content_epg_today)) + stringResource(R.string.content_epg_bits_separator) + MatchNotifications.pair(LocalContext.current, n)
                     Text(stringResource(R.string.sports_next, what), style = stageText(24, 600), color = StageColors.Body, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -645,7 +655,7 @@ private fun GroupHeading(feed: String, list: List<Match>, onOpenLeague: (String)
  * until OK.
  */
 @Composable
-private fun CalendarRow(m: Match, filter: ChipFilter, reminders: Set<String>, hidden: Boolean, onClick: () -> Unit, onHold: () -> Unit, modifier: Modifier) {
+private fun CalendarRow(m: Match, filter: ChipFilter, reminders: Set<String>, zone: ZoneId, hidden: Boolean, onClick: () -> Unit, onHold: () -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     StageSurface(onClick = onClick, onLongClick = onHold, radius = StageRadii.Row, modifier = modifier.fillMaxWidth().height(LibraryFrame.RowHeight)) { focused ->
         val text = if (focused) stageAccent.onAccent else StageColors.Text
@@ -655,7 +665,7 @@ private fun CalendarRow(m: Match, filter: ChipFilter, reminders: Set<String>, hi
             Box(Modifier.width(112.mpx)) {
                 when {
                     m.isLive -> LiveMark(clockText(m))
-                    m.state == MatchState.PRE -> Text(timeText(m.startMs), style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    m.state == MatchState.PRE -> Text(timeText(m.startMs, zone), style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.mpx)) {
@@ -690,6 +700,6 @@ private fun monthTitle(month: YearMonth, locale: Locale): String =
     sportsDateFormatter("MMMMyyyy", locale).format(month)
 
 /** When an offline month was saved: "Fri 16 Oct, 21:00" in the user's language. */
-private fun savedText(ms: Long, locale: Locale): String =
+private fun savedText(ms: Long, locale: Locale, zone: ZoneId): String =
     sportsDateFormatter("EEEdMMMHHmm", locale)
-        .format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+        .format(Instant.ofEpochMilli(ms).atZone(zone))

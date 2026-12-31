@@ -1,5 +1,9 @@
 package tv.own.owntv.features.sports
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,11 +13,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -24,8 +31,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import java.time.Instant
@@ -58,27 +71,51 @@ internal val SportsStar: Color
 internal val SportsLive = Color(0xFFFF4D4D)
 
 /**
- * Requesters and cached focus modifiers per item key, plus the key that currently holds focus.
- * Keeping one modifier per key lets rows and cards skip recomposition, and reading [focused]
- * without snapshot observation keeps focus moves from recomposing the screen.
+ * Focus requesters per item key plus the currently focused key (read without snapshot observation so
+ * focus moves do not recompose the screen). Row modifiers live inside keyed item composition so
+ * departing lazy rows release them, and [retain] prunes stale requesters.
  */
 internal class KeyFocus {
     private val requesters = HashMap<String, FocusRequester>()
-    private val requesterModifiers = HashMap<String, Modifier>()
-    private val trackingModifiers = HashMap<String, Modifier>()
+    private var focusedOwner: Any? = null
     var focused: String? = null
         private set
 
+    internal val requesterCount: Int get() = requesters.size
+
     fun requester(key: String): FocusRequester = requesters.getOrPut(key) { FocusRequester() }
 
-    fun requesterModifier(key: String): Modifier =
-        requesterModifiers.getOrPut(key) { Modifier.focusRequester(requester(key)) }
+    fun requesterModifier(key: String): Modifier = Modifier.focusRequester(requester(key))
 
-    fun trackingModifier(key: String): Modifier = trackingModifiers.getOrPut(key) {
-        Modifier.focusRequester(requester(key)).onFocusChanged {
-            if (it.isFocused) focused = key else if (focused == key) focused = null
+    internal fun onItemFocusChanged(key: String, owner: Any, isFocused: Boolean) {
+        if (isFocused) {
+            focused = key
+            focusedOwner = owner
+        } else if (focusedOwner === owner) {
+            focused = null
+            focusedOwner = null
         }
     }
+
+    fun trackingModifier(key: String): Modifier {
+        val owner = Any()
+        return Modifier.focusRequester(requester(key)).onFocusChanged {
+            onItemFocusChanged(key, owner, it.isFocused)
+        }
+    }
+
+    /** Drops requesters that do not satisfy [shouldKeep], keeping [keep] while focus restoration is pending. */
+    fun retainWhere(keep: String? = null, shouldKeep: (String) -> Boolean) {
+        if (requesters.isEmpty()) return
+        val it = requesters.entries.iterator()
+        while (it.hasNext()) {
+            val k = it.next().key
+            if (k != keep && !shouldKeep(k)) it.remove()
+        }
+    }
+
+    /** Drops requesters no longer in [keys], keeping [keep] while focus restoration is pending. */
+    fun retain(keys: Set<String>, keep: String? = null) = retainWhere(keep) { it in keys }
 }
 
 /**
@@ -267,9 +304,60 @@ internal fun clockText(m: Match): String {
     }
 }
 
-/** "13:30" in the clock format the rest of the app uses (the device's 12/24-hour setting). */
+private data class SportsTimeFormatterKey(
+    val locale: Locale,
+    val zoneId: String,
+    val is24Hour: Boolean,
+)
+
+private class ZoneTimeFormatter(private val format: java.text.DateFormat) {
+    private val date = java.util.Date(0L)
+
+    fun format(ms: Long): String = synchronized(this) {
+        date.time = ms
+        format.format(date)
+    }
+}
+
+private val sportsTimeFormatters = object : LinkedHashMap<SportsTimeFormatterKey, ZoneTimeFormatter>(16, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<SportsTimeFormatterKey, ZoneTimeFormatter>) = size > 16
+}
+
+/**
+ * Formats [ms] as a local clock time in [zone] using the device's 12/24-hour setting.
+ * Keying the cache by (locale, zone, is24Hour) and setting [zone] on the formatter itself keeps
+ * visible and newly composed rows aligned with dates across device time-zone changes.
+ */
+internal fun formatTimeInZone(
+    ms: Long,
+    locale: Locale,
+    zone: ZoneId,
+    is24Hour: Boolean,
+    formatFactory: () -> java.text.DateFormat,
+): String {
+    val key = SportsTimeFormatterKey(locale, zone.id, is24Hour)
+    val writer = synchronized(sportsTimeFormatters) {
+        sportsTimeFormatters[key] ?: ZoneTimeFormatter(
+            formatFactory().apply { timeZone = java.util.TimeZone.getTimeZone(zone) },
+        ).also { sportsTimeFormatters[key] = it }
+    }
+    return writer.format(ms)
+}
+
+/** "13:30" in the clock format the rest of the app uses (the device's 12/24-hour setting), in [zone]. */
 @Composable
-internal fun timeText(ms: Long): String = tv.own.owntv.ui.format.rememberSystemTimeFormatter()(ms)
+internal fun timeText(ms: Long, zone: ZoneId? = null): String {
+    if (zone == null) return tv.own.owntv.ui.format.rememberSystemTimeFormatter()(ms)
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val locale = configuration.locales[0]
+    val is24Hour = remember(context, configuration, zone) { android.text.format.DateFormat.is24HourFormat(context) }
+    return remember(ms, locale, zone, is24Hour) {
+        formatTimeInZone(ms, locale, zone, is24Hour) {
+            android.text.format.DateFormat.getTimeFormat(context)
+        }
+    }
+}
 
 private data class SportsFormatterKey(val skeleton: String, val locale: Locale, val literal: Boolean)
 
@@ -290,20 +378,61 @@ internal fun sportsDateFormatter(skeleton: String, locale: Locale, literal: Bool
     }
 }
 
+/**
+ * Current device [ZoneId], refreshed on time-zone broadcasts and lifecycle resume so remembered
+ * day groupings, headings and rows always agree on the same local zone.
+ */
+@Composable
+internal fun rememberTimeZone(): ZoneId {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var zone by remember { mutableStateOf(ZoneId.systemDefault()) }
+    DisposableEffect(context, lifecycle) {
+        fun refresh() {
+            val now = ZoneId.systemDefault()
+            if (zone != now) zone = now
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) = refresh()
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(Intent.ACTION_TIMEZONE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        lifecycle.addObserver(observer)
+        refresh()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+    return zone
+}
+
 /** One [LocalDate] instance for the whole calendar day so screens passing [today] can skip. */
 @Composable
-internal fun rememberToday(minuteMs: Long): LocalDate {
+internal fun rememberToday(refreshKey: Long, zone: ZoneId = rememberTimeZone()): LocalDate {
     val kept = remember { arrayOfNulls<LocalDate>(1) }
-    return remember(minuteMs) {
-        val now = Instant.ofEpochMilli(minuteMs).atZone(ZoneId.systemDefault()).toLocalDate()
+    return remember(refreshKey, zone) {
+        val now = LocalDate.now(zone)
         val prev = kept[0]
         if (prev != null && prev == now) prev else now.also { kept[0] = it }
     }
 }
 
 /** The day a match falls on, when it is not today: "Sat" within a week, "Fri 23" beyond it. Null for today. */
-internal fun dayOf(ms: Long, locale: Locale, today: LocalDate = LocalDate.now()): String? {
-    val date = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
+internal fun dayOf(
+    ms: Long,
+    locale: Locale,
+    today: LocalDate = LocalDate.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): String? {
+    val date = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
     if (date == today) return null
     val fmt = if (date.isBefore(today.plusDays(7))) {
         sportsDateFormatter("EEE", locale, literal = true)

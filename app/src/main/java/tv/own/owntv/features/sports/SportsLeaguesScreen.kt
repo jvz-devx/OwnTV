@@ -86,13 +86,13 @@ import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 
 /** A league's own tabs, which depend on its sport. */
-private enum class LeaguePane { TABLE, FIXTURES, RESULTS, DRIVERS, CONSTRUCTORS, RACES, RANKINGS, MATCHES }
+internal enum class LeaguePane { TABLE, FIXTURES, RESULTS, DRIVERS, CONSTRUCTORS, RACES, RANKINGS, MATCHES }
 
 /**
  * Football and the other team sports: Table | Fixtures | Results (no table: Fixtures | Results). F1:
  * Drivers | Constructors | Races; the other racing series Drivers | Races. ATP / WTA: Rankings | Matches.
  */
-private fun panesOf(league: League): List<LeaguePane> = when {
+internal fun panesOf(league: League): List<LeaguePane> = when {
     league.sport == Sport.RACING -> listOfNotNull(LeaguePane.DRIVERS, LeaguePane.CONSTRUCTORS.takeIf { league.slug == "f1" }, LeaguePane.RACES)
     SportsWindow.hasRanking(league) -> listOf(LeaguePane.RANKINGS, LeaguePane.MATCHES)
     SportsWindow.hasTable(league) -> listOf(LeaguePane.TABLE, LeaguePane.FIXTURES, LeaguePane.RESULTS)
@@ -219,8 +219,9 @@ private val LeagueCardWidth = 403.mpx
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.LeagueCardsPane(vm: SportsViewModel, filter: ChipFilter, locale: Locale, frame: TabFrame, onOpen: () -> Unit) {
     val state = vm.leagueCards.collectAsStateWithLifecycle().value
-    val minuteMs by vm.minuteMs.collectAsStateWithLifecycle()
-    val today = rememberToday(minuteMs)
+    val minuteTick by vm.minuteTick.collectAsStateWithLifecycle()
+    val zone = rememberTimeZone()
+    val today = rememberToday(minuteTick, zone)
     var menuFor by remember { mutableStateOf<League?>(null) }
     val myTeamsOnly = filter.myTeams && filter.chips.size == 1
     val teamIds = remember(filter.config.teams) { filter.config.teams.mapTo(HashSet()) { it.sport to it.id } }
@@ -241,7 +242,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeagueCardsPane(vm: S
             Row(horizontalArrangement = Arrangement.spacedBy(18.mpx)) {
                 row.forEach { c ->
                     LeagueCardView(
-                        card = c, locale = locale, today = today,
+                        card = c, locale = locale, today = today, zone = zone,
                         top = state?.board?.standings?.get(c.league.key)?.groups?.flatMap { it.rows }?.firstOrNull { it.team.id == c.leader?.id },
                         mine = if (myTeamsOnly) state?.board?.let { mineIn(c, it) } else null,
                         onClick = { onOpen(); vm.setChips(setOf(HubChip.One(c.league.sport)), setOf(c.league.key)) },
@@ -261,7 +262,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeagueCardsPane(vm: S
  * "Next: Today 15:00 · Bournemouth – Sunderland", and with My teams the team's place.
  */
 @Composable
-private fun LeagueCardView(card: LeagueCard, locale: Locale, today: LocalDate, top: tv.own.owntv.core.sports.model.StandingsRow?, mine: tv.own.owntv.core.sports.model.StandingsRow?, onClick: () -> Unit, onHold: () -> Unit) {
+private fun LeagueCardView(card: LeagueCard, locale: Locale, today: LocalDate, zone: ZoneId, top: tv.own.owntv.core.sports.model.StandingsRow?, mine: tv.own.owntv.core.sports.model.StandingsRow?, onClick: () -> Unit, onHold: () -> Unit) {
     val r = StageRadii.Row
     val sep = stringResource(R.string.content_epg_bits_separator)
     val pts = stringResource(R.string.sports_table_points)
@@ -286,7 +287,7 @@ private fun LeagueCardView(card: LeagueCard, locale: Locale, today: LocalDate, t
             }
             lead?.let { Text(it, style = stageText(22, 500), color = StageColors.Body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.mpx)) }
             card.next?.let { n ->
-                val what = whenText(n.startMs, locale, today) + sep + MatchNotifications.pair(LocalContext.current, n)
+                val what = whenText(n.startMs, locale, today, zone) + sep + MatchNotifications.pair(LocalContext.current, n)
                 Text(stringResource(R.string.sports_next, what), style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.mpx))
             }
             mine?.let { row ->
@@ -336,6 +337,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
     onPaneFocused: () -> Unit,
 ) {
     val config = filter.config
+    val zone = rememberTimeZone()
     val paneFocus = remember { FocusRequester() }
     LaunchedEffect(focusPane) {
         if (!focusPane) return@LaunchedEffect
@@ -349,7 +351,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
     var menuChannels by remember { mutableStateOf<List<WatchOption>>(emptyList()) }
     LaunchedEffect(menuFor) { menuChannels = menuFor?.let { vm.channelsFound(it) }.orEmpty() }
     val revealed = remember { mutableStateListOf<String>() }
-    val rowFocus = remember { KeyFocus() }
+    val rowFocus = remember(league.key) { KeyFocus() }
     // Back from a match lands on the row it was opened from.
     LaunchedEffect(restoreKey, view != null) {
         val key = restoreKey ?: return@LaunchedEffect
@@ -360,14 +362,23 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
         }
         runCatching { paneFocus.requestFocus() }
     }
+    LaunchedEffect(view, restoreKey, rowFocus) {
+        val v = view ?: return@LaunchedEffect
+        val groups = v.board.standings[league.key]?.groups
+        rowFocus.retainWhere(restoreKey) { key ->
+            key in v.matchKeys || isStandingTeamKey(key, groups)
+        }
+    }
     RefocusWhenGone({ rowFocus.focused }, view?.matchKeys ?: emptySet()) { runCatching { paneFocus.requestFocus() } }
     val rowOf: @Composable (Match, Boolean) -> Unit = { m, withDay ->
         val hidden = config.spoilerFree && m.state == MatchState.POST && m.key !in revealed
+        val rowMod = remember(rowFocus, m.key) { rowFocus.trackingModifier(m.key) }
         LeagueMatchRow(
             m = m, locale = locale, withDay = withDay, hidden = hidden, mine = filter.isMine(m),
             onClick = { if (hidden) revealed.add(m.key) else onOpenMatch(m) },
             onHold = { menuFor = m },
-            modifier = rowFocus.trackingModifier(m.key),
+            modifier = rowMod,
+            zone = zone,
         )
     }
 
@@ -417,9 +428,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
                         items(g.rows, key = { "t:${g.name}:${it.team.id}" }) { r ->
                             val mine = r.team.id in myTeamIds
                             val ref = teamRefOf(league, r.team)
+                            val key = teamKey(r.team.id)
+                            val rowMod = remember(rowFocus, key) { rowFocus.requesterModifier(key) }
                             StandingsLine(
-                                r, league.sport, highlight = mine, star = mine, modifier = rowFocus.requesterModifier(teamKey(r.team.id)),
-                                onClick = ref?.let { { onOpenTeam(it.copy(from = teamKey(r.team.id))) } },
+                                r, league.sport, highlight = mine, star = mine, modifier = rowMod,
+                                onClick = ref?.let { { onOpenTeam(it.copy(from = key)) } },
                             )
                         }
                     }
@@ -430,14 +443,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
                         view.fixtures.let { f -> f.firstOrNull()?.let { first -> f.filter { it.startMs - first.startMs < 4 * 86_400_000L } }.orEmpty() }
                     }
                 }
-                val matchdayRange = remember(matchday, locale) { rangeText(matchday, locale) }
+                val matchdayRange = remember(matchday, locale, zone) { rangeText(matchday, locale, zone) }
                 SidePanel(right, stringResource(R.string.sports_this_matchday), matchdayRange) {
                     items(matchday, key = { it.key }) { m -> rowOf(m, true) }
                 }
             }
             LeaguePane.FIXTURES, LeaguePane.RESULTS -> {
-                val rounds = remember(view, pane, locale) {
-                    byRound(if (pane == LeaguePane.FIXTURES) view.fixtures else view.results, locale)
+                val rounds = remember(view, pane, locale, zone) {
+                    byRound(if (pane == LeaguePane.FIXTURES) view.fixtures else view.results, locale, zone)
                 }
                 val state = rememberLazyListState(indexUnderHeadings(rounds.map { it.second }) { it.key == restoreKey })
                 LazyColumn(left.focusRestorer().focusGroup(), state = state, contentPadding = PaddingValues(bottom = 24.mpx)) {
@@ -467,7 +480,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
                     items(rows, key = { "r:${it.rank}:${it.team.id}" }) { r -> RankingLine(r, rows.first().points) }
                 }
                 if (league.sport == Sport.RACING) {
-                    NextRaceWeekend(right, view, locale, rowModifier = rowFocus::requesterModifier, onOpenMatch = onOpenMatch, onHold = { menuFor = it })
+                    NextRaceWeekend(right, view, locale, zone, rowFocus = rowFocus, onOpenMatch = onOpenMatch, onHold = { menuFor = it })
                 } else {
                     val today = view.onBoard
                     SidePanel(right, stringResource(R.string.content_epg_today) + stringResource(R.string.content_epg_bits_separator) + league.name, null) {
@@ -481,7 +494,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
                 val state = rememberLazyListState(events.indexOfFirst { it.main.key == restoreKey }.coerceAtLeast(0))
                 LazyColumn(left.focusRestorer().focusGroup(), state = state, contentPadding = PaddingValues(bottom = 24.mpx)) {
                     items(events, key = { "e:${it.name}:${it.sessions.first().key}" }) { e ->
-                        RaceRow(e, isNext = e === next, locale = locale, onClick = { onOpenMatch(e.main) }, modifier = rowFocus.requesterModifier(e.main.key))
+                        val raceMod = remember(rowFocus, e.main.key) { rowFocus.requesterModifier(e.main.key) }
+                        RaceRow(e, isNext = e === next, locale = locale, zone = zone, onClick = { onOpenMatch(e.main) }, modifier = raceMod)
                     }
                 }
             }
@@ -510,6 +524,25 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
 
 /** What a team's row in the table is remembered by, next to the keys of the matches. */
 private fun teamKey(id: String) = "team:$id"
+
+private val TEAM_KEY_PREFIX = teamKey(StringBuilder().toString())
+
+internal fun isStandingTeamKey(
+    key: String,
+    groups: List<tv.own.owntv.core.sports.model.StandingsGroup>?,
+): Boolean {
+    if (groups.isNullOrEmpty() || !key.startsWith(TEAM_KEY_PREFIX)) return false
+    val prefixLen = TEAM_KEY_PREFIX.length
+    val idLen = key.length - prefixLen
+    for (i in 0 until groups.size) {
+        val rows = groups[i].rows
+        for (j in 0 until rows.size) {
+            val id = rows[j].team.id
+            if (id.length == idLen && key.regionMatches(prefixLen, id, 0, idLen)) return true
+        }
+    }
+    return false
+}
 
 /** A heading between the parts of a list. */
 @Composable
@@ -542,12 +575,22 @@ private fun SidePanel(modifier: Modifier, title: String, small: String?, rows: L
  * the kick-off, the live minute, or the result with FT ("• – •" while Spoiler-free hides it).
  */
 @Composable
-internal fun LeagueMatchRow(m: Match, locale: Locale, withDay: Boolean, hidden: Boolean, mine: Boolean, onClick: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifier) {
+internal fun LeagueMatchRow(
+    m: Match,
+    locale: Locale,
+    withDay: Boolean,
+    hidden: Boolean,
+    mine: Boolean,
+    onClick: () -> Unit,
+    onHold: () -> Unit,
+    modifier: Modifier = Modifier,
+    zone: ZoneId = ZoneId.systemDefault(),
+) {
     StageSurface(onClick = onClick, onLongClick = onHold, radius = StageRadii.Row, modifier = modifier.fillMaxWidth().height(LibraryFrame.RowHeight)) { focused ->
         val text = if (focused) stageAccent.onAccent else StageColors.Text
         val muted = if (focused) stageAccent.onAccent else StageColors.Muted
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.mpx), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
-            if (withDay) Text(dateText(m.startMs, locale), style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(130.mpx))
+            if (withDay) Text(dateText(m.startMs, locale, zone), style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(130.mpx))
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.mpx)) {
                 val home = m.home
                 val away = m.away
@@ -569,7 +612,7 @@ internal fun LeagueMatchRow(m: Match, locale: Locale, withDay: Boolean, hidden: 
                     Text(m.statusText, style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.mpx))
                 }
                 m.state == MatchState.POST || m.off -> Text(m.statusText, style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                else -> Text(timeText(m.startMs), style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else -> Text(timeText(m.startMs, zone), style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -588,7 +631,7 @@ private fun raceWeekends(sessions: List<Match>): List<RaceWeekend> =
 
 /** The dates, the race, NEXT on the coming one, 🏆 and the winner on a finished one. */
 @Composable
-private fun RaceRow(e: RaceWeekend, isNext: Boolean, locale: Locale, onClick: () -> Unit, modifier: Modifier) {
+private fun RaceRow(e: RaceWeekend, isNext: Boolean, locale: Locale, zone: ZoneId, onClick: () -> Unit, modifier: Modifier) {
     StageSurface(
         onClick = onClick, radius = StageRadii.Row, modifier = modifier.fillMaxWidth().height(LibraryFrame.RowHeight),
         idle = if (isNext) Modifier.background(StageColors.Ink.copy(alpha = 0.06f), RoundedCornerShape(StageRadii.Row)) else Modifier,
@@ -596,7 +639,7 @@ private fun RaceRow(e: RaceWeekend, isNext: Boolean, locale: Locale, onClick: ()
         val text = if (focused) stageAccent.onAccent else StageColors.Text
         val muted = if (focused) stageAccent.onAccent else StageColors.Muted
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.mpx), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.mpx)) {
-            Text(rangeText(e.sessions, locale).orEmpty(), style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(210.mpx))
+            Text(rangeText(e.sessions, locale, zone).orEmpty(), style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(210.mpx))
             Text(e.name, style = stageText(24, 600), color = text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             val winner = e.main.takeIf { it.state == MatchState.POST }?.competitors?.firstOrNull { it.winner == true }?.team?.name
             when {
@@ -609,7 +652,7 @@ private fun RaceRow(e: RaceWeekend, isNext: Boolean, locale: Locale, onClick: ()
 
 /** The right of Drivers / Constructors: the next race weekend with every session in local time, then the three after it. */
 @Composable
-private fun NextRaceWeekend(modifier: Modifier, view: LeagueView, locale: Locale, rowModifier: (String) -> Modifier, onOpenMatch: (Match) -> Unit, onHold: (Match) -> Unit) {
+private fun NextRaceWeekend(modifier: Modifier, view: LeagueView, locale: Locale, zone: ZoneId, rowFocus: KeyFocus, onOpenMatch: (Match) -> Unit, onHold: (Match) -> Unit) {
     val events = remember(view) { raceWeekends(view.fixtures + view.results) }
     val nextIndex = remember(events) { events.indexOfFirst { e -> e.sessions.any { it.state != MatchState.POST } } }
     val next = events.getOrNull(nextIndex)
@@ -619,22 +662,25 @@ private fun NextRaceWeekend(modifier: Modifier, view: LeagueView, locale: Locale
         item(key = "name") {
             Column(Modifier.padding(start = 12.mpx, bottom = 10.mpx)) {
                 Text(next.name, style = stageText(24, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(next.main.venue, rangeText(next.sessions, locale)).joinToString(stringResource(R.string.content_epg_bits_separator)), style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(next.main.venue, rangeText(next.sessions, locale, zone)).joinToString(stringResource(R.string.content_epg_bits_separator)), style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         items(next.sessions, key = { "s:${it.key}" }) { s ->
-            StageSurface(onClick = { onOpenMatch(s) }, onLongClick = { onHold(s) }, radius = StageRadii.Row, modifier = Modifier.fillMaxWidth().height(64.mpx).then(rowModifier(s.key))) { focused ->
+            val sessionMod = remember(rowFocus, s.key) {
+                Modifier.fillMaxWidth().height(64.mpx).then(rowFocus.requesterModifier(s.key))
+            }
+            StageSurface(onClick = { onOpenMatch(s) }, onLongClick = { onHold(s) }, radius = StageRadii.Row, modifier = sessionMod) { focused ->
                 val color = if (focused) stageAccent.onAccent else StageColors.Text
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.mpx), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
-                    Text(dateText(s.startMs, locale), style = stageText(22, 600), color = if (focused) color else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.mpx))
+                    Text(dateText(s.startMs, locale, zone), style = stageText(22, 600), color = if (focused) color else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.mpx))
                     Text(sessionLabel(s) ?: s.subtitle.orEmpty(), style = stageText(24, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    if (s.isLive) LiveMark(clockText(s)) else Text(timeText(s.startMs), style = stageText(24, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (s.isLive) LiveMark(clockText(s)) else Text(timeText(s.startMs, zone), style = stageText(24, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
         items(after, key = { "a:${it.name}:${it.sessions.first().key}" }) { e ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.mpx, vertical = 10.mpx), horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
-                Text(rangeText(e.sessions, locale).orEmpty(), style = stageText(22, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(210.mpx))
+                Text(rangeText(e.sessions, locale, zone).orEmpty(), style = stageText(22, 600), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(210.mpx))
                 Text(e.name, style = stageText(22, 600), color = StageColors.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -643,21 +689,20 @@ private fun NextRaceWeekend(modifier: Modifier, view: LeagueView, locale: Locale
 
 // --- Dates -------------------------------------------------------------------------------------------
 
-private fun localDate(ms: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+internal fun localDate(ms: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
 
 /** "Sat 24 Oct" in the user's language. */
-internal fun dateText(ms: Long, locale: Locale): String =
-    sportsDateFormatter("EEEdMMM", locale).format(localDate(ms))
+internal fun dateText(ms: Long, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String =
+    sportsDateFormatter("EEEdMMM", locale).format(localDate(ms, zone))
 
 /** "Today 15:00", "Sat 24 Oct 16:00": when a match starts. */
 @Composable
-private fun whenText(ms: Long, locale: Locale, today: LocalDate): String {
-    val day = if (localDate(ms) == today) stringResource(R.string.content_epg_today) else dateText(ms, locale)
-    return day + " " + timeText(ms)
+private fun whenText(ms: Long, locale: Locale, today: LocalDate, zone: ZoneId): String {
+    val day = if (localDate(ms, zone) == today) stringResource(R.string.content_epg_today) else dateText(ms, locale, zone)
+    return day + " " + timeText(ms, zone)
 }
 
-/** "23 – 25 Oct" (or one day, "Sat 24 Oct"): the days [matches] cover. Null when empty. */
-private fun rangeText(matches: List<Match>, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String? {
+internal fun roundDaySpan(matches: List<Match>, zone: ZoneId): Pair<LocalDate, LocalDate>? {
     if (matches.isEmpty()) return null
     var minMs = matches[0].startMs
     var maxMs = minMs
@@ -666,17 +711,20 @@ private fun rangeText(matches: List<Match>, locale: Locale, zone: ZoneId = ZoneI
         if (ms < minMs) minMs = ms
         if (ms > maxMs) maxMs = ms
     }
-    val first = localDate(minMs, zone)
-    val last = localDate(maxMs, zone)
+    return localDate(minMs, zone) to localDate(maxMs, zone)
+}
+
+/** "23 – 25 Oct" (or one day, "Sat 24 Oct"): the days [matches] cover. Null when empty. */
+internal fun rangeText(matches: List<Match>, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String? {
+    val (first, last) = roundDaySpan(matches, zone) ?: return null
     if (first == last) return sportsDateFormatter("EEEdMMM", locale).format(first)
     // Both ends in full: joining a bare day number to a date reads wrongly where the month comes first ("2 – Nov 7").
     val dm = sportsDateFormatter("dMMM", locale)
     return "${dm.format(first)} – ${dm.format(last)}"
 }
 
-/** [list] in rounds, matches on days next to each other ("6 – 8 Nov"), each headed by the days it covers, in [list]'s order. */
-private fun byRound(list: List<Match>, locale: Locale): List<Pair<String, List<Match>>> {
-    val zone = ZoneId.systemDefault()
+/** Groups [list] into rounds of consecutive local calendar days in [zone], preserving [list]'s order. */
+internal fun groupRounds(list: List<Match>, zone: ZoneId): List<List<Match>> {
     val rounds = ArrayList<MutableList<Match>>()
     var lastDay: LocalDate? = null
     for (m in list) {
@@ -685,5 +733,9 @@ private fun byRound(list: List<Match>, locale: Locale): List<Pair<String, List<M
         rounds.last().add(m)
         lastDay = day
     }
-    return rounds.map { ms -> rangeText(ms, locale, zone).orEmpty() to ms }
+    return rounds
 }
+
+/** [list] in rounds, matches on days next to each other ("6 – 8 Nov"), each headed by the days it covers, in [list]'s order. */
+private fun byRound(list: List<Match>, locale: Locale, zone: ZoneId): List<Pair<String, List<Match>>> =
+    groupRounds(list, zone).map { ms -> rangeText(ms, locale, zone).orEmpty() to ms }
