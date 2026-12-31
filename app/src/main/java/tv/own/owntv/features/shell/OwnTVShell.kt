@@ -90,6 +90,7 @@ import tv.own.owntv.features.more.MoreCountsViewModel
 import tv.own.owntv.features.movies.MovieViewModel
 import tv.own.owntv.features.search.SearchScreen
 import tv.own.owntv.features.search.SearchViewModel
+import tv.own.owntv.features.search.VoiceWays
 import tv.own.owntv.core.home.TrendingHomeItem
 import tv.own.owntv.features.series.SeriesScreen
 import tv.own.owntv.features.series.SeriesViewModel
@@ -706,7 +707,10 @@ fun OwnTVShell(
                         else epgVm.openingCategory({ liveVm.guideOpeningKey() }, { liveVm.completeRail() }, liveVm::openingKey) ?: epgVm.categoryFilter.value
                     }
                 }
-                MainSection.SEARCH -> searchVm.readAhead()
+                MainSection.SEARCH -> {
+                    activity?.let { VoiceWays.lookAhead(it.applicationContext) }
+                    searchVm.readAhead()
+                }
                 MainSection.MOVIES -> movieVm.readAhead()
                 MainSection.SERIES -> seriesVm.readAhead()
                 // The view models of these two are made here, and no longer in the first frame of the page.

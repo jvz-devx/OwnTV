@@ -24,6 +24,8 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import tv.own.owntv.R
 import tv.own.owntv.features.pip.startAsHandOff
 
@@ -103,17 +105,31 @@ internal fun rememberVoiceInput(onQuery: (String) -> Unit): VoiceInput? {
  * Looked up once per run, because it asks other processes and many lists open with a search field. A way
  * that fails is switched off for every field.
  */
-private object VoiceWays {
+internal object VoiceWays {
     var service by mutableStateOf(false)
     var screen by mutableStateOf(false)
     private var looked = false
 
     fun look(context: Context) {
+        if (!looked) keep(ask(context))
+    }
+
+    /** The same before the first field is there, so that it does not wait for those other processes. On the main thread. */
+    suspend fun lookAhead(context: Context) {
         if (looked) return
+        val ways = withContext(Dispatchers.Default) { ask(context) }
+        // A field that came first has its answer, and a way may have failed since.
+        if (!looked) keep(ways)
+    }
+
+    private fun ask(context: Context): Pair<Boolean, Boolean> =
+        if (!VoiceSearch.isAvailable { VoiceSearch.hasMicrophone(context) }) false to false
+        else VoiceSearch.hasRecognitionService(context) to VoiceSearch.isAvailable(context)
+
+    private fun keep(ways: Pair<Boolean, Boolean>) {
         looked = true
-        if (!VoiceSearch.isAvailable { VoiceSearch.hasMicrophone(context) }) return
-        service = VoiceSearch.hasRecognitionService(context)
-        screen = VoiceSearch.isAvailable(context)
+        service = ways.first
+        screen = ways.second
     }
 }
 
