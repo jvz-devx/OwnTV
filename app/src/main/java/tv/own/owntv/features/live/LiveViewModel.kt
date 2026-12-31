@@ -464,6 +464,7 @@ class LiveViewModel(
      */
     @Volatile private var miniPlaying: ChannelEntity? = null
     @Volatile private var miniOpen = false
+    private var playerOpen = false
 
     /** The channel the player is on: during a mini-player browse, the one playing, not the one highlighted. */
     val playingChannel: ChannelEntity? get() = miniPlaying ?: _previewChannel.value
@@ -471,6 +472,7 @@ class LiveViewModel(
     /** The shell's player mode: [mini] while the mini player is up, [open] while any player is. */
     fun onPlayerMode(mini: Boolean, open: Boolean) {
         miniOpen = mini
+        playerOpen = open
         if (mini) return
         val playing = miniPlaying ?: return
         miniPlaying = null
@@ -505,6 +507,7 @@ class LiveViewModel(
 
     /** Which of the things that were asked for goes on the screen. Every way to play something passes it. */
     private val picks = LivePicks {
+        previewJob?.cancel()
         cancelPendingZap()
         externalJob?.cancel()
     }
@@ -1449,10 +1452,22 @@ class LiveViewModel(
         // must still open full screen.
         _paneChannel.value = channel
         if (channel.categoryId != null && channel.categoryId in unreachableCategoryIds) return
-        // Core keeps the preview off a promoted full-screen stream, re-mutes on a re-focus instead of
-        // reloading, mints a Stalker link, and holds back on a one-session panel while mpv plays.
-        live.preview(channel, muted = !livePreviewAudio.value)
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
+            // Asked as for a tune: a sync can have moved it to a locked folder. What the pane played before stops then,
+            // because it has the name of this channel now. Not what a player over the page is on.
+            if (viewerOf(channel) == null) {
+                if (!playerOpen) live.releaseForArchive()
+                return@launch
+            }
+            // Core keeps the preview off a promoted full-screen stream, re-mutes on a re-focus instead of
+            // reloading, mints a Stalker link, and holds back on a one-session panel while mpv plays.
+            live.preview(channel, muted = !livePreviewAudio.value)
+        }
     }
+
+    /** The preview that still asks whether it may play. Whatever is picked, or stops the preview, goes before it. */
+    private var previewJob: Job? = null
 
     // --- Multiview: channels kept from the browse screen ------------------------------------------
     // The plan's second entry point: pick two to four channels from the Live list, then press play and
@@ -2653,6 +2668,7 @@ class LiveViewModel(
     /** The picture in the page stops. A channel on its way to another app still opens there: Search comes here with each
      *  step off a channel, and nothing of the page is needed for it. */
     fun stopPreview() {
+        previewJob?.cancel()
         cancelPendingZap()
         clearTimeshift()
         sourceSwitch.end()
