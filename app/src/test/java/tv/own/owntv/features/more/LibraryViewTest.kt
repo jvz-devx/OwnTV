@@ -55,8 +55,10 @@ class LibraryViewTest {
 
     /** Runs [block] with a scope for the flows it shares, and stops those at the end. */
     private fun check(block: suspend CoroutineScope.() -> Unit) = runBlocking {
-        withTimeout(10_000) { block() }
-        coroutineContext.cancelChildren()
+        withTimeout(10_000) {
+            block()
+            coroutineContext.cancelChildren()
+        }
     }
 
     private suspend fun settle() = delay(150)
