@@ -7,17 +7,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.RecordingEntity
 import tv.own.owntv.core.database.entity.RecordingRuleEntity
@@ -78,8 +73,6 @@ internal fun LazyListScope.recordingItems(
     onStopSeries: (RecordingRuleEntity) -> Unit,
     /** Paths of finished recordings whose file is gone: those offer only Delete. */
     missing: Set<String> = emptySet(),
-    /** Live byte stream for an active recording, collected only inside that row. */
-    recordingBytes: (Long) -> Flow<Long> = { flowOf(0L) },
 ) {
     if (seriesRules.isNotEmpty()) {
         item(key = "rhdr_series") { StageListLabel(stringResource(R.string.recording_group_series), first = true) }
@@ -108,72 +101,40 @@ internal fun LazyListScope.recordingItems(
     recordingGroups(recordings).forEachIndexed { g, (labelRes, rows) ->
         item(key = "rhdr_$labelRes") { StageListLabel(stringResource(labelRes), first = g == 0 && seriesRules.isEmpty()) }
         items(rows, key = { "r_${it.id}" }) { r ->
-            RecordingRow(
-                r = r,
-                gone = r.status == RecordingStatus.COMPLETED && r.filePath in missing,
-                focus = focusOf(r.id),
-                liveBytesFlow = if (r.status == RecordingStatus.RECORDING) remember(r.id) { recordingBytes(r.id) } else null,
+            val delete = StageAction(stringResource(R.string.common_delete), OwnTVIcon.TRASH) { onDelete(r) }
+            val gone = r.status == RecordingStatus.COMPLETED && r.filePath in missing
+            StageDownloadRow(
+                title = r.shownTitle(),
+                line = recordingLine(r),
+                path = r.filePath?.takeUnless { tv.own.owntv.core.download.isServerDownload(it) || tv.own.owntv.core.download.RemoteFileRelay.isRemote(it) },
                 onFocused = { onFocused(r.id) },
-                onPlay = { onPlay(r) },
-                onStop = { onStop(r) },
-                onCancel = { onCancel(r) },
-                onRetry = { onRetry(r) },
-                onDelete = { onDelete(r) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun RecordingRow(
-    r: RecordingEntity,
-    gone: Boolean,
-    focus: FocusRequester,
-    liveBytesFlow: Flow<Long>?,
-    onFocused: () -> Unit,
-    onPlay: () -> Unit,
-    onStop: () -> Unit,
-    onCancel: () -> Unit,
-    onRetry: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    // Collect growing bytes only inside the actively recording row so other rows and the page stay still.
-    val liveBytes = if (liveBytesFlow != null) {
-        liveBytesFlow.collectAsStateWithLifecycle(initialValue = r.bytes).value
-    } else {
-        r.bytes
-    }
-    val delete = StageAction(stringResource(R.string.common_delete), OwnTVIcon.TRASH, onDelete)
-    StageDownloadRow(
-        title = r.shownTitle(),
-        line = recordingLine(r, liveBytes),
-        path = r.filePath?.takeUnless { tv.own.owntv.core.download.isServerDownload(it) || tv.own.owntv.core.download.RemoteFileRelay.isRemote(it) },
-        onFocused = onFocused,
-        focus = focus,
-        actions = when (r.status) {
-            RecordingStatus.RECORDING -> listOf(StageAction(stringResource(R.string.recording_stop), OwnTVIcon.CLOSE, onStop), delete)
-            // Nothing to delete while it is only scheduled: there is no file yet, and Cancel means "do not do this".
-            RecordingStatus.SCHEDULED -> listOf(StageAction(stringResource(R.string.common_cancel), OwnTVIcon.CLOSE, onCancel))
-            RecordingStatus.COMPLETED -> listOf(delete)
-            // Retry only while the window is still open; afterwards it could only be missed again.
-            RecordingStatus.FAILED, RecordingStatus.MISSED ->
-                if (tv.own.owntv.core.recording.RecordingSchedule.canRetry(r, System.currentTimeMillis())) {
-                    listOf(StageAction(stringResource(R.string.common_retry), OwnTVIcon.REFRESH, onRetry), delete)
-                } else {
-                    listOf(delete)
-                }
-            RecordingStatus.CANCELLED -> emptyList()
-        },
-        // A recording still being written is not playable here: two readers on one growing file.
-        onClick = if (r.status == RecordingStatus.COMPLETED && !gone) onPlay else null,
-        art = {
-            // The channel's logo on its plate, as everywhere a channel is named.
-            Box(Modifier.fillMaxSize().background(tv.own.owntv.ui.stage.stageStillBack).padding(8.mpx), contentAlignment = Alignment.Center) {
-                tv.own.owntv.features.live.LivePlate(r.channelIconUrl, 126.mpx, 64.mpx, name = r.channelName)
+                focus = focusOf(r.id),
+                actions = when (r.status) {
+                    RecordingStatus.RECORDING -> listOf(StageAction(stringResource(R.string.recording_stop), OwnTVIcon.CLOSE) { onStop(r) }, delete)
+                    // Nothing to delete while it is only scheduled: there is no file yet, and Cancel means "do not do this".
+                    RecordingStatus.SCHEDULED -> listOf(StageAction(stringResource(R.string.common_cancel), OwnTVIcon.CLOSE) { onCancel(r) })
+                    RecordingStatus.COMPLETED -> listOf(delete)
+                    // Retry only while the window is still open; afterwards it could only be missed again.
+                    RecordingStatus.FAILED, RecordingStatus.MISSED ->
+                        if (tv.own.owntv.core.recording.RecordingSchedule.canRetry(r, System.currentTimeMillis())) {
+                            listOf(StageAction(stringResource(R.string.common_retry), OwnTVIcon.REFRESH) { onRetry(r) }, delete)
+                        } else {
+                            listOf(delete)
+                        }
+                    RecordingStatus.CANCELLED -> emptyList()
+                },
+                // A recording still being written is not playable here: two readers on one growing file.
+                onClick = if (r.status == RecordingStatus.COMPLETED && !gone) ({ onPlay(r) }) else null,
+                art = {
+                    // The channel's logo on its plate, as everywhere a channel is named.
+                    Box(Modifier.fillMaxSize().background(tv.own.owntv.ui.stage.stageStillBack).padding(8.mpx), contentAlignment = Alignment.Center) {
+                        tv.own.owntv.features.live.LivePlate(r.channelIconUrl, 126.mpx, 64.mpx, name = r.channelName)
+                    }
+                },
+            ) {
+                if (gone) StatusLine(stringResource(R.string.content_downloads_file_missing), StageColors.Danger) else RecordingStatusText(r)
             }
-        },
-    ) {
-        if (gone) StatusLine(stringResource(R.string.content_downloads_file_missing), StageColors.Danger) else RecordingStatusText(r)
+        }
     }
 }
 
@@ -182,13 +143,13 @@ internal fun RecordingEntity.shownTitle(): String = if (title == channelName) sh
 
 /** "Sky Cinema · 95 minutes · 840.2 MB" — the channel, and for a finished one how long it ran and what it cost. */
 @Composable
-private fun recordingLine(r: RecordingEntity, bytes: Long = r.bytes): String = buildList {
+private fun recordingLine(r: RecordingEntity): String = buildList {
     add(shownChannelName(r.channelName))
     if (r.status == RecordingStatus.COMPLETED) {
         val minutes = recordedMinutes(r)
         add(pluralStringResource(R.plurals.recording_minutes, minutes, minutes))
     }
-    if (bytes > 0) add(fileSize(bytes))
+    if (r.bytes > 0) add(fileSize(r.bytes))
 }.joinToString(stringResource(R.string.content_epg_bits_separator))
 
 /** Where the recording got to, or why it never did — the reason in words, not a code. */

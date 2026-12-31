@@ -7,23 +7,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
 import tv.own.owntv.core.content.AdultCategoryClassifier
 import tv.own.owntv.core.customize.CustomizationStore
@@ -39,7 +32,6 @@ import tv.own.owntv.core.database.entity.DownloadEntity
 import tv.own.owntv.core.download.DownloadManager
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.settings.SettingsRepository
-import tv.own.owntv.core.util.throttleLatest
 import tv.own.owntv.core.categorylock.PlayingFileCategory
 import tv.own.owntv.core.categorylock.anyLockSealed
 import tv.own.owntv.features.profiles.onProfileSwitch
@@ -79,18 +71,6 @@ class DownloadsViewModel(
     val active: StateFlow<tv.own.owntv.core.download.DownloadActivityTracker.ActiveDownload?> = tracker.active
 
     /**
-     * Bumps whenever any catalogue table that download visibility or metadata depends on is written
-     * (playlist sync, category rename, title move or removal). Uses zero-row indexed queries so Room
-     * reports table invalidations without scanning rows.
-     */
-    private val catalogueRev: Flow<Long> = merge(
-        movieDao.countAll(listOf(-1L)).map { Unit },
-        seriesDao.countAll(listOf(-1L)).map { Unit },
-        seriesDao.episodesBySeries(-1L).map { Unit },
-        categoryDao.count(listOf(-1L), MediaType.MOVIE).map { Unit },
-    ).runningFold(0L) { rev, _ -> rev + 1L }
-
-    /**
      * The profile's downloads, minus rows whose movie/series the user has hidden — a hidden title
      * disappears everywhere, Downloads included. The file stays on disk and the row reappears on
      * unhide (Settings → Customize). A title in a locked category stays out the same way
@@ -105,49 +85,20 @@ class DownloadsViewModel(
             if (pid < 0) {
                 flowOf(emptyList())
             } else {
-                val visibilityCache = DownloadVisibilityCache()
-                val rulesFlow = combine(
-                    customize.observeVisible(pid, MediaType.MOVIE),
-                    customize.observeVisible(pid, MediaType.SERIES),
-                    profileDao.observeById(pid),
-                    customize.anyLockSealed(pid),
-                    catalogueRev,
-                ) { custMovie, custSeries, profile, anySealed, catRev ->
-                    DownloadVisibilityRules(
-                        custMovie = custMovie,
-                        custSeries = custSeries,
-                        isKids = profile?.isKids == true,
-                        anySealed = anySealed,
-                        catalogueRev = catRev,
-                    )
-                }
-                combine(downloadDao.observeForProfile(pid), rulesFlow) { list, rules ->
-                    val noSeals = !rules.anySealed &&
-                        rules.custMovie.sealedCategoryIds.isEmpty() &&
-                        rules.custSeries.sealedCategoryIds.isEmpty()
-                    val noRules = rules.custMovie.hiddenItems.isEmpty() &&
-                        rules.custSeries.hiddenItems.isEmpty() &&
-                        noSeals && !rules.isKids
-                    visibilityCache.filter(list, rules, noRules) { d ->
-                        isHidden(d, rules.custMovie, rules.custSeries, rules.isKids, rules.anySealed)
-                    }
+                combine(
+                downloadDao.observeForProfile(pid),
+                customize.observeVisible(pid, MediaType.MOVIE),
+                customize.observeVisible(pid, MediaType.SERIES),
+                profileDao.observeById(pid),
+                customize.anyLockSealed(pid),
+            ) { list, custMovie, custSeries, profile, anySealed ->
+                val noSeals = !anySealed && custMovie.sealedCategoryIds.isEmpty() && custSeries.sealedCategoryIds.isEmpty()
+                if (custMovie.hiddenItems.isEmpty() && custSeries.hiddenItems.isEmpty() && noSeals && profile?.isKids != true) list
+                else list.filterNot { isHidden(it, custMovie, custSeries, profile?.isKids == true, anySealed) }
                 }
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    /**
-     * Stable page rows for the Downloads screen: ignores volatile byte-count and timestamp writes on
-     * running downloads so 500 ms Room progress flushes do not recompose the page or other tabs.
-     */
-    val pageRows: StateFlow<List<DownloadEntity>?> = listed
-        .distinctUntilChanged(::sameDownloadPageRows)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    /** Live Room byte progress for one running download, read only inside that row. */
-    fun runningProgress(downloadId: Long): Flow<Pair<Long, Long>?> = listed
-        .map { rows -> rows?.firstOrNull { it.id == downloadId }?.let { it.downloadedBytes to it.totalBytes } }
-        .distinctUntilChanged()
 
     private val downloads = listed.map { it.orEmpty() }
 
@@ -178,33 +129,20 @@ class DownloadsViewModel(
      */
     /** Paths of finished downloads whose file is gone (drive formatted, swapped or unplugged). */
     val missingFiles: StateFlow<Set<String>> = downloads
-        .map { rows -> rows
-            // A paused or failed one has a partial file that can go missing too (a formatted stick).
-            .filter { it.status == tv.own.owntv.core.model.DownloadStatus.COMPLETED || (it.status in RESUMABLE && it.downloadedBytes > 0) }.map { it.filePath } }
-        .distinctUntilChanged()
+        .map { rows -> rows// A paused or failed one has a partial file that can go missing too (a formatted stick).
+        .filter { it.status == tv.own.owntv.core.model.DownloadStatus.COMPLETED || (it.status in RESUMABLE && it.downloadedBytes > 0) }.map { it.filePath } }
         .missingFiles(appContext)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
-    val details: StateFlow<Map<Long, DownloadDetails>> = settings.activeProfileId
-        .flatMapLatest { pid ->
-            if (pid < 0) {
-                flowOf(emptyMap())
-            } else {
-                val cache = DownloadDetailsCache()
-                combine(
-                    downloads
-                        .map { rows -> rows.filter { it.profileId == pid } }
-                        .distinctUntilChanged { a, b ->
-                            a.size == b.size && a.indices.all { i ->
-                                a[i].id == b[i].id && a[i].itemId == b[i].itemId && a[i].mediaType == b[i].mediaType
-                            }
-                        },
-                    catalogueRev,
-                ) { list, catRev -> list to catRev }
-                    .mapLatest { (list, catRev) -> cache.resolve(list, catRev, ::lookUp) }
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    val details: StateFlow<Map<Long, DownloadDetails>> = run {
+        val cache = HashMap<Long, DownloadDetails?>()
+        downloads.mapLatest { list ->
+            list.mapNotNull { d ->
+                val found = if (cache.containsKey(d.id)) cache[d.id] else lookUp(d).also { cache[d.id] = it }
+                found?.let { d.id to it }
+            }.toMap()
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    }
 
     private suspend fun lookUp(d: DownloadEntity): DownloadDetails? = when (d.mediaType) {
         MediaType.MOVIE -> movieDao.getById(d.itemId)?.let { m ->
@@ -233,14 +171,8 @@ class DownloadsViewModel(
      * USB stick.
      */
     val storage: StateFlow<tv.own.owntv.core.download.DownloadStorageInfo?> =
-        settings.downloadRoot
-            .distinctUntilChanged()
-            .flatMapLatest {
-                // Folder changes, additions, deletions and status changes read free space at once;
-                // byte-only ticks on a running download sample at most every 5 s.
-                listed.storageRefreshTriggers(STORAGE_REFRESH_MS).mapLatest { downloadManager.storageInfo() }
-            }
-            .distinctUntilChanged()
+        combine(downloads, settings.downloadRoot) { _, _ -> Unit }
+            .mapLatest { downloadManager.storageInfo() }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
@@ -388,132 +320,3 @@ data class DownloadDetails(
 
 /** Stopped downloads that keep a partial file on the drive. */
 private val RESUMABLE = setOf(tv.own.owntv.core.model.DownloadStatus.PAUSED, tv.own.owntv.core.model.DownloadStatus.FAILED)
-
-/** Minimum gap between free-space reads while a download ticks on the same volume. */
-private const val STORAGE_REFRESH_MS = 5_000L
-
-internal data class DownloadItemKey(
-    val id: Long,
-    val mediaType: MediaType,
-    val itemId: Long,
-)
-
-private data class DownloadVisibilityRules(
-    val custMovie: SectionCustomizations,
-    val custSeries: SectionCustomizations,
-    val isKids: Boolean,
-    val anySealed: Boolean,
-    val catalogueRev: Long,
-)
-
-/**
- * Per-download visibility cache keyed by `(id, mediaType, itemId)` and cleared on any rule or
- * catalogue-table revision change. Deleted rows are pruned on every pass.
- */
-internal class DownloadVisibilityCache {
-    private var lastRulesKey: Any? = null
-    private val hiddenByKey = HashMap<DownloadItemKey, Boolean>()
-
-    internal fun cachedSize(): Int = hiddenByKey.size
-
-    suspend fun filter(
-        list: List<DownloadEntity>,
-        rulesKey: Any,
-        noRules: Boolean,
-        checkHidden: suspend (DownloadEntity) -> Boolean,
-    ): List<DownloadEntity> {
-        if (noRules) {
-            hiddenByKey.clear()
-            lastRulesKey = null
-            return list
-        }
-        if (lastRulesKey != rulesKey) {
-            hiddenByKey.clear()
-            lastRulesKey = rulesKey
-        }
-        val out = ArrayList<DownloadEntity>(list.size)
-        val seen = HashSet<DownloadItemKey>(list.size * 2)
-        for (d in list) {
-            val key = DownloadItemKey(d.id, d.mediaType, d.itemId)
-            seen.add(key)
-            val hidden = hiddenByKey[key] ?: checkHidden(d).also { hiddenByKey[key] = it }
-            if (!hidden) out.add(d)
-        }
-        if (hiddenByKey.size > seen.size) hiddenByKey.keys.retainAll(seen)
-        return out
-    }
-}
-
-/**
- * Scoped metadata cache for download rows. Keyed by `(id, mediaType, itemId)`, cleared on catalogue
- * revision changes so misses are re-read after a sync, and pruned to the current list.
- */
-internal class DownloadDetailsCache {
-    private var lastCatalogueRev: Long = -1L
-    private val byKey = HashMap<DownloadItemKey, DownloadDetails?>()
-
-    internal fun cachedSize(): Int = byKey.size
-
-    suspend fun resolve(
-        list: List<DownloadEntity>,
-        catalogueRev: Long,
-        lookUp: suspend (DownloadEntity) -> DownloadDetails?,
-    ): Map<Long, DownloadDetails> {
-        if (lastCatalogueRev != catalogueRev) {
-            byKey.clear()
-            lastCatalogueRev = catalogueRev
-        }
-        val out = LinkedHashMap<Long, DownloadDetails>(list.size * 2)
-        val seen = HashSet<DownloadItemKey>(list.size * 2)
-        for (d in list) {
-            val key = DownloadItemKey(d.id, d.mediaType, d.itemId)
-            seen.add(key)
-            val found = if (byKey.containsKey(key)) byKey[key] else lookUp(d).also { byKey[key] = it }
-            if (found != null) out[d.id] = found
-        }
-        if (byKey.size > seen.size) byKey.keys.retainAll(seen)
-        return out
-    }
-}
-
-/**
- * Equality for the Downloads page layout: ignores volatile `downloadedBytes` and `updatedAt` on
- * running rows (which read live bytes inside their own row composable).
- */
-internal fun sameDownloadPageRows(a: List<DownloadEntity>?, b: List<DownloadEntity>?): Boolean {
-    if (a === b) return true
-    if (a == null || b == null || a.size != b.size) return false
-    for (i in a.indices) {
-        val x = a[i]
-        val y = b[i]
-        if (x === y) continue
-        val same = if (x.status == tv.own.owntv.core.model.DownloadStatus.RUNNING &&
-            y.status == tv.own.owntv.core.model.DownloadStatus.RUNNING
-        ) {
-            x.copy(downloadedBytes = 0L, updatedAt = 0L) == y.copy(downloadedBytes = 0L, updatedAt = 0L)
-        } else {
-            x.copy(updatedAt = 0L) == y.copy(updatedAt = 0L)
-        }
-        if (!same) return false
-    }
-    return true
-}
-
-/**
- * Emits immediately on initial load or any structural change (add, delete, status or file path),
- * and throttles repeated byte-only progress updates while a download is running to [throttleMs].
- */
-internal fun StateFlow<List<DownloadEntity>?>.storageRefreshTriggers(throttleMs: Long): Flow<Unit> =
-    map { rows -> rows.orEmpty().map { Triple(it.id, it.status, it.filePath) } }
-        .distinctUntilChanged()
-        .flatMapLatest { structure ->
-            if (structure.none { it.second == tv.own.owntv.core.model.DownloadStatus.RUNNING }) {
-                flowOf(Unit)
-            } else {
-                flow {
-                    emit(Unit)
-                    delay(throttleMs)
-                    this@storageRefreshTriggers.drop(1).throttleLatest(throttleMs).collect { emit(Unit) }
-                }
-            }
-        }
