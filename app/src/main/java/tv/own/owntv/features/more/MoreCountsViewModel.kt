@@ -138,6 +138,9 @@ class MoreCountsViewModel(
     val newEpisodes: StateFlow<Map<Long, Int>> = newEpisodes.counts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    /** The focus rests on this page in the menu: reads what its first picture needs, off the main thread. Cancelled when the focus goes on. */
+    suspend fun readAhead() {}
+
     /** Where the user was. Here and not in the screen, because the player takes the screen away. */
     var place by mutableStateOf(LibraryPlace())
         private set

@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -48,8 +49,8 @@ import tv.own.owntv.ui.stage.PlaylistMark
  * television, so they are not written twice. What stays here is the screen's own behaviour —
  * debouncing and the recents list. A result is never played here: OK goes to it.
  *
- * It lives as long as the shell, so nothing is read before the page is opened for the first time, and only
- * [scope] is still followed after it closes.
+ * It lives as long as the shell, so nothing is read before the page is opened for the first time or is about to be
+ * ([readAhead]), and only [scope] is still followed after it closes.
  */
 class SearchViewModel(
     private val profileDao: ProfileDao,
@@ -64,11 +65,14 @@ class SearchViewModel(
     private val work = viewModelScope + Dispatchers.Default
 
     /**
-     * Whose search it is; null until that is known. Followed from the first time the page opens: a page that
-     * opens again has its rows in its first frame, and a lock that closed in the meantime is already known.
+     * Whose search it is; null until that is known. Followed from the first time the page opens or is about to: a
+     * page that opens again has its rows in its first frame, and a lock that closed in the meantime is already known.
      */
     internal val scope: StateFlow<SearchScope?> = searchScopes(settings.activeProfileId, ::scopeOf)
         .stateIn(work, SharingStarted.Lazily, null)
+
+    /** The focus rests on Search in the menu: the page then knows whose search it is in its first frame. */
+    suspend fun readAhead() { scope.first { it != null } }
 
     private fun scopeOf(profileId: Long): Flow<SearchScope> = combine(
         activeProfileSources(settings, sourceDao).filter { it.profileId == profileId },

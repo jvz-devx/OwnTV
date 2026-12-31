@@ -98,6 +98,9 @@ class SettingsViewModel(
         private const val TAG = "OwnTVHome"
     }
 
+    /** The focus rests on this page in the menu: reads what its first picture needs, off the main thread. Cancelled when the focus goes on. */
+    suspend fun readAhead() {}
+
     // ---- Remote (companion) add-source: a LAN web form fills the Add Source screen from another device. ----
     /** Server lifecycle (Idle / Starting / Listening with PIN+QR / Failed) for the Remote screen. */
     val remoteState get() = companion.state

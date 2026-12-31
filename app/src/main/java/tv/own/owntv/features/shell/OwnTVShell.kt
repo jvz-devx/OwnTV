@@ -5,6 +5,7 @@ import tv.own.owntv.player.playLocalFiles
 import tv.own.owntv.player.playJellyfinMusic
 import tv.own.owntv.player.playJellyfinFiles
 
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -47,6 +48,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import tv.own.owntv.core.epg.displayLogoUrl
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -59,6 +61,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
+import org.koin.androidx.viewmodel.ext.android.getViewModel
 import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.i18n.HorizontalDirection
@@ -83,14 +86,17 @@ import tv.own.owntv.features.look.intro.LocalFocusHeld
 import tv.own.owntv.features.look.intro.LocalIntroGoals
 import tv.own.owntv.features.look.rememberLookExampleArt
 import tv.own.owntv.features.movies.MoviesScreen
+import tv.own.owntv.features.more.MoreCountsViewModel
 import tv.own.owntv.features.movies.MovieViewModel
 import tv.own.owntv.features.search.SearchScreen
 import tv.own.owntv.features.search.SearchViewModel
 import tv.own.owntv.core.home.TrendingHomeItem
 import tv.own.owntv.features.series.SeriesScreen
 import tv.own.owntv.features.series.SeriesViewModel
+import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.core.settings.RemoteShortcutAction
 import tv.own.owntv.core.settings.RemoteShortcutBindings
+import tv.own.owntv.core.ui.findActivity
 import tv.own.owntv.player.AudioBarRoom
 import tv.own.owntv.player.MiniPlayer
 import tv.own.owntv.player.MpvVideoSurface
@@ -680,20 +686,36 @@ fun OwnTVShell(
     /** Live TV shows the guide, or would when it is opened. */
     fun liveInGuide(): Boolean = !listThisVisit && liveVm.liveView.value == tv.own.owntv.core.settings.SettingsRepository.LiveView.GUIDE
 
-    // Movies/Series/Live load on first open via their reactive Paging flows — their indexed first page is
-    // cheap, so they need NO preloading (a Live-TV-only user pays nothing for them). The TV Guide is the ONE
-    // exception: it reads every guide channel, up to 20,000, which is heavy enough that doing it on open felt
-    // slow. So it is read when the focus rests on it in the menu, one press before it opens. Not at every start,
-    // where most users pay for a guide they do not open, and not while something plays.
+    // A page is read ahead when the focus rests on it in the menu, one press before it opens: its first visit is then
+    // like the second. Not at every start, where most users pay for pages they do not open, and not while something
+    // plays. The guide gains most: it reads every guide channel, up to 20,000.
     val menuItem = remember { mutableStateOf<MainSection?>(null) }
-    LaunchedEffect(epgVm, liveVm) {
+    // Where the pages get their view models from, so that these are the same ones.
+    val activity = LocalContext.current.findActivity() as? ComponentActivity
+    LaunchedEffect(activity, epgVm, liveVm) {
         snapshotFlow { menuItem.value.takeIf { playerMode == PlayerMode.NONE } }.collectLatest { item ->
-            if (item != MainSection.EPG && !(item == MainSection.LIVE_TV && liveInGuide())) return@collectLatest
-            kotlinx.coroutines.delay(GUIDE_READ_AHEAD_MS)
-            tv.own.owntv.core.util.Perf.stamp("epg-preload")
-            epgVm.readAhead {
-                if (item == MainSection.LIVE_TV) liveVm.selectedKey.value
-                else epgVm.openingCategory({ liveVm.guideOpeningKey() }, { liveVm.completeRail() }, liveVm::openingKey) ?: epgVm.categoryFilter.value
+            if (item == null) return@collectLatest
+            kotlinx.coroutines.delay(READ_AHEAD_MS)
+            // It is open already, and the focus only came back to the menu.
+            if (item == section.value) return@collectLatest
+            when (item) {
+                MainSection.EPG, MainSection.LIVE_TV -> if (item == MainSection.EPG || liveInGuide()) {
+                    tv.own.owntv.core.util.Perf.stamp("epg-preload")
+                    epgVm.readAhead {
+                        if (item == MainSection.LIVE_TV) liveVm.selectedKey.value
+                        else epgVm.openingCategory({ liveVm.guideOpeningKey() }, { liveVm.completeRail() }, liveVm::openingKey) ?: epgVm.categoryFilter.value
+                    }
+                }
+                MainSection.SEARCH -> searchVm.readAhead()
+                MainSection.MOVIES -> movieVm.readAhead()
+                MainSection.SERIES -> seriesVm.readAhead()
+                // The view models of these two are made here, and no longer in the first frame of the page.
+                MainSection.SETTINGS -> activity?.getViewModel<SettingsViewModel>()?.readAhead()
+                MainSection.MORE -> activity?.run {
+                    getViewModel<SettingsViewModel>()
+                    getViewModel<MoreCountsViewModel>().readAhead()
+                }
+                else -> Unit
             }
         }
     }
@@ -2646,8 +2668,8 @@ private fun ShellPage(screen: () -> LookScreen?, modifier: Modifier, keys: Modif
 /** A page that opens under the introduction has so long to take the focus. */
 private const val FOCUS_AFTER_INTRO_MS = 1_000L
 
-/** How long the focus rests on the guide in the menu before its list is read. Passing by takes less. */
-private const val GUIDE_READ_AHEAD_MS = 300L
+/** How long the focus rests on a page in the menu before that is read ahead. Passing by takes less. */
+private const val READ_AHEAD_MS = 300L
 
 /** A goal toast stays this long. */
 private const val GOAL_TOAST_MS = 8_000L

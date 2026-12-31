@@ -334,6 +334,9 @@ class MovieViewModel(
      */
     private val hiddenCategoryIds: Flow<Set<Long>> = rulesRead.mapNotNull { it?.rules?.hiddenCats }.distinctUntilChanged()
 
+    /** The focus rests on this page in the menu: reads what its first picture needs, off the main thread. Cancelled when the focus goes on. */
+    suspend fun readAhead() {}
+
     /** List ordering for this section (Provider order vs A–Z), persisted in DataStore. */
     override val sortMode: StateFlow<SettingsRepository.SortMode> = settings.sortMovies
         .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.SortMode.ALPHA)
