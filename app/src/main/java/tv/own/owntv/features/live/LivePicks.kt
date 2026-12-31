@@ -21,6 +21,26 @@ internal class LivePicks(private val cancelWaiting: () -> Unit) {
     /** The last pick has not opened yet, nor was it refused: what is on screen is still what was there before it. */
     val isOpening: Boolean get() = opening?.isActive == true
 
+    /** The pick that is being looked up. */
+    private var looking: Int? = null
+
+    /** The last pick is still being looked up, or has not opened yet. */
+    val isUnderWay: Boolean get() = looking == last || isOpening
+
+    /**
+     * Something new is asked for, and [find] looks up what has to be known before it can open. Null when it found
+     * nothing, or when something else was asked for meanwhile.
+     */
+    suspend fun <T : Any> lookUp(find: suspend () -> T?): T? {
+        val pick = next()
+        looking = pick
+        try {
+            return find().takeIf { pick == last }
+        } finally {
+            if (looking == pick) looking = null
+        }
+    }
+
     /** Something new is asked for, or the viewer leaves. */
     fun next(): Int {
         cancelWaiting()

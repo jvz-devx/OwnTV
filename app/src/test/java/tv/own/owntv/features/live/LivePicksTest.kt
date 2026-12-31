@@ -74,12 +74,11 @@ class LivePicksTest {
 
         /** A channel of which only the number is known, as from Home. */
         fun openById(name: String, row: CompletableDeferred<Unit>) {
-            val pick = picks.next()
-            scope.launch {
-                row.await()
-                if (pick == picks.last) open(name, CompletableDeferred(true))
-            }
+            scope.launch { if (picks.lookUp { row.await() } != null) open(name, CompletableDeferred(true)) }
         }
+
+        /** What was on screen stalls, and goes live unless something else is coming. */
+        fun stall() { if (!picks.isUnderWay) open("live", CompletableDeferred(true)) }
 
         fun openInOtherApp(name: String, link: CompletableDeferred<Unit>) {
             picks.next()
@@ -170,6 +169,24 @@ class LivePicksTest {
         openById("second", CompletableDeferred(Unit)); settle()
         slow.complete(Unit); settle()
         assertEquals(listOf("second"), screen)
+    }
+
+    @Test
+    fun `a stall does not take the place of a pick that is still being looked up`() = watch {
+        val slow = CompletableDeferred<Unit>()
+        openById("programme", slow); settle()
+        stall(); settle()
+        slow.complete(Unit); settle()
+        assertEquals(listOf("programme"), screen)
+        stall(); settle()
+        assertEquals(listOf("programme", "live"), screen)
+    }
+
+    @Test
+    fun `a pick that was refused while it was looked up is no longer on its way`() = watch {
+        assertNull(picks.lookUp<String> { null })
+        stall(); settle()
+        assertEquals(listOf("live"), screen)
     }
 
     @Test

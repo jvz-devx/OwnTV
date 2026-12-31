@@ -512,7 +512,7 @@ class LiveViewModel(
 
     /** What the viewer picked last is still on its way, here or to another app, or a zap waits out its delay. Until then
      *  the archive on screen may end or stop, and nothing that follows on it by itself may take the place of that pick. */
-    private val pickOnItsWay: Boolean get() = picks.isOpening || pendingZapTuneJob?.isActive == true || externalJob?.isActive == true
+    private val pickOnItsWay: Boolean get() = picks.isUnderWay || pendingZapTuneJob?.isActive == true || externalJob?.isActive == true
 
     private val nowPlaying = NowPlaying(MAX_NOW_PLAYING)
 
@@ -2243,10 +2243,9 @@ class LiveViewModel(
 
     fun previousChannel() {
         val previous = sourceSwitch.previousOf(live.previousChannel.value) ?: return
-        val pick = picks.next()
         viewModelScope.launch {
-            val channel = channelDao.getById(previous.id) ?: return@launch
-            if (pick != picks.last || channel.sourceId !in ctx.value.sourceIds) return@launch
+            val channel = picks.lookUp { channelDao.getById(previous.id) } ?: return@launch
+            if (channel.sourceId !in ctx.value.sourceIds) return@launch
             tunePicked(custom.value.itemNames[CustomizeKeys.channel(channel)]?.let { channel.copy(name = it) } ?: channel)
         }
     }
@@ -2257,9 +2256,9 @@ class LiveViewModel(
      *  that is gone, not when something else was picked meanwhile, and not for an external player. [key] is the list
      *  of Live TV that [zapChannels] come from, or null when they are none, such as the channels showing one match. */
     suspend fun ensurePlayingByIdAsync(channelId: Long, zapChannels: List<ChannelEntity> = emptyList(), key: LiveKey? = null): Boolean {
-        val pick = picks.next()
-        val channel = withContext(Dispatchers.IO) { channelDao.getById(channelId)?.takeIf { viewerOf(it) != null } }
-        if (channel == null || pick != picks.last) return false
+        val channel = picks.lookUp {
+            withContext(Dispatchers.IO) { channelDao.getById(channelId)?.takeIf { viewerOf(it) != null } }
+        } ?: return false
         if (zapChannels.isEmpty()) {
             // A single Home "continue watching" tile has no browse rail of its own.
             zapList.armFor(channel)
@@ -2326,10 +2325,7 @@ class LiveViewModel(
 
     /** Which player takes [ch]'s archive ("Play catch-up in…"); ASK means the shell puts the question. The programme was
      *  picked now, so null when something else was picked while the setting was read. */
-    suspend fun catchupPlayerFor(ch: ChannelEntity): SettingsRepository.CatchupPlayer? {
-        val pick = picks.next()
-        return catchupPlayback.playerFor(ch).takeIf { pick == picks.last }
-    }
+    suspend fun catchupPlayerFor(ch: ChannelEntity): SettingsRepository.CatchupPlayer? = picks.lookUp { catchupPlayback.playerFor(ch) }
 
     /**
      * No archive URL could be built for what the user just picked.
@@ -2377,9 +2373,7 @@ class LiveViewModel(
      *  is being opened, so the caller opens the player: not when this profile may not play it, nor when something else
      *  was picked meanwhile. */
     suspend fun playCatchupProgramme(ch: ChannelEntity, programme: tv.own.owntv.core.database.entity.EpgProgrammeEntity): Boolean {
-        val pick = picks.next()
-        val viewer = viewerOf(ch)
-        if (viewer == null || pick != picks.last) return false
+        val viewer = picks.lookUp { viewerOf(ch) } ?: return false
         // The controller's one tune job: a live tune still resolving is cancelled rather than starting
         // over the programme a moment later.
         picks.opens(live.launch {
@@ -2555,8 +2549,7 @@ class LiveViewModel(
      *  may not play it. */
     suspend fun playCatchupAt(ch: ChannelEntity, offsetSec: Int): Boolean {
         if (!ch.catchup) return false
-        val pick = picks.next()
-        if (viewerOf(ch) == null || pick != picks.last) return false
+        picks.lookUp { viewerOf(ch) } ?: return false
         rewinds(ch)
         zapList.keepOrArmFor(ch)
         tuned(ch)
