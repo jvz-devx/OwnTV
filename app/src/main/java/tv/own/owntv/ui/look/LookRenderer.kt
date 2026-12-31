@@ -18,9 +18,9 @@ import tv.own.owntv.R
  * The textures outlive the surface, so with a still background everything is ready and only the surface has to come.
  *
  * What a pixel costs at rest: two reads in the pattern and the colors plus one more (the color without chroma, or the
- * grain), and twenty to twenty-five simple operations. On the way there is one more read, of the other pattern. Where the
+ * grain), and a little arithmetic in half precision. On the way there is one more read, of the other pattern. Where the
  * pattern reads is worked out per corner of a cell, not per pixel, and only cells with something in them are drawn: see
- * README.md in tools/look for the numbers per picture.
+ * README.md in tools/look for the numbers. A picture makes nothing in memory: what it needs is kept.
  *
  * After a failure the still picture stays. All functions are for the main thread.
  */
