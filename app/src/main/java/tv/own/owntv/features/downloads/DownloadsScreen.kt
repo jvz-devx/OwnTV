@@ -314,7 +314,11 @@ fun DownloadsScreen(
             libraryBackHint(contentStart),
         ),
         tools = {
-            val tabs = listOf(DownloadsTab.RECORDINGS to recorded, DownloadsTab.MOVIES to movies.size, DownloadsTab.SERIES to series.size)
+            val tabs = listOf(
+                DownloadsTab.RECORDINGS to recorded.takeIf { loadedRecordings != null },
+                DownloadsTab.MOVIES to movies.size.takeIf { loadedDownloads != null },
+                DownloadsTab.SERIES to series.size.takeIf { loadedDownloads != null },
+            )
             LibraryTabs(
                 tabs = tabs.map { (t, n) -> LibraryTab(stringResource(t.labelRes), n) },
                 selected = tab.ordinal,

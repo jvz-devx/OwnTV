@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.map
@@ -101,7 +102,8 @@ class DownloadsViewModel(
         }
     }
 
-    private val downloads = listed.map { it.orEmpty() }
+    /** Waits while the rows are on their way, so that [details] and [missingFiles] keep what they had until then. */
+    private val downloads = listed.filterNotNull()
 
     private suspend fun isHidden(
         d: DownloadEntity,
@@ -169,7 +171,7 @@ class DownloadsViewModel(
      * USB stick.
      */
     val storage: StateFlow<tv.own.owntv.core.download.DownloadStorageInfo?> =
-        combine(downloads, settings.downloadRoot) { _, _ -> Unit }
+        combine(listed, settings.downloadRoot) { _, _ -> Unit }
             .mapLatest { downloadManager.storageInfo() }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 

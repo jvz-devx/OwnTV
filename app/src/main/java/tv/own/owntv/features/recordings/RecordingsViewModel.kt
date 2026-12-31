@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -94,8 +95,8 @@ class RecordingsViewModel(
      * the answer cannot change under a running process.
      */
     /** Paths of finished recordings whose file is gone (drive formatted, swapped or unplugged). */
-    val missingFiles: StateFlow<Set<String>> = rows
-        .map { list -> list.orEmpty().filter { it.status == RecordingStatus.COMPLETED }.map { it.filePath }.filterNot { tv.own.owntv.core.download.RemoteFileRelay.isRemote(it) } }
+    val missingFiles: StateFlow<Set<String>> = rows.filterNotNull()
+        .map { list -> list.filter { it.status == RecordingStatus.COMPLETED }.map { it.filePath }.filterNot { tv.own.owntv.core.download.RemoteFileRelay.isRemote(it) } }
         .missingFiles(appContext)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
