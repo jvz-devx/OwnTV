@@ -1,6 +1,7 @@
 package tv.own.owntv.features.epg
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.parser.EpgDetails
@@ -61,5 +62,38 @@ class ProgrammeDayPageTest {
         assertEquals(true, presses.accepts(down = true, repeatCount = 0))
         assertEquals(true, presses.accepts(down = true, repeatCount = 1))
         assertEquals(true, presses.accepts(down = false, repeatCount = 0))
+    }
+
+    @Test
+    fun `phase key stays equal within a programme and changes at programme boundaries and gaps`() {
+        val withGap = listOf(prog(0, 100), prog(100, 200), prog(300, 400))
+        assertEquals(programmePhaseKey(withGap, 110), programmePhaseKey(withGap, 199))
+        assertNotEquals(programmePhaseKey(withGap, 199), programmePhaseKey(withGap, 200))
+        assertEquals(programmePhaseKey(withGap, 200), programmePhaseKey(withGap, 299))
+        assertNotEquals(programmePhaseKey(withGap, 299), programmePhaseKey(withGap, 300))
+        assertEquals(programmePhaseKey(withGap, 300), programmePhaseKey(withGap, 399))
+        assertNotEquals(programmePhaseKey(withGap, 399), programmePhaseKey(withGap, 400))
+    }
+
+    @Test
+    fun `lines group today by phase and omit headings for tomorrow`() {
+        val today = buildPageLines(day, day = 0, now = 150, earlierHeading = "EARLIER", onNowHeading = "ON NOW", laterHeading = "LATER")
+        assertEquals(
+            listOf(
+                PageLine.Heading("EARLIER"),
+                PageLine.Programme(0),
+                PageLine.Heading("ON NOW"),
+                PageLine.Programme(1),
+                PageLine.Heading("LATER"),
+                PageLine.Programme(2),
+                PageLine.Programme(3),
+            ),
+            today,
+        )
+        val tomorrow = buildPageLines(day, day = 1, now = 150, earlierHeading = "EARLIER", onNowHeading = "ON NOW", laterHeading = "LATER")
+        assertEquals(
+            listOf(PageLine.Programme(0), PageLine.Programme(1), PageLine.Programme(2), PageLine.Programme(3)),
+            tomorrow,
+        )
     }
 }
