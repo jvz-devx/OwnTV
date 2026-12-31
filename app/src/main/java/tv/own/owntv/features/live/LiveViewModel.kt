@@ -1742,6 +1742,7 @@ class LiveViewModel(
             clearMultiviewSelection()
             zapList.forget()
             nowPlaying.clear()
+            _playerRecording.value = null // it goes on, but Record in the player is not about it any more
         }
         // A match or shift was changed, here or in the Guide: `custom` has the new one now, so the rows can ask again.
         viewModelScope.launch {
