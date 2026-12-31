@@ -75,6 +75,7 @@ import tv.own.owntv.features.home.HomeScreen
 import tv.own.owntv.features.home.HomeViewModel
 import tv.own.owntv.features.live.LiveScreen
 import tv.own.owntv.features.live.LiveViewModel
+import tv.own.owntv.features.live.marksOf
 import tv.own.owntv.features.look.LookChooser
 import tv.own.owntv.features.look.LookChooserPage
 import tv.own.owntv.features.look.LookExample
@@ -392,9 +393,9 @@ fun OwnTVShell(
     // The multi-day guide for the rewind timeline is read only while it can be shown (the same test
     // the HUD applies below); otherwise its query would re-run on every channel-list focus step.
     val wantTimeline = playerMode == PlayerMode.FULLSCREEN && zapSource == MainSection.LIVE_TV && !catchupActive && canRewindLive
-    val timelineProgrammes by remember(liveVm, wantTimeline) {
-        if (wantTimeline) liveVm.timelineProgrammes else flowOf(emptyList())
-    }.collectAsStateWithLifecycle(emptyList())
+    val timeline by remember(liveVm, wantTimeline) {
+        if (wantTimeline) liveVm.timeline else flowOf(null)
+    }.collectAsStateWithLifecycle(null)
     // In-player channel-list overlay (Left while controls hidden, live only).
     var showChannelList by remember { mutableStateOf(false) }
     // In-player watch-history list (Right while controls hidden, live only).
@@ -2140,7 +2141,7 @@ fun OwnTVShell(
                     goLive = if (isTunedLive) liveVm.hudGoLive else null,
                     onScrubLive = if (isTunedLive && canRewindLive) liveVm::scrubLive else null,
                     // Only collected where there is a timeline to draw them on.
-                    liveProgrammes = if (isTunedLive && canRewindLive) timelineProgrammes else emptyList(),
+                    liveProgrammes = if (isTunedLive && canRewindLive) timeline.marksOf(previewChannel) else emptyList(),
                     liveGaps = liveVm::timeshiftGaps,
                     // "Go back to…" is the provider archive's: a copy saved on this device rewinds with the
                     // bar and the buttons, and must not show a catch-up control on a channel without catch-up.

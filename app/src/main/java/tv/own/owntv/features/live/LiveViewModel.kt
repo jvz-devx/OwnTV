@@ -46,7 +46,6 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -596,19 +595,13 @@ class LiveViewModel(
 
     /**
      * The playing channel's guide entries, for the player's live timeline: they become the programme
-     * boundary ticks drawn on the bar and the name the scrub bubble reads out. Clears immediately on
-     * channel or profile switches so the previous channel's marks are never shown on a new channel,
-     * starts fresh or isolated reads at once, and coalesces rapid zapping bursts.
+     * boundary ticks drawn on the bar and the name the scrub bubble reads out. Keyed on the channel
+     * alone — scrubbing must not re-query the guide, the whole two-hour window is already here.
+     * Show them through [marksOf]: for a moment after a zap they are still those of the channel before.
      */
-    val timelineProgrammes: StateFlow<List<LiveProgramme>> =
-        combine(_previewChannel, ctx, epgRefresh) { ch, c, tick -> TimelineRequest(ch, c.profileId, tick) }
-            .timelineProgrammesFlow(
-                rapidDelayMs = REST_MS,
-                nowElapsedMs = { android.os.SystemClock.elapsedRealtime() },
-                currentIdentity = { _previewChannel.value?.id to ctx.value.profileId },
-                load = { ch -> catchupProgrammes(ch).map { p -> LiveProgramme(p.startMs, p.stopMs, p.title) } },
-            )
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val timeline: StateFlow<LiveTimeline?> = liveTimeline(viewModelScope, _previewChannel, epgRefresh) { ch ->
+        catchupProgrammes(ch).map { p -> LiveProgramme(p.startMs, p.stopMs, p.title) }
+    }
 
     /** This profile's customizations for Live TV with the [ctx] they were read for, null until read. Read once here for
      *  all of Live TV, because reading them means going through the whole stored text. */
@@ -2836,49 +2829,5 @@ class LiveViewModel(
 
         /** How long the focus rests on a channel before its programmes are read, as on a group before it opens. */
         const val REST_MS = 250L
-    }
-}
-
-internal data class TimelineRequest(
-    val channel: ChannelEntity?,
-    val profileId: Long,
-    val tick: Int,
-)
-
-/**
- * Builds the rewind timeline flow: immediately cancels any query in flight and clears the previous
- * channel's marks on channel or profile change, starts fresh or isolated requests immediately,
- * waits [rapidDelayMs] only during rapid back-to-back channel bursts, and checks that the channel
- * and profile still match before emitting.
- */
-internal fun Flow<TimelineRequest>.timelineProgrammesFlow(
-    rapidDelayMs: Long,
-    nowElapsedMs: () -> Long,
-    currentIdentity: () -> Pair<Long?, Long>,
-    load: suspend (ChannelEntity) -> List<LiveProgramme>,
-): Flow<List<LiveProgramme>> {
-    var lastChannelId: Long? = null
-    var lastProfileId: Long = Long.MIN_VALUE
-    var lastChangeAt = 0L
-    return distinctUntilChanged { a, b ->
-        a.channel?.id == b.channel?.id && a.profileId == b.profileId && a.tick == b.tick
-    }.transformLatest { (ch, profileId, _) ->
-        val switched = ch?.id != lastChannelId || profileId != lastProfileId
-        if (switched) {
-            emit(emptyList())
-            val now = nowElapsedMs()
-            val rapid = lastChannelId != null && lastChangeAt != 0L && now - lastChangeAt < rapidDelayMs
-            lastChannelId = ch?.id
-            lastProfileId = profileId
-            lastChangeAt = now
-            if (ch == null || !ch.catchup) return@transformLatest
-            if (rapid) delay(rapidDelayMs)
-        } else if (ch == null || !ch.catchup) {
-            emit(emptyList())
-            return@transformLatest
-        }
-        val list = load(ch)
-        val (curChId, curProfileId) = currentIdentity()
-        if (curChId == ch.id && curProfileId == profileId) emit(list)
     }
 }
