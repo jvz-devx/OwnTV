@@ -27,7 +27,8 @@ android {
         minSdk = 28
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        missingDimensionStrategy("abi", "x86_64")
+        // The recording runs on whatever emulator there is: -Powntv.recordAbi=standard on an ARM one.
+        missingDimensionStrategy("abi", providers.gradleProperty("owntv.recordAbi").getOrElse("x86_64"))
     }
 
     // :app is multi-flavor (abi), but recording only ever happens on an x86_64 emulator: collection

@@ -45,7 +45,8 @@ android {
 
     defaultConfig {
         // This fork's own id, so it installs beside the original app and never replaces it.
-        applicationId = "dev.jvz.owntv"
+        // Another id only for the copy the compile list is recorded with (see BaselineProfileGenerator).
+        applicationId = providers.gradleProperty("owntv.applicationId").getOrElse("dev.jvz.owntv")
         minSdk = 26
         targetSdk = 36
         // CI injects these from the git tag (see .github/workflows/android.yml) so releases never
