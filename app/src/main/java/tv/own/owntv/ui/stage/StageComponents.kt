@@ -830,7 +830,7 @@ private fun PictureCard(
             .stageClickable(true, onClick, onLongClick),
     ) {
         Box(Modifier.size(width, height).then(frame)) {
-            PictureFocusScope(focused, pictureUsesFocusPalette, picture)
+            PictureFocusScope(focused, pictureUsesFocusPalette) { picture() }
             overlay?.invoke(this, focused, lift)
         }
         CompositionLocalProvider(LocalStagePalette provides if (focused) palette.onFocus else palette) { content() }
