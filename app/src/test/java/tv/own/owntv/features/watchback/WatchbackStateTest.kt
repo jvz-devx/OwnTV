@@ -325,7 +325,7 @@ class WatchbackStateTest {
     @Test
     fun `the next viewer finds nothing of the last one`() {
         val s = state()
-        s.setGroupQuery("sport")
+        s.searchGroups("sport")
         s.open(channel(9, group = 99).channel); s.read()
         s.forget()
         assertEquals(WatchbackView.GROUPS, s.view)

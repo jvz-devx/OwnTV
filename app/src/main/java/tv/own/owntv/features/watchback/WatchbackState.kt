@@ -96,7 +96,7 @@ internal class WatchbackState {
     /** The group search field's query, kept for this session and cleared on profile switch. */
     private var groupQuery by mutableStateOf<String?>(null)
     val query: String get() = groupQuery.orEmpty()
-    fun setGroupQuery(value: String) { groupQuery = value.ifEmpty { null } }
+    fun searchGroups(value: String) { groupQuery = value.ifEmpty { null } }
 
     /** The last move came quickly after the one before it: the user walks on, so nothing is read yet. */
     var isWalking = false

@@ -401,7 +401,7 @@ private fun BrowseView(
             onPinClosed = onPinClosed,
             marks = playlistMarks,
             query = state.query,
-            onQueryChange = state::setGroupQuery,
+            onQueryChange = state::searchGroups,
             toast = toast,
         )
 
@@ -536,7 +536,7 @@ private fun BrowseChannelRow(channel: WatchbackChannel, isHere: Boolean, mark: P
     ) {
         LiveChannelRowBody(
             channel = channel.channel,
-            name = remember(channel.name) { ProviderName(channel.name, emptyList()) },
+            name = remember(channel.name) { ProviderName(channel.name, emptyList(), null) },
             line = pluralStringResource(R.plurals.watchback_goes_back, channel.days, channel.days),
             mark = mark,
             catchup = false,
