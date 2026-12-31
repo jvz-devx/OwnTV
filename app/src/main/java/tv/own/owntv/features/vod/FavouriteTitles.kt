@@ -3,6 +3,7 @@ package tv.own.owntv.features.vod
 import androidx.paging.LoadState
 import androidx.paging.LoadStates
 import androidx.paging.PagingData
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.withContext
 import tv.own.owntv.core.database.entity.nameKeyOf
 
 /**
@@ -21,13 +23,20 @@ internal fun <T> keepInPlace(shown: List<T>, fresh: List<T>, kept: Set<Long>, id
     val held = shown.mapNotNullTo(HashSet()) { title -> id(title).takeIf { it in kept } }
     if (held.isEmpty()) return fresh
     val newest = fresh.associateBy(id)
-    val result = fresh.filterTo(ArrayList()) { id(it) !in held }
-    // Each one goes behind the title that was in front of it.
-    var place = 0
+    // Each one goes behind the title that was in front of it, or to the start (null).
+    val behind = HashMap<Long?, MutableList<T>>()
+    var front: Long? = null
     for (title in shown) {
         val key = id(title)
-        if (key in held) result.add(place++, newest[key] ?: title)
-        else result.indexOfFirst { id(it) == key }.let { if (it >= 0) place = it + 1 }
+        if (key in held) behind.getOrPut(front) { ArrayList() } += newest[key] ?: title
+        else if (key in newest) front = key
+    }
+    val result = ArrayList(behind[null].orEmpty())
+    for (title in fresh) {
+        val key = id(title)
+        if (key in held) continue
+        result += title
+        behind[key]?.let(result::addAll)
     }
     return result
 }
@@ -77,10 +86,12 @@ internal class FavouriteTitles<T : Any>(private val id: (T) -> Long, private val
             }
             .filterNotNull()
             .distinctUntilChanged()
-            .map { titles ->
-                val wanted = nameKeyOf(query)
-                PagingData.from(if (query.isBlank()) titles else titles.filter { wanted in nameKeyOf(name(it)) }, Loaded)
-            }
+            .map { titles -> PagingData.from(if (query.isBlank()) titles else withContext(Dispatchers.Default) { titles.named(query) }, Loaded) }
+    }
+
+    private fun List<T>.named(query: String): List<T> {
+        val wanted = nameKeyOf(query)
+        return filter { wanted in nameKeyOf(name(it)) }
     }
 
     private companion object {
