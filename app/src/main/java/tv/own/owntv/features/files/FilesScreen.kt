@@ -119,9 +119,7 @@ internal fun FilesScreen(
     var musicOpened by remember { mutableStateOf(false) }
     // Which tabs and folders there are is known a moment later. Drawn before that, the screen would open on This
     // device for want of the others, and take the focus there.
-    val activeProfile = profile ?: return
-    LaunchedEffect(activeProfile) { FilesMediaPreviewStore.shared.syncProfile(activeProfile) }
-    val spots = FilesSpots.of(activeProfile)
+    val spots = profile?.let(FilesSpots::of) ?: return
     val rawMusicSources = musicSources ?: return
     val jellyfinSources = remember(rawMusicSources) {
         rawMusicSources.filter { it.type == tv.own.owntv.core.model.SourceType.JELLYFIN && !it.password.isNullOrBlank() }
@@ -229,13 +227,6 @@ internal fun FilesScreen(
         }
         deviceRoots + addedRoots
     }
-    val previousRoots = remember { mutableStateOf<Set<String>>(emptySet()) }
-    LaunchedEffect(roots) {
-        val currentPaths = roots.mapTo(HashSet(roots.size)) { it.file.path }
-        val removed = previousRoots.value - currentPaths
-        for (prefix in removed) forgetFilesMediaPreviewsUnder(prefix)
-        previousRoots.value = currentPaths
-    }
     val candidate = remember(savedFolder) { savedFolder?.path?.let { File(it).normalize() } }
     val root = remember(candidate, roots) { rootOf(candidate, roots) }
     val folder = candidate.takeIf { root != null }
@@ -275,8 +266,9 @@ internal fun FilesScreen(
         }
     }
     val http = koinInject<okhttp3.OkHttpClient>()
-    val media = remember(http) { FilesMediaPreview(http) }
-    LaunchedEffect(refresh) { if (refresh > 0) media.clearVisitFailures() }
+    // Another drive may hold other files under the same names, so nothing is kept when the drives change.
+    val previews = remember(roots) { KeptPreviews() }
+    val media = remember(http, previews, contents) { FilesMediaPreview(http, previews) }
     val integerFormat = remember { java.text.NumberFormat.getIntegerInstance() }
     var focusedPath by rememberSaveable { mutableStateOf<String?>(null) }
     var showSort by remember { mutableStateOf(false) }
@@ -426,12 +418,7 @@ internal fun FilesScreen(
         },
     ) {
         when {
-            failed -> FilesUnavailable(retryFocus) {
-                media.clearVisitFailures()
-                park.park()
-                pendingFolderFocus = shown?.path to null
-                refresh++
-            }
+            failed -> FilesUnavailable(retryFocus) { park.park(); pendingFolderFocus = shown?.path to null; refresh++ }
             listing != null && entries.isEmpty() ->
                 LibraryNote(if (query.isBlank()) stringResource(R.string.files_empty) else stringResource(R.string.search_nothing_found, query))
             entries.isNotEmpty() -> FilesList(
@@ -533,7 +520,6 @@ internal fun FilesScreen(
                 scope.launch {
                     val deleted = player.deleteLocalFile(file) { LocalFiles.delete(context.contentResolver, file) }
                     if (deleted) {
-                        forgetFilesMediaPreview(file)
                         profile?.let { progressStore.deleted(it, file) }
                         // Its row goes, and the focus with it: wait on the row beside it until the list is read again.
                         val next = neighbourOf(entries, entries.indexOf(file))

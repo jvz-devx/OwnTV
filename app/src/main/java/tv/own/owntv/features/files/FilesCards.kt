@@ -72,8 +72,9 @@ internal fun FilesCard(
     val density = LocalDensity.current
     val coverPx = if (grid) AudioDetails.COVER_PX else coverPxFor(with(density) { 96.mpx.roundToPx() })
     val bitmap = key(file, folderCover, onlineCovers, coverPx) {
-        produceState<Bitmap?>(null) {
-            value = if (file.kind == LocalFileKind.AUDIO) {
+        // A folder read again brings a new [media]: only what is still missing is tried again.
+        produceState<Bitmap?>(null, media) {
+            if (value == null) value = if (file.kind == LocalFileKind.AUDIO) {
                 val tags = AudioDetails.tags(context, file, coverPx = coverPx)
                 media.audioArtwork(context, tags, folderCover, onlineCovers)
                     ?: media.thumbnail(file)
@@ -140,7 +141,7 @@ internal fun FilesDetails(
     val panelDrawnPx = with(density) { 140.mpx.roundToPx() }
     val panelCoverPx = coverPxFor(panelDrawnPx)
     val latestAudioArtwork by rememberUpdatedState(audioArtwork)
-    val details by produceState<FilesMediaDetails?>(null, file) {
+    val details by produceState<FilesMediaDetails?>(null, file, media) {
         if (!directory && !audio) {
             delay(150)
             value = media.details(file)
@@ -230,7 +231,7 @@ private fun FilesArtwork(
     compact: Boolean = false,
     showFormat: Boolean = false,
 ) = key(file) {
-    val bitmap by produceState<Bitmap?>(null, file) { value = media.thumbnail(file) }
+    val bitmap by produceState<Bitmap?>(null, file, media) { if (value == null) value = media.thumbnail(file) }
     FilesArtwork(file, bitmap, modifier, compact, showFormat)
 }
 
