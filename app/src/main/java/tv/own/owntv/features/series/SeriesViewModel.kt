@@ -1289,7 +1289,7 @@ class SeriesViewModel(
     val episodeDownloads: StateFlow<Map<Long, DownloadEntity>> = ctx
         .flatMapLatest { c -> if (c.profileId < 0) flowOf(emptyList()) else downloadManager.observe(c.profileId) }
         .map { list -> list.filter { it.mediaType == MediaType.EPISODE }.associateBy { it.itemId } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+        .stateIn(viewModelScope, keptHere, emptyMap())
 
     /** The show is read again, as before playing: a sync can have moved it to a locked folder while its page was open. */
     private suspend fun mayDownload(pid: Long, seriesId: Long): Boolean {
