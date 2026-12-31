@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.withIndex
 import tv.own.owntv.core.content.SearchIntent
+import tv.own.owntv.core.content.SearchKind
 import tv.own.owntv.core.content.SearchResults
 import tv.own.owntv.core.content.SearchStep
 import tv.own.owntv.core.customize.SectionCustomizations
@@ -69,8 +70,8 @@ internal data class SearchFound(
     fun isFor(asked: SearchRequest, now: SearchScope?): Boolean =
         now != null && now.mayShowRowsOf(scope) && if (asked.isTyped) request.isTyped else request == asked
 
-    /** Whether this is all there is for [asked], so that nothing found means nothing there. */
-    fun isWhole(asked: SearchRequest): Boolean = request == asked && !isPending
+    /** How many of [kind] there are, or null while they are still being searched. */
+    fun count(kind: SearchKind): Int? = if (isPending && kind == SearchKind.TV_SHOWS) null else results.count(kind)
 }
 
 /**
@@ -107,7 +108,7 @@ internal fun searchFound(
     }
     val before = last()
     if (before?.request != request) delay(typingMs)
-    val isAgain = before != null && before.isWhole(request) && scope.mayShowRowsOf(before.scope)
+    val isAgain = before != null && before.request == request && !before.isPending && scope.mayShowRowsOf(before.scope)
     steps(scope.sources, request.text).collect { step ->
         if (!isAgain || !step.programmesPending) emit(SearchFound(scope, request, step.results, step.programmesPending))
     }

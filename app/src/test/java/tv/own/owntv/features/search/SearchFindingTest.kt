@@ -21,6 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.core.content.ProgrammeSearchResult
 import tv.own.owntv.core.content.SearchIntent
+import tv.own.owntv.core.content.SearchKind
 import tv.own.owntv.core.content.SearchResults
 import tv.own.owntv.core.content.SearchStep
 import tv.own.owntv.core.customize.SectionCustomizations
@@ -180,7 +181,8 @@ class SearchFindingTest {
         val job = search.openIn(this)
         search.until { it?.isPending == false }
         assertEquals(listOf(true, false), search.given.map { it!!.isPending })
-        assertFalse(search.given.first()!!.isWhole(search.asked.value))
+        assertEquals("the films are counted, the guide is not known yet", listOf(1, null), search.given.first()!!.let { listOf(it.count(SearchKind.MOVIES), it.count(SearchKind.TV_SHOWS)) })
+        assertEquals(1, search.given.last()!!.count(SearchKind.TV_SHOWS))
 
         search.given.clear()
         val updated = scope(updatedAt = 2)
@@ -202,8 +204,8 @@ class SearchFindingTest {
         search.asked.value = last
         val old = search.page.value!!
         assertTrue(old.isFor(last, scope()))
-        assertFalse("nothing found says nothing about the new text", old.isWhole(last))
-        assertTrue(search.until { it?.request == last }!!.isWhole(last))
+        assertEquals("the counts of 0 stay too", listOf(0, 1, 0, 0), SearchKindOrder.map(old::count))
+        assertEquals("matrix re", search.until { it?.request == last }!!.results.movies.single().name)
         assertEquals(listOf("matrix", "matrix re"), search.searched.map { it.second })
 
         search.asked.value = SearchRequest("", null)

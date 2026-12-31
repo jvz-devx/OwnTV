@@ -156,8 +156,9 @@ fun SearchScreen(
     }
     val results = found?.results ?: SearchResults()
     val shown = if (searching) results.only(kinds) else results
-    // Until everything is searched, nothing found says nothing yet, and neither does a count of 0.
-    val foundAll = found?.isWhole(request) == true
+    // Before the first rows are complete, nothing found says nothing yet. While typing, what is said about the
+    // text before stays, like its rows.
+    val foundAll = found?.isPending == false
     // One kind on: all of it. Otherwise the kinds stand under each other, each with its heading.
     val singleKind = searching && kinds.size == 1
     // Down from the field and Up out of the results land on the first button that is on, else the first.
@@ -281,7 +282,7 @@ fun SearchScreen(
                 SearchKindOrder.forEach { k ->
                     StageTab(
                         label = k.label(),
-                        count = results.count(k).let { if (it > 0 || foundAll) formatCount(it) else "" },
+                        count = found?.count(k)?.let(::formatCount).orEmpty(),
                         selected = k in kinds,
                         onClick = { vm.toggleKind(k) },
                         modifier = Modifier
