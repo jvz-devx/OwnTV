@@ -2562,6 +2562,8 @@ class LiveViewModel(
             val tz = settings.resolveCatchupTimeZone(source)
             archiveUrls.forTimeshift(ch, source, startMs, offsetSec, tz)?.let { it to source.userAgent }
         }
+        // Judged after the wait, which can take seconds. What was picked while judging goes first as well.
+        picks.awaitOpening()
         val allowed = viewerOf(ch) != null
         picks.awaitOpening()
         val (archive, sourceUa) = found ?: run {
