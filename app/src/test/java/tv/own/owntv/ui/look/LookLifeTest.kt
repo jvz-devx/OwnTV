@@ -6,6 +6,7 @@ import android.view.Surface
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -42,11 +43,17 @@ class LookLifeTest {
 
     @Before
     fun start() {
+        lookStampProvider = ::lookDeviceStamp
         Time.reset()
         Chip.reset()
         Log.last = null
         EGL14.width = SCREEN_WIDTH
         EGL14.height = SCREEN_HEIGHT
+    }
+
+    @After
+    fun restoreStamp() {
+        lookStampProvider = ::lookDeviceStamp
     }
 
     private fun open() {
@@ -385,6 +392,111 @@ class LookLifeTest {
         Time.run(50)
         assertTrue("${Chip.pictures} pictures", Chip.pictures > 1000)
         assertTrue("all resources released", Chip.textures.isEmpty() && Chip.programs.isEmpty())
+    }
+
+    @Test
+    fun `slow measurement writes STILL verdict, skips future claims, and re-measures after update`() {
+        lookStampProvider = { lookDeviceStamp("tv/weak:12/ota1", versionCode = 10) }
+        val prefs = LookPreferences(context)
+        val initialMotion = LookMotion(prefs)
+        assertFalse(initialMotion.mayOpenSurface(LookChoice(LookPattern.NONE)))
+        assertFalse(initialMotion.mayOpenSurface(DARK_SILK.choice.copy(movement = LookMovement.STILL)))
+        assertTrue(initialMotion.mayOpenSurface(DARK_SILK.choice))
+
+        val slowRenderer = LookRenderer(context, prefs, { shown = it }, { glided = it }, { failures++ }, { stopped++ })
+        var ready: Boolean? = null
+        try {
+            Chip.busyMs = 25L
+            slowRenderer.warmLive(DARK_SILK, HOME_PAGE, hasColumn = true, isSmall = false) { ready = it }
+            Time.run(200)
+        } finally {
+            Chip.busyMs = 0L
+        }
+        assertEquals(false, ready)
+        assertTrue("real slow measurement recorded STILL verdict", prefs.isStill(LookPattern.SILK))
+        assertFalse("in-process STILL verdict stops surface claims", initialMotion.mayOpenSurface(DARK_SILK.choice))
+        slowRenderer.release()
+        Time.run(50)
+
+        // Fresh process on the same OS build + app version reads STILL without touching EGL.
+        val restarted = LookPreferences(context)
+        val restartedMotion = LookMotion(restarted)
+        assertTrue(restarted.isStill(LookPattern.SILK))
+        assertFalse("STILL verdict prevents surface claim", restartedMotion.mayOpenSurface(DARK_SILK.choice))
+        assertTrue("other patterns still allowed", restartedMotion.mayOpenSurface(DARK_RIBBED.choice))
+
+        // OS update changes fingerprint -> verdict and GL key both expire and measure again.
+        lookStampProvider = { lookDeviceStamp("tv/weak:12/ota2", versionCode = 10) }
+        val afterOta = LookPreferences(context)
+        assertFalse(afterOta.isStill(LookPattern.SILK))
+        assertTrue(LookMotion(afterOta).mayOpenSurface(DARK_SILK.choice))
+        val fastRenderer = LookRenderer(context, afterOta, { shown = it }, { glided = it }, { failures++ }, { stopped++ })
+        var readyAfterOta: Boolean? = null
+        fastRenderer.warmLive(DARK_SILK, HOME_PAGE, hasColumn = true, isSmall = false) { readyAfterOta = it }
+        Time.run(200)
+        assertEquals("re-measured cleanly after OS update", true, readyAfterOta)
+        assertFalse(afterOta.isStill(LookPattern.SILK))
+        fastRenderer.release()
+        Time.run(50)
+        assertFine()
+    }
+
+    @Test
+    fun `failed, benchmark-OOM, cancelled, and superseded warm ups write no STILL verdict`() {
+        // 1. OOM while allocating offscreen target during warmStep.
+        Chip.isFull = { it == 480 }
+        assertEquals(false, warm(DARK_SILK))
+        assertFalse(preferences.isStill(LookPattern.SILK))
+        assertTrue("warmStep OOM stored no level or verdict", stored.keys.none { it.startsWith("still_") || it.startsWith("level_") })
+
+        // 2. OOM inside measureAndChoose offscreen 1920x1080 benchmark (both L0 and L1 throw LookGraphicsException).
+        Chip.isFull = { it == 1920 }
+        assertEquals(false, warm(DARK_SILK))
+        assertFalse(preferences.isStill(LookPattern.SILK))
+        assertTrue("benchmark OOM stored no level or verdict", stored.keys.none { it.startsWith("still_") || it.startsWith("level_") })
+        assertTrue("benchmark OOM left no GL resources", Chip.textures.isEmpty() && Chip.programs.isEmpty() && Chip.framebuffers.isEmpty())
+        Chip.isFull = { false }
+
+        // 3. Cancelled warm-up (renderer released before warm steps execute).
+        val cancelled = LookRenderer(context, preferences, { shown = it }, { glided = it }, { failures++ }, { stopped++ })
+        var cancelledReady: Boolean? = null
+        cancelled.warmLive(DARK_SILK, HOME_PAGE, hasColumn = true, isSmall = false) { cancelledReady = it }
+        cancelled.release()
+        Time.run(100)
+        assertNotEquals(true, cancelledReady)
+        assertFalse(preferences.isStill(LookPattern.SILK))
+        assertTrue("cancelled warm-up stored nothing", stored.keys.none { it.startsWith("still_") || it.startsWith("level_") })
+
+        // 4. Superseded warm-up (switched to Ribbed before Silk finished) writes no verdict or level for Silk.
+        var silkReady: Boolean? = null
+        var ribbedReady: Boolean? = null
+        engine.warmLive(DARK_SILK, HOME_PAGE, hasColumn = true, isSmall = false) { silkReady = it }
+        engine.warmLive(DARK_RIBBED, HOME_PAGE, hasColumn = true, isSmall = false) { ribbedReady = it }
+        Time.run(200)
+        assertEquals(false, silkReady)
+        assertEquals(true, ribbedReady)
+        assertFalse(preferences.isStill(LookPattern.SILK))
+        assertFalse("superseded Silk stored no GL level", "level_SILK_LIVE" in stored)
+        assertFalse(preferences.isStill(LookPattern.RIBBED))
+        assertFine()
+    }
+
+    @Test
+    fun `same-pattern warm up on rapid page changes joins in-flight work without leaking`() {
+        var firstReady: Boolean? = null
+        var secondReady: Boolean? = null
+        engine.warmLive(DARK_SILK, HOME_PAGE, hasColumn = true, isSmall = false) { firstReady = it }
+        engine.warmLive(DARK_SILK, LISTS_PAGE, hasColumn = true, isSmall = false) { secondReady = it }
+        Time.run(200)
+        assertEquals(false, firstReady)
+        assertEquals(true, secondReady)
+        assertTrue(engine.isLiveReady(LookPattern.SILK))
+        assertFalse(preferences.isStill(LookPattern.SILK))
+
+        engine.release()
+        Time.run(50)
+        assertTrue(Chip.textures.isEmpty() && Chip.programs.isEmpty() && Chip.framebuffers.isEmpty())
+        assertFine()
     }
 
     private companion object {
