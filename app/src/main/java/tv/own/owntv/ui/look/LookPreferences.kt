@@ -56,8 +56,21 @@ class LookPreferences(context: Context) {
 
     internal fun keepSpeed(what: String, device: String, ms: Float) = prefs.edit { putString(SPEED + what, "$ms $device") }
 
+    /** Stored quality tier for a live look on [device], or null when never measured for this GPU + app version. */
+    internal fun levelOf(what: String, device: String): LookLevel? {
+        val raw = runCatching { prefs.getString(LEVEL + what, null) }.getOrNull() ?: return null
+        val parts = raw.split(' ', limit = 2)
+        if (parts.size != 2 || parts[1] != device) return null
+        return LookLevel.named(parts[0])
+    }
+
+    internal fun keepLevel(what: String, device: String, level: LookLevel?) = prefs.edit {
+        if (level == null) remove(LEVEL + what) else putString(LEVEL + what, "${level.name} $device")
+    }
+
     private companion object {
         const val SPEED = "speed_"
+        const val LEVEL = "level_"
         const val ANSWERED = "answered_for"
         const val INTRODUCTION = "introduction_seen"
     }

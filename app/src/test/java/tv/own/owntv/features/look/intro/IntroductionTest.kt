@@ -161,9 +161,9 @@ class IntroductionTest {
     @Test
     fun theChoicesStopAtBothEnds() {
         val screen = IntroTestScreen().open()
-        repeat(6) { screen.press(LookKey.END).pass(50) }
-        assertEquals(LookPattern.RIBBED, screen.intro.pattern)
-        repeat(6) { screen.press(LookKey.START).pass(50) }
+        repeat(LookPattern.entries.size + 2) { screen.press(LookKey.END).pass(50) }
+        assertEquals(LookPattern.entries.last(), screen.intro.pattern)
+        repeat(LookPattern.entries.size + 2) { screen.press(LookKey.START).pass(50) }
         assertEquals(LookPattern.NONE, screen.intro.pattern)
     }
 

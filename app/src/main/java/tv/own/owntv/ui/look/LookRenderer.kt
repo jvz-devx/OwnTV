@@ -30,6 +30,7 @@ internal class LookRenderer(
     private val onShown: (LookShow) -> Unit,
     private val onGlided: (LookSpot) -> Unit,
     onFailed: () -> Unit,
+    private val onLiveStopped: () -> Unit = {},
 ) : LookThread("look", hasMask = false, onFailed) {
     private val app = context.applicationContext
 
@@ -37,6 +38,12 @@ internal class LookRenderer(
     @Volatile
     var pictureMs = 0f
         private set
+
+    /** The live pattern that is warm and ready on the chip, or null until warm-up finishes (or if STILL). */
+    @Volatile
+    private var liveReadyPattern: LookPattern? = null
+
+    fun isLiveReady(pattern: LookPattern): Boolean = liveReadyPattern == pattern
 
     /** Between which pictures it can go: only once everything for that is on the graphics chip, so no change waits for it. */
     private var glides: Pair<LookStyle, List<LookSpot>>? = null
@@ -65,6 +72,14 @@ internal class LookRenderer(
     private var go = false
     private var lastMs = 0L
 
+    private var live: LookLive? = null
+    private var comingLive: LookLive? = null
+    private var comingLiveDone: ((Boolean) -> Unit)? = null
+    private var livePage: LookPage? = null
+    private var liveHasColumn = false
+    private var liveWasChanging = false
+    private var lastLiveNanos = 0L
+
     /** The last one, kept: at rest and in a change nothing is made for a picture. */
     private var frame: LookFrame? = null
     private var stride = LookStride()
@@ -77,6 +92,160 @@ internal class LookRenderer(
         override fun doFrame(nanos: Long) {
             isSkipped = stride.isHalf && !isSkipped
             if (isSkipped) screen.postFrameCallback(this) else guarded { move(nanos / 1_000_000) }
+        }
+    }
+    private val nextLive = object : Choreographer.FrameCallback {
+        override fun doFrame(nanos: Long) {
+            val active = live
+            if (!isShown || active == null) return
+            val skip = active.wantsHalfRate && (active.isChanging || active.restIntervalMs == 0L)
+            isSkipped = skip && !isSkipped
+            if (isSkipped) {
+                screen.postFrameCallback(this)
+                return
+            }
+            guarded { stepLive(nanos) }
+        }
+    }
+
+    /**
+     * Warms up a live background ([LookPattern.usesLive]) in small posted pieces on this thread so nothing blocks
+     * the main thread or prevents surface detach. Until [onReady] fires true, the app uses today's still change.
+     */
+    fun warmLive(
+        style: LookStyle,
+        page: LookPage,
+        hasColumn: Boolean,
+        isSmall: Boolean,
+        onReady: (Boolean) -> Unit,
+    ) {
+        val pattern = style.choice.pattern
+        if (liveReadyPattern != pattern) liveReadyPattern = null
+        post {
+            egl.open()
+            liveHasColumn = hasColumn
+            livePage = page
+            val current = live
+            if (current != null && current.pattern == pattern && current.isWarm && current.level != LookLevel.STILL) {
+                current.updateStyle(style)
+                liveReadyPattern = pattern
+                main.post { onReady(true) }
+                return@post
+            }
+            comingLive?.release()
+            comingLive = null
+            comingLiveDone?.let { oldDone -> main.post { oldDone(false) } }
+            comingLiveDone = null
+            live?.release()
+            live = null
+            val created = createLive(style)
+            if (created == null) {
+                main.post { onReady(false) }
+                return@post
+            }
+            comingLive = created
+            comingLiveDone = onReady
+            val steps = created.warmSteps
+            for (step in 0 until steps) {
+                post {
+                    if (comingLive !== created) return@post
+                    try {
+                        created.warmStep(step)
+                    } catch (e: Exception) {
+                        refuseLive(created, e, onReady)
+                    } catch (e: OutOfMemoryError) {
+                        refuseLive(created, e, onReady)
+                    }
+                }
+            }
+            post {
+                if (comingLive !== created) return@post
+                try {
+                    val ok = created.finishWarm(preferences, isSmall)
+                    comingLive = null
+                    comingLiveDone = null
+                    if (ok) {
+                        live = created
+                        liveReadyPattern = pattern
+                        main.post { onReady(true) }
+                    } else {
+                        created.release()
+                        liveReadyPattern = null
+                        main.post { onReady(false) }
+                    }
+                } catch (e: Exception) {
+                    refuseLive(created, e, onReady)
+                } catch (e: OutOfMemoryError) {
+                    refuseLive(created, e, onReady)
+                }
+            }
+        }
+    }
+
+    private fun createLive(style: LookStyle): LookLive? = when (style.choice.pattern) {
+        LookPattern.GLOW -> GlowLive(app, chip, preferences, style)
+        LookPattern.FLOW -> FlowLive(app, chip, preferences, style)
+        LookPattern.RINGS -> RingsLive(app, chip, preferences, style)
+        LookPattern.SILK -> SilkLive(app, chip, preferences, style)
+        LookPattern.RIBBED -> RibbedLive(app, chip, preferences, style)
+        else -> null
+    }
+
+    private fun refuseLive(created: LookLive, e: Throwable, onReady: (Boolean) -> Unit) {
+        Log.w(LOOK_TAG, "live look unavailable", e)
+        if (comingLive === created) {
+            comingLive = null
+            comingLiveDone = null
+        }
+        created.release()
+        chip.forgetErrors()
+        liveReadyPattern = null
+        main.post { onReady(false) }
+    }
+
+    /** Starts an interruptible directional transition on the active live background. */
+    fun liveGo(style: LookStyle, spot: LookSpot, from: LookPage?, to: LookPage, hasColumn: Boolean) = post {
+        val active = live ?: run {
+            main.post { onGlided(spot) }
+            return@post
+        }
+        if (active.pattern != style.choice.pattern) {
+            main.post { onGlided(spot) }
+            return@post
+        }
+        this.style = style
+        this.spot = spot
+        liveHasColumn = hasColumn
+        active.updateStyle(style)
+        val prev = from ?: livePage
+        val changed = prev == null || prev.id != to.id || prev.screen != to.screen
+        livePage = to
+        if (changed) {
+            active.go(prev, to, hasColumn)
+            liveWasChanging = true
+        } else {
+            active.setColumn(hasColumn)
+            if (!active.isChanging) main.post { onGlided(spot) }
+        }
+        if (isShown) startLiveLoop()
+    }
+
+    /** Updates whether the active screen has a column beside the menu. */
+    fun liveColumn(hasColumn: Boolean) = post {
+        liveHasColumn = hasColumn
+        val active = live ?: return@post
+        active.setColumn(hasColumn)
+        if (isShown && show?.claim?.style?.choice?.pattern?.usesLive == true && active.isChanging) {
+            startLiveLoop()
+        }
+    }
+
+    /** Applies or clears film/show hue tint on the active live background. */
+    fun liveTint(hue: LookHue?) = post {
+        val active = live ?: return@post
+        active.setTint(hue)
+        if (isShown && show?.claim?.style?.choice?.pattern?.usesLive == true) {
+            startLiveLoop()
         }
     }
 
@@ -174,6 +343,7 @@ internal class LookRenderer(
         post {
             val shown = this.spot.takeIf { show != null }
             drop { it.spot !== spot && it.spot !== shown }
+            if (show == null) live?.releaseTargets()
             chip.trim()
         }
     }
@@ -190,6 +360,17 @@ internal class LookRenderer(
         onSurface {
             egl.open()
             this.isRtl = isRtl
+            if (show.claim.style.choice.pattern.usesLive) {
+                this.style = show.claim.style
+                live?.updateStyle(show.claim.style)
+                if (goesOn && isShown) return@onSurface
+                this.show = show
+                this.spot = show.claim.fit.spot
+                this.livePage = show.claim.page
+                begin()
+                return@onSurface
+            }
+            live?.releaseTargets()
             if (goesOn && isShown) {
                 // It may be on its way somewhere else by now. Then the scene waits until that is its place.
                 if (!shares.isGliding && spot === show.claim.fit.spot && !tempo.isMoving(go)) draw()
@@ -235,6 +416,11 @@ internal class LookRenderer(
     fun move(go: Boolean) = post {
         if (this.go == go) return@post
         this.go = go
+        if (show?.claim?.style?.choice?.pattern?.usesLive == true) {
+            if (isShown && (go || live?.isChanging == true)) startLiveLoop()
+            else if (!go && live?.isChanging == false) screen.removeFrameCallback(nextLive)
+            return@post
+        }
         if (!shares.isGliding) plan()
     }
 
@@ -255,16 +441,67 @@ internal class LookRenderer(
         val show = show ?: return
         val pattern = show.claim.style.choice.pattern
         isShown = false
-        if (!egl.hasSurface || width != pattern.bufferWidth(show.isSmall) || height != pattern.bufferHeight(show.isSmall)) return
+        if (!egl.hasSurface || width != pattern.surfaceWidth(show.isSmall) || height != pattern.surfaceHeight(show.isSmall)) return
         rest()
         tempo = LookTempo()
         go = false
         pictureMs = 0f
+        if (pattern.usesLive) {
+            val active = live?.takeIf { it.pattern == pattern && it.isWarm && it.level != LookLevel.STILL } ?: return
+            active.updateStyle(show.claim.style)
+            active.stand(show.claim.page, liveHasColumn)
+            first { present { active.draw(0f, width, height, isRtl, moving = false) } }
+            LookChip.check("first")
+            isShown = true
+            lastLiveNanos = System.nanoTime()
+            handler.postDelayed({ if (!isEnded && isShown && this.show === show) main.post { onShown(show) } }, SHOWN_MS)
+            return
+        }
         chip.tint.stand()
         first { draw() }
         LookChip.check("first")
         isShown = true
         handler.postDelayed({ if (!isEnded && isShown && this.show === show) main.post { onShown(show) } }, SHOWN_MS)
+    }
+
+    private fun startLiveLoop() {
+        screen.removeFrameCallback(nextLive)
+        if (!isShown || live == null) return
+        lastLiveNanos = System.nanoTime()
+        isSkipped = false
+        screen.postFrameCallback(nextLive)
+    }
+
+    private fun stepLive(nanos: Long) {
+        val active = live ?: return
+        if (!isShown) return
+        val dtSec = if (lastLiveNanos == 0L) 1f / 60f else ((nanos - lastLiveNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+        lastLiveNanos = nanos
+        val wasChanging = liveWasChanging || active.isChanging
+        val ms = present { active.draw(dtSec, width, height, isRtl, go) }
+        if (!ms.isNaN()) {
+            if (wasChanging) active.tookFrame(ms)
+            else pictureMs = if (pictureMs == 0f) ms else pictureMs + (ms - pictureMs) * 0.1f
+        }
+        val stillChanging = active.isChanging
+        liveWasChanging = stillChanging
+        if (wasChanging && !stillChanging) {
+            LookChip.check("live")
+            spot?.let { main.post { onGlided(it) } }
+            if (active.endChange(preferences) && active.level == LookLevel.STILL) {
+                liveReadyPattern = null
+                rest()
+                main.post(onLiveStopped)
+                return
+            }
+        }
+        if (stillChanging) {
+            screen.postFrameCallback(nextLive)
+        } else if (go) {
+            val waitMs = active.restIntervalMs
+            if (waitMs > 0L) screen.postFrameCallbackDelayed(nextLive, waitMs)
+            else screen.postFrameCallback(nextLive)
+        }
     }
 
     private fun plan() {
@@ -329,12 +566,25 @@ internal class LookRenderer(
     override fun left() {
         show = null
         shares.stand(shares.target, shares.column)
+        live?.releaseTargets()
     }
 
     override fun rest() {
         screen.removeFrameCallback(next)
         screen.removeFrameCallback(nextOfScreen)
+        screen.removeFrameCallback(nextLive)
+        liveWasChanging = false
         isShown = false
+    }
+
+    override fun closed() {
+        comingLive?.release()
+        comingLive = null
+        comingLiveDone?.let { oldDone -> main.post { oldDone(false) } }
+        comingLiveDone = null
+        live?.release()
+        live = null
+        liveReadyPattern = null
     }
 }
 
@@ -344,6 +594,10 @@ internal class LookRenderer(
  */
 internal fun LookPattern.bufferWidth(isSmall: Boolean) = SCREEN_WIDTH / steps(isSmall).first
 internal fun LookPattern.bufferHeight(isSmall: Boolean) = SCREEN_HEIGHT / steps(isSmall).second
+
+/** Surface size used by [LookSurfaceView]: live looks draw crisp edges and grain at full 1920x1080. */
+internal fun LookPattern.surfaceWidth(isSmall: Boolean) = if (usesLive && !isSmall) SCREEN_WIDTH else bufferWidth(isSmall)
+internal fun LookPattern.surfaceHeight(isSmall: Boolean) = if (usesLive && !isSmall) SCREEN_HEIGHT else bufferHeight(isSmall)
 
 internal const val SCREEN_WIDTH = 1920
 internal const val SCREEN_HEIGHT = 1080

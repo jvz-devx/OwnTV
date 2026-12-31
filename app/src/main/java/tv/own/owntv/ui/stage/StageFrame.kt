@@ -37,6 +37,8 @@ import tv.own.owntv.ui.look.LocalLookOnSurface
 import tv.own.owntv.ui.look.LocalLookScreen
 import tv.own.owntv.ui.look.LookColumnFill
 import tv.own.owntv.ui.look.LookColumnLeaves
+import tv.own.owntv.ui.look.LookReportColumn
+import tv.own.owntv.ui.look.lookDrawsColumn
 import tv.own.owntv.ui.look.lookPanelIsInLight
 import tv.own.owntv.ui.look.LookPattern
 import tv.own.owntv.ui.look.clearOfRibs
@@ -103,12 +105,14 @@ fun StageColumn(
     action: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    // In some looks the column is part of the picture behind the screen.
+    // In some looks the column is part of the picture behind the screen (or drawn on the live Glow surface).
     val pattern = LocalLook.current.pattern
     val screen = LocalLookScreen.current
-    val inPicture = screen?.let(pattern::coversColumn) == true
+    val onSurface = lookDrawsColumn()
+    val inPicture = screen?.let(pattern::coversColumn) == true || onSurface
     // Beside the menu the panel is there already, and stays when another page with a column comes.
     val panel = LocalPageColumn.current
+    if (panel == null) LookReportColumn(true)
     // Elsewhere its fill comes up when the picture under it changes.
     val inLight = lookPanelIsInLight()
     val fills = panel == null && !inPicture && !inLight && screen != null && pattern != LookPattern.NONE && LocalLookOnSurface.current

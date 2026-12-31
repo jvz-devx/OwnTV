@@ -3,6 +3,7 @@ package tv.own.owntv.features.look.intro
 import tv.own.owntv.features.look.LookKey
 import tv.own.owntv.features.look.LookTrial
 import tv.own.owntv.ui.look.LookChoice
+import tv.own.owntv.ui.look.LookPattern
 import tv.own.owntv.ui.look.LookScreen
 
 /** Keeps what the light was asked, in the order that was. */
@@ -85,6 +86,9 @@ internal class IntroTestScreen(
         const val OPENING = 2700
 
         /** The widths of the texts in Dutch. */
-        val PLACES = IntroPlaces(listOf(137f, 128f, 150f, 221f), IntroPlaces.Keys(pattern = 590f, none = 600f, color = 760f, back = 143f))
+        val PLACES = IntroPlaces(
+            List(LookPattern.entries.size) { listOf(137f, 128f, 150f, 221f, 168f).getOrElse(it) { 150f } },
+            IntroPlaces.Keys(pattern = 590f, none = 600f, color = 760f, back = 143f),
+        )
     }
 }

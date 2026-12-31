@@ -123,6 +123,7 @@ import tv.own.owntv.ui.look.LocalLook
 import tv.own.owntv.ui.look.LocalLookScreen
 import tv.own.owntv.ui.look.coversColumn
 import tv.own.owntv.ui.look.LookChoice
+import tv.own.owntv.ui.look.LookPage
 import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.LookPreferences
 import tv.own.owntv.ui.look.lookBackdrop
@@ -1348,6 +1349,29 @@ fun OwnTVShell(
         else -> selectedSection.lookScreen
     }
 
+    fun lookPage(): LookPage? = when {
+        playerFillsScreen || pageComes -> null
+        lookChooser != null -> lookChooser.example.takeIf { it.screen != LookScreen.PLAYER }?.let { ex ->
+            LookPage(
+                screen = ex.screen,
+                id = 100 + ex.ordinal,
+                place = ex.ordinal,
+                originY = (200f + ex.ordinal * 110f).coerceIn(180f, 920f),
+            )
+        }
+        else -> {
+            val place = tv.own.owntv.features.shell.components.menuPlace(selectedSection)
+            val isGuide = selectedSection == MainSection.EPG || (selectedSection == MainSection.LIVE_TV && liveInGuide())
+            LookPage(
+                screen = selectedSection.lookScreen,
+                id = selectedSection.ordinal * 2 + if (isGuide) 1 else 0,
+                place = place,
+                originY = (180f + place * 76f).coerceIn(180f, 920f),
+                isGuide = isGuide,
+            )
+        }
+    }
+
     // Long-press Back (the second way in). Deliberately timed from the FIRST KeyDown rather than counted from
     // key repeats: several TVs re-fire KeyDown while a key is held, so a repeat-counting version fires
     // the long-press the instant Back is touched. Short Back is never consumed, so every existing Back
@@ -1377,7 +1401,7 @@ fun OwnTVShell(
         tv.own.owntv.ui.stage.LocalMenuHints provides shownMenuHints,
     ) {
     ShellPage(
-        screen = ::lookScreen,
+        page = ::lookPage,
         modifier = modifier,
         keys = Modifier
             .onFocusChanged { shellHasFocus[0] = it.hasFocus }
@@ -2691,9 +2715,13 @@ private fun OnSection(section: State<MainSection>, vararg keys: Any?, block: sus
  * fill the screen again. Null is the flat page.
  */
 @Composable
-private fun ShellPage(screen: () -> LookScreen?, modifier: Modifier, keys: Modifier, content: @Composable BoxScope.() -> Unit) {
-    val now = screen()
-    Box(modifier.fillMaxSize().lookBackdrop(now ?: LookScreen.LISTS, if (now == null) LookChoice() else LocalLook.current).then(keys), content = content)
+private fun ShellPage(page: () -> LookPage?, modifier: Modifier, keys: Modifier, content: @Composable BoxScope.() -> Unit) {
+    val now = page()
+    val resolved = now ?: LookPage(LookScreen.LISTS)
+    Box(
+        modifier.fillMaxSize().lookBackdrop(resolved.screen, if (now == null) LookChoice() else LocalLook.current, resolved).then(keys),
+        content = content,
+    )
 }
 
 /** A page that opens under the introduction has so long to take the focus. */

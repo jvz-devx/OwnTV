@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -42,6 +43,12 @@ internal class LookGlides(private val motion: LookMotion) {
     /** What cannot be loaded is not tried again on every page. */
     private var damaged: LookStyle? = null
 
+    /** A live look that measured STILL or failed on this GPU: stays on today's still picture. */
+    private val liveDamaged = HashSet<LookPattern>()
+
+    /** Last page sent to the open live surface, so the next change knows direction and origin. */
+    private var lastLivePage: LookPage? = null
+
     /** The colors for the hue of a title, the last ones that were made: somebody may look into the same film twice. */
     private var tinted: Pair<LookStyle, IntArray>? = null
     private var isTinted = false
@@ -58,7 +65,12 @@ internal class LookGlides(private val motion: LookMotion) {
 
     fun engine(context: Context): LookRenderer {
         isParked = false
-        return engine ?: LookRenderer(context, motion.preferences, motion::shown, ::arrived, motion::failed).also { engine = it }
+        return engine ?: LookRenderer(context, motion.preferences, motion::shown, ::arrived, motion::failed, ::liveStopped).also { engine = it }
+    }
+
+    private fun liveStopped() {
+        motion.claim?.style?.choice?.pattern?.let(liveDamaged::add)
+        motion.shut()
     }
 
     /** There is a screen for it again, also one where nothing moves yet: from here on it is not let go for being idle. */
@@ -72,9 +84,16 @@ internal class LookGlides(private val motion: LookMotion) {
         isParked = engine != null
     }
 
-    /** Android needs memory. What the screen in front uses stays, or a picture that is moving would stop. */
-    fun trim() {
-        if (isParked) letGo() else engine?.trim(motion.claim?.fit?.spot)
+    /** Android needs memory. What the screen in front uses stays, except under critical pressure for live looks. */
+    fun trim(critical: Boolean = false) {
+        if (isParked) {
+            letGo()
+        } else if (critical && motion.claim?.style?.choice?.pattern?.usesLive == true) {
+            motion.shut()
+            letGo()
+        } else {
+            engine?.trim(motion.claim?.fit?.spot)
+        }
     }
 
     fun letGo() {
@@ -86,10 +105,17 @@ internal class LookGlides(private val motion: LookMotion) {
         tinted = null
         isTinted = false
         isGliding = false
+        lastLivePage = null
     }
 
     /** Gives the moving picture of [style] the [hue] of a title, or its own colors back. */
     suspend fun tint(context: Context, style: LookStyle, hue: LookHue?) {
+        if (style.choice.pattern.usesLive) {
+            if (hue == null && !isTinted) return
+            isTinted = hue != null
+            if (canLive(style.choice.pattern)) engine(context).liveTint(hue)
+            return
+        }
         // Nothing to do on nearly every page.
         if (hue == null && !isTinted) return
         val other = hue?.let { style.choice.tinted(it, style.tokens) }?.let { style.copy(choice = it) }
@@ -99,6 +125,8 @@ internal class LookGlides(private val motion: LookMotion) {
         isTinted = colors != null
         engine(context).tint(style, own, colors)
     }
+
+    private fun canLive(pattern: LookPattern) = isAllowed && pattern !in liveDamaged && engine?.isLiveReady(pattern) == true
 
     private fun can(style: LookStyle, from: LookSpot, to: LookSpot) = isAllowed && engine?.canGlide(style, from, to) == true
 
@@ -111,11 +139,15 @@ internal class LookGlides(private val motion: LookMotion) {
         motion.light?.let { return it.light.state == LookLightState.ON && it.light.canGoOn(new.style, new.fit.spot) }
         val old = motion.claim ?: return false
         if (old.open < 1f && (old.stays || old.open == 0f)) return false
+        if (new.style.choice.pattern.usesLive) {
+            return old.style.choice.pattern == new.style.choice.pattern && canLive(new.style.choice.pattern)
+        }
         return old.isLike(new) || old.style == new.style && can(new.style, old.fit.spot, new.fit.spot)
     }
 
     /** The still picture on the screen now, when the surface can come for the way from there to [new]. */
     fun startOf(new: LookClaim): ShownPicture? {
+        if (new.style.choice.pattern.usesLive) return null
         val old = motion.claim?.takeIf { it.open == 0f && it.style == new.style } ?: return null
         return old.shown?.now?.takeIf { it.spot !== new.fit.spot && can(new.style, it.spot, new.fit.spot) }
     }
@@ -127,6 +159,14 @@ internal class LookGlides(private val motion: LookMotion) {
         if (light != null) {
             // Until the introduction has gone, that says where it goes.
             if (light.isLeft) isGliding = light.light.goOn(claim.style, spot)
+            return
+        }
+        if (claim.style.choice.pattern.usesLive) {
+            if (!canLive(claim.style.choice.pattern)) return
+            val prev = lastLivePage
+            lastLivePage = claim.page
+            isGliding = true
+            motion.renderer?.liveGo(claim.style, spot, prev, claim.page, motion.hasColumn) ?: stop()
             return
         }
         if (!can(claim.style, spot, spot)) return
@@ -158,6 +198,7 @@ internal class LookGlides(private val motion: LookMotion) {
      */
     suspend fun begin(context: Context, claim: LookClaim, from: LookSpot?): Boolean {
         if (claim.open == 1f) return true
+        if (claim.style.choice.pattern.usesLive) return false
         if (from == null || from === claim.fit.spot || !can(claim.style, from, claim.fit.spot)) return false
         val show = LookShow(claim, isSmallDevice(context), from)
         motion.show = show
@@ -183,6 +224,10 @@ internal class LookGlides(private val motion: LookMotion) {
             cover(claim, if (motion.hasMoved) fadeMs else 0)
             delay(SETTLE_MS)
             motion.awaitQuiet()
+        }
+        if (claim.style.choice.pattern.usesLive) {
+            settleLive(context, claim)
+            return
         }
         val hasScene = engine?.hasScene(claim) == true
         if (claim.stays && (claim.open < 1f || !hasScene)) {
@@ -210,6 +255,34 @@ internal class LookGlides(private val motion: LookMotion) {
         engine.load(kit) { isLoaded ->
             if (isLoaded) Log.i(LOOK_TAG, "ready to change with the screen") else damaged = style
             if (!isLoaded && this.engine === engine && loaded == style) loaded = null
+        }
+    }
+
+    /** Warms up a live background on LookThread in small pieces, then opens the surface when ready. */
+    private suspend fun settleLive(context: Context, claim: LookClaim) {
+        val pattern = claim.style.choice.pattern
+        val isSmall = isSmallDevice(context)
+        if (!claim.stays || isSmall || pattern in liveDamaged) return
+        if (!canLive(pattern)) {
+            val done = CompletableDeferred<Boolean>()
+            engine(context).warmLive(claim.style, claim.page, motion.hasColumn, isSmall) { ok ->
+                done.complete(ok)
+            }
+            val ready = done.await()
+            if (!ready) {
+                liveDamaged += pattern
+                return
+            }
+            motion.tints.hue?.let { hue ->
+                isTinted = true
+                engine(context).liveTint(hue)
+            }
+        }
+        if (claim.open < 1f) {
+            motion.awaitQuiet()
+            lastLivePage = claim.page
+            motion.show = LookShow(claim, isSmall)
+            snapshotFlow { claim.open }.first { it == 1f }
         }
     }
 
