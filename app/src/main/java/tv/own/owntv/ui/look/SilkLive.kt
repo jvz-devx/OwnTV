@@ -433,7 +433,7 @@ internal class SilkLive(
                 if (isLightLevel) {
                     GLES30.glUseProgram(pBloom1)
                     GlLive.bindTex(0, topBloom.texture)
-                    GLES30.glUniform2fv(uB1Sp, SilkState.BLOOM_ROWS, state.bloomSpans, 0)
+                    GLES30.glUniform2fv(uB1Sp, 17, state.bloomSpans, 0)
                     GLES30.glUniform1f(uB1FlipX, flipX)
                 } else {
                     GLES30.glUseProgram(pBloom0)
@@ -441,7 +441,7 @@ internal class SilkLive(
                     GlLive.bindTex(1, grainTex)
                     val f = floor(state.time * 24f)
                     GLES30.glUniform2f(uB0Go, silkHash(f) * 0.5f + 0.5f, silkHash(f + 77f) * 0.5f + 0.5f)
-                    GLES30.glUniform2fv(uB0Sp, SilkState.BLOOM_ROWS, state.bloomSpans, 0)
+                    GLES30.glUniform2fv(uB0Sp, 17, state.bloomSpans, 0)
                     GLES30.glUniform1f(uB0FlipX, flipX)
                 }
                 GLES30.glBindVertexArray(emptyVao)
@@ -972,14 +972,14 @@ internal class SilkLive(
         GLES30.glUseProgram(pBloom0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pBloom0, "S"), 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pBloom0, "G"), 1)
-        uB0Sp = uniformArrayLocation(pBloom0, "sp")
+        uB0Sp = GLES30.glGetUniformLocation(pBloom0, "sp[0]")
         uB0FlipX = GLES30.glGetUniformLocation(pBloom0, "flipX")
         uB0Go = GLES30.glGetUniformLocation(pBloom0, "go")
 
         pBloom1 = GlLive.linkProgram(app, R.raw.look_silk_bloom_v, R.raw.look_silk_bloom_low_f)
         GLES30.glUseProgram(pBloom1)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pBloom1, "S"), 0)
-        uB1Sp = uniformArrayLocation(pBloom1, "sp")
+        uB1Sp = GLES30.glGetUniformLocation(pBloom1, "sp[0]")
         uB1FlipX = GLES30.glGetUniformLocation(pBloom1, "flipX")
 
         pPoint = GlLive.linkProgram(app, R.raw.look_silk_point_v, R.raw.look_silk_point_f)
@@ -1057,7 +1057,7 @@ internal class SilkLive(
                     GLES30.glUseProgram(pBloom0)
                     GlLive.bindTex(0, topBloom.texture)
                     GlLive.bindTex(1, grainTex)
-                    GLES30.glUniform2fv(uB0Sp, SilkState.BLOOM_ROWS, state.bloomSpans, 0)
+                    GLES30.glUniform2fv(uB0Sp, 17, state.bloomSpans, 0)
                     GLES30.glUniform1f(uB0FlipX, 1f)
                     GLES30.glUniform2f(uB0Go, 0f, 0f)
                     GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 6)
@@ -1065,7 +1065,7 @@ internal class SilkLive(
                 if (pBloom1 != 0) {
                     GLES30.glUseProgram(pBloom1)
                     GlLive.bindTex(0, topBloom.texture)
-                    GLES30.glUniform2fv(uB1Sp, SilkState.BLOOM_ROWS, state.bloomSpans, 0)
+                    GLES30.glUniform2fv(uB1Sp, 17, state.bloomSpans, 0)
                     GLES30.glUniform1f(uB1FlipX, 1f)
                     GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 6)
                 }
@@ -1197,10 +1197,5 @@ internal class SilkLive(
         const val DEFAULT_COL_TO = 596f
 
         fun mix(a: Float, b: Float, t: Float): Float = a + (b - a) * t
-
-        fun uniformArrayLocation(program: Int, name: String): Int {
-            val loc = GLES30.glGetUniformLocation(program, "$name[0]")
-            return if (loc >= 0) loc else GLES30.glGetUniformLocation(program, name)
-        }
     }
 }

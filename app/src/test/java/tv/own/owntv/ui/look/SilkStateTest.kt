@@ -152,7 +152,7 @@ class SilkStateTest {
         val state = SilkState()
         state.reset(LookPage(LookScreen.HOME), hasColumn = true)
         repeat(126_000) { state.step(0.05f) }
-        assertTrue(state.time in 0f until SilkState.TIME_WRAP)
+        assertTrue(state.time >= 0f && state.time < SilkState.TIME_WRAP)
         val x0 = state.cur.x[0]
         val y0 = state.cur.y[0]
         state.step(1f / 60f)
