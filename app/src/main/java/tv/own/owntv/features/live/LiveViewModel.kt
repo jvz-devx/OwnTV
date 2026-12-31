@@ -2628,6 +2628,12 @@ class LiveViewModel(
     /** Changes when the guide of the rows moved: a list on screen then calls [ensureNowPlaying] again. */
     val nowProgrammesRound: StateFlow<Int> get() = nowPlaying.round
 
+    /** [ensureNowPlaying] for as long as [loaded] is on screen: now, and again each time the guide moves or the profile
+     *  changes. Does not return; the effect that calls it ends it. */
+    suspend fun keepNowPlaying(loaded: List<ChannelEntity>) {
+        nowPlaying.round.collect { ensureNowPlaying(loaded) }
+    }
+
     /**
      * Fill in "now playing" for [loaded], querying **only what is missing**.
      *

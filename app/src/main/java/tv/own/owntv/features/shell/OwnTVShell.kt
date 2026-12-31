@@ -534,12 +534,12 @@ fun OwnTVShell(
     // rows near the screen instead.
     val longZapList = zapChannels.size > LiveViewModel.ZAP_LIST_LIMIT
     LaunchedEffect(showChannelList, zapChannels) {
-        if (showChannelList && zapChannels.size > 1 && !longZapList) liveVm.ensureNowPlaying(zapChannels)
+        if (showChannelList && zapChannels.size > 1 && !longZapList) liveVm.keepNowPlaying(zapChannels)
     }
     // The groups open on that same list, until the group itself is read.
     val longPeekList = peekChannels.size > LiveViewModel.ZAP_LIST_LIMIT
     LaunchedEffect(showChannelList, showCategoryBrowser, peekChannels) {
-        if (showChannelList && showCategoryBrowser && peekChannels.isNotEmpty() && !longPeekList) liveVm.ensureNowPlaying(peekChannels)
+        if (showChannelList && showCategoryBrowser && peekChannels.isNotEmpty() && !longPeekList) liveVm.keepNowPlaying(peekChannels)
     }
     // Recently-watched channels for the right-hand history overlay — re-read each time it opens (and
     // after a zap, since tuning writes a new history row) so the newest channel is always on top.
@@ -557,7 +557,7 @@ fun OwnTVShell(
     }
     val historyChannels = remember(historyEntries) { historyEntries.map { it.channel } }
     val historyWatchedAt = remember(historyEntries) { historyEntries.associate { it.channel.id to it.watchedAt } }
-    LaunchedEffect(historyChannels) { liveVm.ensureNowPlaying(historyChannels) }
+    LaunchedEffect(historyChannels) { liveVm.keepNowPlaying(historyChannels) }
     // The single most-recent resumable item, surfaced as a shared top-bar "Continue" chip.
     val continueTarget by homeVm.continueTarget.collectAsStateWithLifecycle()
 
