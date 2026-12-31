@@ -118,6 +118,18 @@ class SearchFindingTest {
     }
 
     @Test
+    fun rowsStayUntilTheyAreSearchedAgainWhenNoLockClosed() {
+        val locked = SectionCustomizations(sealedCategories = setOf("10:1"), sealedCategoryIds = setOf(1))
+        val mine = scope().copy(live = locked)
+        val found = SearchFound(mine, matrix, films("The Matrix"))
+        assertTrue("a new name", found.isFor(matrix, mine.copy(live = locked.copy(itemNames = mapOf("10:a" to "One")))))
+        assertTrue("another guide", found.isFor(matrix, mine.copy(live = locked.copy(epgMatches = mapOf("10:a" to "one.nl")))))
+        assertTrue("a new folder an update hid", found.isFor(matrix, mine.copy(movies = SectionCustomizations(hiddenCategories = setOf("10:2")))))
+        assertTrue("a lock the PIN opened", found.isFor(matrix, mine.copy(live = SectionCustomizations())))
+        assertFalse("one more lock", found.isFor(matrix, mine.copy(live = locked.copy(sealedCategories = setOf("10:1", "10:2")))))
+    }
+
+    @Test
     fun afterAProfileSwitchNothingIsSearchedUntilThePlaylistsOfTheNewOneAreRead() = runBlocking {
         val profile = MutableStateFlow(1L)
         val readB = CompletableDeferred<Unit>()

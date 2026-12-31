@@ -31,7 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,9 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.R
 import tv.own.owntv.core.content.SearchKind
@@ -122,7 +119,7 @@ fun SearchScreen(
     onEntryHook: (((() -> Boolean)?) -> Unit)? = null,
 ) {
     val query by vm.query.collectAsStateWithLifecycle()
-    val searchScope by vm.scope.collectAsStateWithLifecycle(vm.scope.replayCache.firstOrNull())
+    val searchScope by vm.scope.collectAsStateWithLifecycle()
     val lastFound by vm.found.collectAsStateWithLifecycle()
     val intent by vm.intent.collectAsStateWithLifecycle()
     val recent by vm.recentSearches.collectAsStateWithLifecycle()
@@ -215,10 +212,8 @@ fun SearchScreen(
         LaunchedEffect(Unit) {
             if (!focusOnOpen) return@LaunchedEffect
             val back = vm.lastFocusKey
-            if (back != null) {
-                // The rows are there a moment after the page, once it is known whose search this is.
-                withTimeoutOrNull(3_000) { snapshotFlow { latest.value.placeOf(back) }.first { it != null } }
-                repeat(5) {
+            if (back != null && showingResults) {
+                repeat(30) {
                     latest.value.placeOf(back)?.let { (line, at) ->
                         runCatching { listState.scrollToItem(line) }
                         withFrameNanos { }

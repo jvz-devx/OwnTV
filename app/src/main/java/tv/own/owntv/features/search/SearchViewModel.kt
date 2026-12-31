@@ -9,7 +9,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,7 +18,6 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
@@ -50,7 +48,8 @@ import tv.own.owntv.ui.stage.PlaylistMark
  * television, so they are not written twice. What stays here is the screen's own behaviour —
  * debouncing and the recents list. A result is never played here: OK goes to it.
  *
- * It lives as long as the shell, so everything is read only while the page is open.
+ * It lives as long as the shell, so nothing is read before the page is opened for the first time, and only
+ * [scope] is still followed after it closes.
  */
 class SearchViewModel(
     private val profileDao: ProfileDao,
@@ -64,9 +63,12 @@ class SearchViewModel(
 
     private val work = viewModelScope + Dispatchers.Default
 
-    /** Whose search it is. Not remembered once the page is closed: the next time it is read again before anything shows. */
-    internal val scope: SharedFlow<SearchScope?> = searchScopes(settings.activeProfileId, ::scopeOf)
-        .shareIn(work, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
+    /**
+     * Whose search it is; null until that is known. Followed from the first time the page opens: a page that
+     * opens again has its rows in its first frame, and a lock that closed in the meantime is already known.
+     */
+    internal val scope: StateFlow<SearchScope?> = searchScopes(settings.activeProfileId, ::scopeOf)
+        .stateIn(work, SharingStarted.Lazily, null)
 
     private fun scopeOf(profileId: Long): Flow<SearchScope> = combine(
         activeProfileSources(settings, sourceDao).filter { it.profileId == profileId },
@@ -101,6 +103,7 @@ class SearchViewModel(
 
     /** Selecting an intent clears any typed query so the curated list shows; null returns to the launcher. */
     fun setIntent(i: SearchIntent?) {
+        if (i != _intent.value) lastFocusKey = null
         _intent.value = i
         if (i != null) _query.value = ""
     }

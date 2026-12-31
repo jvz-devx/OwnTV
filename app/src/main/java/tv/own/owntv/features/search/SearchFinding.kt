@@ -27,16 +27,20 @@ internal data class SearchScope(
     val series: SectionCustomizations = SectionCustomizations(),
 ) {
     /**
-     * Whether rows found under [other] may be shown under this. A playlist that only finished an update does
-     * not matter here: its rows are searched again, and until then the ones on the page stay.
+     * Whether rows found under [other] may be shown under this: the same profile and playlists, and no lock
+     * that was open then. Anything else, such as an update, a new name or a folder hidden by hand, starts the
+     * search again, and until that is done the rows on the page stay.
      */
-    fun hasRulesOf(other: SearchScope): Boolean =
+    fun mayShowRowsOf(other: SearchScope): Boolean =
         sources.profileId == other.sources.profileId && isKids == other.isKids &&
             sources.liveSourceIds == other.sources.liveSourceIds &&
             sources.movieSourceIds == other.sources.movieSourceIds &&
             sources.seriesSourceIds == other.sources.seriesSourceIds &&
-            live == other.live && movies == other.movies && series == other.series
+            live.sealsNoMoreThan(other.live) && movies.sealsNoMoreThan(other.movies) && series.sealsNoMoreThan(other.series)
 }
+
+private fun SectionCustomizations.sealsNoMoreThan(other: SectionCustomizations): Boolean =
+    other.sealedCategories.containsAll(sealedCategories) && other.sealedCategoryIds.containsAll(sealedCategoryIds)
 
 /** What the page asks for: a [text] of two letters or more, else one of the lists, else nothing. */
 internal data class SearchRequest(val text: String, val intent: SearchIntent?) {
@@ -63,7 +67,7 @@ internal data class SearchFound(
      * the text before stay until the new ones are there.
      */
     fun isFor(asked: SearchRequest, now: SearchScope?): Boolean =
-        now != null && scope.hasRulesOf(now) && if (asked.isTyped) request.isTyped else request == asked
+        now != null && now.mayShowRowsOf(scope) && if (asked.isTyped) request.isTyped else request == asked
 
     /** Whether this is all there is for [asked], so that nothing found means nothing there. */
     fun isWhole(asked: SearchRequest): Boolean = request == asked && !isPending
@@ -103,7 +107,7 @@ internal fun searchFound(
     }
     val before = last()
     if (before?.request != request) delay(typingMs)
-    val isAgain = before != null && before.isWhole(request) && before.scope.hasRulesOf(scope)
+    val isAgain = before != null && before.isWhole(request) && scope.mayShowRowsOf(before.scope)
     steps(scope.sources, request.text).collect { step ->
         if (!isAgain || !step.programmesPending) emit(SearchFound(scope, request, step.results, step.programmesPending))
     }
