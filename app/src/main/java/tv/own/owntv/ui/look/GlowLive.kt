@@ -714,7 +714,7 @@ internal class GlowLive(
             GLES30.glUseProgram(pTileOne)
             GLES30.glUniform4fv(uT1EA, 2, state.eA, 0)
             GLES30.glUniform4f(uT1EL, state.cur.c, state.cur.s, state.old.c, state.old.s)
-            GLES30.glUniform4fv(uT1EB, 2, state.eB, 0)
+            GLES30.glUniform4fv(uT1EB, 1, state.eB, 0)
             GLES30.glUniform1f(uT1Side, side)
         }
         GlLive.bindTex(0, tSoft.texture)
@@ -744,9 +744,9 @@ internal class GlowLive(
         GlLive.bindTex(0, tSoft.texture)
         GlLive.bindTex(1, lutTex)
         GlLive.bindTex(2, grainTex)
-        GLES30.glUniform4fv(uTNearEA, 2, state.eA, 0)
+        GLES30.glUniform4fv(uTNearEA, 1, state.eA, 0)
         GLES30.glUniform4f(uTNearEL, state.cur.c, state.cur.s, state.old.c, state.old.s)
-        GLES30.glUniform4fv(uTNearEB, 2, state.eB, 0)
+        GLES30.glUniform4fv(uTNearEB, 1, state.eB, 0)
         GLES30.glUniform1f(uTNearSide, side)
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, tileIndexCount, GLES30.GL_UNSIGNED_SHORT, 0)
 
@@ -755,7 +755,7 @@ internal class GlowLive(
             GLES30.glUseProgram(pTileOld)
             GLES30.glUniform4fv(uTOldEA, 2, state.eO, 0)
             GLES30.glUniform4f(uTOldEL, state.old.c, state.old.s, state.cur.c, state.cur.s)
-            GLES30.glUniform4fv(uTOldEB, 2, state.eBO, 0)
+            GLES30.glUniform4fv(uTOldEB, 1, state.eBO, 0)
             GLES30.glUniform1f(uTOldSide, side)
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, tileIndexCount, GLES30.GL_UNSIGNED_SHORT, 0)
         }
@@ -1278,7 +1278,7 @@ internal class GlowLive(
     }
 
     private companion object {
-        const val PREF_KEY = "GLOW_LIVE"
+        const val PREF_KEY = "GLOW"
         const val WARM_STEPS = 10
         const val WARM_SLICE = 18
         const val MAX_VEIL_BOXES = 16

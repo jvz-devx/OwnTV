@@ -110,7 +110,7 @@ class GlowStateTest {
         state.reset(LookScreen.HOME, hasColumn = false)
         // Advance past the 1000 s wrap boundary.
         repeat(20_500) { state.step(0.05f) }
-        assertTrue(state.t in 0f until GlowState.TIME_WRAP)
+        assertTrue(state.t >= 0f && state.t < GlowState.TIME_WRAP)
         val xBefore = state.cur.lx
         val yBefore = state.cur.ly
         state.step(1f / 60f)
