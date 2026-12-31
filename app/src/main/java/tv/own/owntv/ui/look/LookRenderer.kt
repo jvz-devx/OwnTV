@@ -93,6 +93,13 @@ internal class LookRenderer(
                 main.post { onReady(true) }
                 return@post
             }
+            val warming = comingLive
+            if (warming != null && warming.pattern == pattern) {
+                warming.updateStyle(style)
+                comingLiveDone?.let { oldDone -> main.post { oldDone(false) } }
+                comingLiveDone = onReady
+                return@post
+            }
             comingLive?.release()
             comingLive = null
             comingLiveDone?.let { oldDone -> main.post { oldDone(false) } }
@@ -113,9 +120,9 @@ internal class LookRenderer(
                     try {
                         created.warmStep(step)
                     } catch (e: Exception) {
-                        refuseLive(created, e, onReady)
+                        refuseLive(created, e)
                     } catch (e: OutOfMemoryError) {
-                        refuseLive(created, e, onReady)
+                        refuseLive(created, e)
                     }
                 }
             }
@@ -123,21 +130,22 @@ internal class LookRenderer(
                 if (comingLive !== created) return@post
                 try {
                     val ok = created.finishWarm(preferences, isSmall)
+                    val done = comingLiveDone
                     comingLive = null
                     comingLiveDone = null
                     if (ok) {
                         live = created
                         liveReadyPattern = pattern
-                        main.post { onReady(true) }
+                        done?.let { main.post { it(true) } }
                     } else {
                         created.release()
                         liveReadyPattern = null
-                        main.post { onReady(false) }
+                        done?.let { main.post { it(false) } }
                     }
                 } catch (e: Exception) {
-                    refuseLive(created, e, onReady)
+                    refuseLive(created, e)
                 } catch (e: OutOfMemoryError) {
-                    refuseLive(created, e, onReady)
+                    refuseLive(created, e)
                 }
             }
         }
@@ -152,16 +160,18 @@ internal class LookRenderer(
         LookPattern.NONE -> null
     }
 
-    private fun refuseLive(created: LookLive, e: Throwable, onReady: (Boolean) -> Unit) {
+    private fun refuseLive(created: LookLive, e: Throwable) {
         Log.w(LOOK_TAG, "live look unavailable", e)
-        if (comingLive === created) {
+        val done = if (comingLive === created) {
             comingLive = null
-            comingLiveDone = null
+            comingLiveDone.also { comingLiveDone = null }
+        } else {
+            null
         }
         created.release()
         chip.forgetErrors()
         liveReadyPattern = null
-        main.post { onReady(false) }
+        done?.let { main.post { it(false) } }
     }
 
     /** Starts an interruptible directional transition on the active live background. */

@@ -112,6 +112,22 @@ internal class LookMotion(val preferences: LookPreferences) {
     val glides = LookGlides(this)
     val tints = LookTints()
 
+    /** Patterns known to be STILL on this device, mirrored for Compose reads without per-page collectors. */
+    var stillPatterns by mutableStateOf(preferences.stillPatterns.value)
+        private set
+
+    fun updateStillPatterns(patterns: Set<LookPattern>) {
+        stillPatterns = patterns
+    }
+
+    /** True when [choice] may open a live background surface on this device. */
+    fun mayOpenSurface(choice: LookChoice): Boolean =
+        choice.moves && !preferences.isSmall && choice.pattern !in stillPatterns && !preferences.isStill(choice.pattern)
+
+    /** True while an open surface for [pattern] is still fading back to the still picture after a STILL verdict. */
+    fun isClosingSurface(pattern: LookPattern): Boolean =
+        claim?.let { it.style.choice.pattern == pattern && it.open > 0f } == true
+
     /** The screen in front; the last one that came. */
     val claim: LookClaim? get() = claims.lastOrNull()
 
@@ -395,6 +411,7 @@ fun LookMotionSurface() {
 @Composable
 private fun LookMemory(motion: LookMotion) {
     val context = LocalContext.current
+    LaunchedEffect(motion) { motion.preferences.stillPatterns.collect { motion.updateStillPatterns(it) } }
     LaunchedEffect(motion) { whenMemoryIsCritical { motion.glides.trim(critical = true) } }
     DisposableEffect(motion) {
         val app = context.applicationContext
@@ -417,8 +434,7 @@ private fun LookMemory(motion: LookMotion) {
     }
     if (!motion.glides.isParked) return
     val look = LocalLook.current
-    val isSmall = remember(context) { isSmallDevice(context) }
-    val comesBack = lookStillness() == null && lookIsSeen() && motion.light == null && look.moves && !isSmall
+    val comesBack = lookStillness() == null && lookIsSeen() && motion.light == null && motion.mayOpenSurface(look)
     LaunchedEffect(comesBack) {
         if (comesBack) delay(KEPT_MS)
         motion.glides.letGo()
@@ -555,13 +571,22 @@ private fun lookIsSeen(): Boolean {
 private fun MotionSurface(motion: LookMotion) {
     val context = LocalContext.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val may = lookMayMove(motion)
+    val claim = motion.claim
+    val verdictStill = claim != null && !motion.mayOpenSurface(claim.style.choice)
+    val may = lookMayMove(motion) && !verdictStill
     val watches = may && LocalLook.current.moves
     val fadeMs by rememberUpdatedState(LocalAnimationLevel.current.scale(LOOK_FADE_MS))
     var isPresent by remember { mutableStateOf(false) }
-    LaunchedEffect(may) {
+    LaunchedEffect(may, verdictStill) {
         motion.glides.isAllowed = may
-        if (!may) motion.close(fadeMs) else if (isPresent) motion.again()
+        if (!may) {
+            motion.close(fadeMs)
+            // After a STILL verdict and once the still picture is up, release the renderer at once.
+            // Window format stays until the next start: switching back to OPAQUE triggers a visible relayout flash.
+            if (verdictStill) motion.glides.letGo()
+        } else if (isPresent) {
+            motion.again()
+        }
         isPresent = may
     }
     LaunchedEffect(watches) { if (!watches) motion.stopWatching() }
@@ -574,7 +599,6 @@ private fun MotionSurface(motion: LookMotion) {
 
     // Asked for once, before the first surface: changing it when that comes would show as a flash.
     LaunchedEffect(context) { context.findActivity()?.window?.setFormat(PixelFormat.TRANSLUCENT) }
-    val claim = motion.claim
     LaunchedEffect(claim, claim?.isReady, motion.lost, motion.glides.isGliding, isRtl) {
         if (claim != null && claim.isReady && !motion.glides.isGliding) motion.glides.settle(context, claim, fadeMs)
     }
