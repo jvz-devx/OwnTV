@@ -85,6 +85,9 @@ internal class IntroTestScreen(
         const val OPENING = 2700
 
         /** The widths of the texts in Dutch. */
-        val PLACES = IntroPlaces(listOf(137f, 128f, 150f, 221f), IntroPlaces.Keys(pattern = 590f, none = 600f, color = 760f, back = 143f))
+        val PLACES = IntroPlaces(
+            List(LookPattern.entries.size) { listOf(137f, 128f, 150f, 221f).getOrElse(it) { 150f } },
+            IntroPlaces.Keys(pattern = 590f, none = 600f, color = 760f, back = 143f),
+        )
     }
 }

@@ -18,7 +18,8 @@ internal fun tokensOf(isLight: Boolean, accent: Pair<Int, Int> = ACCENTS.first()
 
 internal val DARK = tokensOf(isLight = false)
 
-internal val PATTERNS = LookPattern.entries - LookPattern.NONE
+/** Patterns backed by baked `.look` files in assets/look. */
+internal val PATTERNS = listOf(LookPattern.SILK, LookPattern.GLOW, LookPattern.RIBBED)
 
 /** The accent or one of the hues, with every second color and strength. */
 internal fun choicesOf(pattern: LookPattern, hues: List<LookHue?> = LookHue.entries + null): List<LookChoice> =
