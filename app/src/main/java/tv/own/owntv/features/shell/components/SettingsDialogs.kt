@@ -64,12 +64,12 @@ import tv.own.owntv.ui.theme.stageText
  */
 @Composable
 internal fun SettingsDialogHost(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook) {
+    val dialog = ui.dialog ?: return
     val close = { ui.dialog = null }
     val sources by vm.sources.collectAsStateWithLifecycle()
     // The playlist whose own catch-up time zone is being picked: the list opens on it when Back returns there.
     var catchupSource by remember { mutableStateOf<tv.own.owntv.core.database.entity.SourceEntity?>(null) }
-    when (ui.dialog) {
-        null -> Unit
+    when (dialog) {
         SettingsDialog.LANGUAGES -> GroupLanguagesPage(onDismiss = close)
         SettingsDialog.THEME -> ThemeDialogHost(vm, look.themeMode, close)
         SettingsDialog.ACCENT -> {

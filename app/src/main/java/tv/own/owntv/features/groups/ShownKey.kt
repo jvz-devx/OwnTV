@@ -33,6 +33,9 @@ internal class ShownKey<K>(private var shown: K) {
         if (shown != selected && (content !== before || (waited && !loading))) shown = selected
         return shown
     }
+
+    /** True while [selected] has not yet replaced the group before it. */
+    fun isWaiting(selected: K): Boolean = shown != selected
 }
 
 /** [selected] once the items of that group are on screen, and the group before it until then. [loading]: the list is being read. */
@@ -40,6 +43,12 @@ internal class ShownKey<K>(private var shown: K) {
 internal fun <K> rememberShownKey(selected: K, content: Any, loading: Boolean = false): K {
     val shown = remember { ShownKey(selected) }
     var waited by remember(selected) { mutableStateOf(false) }
-    LaunchedEffect(selected) { delay(MAX_WAIT_MS); waited = true }
-    return shown.of(selected, content, waited, loading)
+    val result = shown.of(selected, content, waited, loading)
+    if (shown.isWaiting(selected)) {
+        LaunchedEffect(selected) {
+            delay(MAX_WAIT_MS)
+            if (shown.isWaiting(selected)) waited = true
+        }
+    }
+    return result
 }

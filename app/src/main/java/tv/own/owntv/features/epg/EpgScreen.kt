@@ -584,7 +584,7 @@ fun EpgScreen(
                 if (rememberPageArrived()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OwnTVSpinner(sizeDp = 44) }
             } else {
                 val cacheRevision by vm.cacheRevision.collectAsStateWithLifecycle()
-                GuideRows(grid) { index, ch, selected, look ->
+                GuideRows(grid, inTurns = !restoreFocus) { index, ch, selected, look ->
                     GuideRow(
                         vm = vm, state = grid, look = look, index = index, channel = ch,
                         name = remember(ch.name, groupName, ownName) { guideChannelName(ch.name, groupName.takeIf { ownName }) },

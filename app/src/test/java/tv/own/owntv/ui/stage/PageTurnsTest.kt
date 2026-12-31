@@ -96,4 +96,25 @@ class PageTurnsTest {
         assertTrue(turns.hasSeen("settings"))
         assertFalse(turns.hasSeen("search"))
     }
+
+    @Test
+    fun `a counted column grows by one step per frame until all rows are shown`() {
+        val part = CountTurnPart(first = 3, step = 4, isDone = false).apply { target(9) }
+        val turns = PageTurns(null).apply { add(part) }
+        assertEquals(3, part.shown)
+        turns.give()
+        assertEquals(7, part.shown)
+        assertFalse(part.isDone)
+        turns.give()
+        assertEquals(Int.MAX_VALUE, part.shown)
+        assertTrue(part.isDone)
+    }
+
+    @Test
+    fun `a key shows every row of a counted column at once`() {
+        val part = CountTurnPart(first = 3, step = 4, isDone = false).apply { target(9) }
+        PageTurns(null).apply { add(part) }.finish()
+        assertEquals(Int.MAX_VALUE, part.shown)
+        assertTrue(part.isDone)
+    }
 }

@@ -45,8 +45,8 @@ import kotlinx.coroutines.flow.collectLatest
 /** What the rows that come in later may take of a frame, so that a movement on screen goes on smoothly. */
 private const val TURN_NANOS = 5_000_000L
 
-/** The same while the page before this one still stands there: nothing of the page moves then. */
-private const val UNSEEN_NANOS = 12_000_000L
+/** The same while the page before this one still stands there: measure alone, while compose and draw share the frame. */
+private const val UNSEEN_NANOS = 5_000_000L
 
 /** A list is there after so many frames, whatever happens. */
 private const val MOST_STEPS = 60
@@ -261,6 +261,33 @@ internal class WholeTurnPart(isDone: Boolean) : TurnPart(isDone) {
     }
 }
 
+/** A plain list or column that composes [first] items on its first frame and [step] more in each frame after. */
+internal class CountTurnPart(first: Int, private val step: Int, isDone: Boolean) : TurnPart(isDone) {
+    internal var shown by mutableIntStateOf(if (isDone) Int.MAX_VALUE else first)
+        private set
+    private var full = Int.MAX_VALUE
+    private var steps = 0
+
+    override fun isReady() = true
+
+    override fun showAll() { shown = Int.MAX_VALUE }
+
+    override fun give(nanos: Long, isFirst: Boolean): Long {
+        if (!isFirst) return nanos
+        if (++steps > MOST_STEPS || shown >= full) { showAll(); isDone = true; return 0L }
+        val next = shown + step
+        if (next >= full) {
+            showAll()
+            isDone = true
+        } else {
+            shown = next
+        }
+        return nanos
+    }
+
+    internal fun target(total: Int) { full = total }
+}
+
 /** Rows that are still being read, and have no list yet. */
 private class ComingRows : TurnPart(isDone = false) {
     override fun isReady() = false
@@ -348,4 +375,18 @@ fun InTurn(modifier: Modifier = Modifier, key: Any? = null, enabled: Boolean = t
         val height = constraints.constrainHeight(placeables.fastMaxOfOrNull { it.height } ?: 0)
         layout(width, height) { placeables.fastForEach { it.placeRelative(0, 0) } }
     }
+}
+
+/**
+ * For a plain list or column on a page that opens: returns [first] on the first frame, then grows by [step] per frame
+ * until [total]. While [PageTurns] runs, the old page stays on screen so the rows never pop in visibly.
+ */
+@Composable
+fun rememberTurnCount(total: Int, first: Int, step: Int, key: Any? = null, enabled: Boolean = true): Int {
+    val safeStep = step.coerceAtLeast(1)
+    val part = rememberTurnPart(key, enabled && total > first) { isDone ->
+        CountTurnPart(first, safeStep, isDone)
+    }
+    part.target(total)
+    return minOf(part.shown, total)
 }

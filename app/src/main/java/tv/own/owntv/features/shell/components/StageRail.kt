@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -246,7 +247,8 @@ private fun RailItem(icon: OwnTVIcon, label: String, active: Boolean, onClick: (
     StageSurface(
         onClick = onClick,
         radius = StageRadii.Nav,
-        modifier = modifier.width(RailItemWidth),
+        // Isolated in its own layer so OK-press animation does not redraw all menu items on every frame.
+        modifier = modifier.width(RailItemWidth).graphicsLayer { },
         idle = if (active) Modifier.railOpenMark() else Modifier,
         contentAlignment = Alignment.Center,
     ) { focused -> RailItemFace(icon, label, if (focused) a.onAccent else if (active) a.accent else StageColors.NavText) }

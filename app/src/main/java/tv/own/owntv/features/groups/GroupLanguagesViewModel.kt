@@ -49,6 +49,14 @@ class GroupLanguagesViewModel(
     val loading: StateFlow<Boolean> = syncs.active.map { it.isNotEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, syncs.active.value.isNotEmpty())
 
+    /** The language codes the profile chose, without scanning every category and channel count of its playlists. */
+    val chosen: StateFlow<List<String>> = settings.activeProfileId
+        .distinctUntilChanged()
+        .flatMapLatest { pid -> if (pid < 0) flowOf(emptyList()) else preferences.observe(pid).map { it.languages } }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val state: StateFlow<GroupLanguagesState> = activeProfileSources(settings, sourceDao)
         .flatMapLatest { active ->
             if (active.profileId < 0) return@flatMapLatest flowOf(GroupLanguagesState())

@@ -297,7 +297,7 @@ internal fun rememberHomeStage(vm: HomeViewModel, enabled: Boolean, plays: () ->
             )
             if (isOther && !isFirst && textMs > 0) stage.text = 0f
             coroutineScope {
-                launch { glide(textMs) { if (it > stage.text) stage.text = it } }
+                if (stage.text < 1f) launch { glide(textMs) { if (it > stage.text) stage.text = it } }
                 if (!isFirst) delay(PICTURE_MS)
                 if (next !is StageItem.Title) {
                     stage.picture = null

@@ -659,8 +659,11 @@ fun LiveScreen(
     val overlayOpen = contextChannel != null || moveState != null || programmeDetails != null || restoreFocus || reveal != null
     LaunchedEffect(column.hasFocus) { if (column.hasFocus) place = null }
     // The focus left the channels some time ago, for the menu for instance: then a lost row is no reason to take it back.
-    var away by remember { mutableStateOf(true) }
-    LaunchedEffect(channelPaneFocused) { if (channelPaneFocused) away = false else { delay(500); away = true } }
+    val away = remember { booleanArrayOf(true) }
+    LaunchedEffect(channelPaneFocused) {
+        if (channelPaneFocused) away[0] = false
+        else if (!away[0]) { delay(500); away[0] = true }
+    }
     // Kept until the focus is back: a row can also be gone only while its page is read again, and then it returns
     // without the focus.
     var rowLost by remember { mutableStateOf(false) }
@@ -672,7 +675,7 @@ fun LiveScreen(
         withFrameNanos { }
         val lost = place
         val nowhere = { !channelPaneFocused && !column.hasFocus }
-        if (lost != null && nowhere() && !away && !focusNear(lost.index, channelId = lost.id, wanted = nowhere) && nowhere()) column.focus()
+        if (lost != null && nowhere() && !away[0] && !focusNear(lost.index, channelId = lost.id, wanted = nowhere) && nowhere()) column.focus()
         rowLost = false
     }
 
