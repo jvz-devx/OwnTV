@@ -47,7 +47,7 @@ internal class LookGlides(private val motion: LookMotion) {
     private var isTinted = false
 
     /** Animations are on, somebody is watching and no video fills the screen. */
-    var isAllowed = false
+    var isAllowed by mutableStateOf(false)
 
     /** The picture is on its way to the screen in front. */
     var isGliding by mutableStateOf(false)
@@ -131,6 +131,11 @@ internal class LookGlides(private val motion: LookMotion) {
 
     fun stop() {
         isGliding = false
+    }
+
+    /** Waits until the picture on the surface has come to [claim], or until the surface goes. */
+    suspend fun awaitChanged(claim: LookClaim) {
+        if (motion.light == null) snapshotFlow { !isGliding || !isAllowed || claim.open < 1f }.first { it }
     }
 
     /** The light is where it had to go. */

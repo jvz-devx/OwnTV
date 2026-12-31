@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEventType
@@ -54,6 +55,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.player.PlaybackVisibilityWatch
@@ -229,8 +231,10 @@ internal class LookMotion(val preferences: LookPreferences) {
 
     /** Back to the still picture. The surface goes after this. */
     suspend fun close(fadeMs: Int) {
-        val claim = claim
         try {
+            // Who goes on within half a second may come before the still picture: see LookGlides.awaitChanged.
+            withTimeoutOrNull(STILL_MS) { snapshotFlow { claim?.let { it.open == 0f || it.isReady } != false }.first { it } }
+            val claim = claim
             if (claim != null && claim.open > 0f && fadeMs > 0) {
                 animate(claim.open, 0f, animationSpec = tween(fadeMs)) { value, _ -> claim.open = value }
             }
@@ -360,6 +364,7 @@ internal class LookMotion(val preferences: LookPreferences) {
 
     private companion object {
         const val QUIET_MS = 1000L
+        const val STILL_MS = 500L
         const val MOST_FAILURES = 2
     }
 }
