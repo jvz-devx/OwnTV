@@ -20,9 +20,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -169,6 +171,14 @@ internal fun LiveStagePane(
 ) {
     Column(modifier) {
         LivePicture(channel, channelName, previewEngine, showVideo, singleSessionBlocked, showNumber, plate)
+        // Nothing until the first channel gets the focus. Its text comes in the frame after that, not in the same one.
+        var hasText by remember { mutableStateOf(title != null) }
+        LaunchedEffect(title != null) {
+            if (title == null || hasText) return@LaunchedEffect
+            withFrameNanos { }
+            hasText = true
+        }
+        if (!hasText) return@Column
         val now = nowNext?.now
         // One for the whole pane: what comes next is drawn anew at each step through the list, and a formatter is slow to make.
         val formatTime = rememberSystemTimeFormatter()
