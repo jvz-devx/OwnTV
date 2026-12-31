@@ -882,6 +882,7 @@ private fun <T : Any> VodTitles(
                         rating = card.rating?.takeIf { it > 0 }?.let(::vodRating),
                         width = posters.width.mpx, height = posters.height.mpx,
                         progress = seen?.fraction, watched = seen?.finished == true, favorite = favourite, label = label,
+                        artworkUsesFocusPalette = false,
                         onClick = { onOpen(title, spot) }, onLongClick = { onMenu(title) }, modifier = item.then(cardModifier),
                     ) {
                         VodPosterArt(poster, kind.icon, title = name, spot = spot) { vm.onPosterFailed(title) }

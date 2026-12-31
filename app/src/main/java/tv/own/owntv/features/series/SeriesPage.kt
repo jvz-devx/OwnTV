@@ -130,6 +130,7 @@ import tv.own.owntv.ui.format.forOneLine
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.format.rememberAirDateFormatter
 import tv.own.owntv.ui.look.LookTint
+import tv.own.owntv.ui.stage.LocalPictureFocus
 import tv.own.owntv.ui.stage.POSTER_ROW_GLIDE_MS
 import tv.own.owntv.ui.stage.ROW_GLIDE_MS
 import tv.own.owntv.ui.stage.ScenePicture
@@ -148,6 +149,8 @@ import tv.own.owntv.ui.stage.StageRow
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.StageTitleArt
 import tv.own.owntv.ui.stage.StageTool
+import tv.own.owntv.ui.stage.placeholderIconColor
+import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.stage.pageMotionMs
 import tv.own.owntv.ui.stage.stageSelectedBar
 import tv.own.owntv.ui.theme.StageColors
@@ -801,11 +804,14 @@ private fun EpisodeList(
                         onClick = { onPlay(episode) },
                         onLongClick = { onMenu(episode) },
                         width = stillWidth.mpx, height = (stillWidth * 9f / 16f).mpx,
+                        artworkUsesFocusPalette = false,
                         modifier = item,
                     ) { filter -> EpisodeStill(episodeStillUrl(episode, known, series, "w780"), filter) }
                 } else {
-                    StageRow(onClick = { onPlay(episode) }, onLongClick = { onMenu(episode) }, height = 128.mpx, horizontalPadding = 12.mpx, gap = 24.mpx, modifier = item.fillMaxWidth()) {
-                        Box(Modifier.size(184.mpx, 104.mpx).clip(RoundedCornerShape(StageRadii.Plate))) { EpisodeStill(episodeStillUrl(episode, known, series, "w300"), null) }
+                    StageRow(
+                        onClick = { onPlay(episode) }, onLongClick = { onMenu(episode) }, height = 128.mpx, horizontalPadding = 12.mpx, gap = 24.mpx, modifier = item.fillMaxWidth(),
+                        picture = { Box(Modifier.size(184.mpx, 104.mpx).clip(RoundedCornerShape(StageRadii.Plate))) { EpisodeStill(episodeStillUrl(episode, known, series, "w300"), null) } },
+                    ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.mpx)) {
                             Text(
                                 stringResource(R.string.content_episode_numbered, localizedInteger(episode.episodeNumber, grouping = false), name),
@@ -965,9 +971,16 @@ private fun EpisodeStill(url: String?, filter: ColorFilter?) {
         if (!url.isNullOrBlank()) {
             AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, colorFilter = filter, modifier = Modifier.fillMaxSize())
         } else {
-            OwnTVIcon(OwnTVIcon.SERIES, StageColors.Dim, Modifier.size(40.mpx))
+            EpisodeStillFallback()
         }
     }
+}
+
+/** Isolated so reading [LocalPictureFocus] on focus moves only recomposes missing episode stills. */
+@Composable
+private fun EpisodeStillFallback() {
+    val tint = placeholderIconColor(LocalStagePalette.current, LocalPictureFocus.current.value)
+    OwnTVIcon(OwnTVIcon.SERIES, tint, Modifier.size(40.mpx))
 }
 
 /** "Jan 21, 2024 · 24 min · 12 min left", as far as it is known. */
