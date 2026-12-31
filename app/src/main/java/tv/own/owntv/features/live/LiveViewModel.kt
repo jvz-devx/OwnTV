@@ -922,6 +922,7 @@ class LiveViewModel(
                 customize.setEpgMatch(pid, MediaType.LIVE, CustomizeKeys.channel(channel), null)
             }
             epgReader.invalidate(channel.id)
+            nowPlaying.askAgain()
             epgRefresh.value++
         }
     }
@@ -1014,6 +1015,7 @@ class LiveViewModel(
             // The guide read takes the shift off `custom` — let the DataStore edit reach it before refreshing.
             kotlinx.coroutines.withTimeoutOrNull(1_000) { custom.first { it.epgShifts[key]?.toIntOrNull() == minutes } }
             epgReader.invalidate(channel.id) // the cached now/next was built on the old shift
+            nowPlaying.askAgain() // a row may have asked between the edit and this, and got that one
             epgRefresh.value++
         }
     }
