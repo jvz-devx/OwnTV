@@ -161,8 +161,9 @@ internal fun <T : Any> VodBrowse(
     val chNavEnabled by settingsVm.chNavEnabled.collectAsStateWithLifecycle()
     val chNavUpSkip by settingsVm.chNavUpSkip.collectAsStateWithLifecycle()
     val chNavDownSkip by settingsVm.chNavDownSkip.collectAsStateWithLifecycle()
-    val groups by vm.railItems.collectAsStateWithLifecycle()
-    val groupCounts by vm.railCounts.collectAsStateWithLifecycle()
+    val rail by vm.rail.collectAsStateWithLifecycle()
+    // Apart from their numbers, which are read where they are shown: new ones do not draw the page again.
+    val groups by remember { derivedStateOf { rail.items } }
     val groupQuery by vm.categoryQuery.collectAsStateWithLifecycle()
     val selectedKey by vm.selectedKey.collectAsStateWithLifecycle()
     val count by vm.count.collectAsStateWithLifecycle()
@@ -409,7 +410,7 @@ internal fun <T : Any> VodBrowse(
             title = stringResource(if (kind.series) R.string.common_nav_series else R.string.common_nav_movies),
             groups = groups,
             openKey = selectedKey,
-            counts = groupCounts,
+            counts = rail.counts,
             state = column,
             onOpen = { entering?.cancel(); vm.select(it.key) },
             onEnter = ::enterGroup,

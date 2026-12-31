@@ -69,26 +69,6 @@ class VodGridTest {
     }
 
     @Test
-    fun `rail counts reject mismatched playlist or profile generations and reuse matching folders`() {
-        val foldersA = mapOf<LiveKey, Int>(LiveKey.Folder(10L) to 5)
-        val foldersB = mapOf<LiveKey, Int>(LiveKey.Folder(20L) to 9)
-        val singlesA = mapOf<LiveKey, Int>(LiveKey.All to 5, LiveKey.Favorites to 1)
-        val singlesB = mapOf<LiveKey, Int>(LiveKey.All to 9, LiveKey.Favorites to 2)
-
-        // Playlist B folders arrived before playlist B totals -> must not mix with A totals.
-        assertNull(mergeRailCounts(1L, listOf(2L), listOf(2L), foldersB, 1L, listOf(1L), singlesA))
-        // Playlist B totals arrived before playlist B folders -> must not mix with A folders.
-        assertNull(mergeRailCounts(1L, listOf(2L), listOf(1L), foldersA, 1L, listOf(2L), singlesB))
-        // Profile switched to 2 on same playlist 1: old profile 1 totals rejected.
-        assertNull(mergeRailCounts(2L, listOf(1L), listOf(1L), foldersA, 1L, listOf(1L), singlesA))
-        // Matching profile 2 and playlist 1 merges cached foldersA with profile 2 totals.
-        assertEquals(
-            mapOf<LiveKey, Int>(LiveKey.Folder(10L) to 5, LiveKey.All to 9, LiveKey.Favorites to 2),
-            mergeRailCounts(2L, listOf(1L), listOf(1L), foldersA, 2L, listOf(1L), singlesB),
-        )
-    }
-
-    @Test
     fun `moved-out title leaves its origin folder once folder keys are paired with rules`() {
         val cust = SectionCustomizations(movedFromOrigin = mapOf("m:1" to "cat:10"))
         // Still visible in All, hidden from its origin folder when folderKeys supplies cat:10.

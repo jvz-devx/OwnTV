@@ -14,7 +14,6 @@ import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.metadata.MetadataMode
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.features.customize.MoveTarget
-import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.search.Reveal
 import tv.own.owntv.ui.stage.PlaylistMark
 
@@ -115,8 +114,7 @@ interface VodBrowseModel<T : Any> {
     fun createCustomCategory(name: String)
 
     // The groups.
-    val railItems: StateFlow<List<LiveRailItem>>
-    val railCounts: StateFlow<Map<LiveKey, Int>>
+    val rail: StateFlow<VodRail>
     val selectedKey: StateFlow<LiveKey>
     val categoryQuery: StateFlow<String>
     val categoryMoveState: StateFlow<CategoryMove?>
@@ -142,28 +140,6 @@ internal class VisibleWindow<T>(val first: Int, val last: Int, val snapshot: Lis
         other is VisibleWindow<*> && first == other.first && last == other.last && snapshot === other.snapshot
 
     override fun hashCode(): Int = 31 * (31 * first + last) + System.identityHashCode(snapshot)
-}
-
-/**
- * Merges playlist-scoped folder counts with profile-scoped totals only when both belong to
- * [currentProfileId] and [currentSourceIds]. Returns null on mismatched generations so a playlist
- * or profile switch never publishes counts from two different contexts.
- */
-internal fun mergeRailCounts(
-    currentProfileId: Long,
-    currentSourceIds: List<Long>,
-    folderSourceIds: List<Long>,
-    folders: Map<LiveKey, Int>,
-    singleProfileId: Long,
-    singleSourceIds: List<Long>,
-    singles: Map<LiveKey, Int>,
-): Map<LiveKey, Int>? {
-    if (folderSourceIds != currentSourceIds) return null
-    if (singleProfileId != currentProfileId || singleSourceIds != currentSourceIds) return null
-    return HashMap<LiveKey, Int>(folders.size + singles.size).apply {
-        putAll(folders)
-        putAll(singles)
-    }
 }
 
 /**
