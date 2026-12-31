@@ -89,4 +89,26 @@ class MultiviewPickerTest {
         assertEquals(1_950..1_999, pickerRowsNear(1_995, 2_000))
         assertEquals(0..14, pickerRowsNear(5, 15))
     }
+
+    @Test
+    fun ownNamesResolveOnlyUnnamedBuiltIns() {
+        val catchup = LiveRailItem(LiveKey.Catchup)
+        val all = LiveRailItem(LiveKey.All)
+        val own = pickerOwnNames(
+            rail = listOf(favorites, history, catchup, all, news, sport),
+            favorites = "Favorites",
+            history = "Recently watched",
+            catchup = "Catch-up",
+            all = "All channels",
+        )
+        assertEquals(
+            mapOf(
+                LiveKey.Favorites to "Favorites",
+                LiveKey.History to "Recently watched",
+                LiveKey.Catchup to "Catch-up",
+                LiveKey.All to "All channels",
+            ),
+            own,
+        )
+    }
 }
