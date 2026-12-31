@@ -500,6 +500,8 @@ private fun SearchFollowsFocus(
         delay(700)
         liveVm.playPreview(channel)
     }
+    // An update can give the channel in focus another guide. Apart, so the preview does not start again.
+    LaunchedEffect(channel?.epgChannelId) { channel?.let(liveVm::onChannelFocused) }
     val item = active()
     LaunchedEffect(item?.key, showingResults) {
         vm.focusVod(

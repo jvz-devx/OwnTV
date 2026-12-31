@@ -514,7 +514,7 @@ class LiveViewModel(
      *  the archive on screen may end or stop, and nothing that follows on it by itself may take the place of that pick. */
     private val pickOnItsWay: Boolean get() = picks.isOpening || pendingZapTuneJob?.isActive == true || externalJob?.isActive == true
 
-    private val nowPlaying = NowPlaying(MAX_NOW_PLAYING)
+    private val nowPlaying = NowPlaying(MAX_NOW_PLAYING, onOtherGuide = epgReader::invalidate)
 
     /** Bumped when a channel's EPG mapping changes so [nowNext] reloads for the same focused channel. */
     private val epgRefresh = MutableStateFlow(0)
@@ -567,7 +567,9 @@ class LiveViewModel(
     private val keyedNowNext: StateFlow<Pair<Long?, EpgNowNext?>> =
         combine(_previewChannel, epgRefresh, minuteTick) { ch, tick, minute -> Triple(ch, tick, minute) }
         .debounce(REST_MS)
-        .distinctUntilChanged { a, b -> a.first?.id == b.first?.id && a.second == b.second && a.third == b.third }
+        .distinctUntilChanged { a, b ->
+            a.first?.id == b.first?.id && a.first?.epgChannelId == b.first?.epgChannelId && a.second == b.second && a.third == b.third
+        }
         .mapLatest { (ch, _, _) -> ch?.id to ch?.let { epgReader.nowNext(it, custom.value, epgOffset.value) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null to null)
 

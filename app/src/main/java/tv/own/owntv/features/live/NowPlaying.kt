@@ -16,9 +16,12 @@ import tv.own.owntv.core.parser.XtEpgEntry
  * What is being asked is not asked a second time meanwhile. When the guide itself moves, a new [round] begins:
  * everything is asked again, and answers to questions of the round before no longer count.
  *
+ * [onOtherGuide] hears of a channel that has another guide id than its answer, before it is asked again: what was
+ * kept for it elsewhere is of the old guide too.
+ *
  * May be used from any thread.
  */
-internal class NowPlaying(private val limit: Int) {
+internal class NowPlaying(private val limit: Int, private val onOtherGuide: (Long) -> Unit = {}) {
     /** What was found for a channel under the guide id it had then. */
     private class Answer(val guideId: String?, val programme: XtEpgEntry?)
 
@@ -59,7 +62,9 @@ internal class NowPlaying(private val limit: Int) {
         _round.value to channels.filter { ch ->
             val answer = known[ch.id]
             val ended = answer?.programme?.let { it.stopMs <= nowMs } == true
-            (ended || ch.id in outdated || answer == null || answer.guideId != ch.epgChannelId) && inFlight.add(ch.id)
+            val otherGuide = answer != null && answer.guideId != ch.epgChannelId
+            if (otherGuide) onOtherGuide(ch.id)
+            (ended || ch.id in outdated || answer == null || otherGuide) && inFlight.add(ch.id)
         }
     }
 
