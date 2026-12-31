@@ -5,7 +5,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.own.owntv.core.database.entity.ChannelEntity
+import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.database.entity.EpisodeEntity
+import tv.own.owntv.core.live.GuideSlot
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.features.shell.MainSection
 
@@ -82,6 +85,29 @@ class LibraryRulesTest {
     fun `what left the list by itself is not kept`() {
         assertEquals(listOf(1L, 4L), keep(before = listOf(1, 2, 3), now = listOf(1, 4), kept = emptySet()))
         assertEquals(listOf(1L, 2L), keep(before = listOf(1, 2, 3), now = listOf(1), kept = setOf(2)))
+    }
+
+    private fun channel(id: Long) = ChannelEntity(id = id, sourceId = 1, name = "Channel $id", streamUrl = "https://example.invalid/live/$id")
+    private fun on(title: String) = GuideSlot(EpgProgrammeEntity(sourceId = 1, epgChannelId = "a", startMs = 0, stopMs = 100, title = title), null)
+    private fun FavouriteLists.titles() = live.associate { it.id to onNow[it.id]?.now?.title }
+
+    @Test
+    fun `a channel whose heart was taken away keeps its programme`() {
+        val before = FavouriteLists(live = listOf(channel(1), channel(2)), onNow = mapOf(1L to on("News"), 2L to on("Match")))
+        val stored = FavouriteLists(live = listOf(channel(1)), onNow = mapOf(1L to on("Weather")))
+        assertEquals(mapOf(1L to "Weather", 2L to "Match"), stored.keeping(before, setOf(MediaType.LIVE to 2L)).titles())
+    }
+
+    @Test
+    fun `an ended programme goes, also when the heart was taken away and put back`() {
+        val both = listOf(channel(1), channel(2))
+        val touched = setOf(MediaType.LIVE to 2L)
+        val opened = FavouriteLists(live = both, onNow = mapOf(1L to on("News"), 2L to on("Match")))
+        val heartOff = FavouriteLists(live = listOf(channel(1)), onNow = mapOf(1L to on("News"))).keeping(opened, touched)
+        val heartBack = opened.keeping(heartOff, touched)
+        assertEquals(mapOf(1L to "News", 2L to "Match"), heartBack.titles())
+        val ended = FavouriteLists(live = both).keeping(heartBack, touched)
+        assertEquals(mapOf(1L to null, 2L to null), ended.titles())
     }
 
     @Test
