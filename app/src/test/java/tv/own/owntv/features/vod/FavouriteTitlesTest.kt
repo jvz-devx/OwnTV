@@ -1,5 +1,11 @@
 package tv.own.owntv.features.vod
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -38,5 +44,36 @@ class FavouriteTitlesTest {
     fun `without a touched title the list is the new one`() {
         assertEquals(listOf(3L, 1L), keep(shown = listOf(1, 2, 3), fresh = listOf(3, 1)))
         assertEquals(listOf(3L, 1L), keep(shown = emptyList(), fresh = listOf(3, 1), 7))
+    }
+
+    @Test
+    fun `leaving during an in-flight read does not retain the stale favourite list`() = runBlocking {
+        val favs = FavouriteTitles<Long>({ it }, { "Title $it" })
+        val gate = CompletableDeferred<Unit>()
+        var reads = 0
+        val changes = MutableStateFlow(0)
+        var emitted = 0
+
+        val job = launch {
+            favs.titles("owner-a", "", changes) {
+                reads++
+                if (reads == 1) {
+                    withContext(NonCancellable) { gate.await() }
+                    listOf(1L, 2L)
+                } else {
+                    listOf(3L)
+                }
+            }.collect { emitted++ }
+        }
+        while (reads == 0) kotlinx.coroutines.yield()
+        favs.onToggled(1L)
+        favs.leave()
+        gate.complete(Unit)
+        while (emitted == 0) kotlinx.coroutines.yield()
+        job.cancel()
+
+        assertEquals(1, emitted)
+        // Stale [1L, 2L] was dropped by the generation check and toggled 1L was not carried into [3L].
+        assertEquals(listOf(3L), favs.currentShown())
     }
 }

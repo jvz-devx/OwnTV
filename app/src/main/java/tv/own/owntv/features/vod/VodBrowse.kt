@@ -45,6 +45,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -54,6 +55,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
@@ -94,6 +96,10 @@ import tv.own.owntv.features.groups.rememberShownKey
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.displayLabel
 import tv.own.owntv.features.live.rowOf
+import tv.own.owntv.features.series.SeriesLogoHeight
+import tv.own.owntv.features.series.SeriesLogoWidth
+import tv.own.owntv.features.series.SeriesSceneHeight
+import tv.own.owntv.features.series.SeriesSceneWidth
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.shell.components.RailCategoryMenu
 import tv.own.owntv.features.shell.components.vodRating
@@ -225,7 +231,7 @@ internal fun <T : Any> VodBrowse(
             val size = titles.itemCount
             if (size > 0) {
                 if (place == null) { focus.moveTo(0); return true }
-                val at = titles.itemSnapshotList.rowOf { vm.card(it).id == place.id }
+                val at = titles.itemSnapshotList.rowOf { vm.idOf(it) == place.id }
                 if (at >= 0) { focus.moveTo(at); return true }
                 // The part of the list around it is loaded by scrolling there.
                 val near = place.index.coerceIn(0, size - 1)
@@ -305,7 +311,7 @@ internal fun <T : Any> VodBrowse(
     LaunchedEffect(restoreFocus) {
         if (!restoreFocus) return@LaunchedEffect
         val kept = vm.places[shownKey]
-        val place = vm.selectedTitle.value?.let { vm.card(it).id }?.let { id -> kept?.takeIf { it.id == id } ?: VodPlace(id, 0) } ?: kept
+        val place = vm.selectedTitle.value?.let(vm::idOf)?.let { id -> kept?.takeIf { it.id == id } ?: VodPlace(id, 0) } ?: kept
         landAndStay(place)
         onRestored()
     }
@@ -364,10 +370,12 @@ internal fun <T : Any> VodBrowse(
             val snapshot = titles.itemSnapshotList
             val first = visible.firstOrNull()?.index ?: -1
             val last = visible.lastOrNull()?.index ?: -1
-            Triple(first, last, snapshot)
+            VisibleWindow(first, last, snapshot)
         }
-            .distinctUntilChanged { a, b -> a.first == b.first && a.second == b.second && a.third === b.third }
-            .map { (first, last, snapshot) ->
+            .map { window ->
+                val first = window.first
+                val last = window.last
+                val snapshot = window.snapshot
                 if (first < 0 || last < first) emptyList()
                 else {
                     var missing: ArrayList<T>? = null
@@ -483,7 +491,7 @@ internal fun <T : Any> VodBrowse(
                 columns = columns,
                 asList = asList,
                 inFavourites = shownKey == LiveKey.Favorites,
-                onFocused = { title, index -> vm.onTitleFocused(title); vm.places[shownKey] = VodPlace(vm.card(title).id, index) },
+                onFocused = { title, index -> vm.onTitleFocused(title); vm.places[shownKey] = VodPlace(vm.idOf(title), index) },
                 onLeave = { if (it == GridMove.Up) runCatching { listTool.requestFocus() } else column.focus(); true },
                 onOpen = { title, poster -> onOpen?.invoke(title) ?: run { window = VodWindow.Details(title, poster) } },
                 onMenu = { window = VodWindow.Menu(it) },
@@ -699,7 +707,7 @@ private fun <T : Any> VodSelectedLine(vm: VodBrowseModel<T>, kind: VodKind<T>, m
     val visible = remember { mutableFloatStateOf(0f) }
     val inMs = pageMotionMs(LINE_IN_MS)
     val outMs = pageMotionMs(LINE_OUT_MS)
-    val id = vm.card(title).id
+    val id = vm.idOf(title)
     LaunchedEffect(vm, id, mode.tmdbWins) {
         // Reads the stored genres and cast of TMDB, so only when the line is about to change.
         fun known() = meta.value?.takeIf { it.titleId == id }
@@ -724,16 +732,22 @@ private fun <T : Any> VodSelectedLine(vm: VodBrowseModel<T>, kind: VodKind<T>, m
     }
     val context = LocalContext.current
     val density = LocalDensity.current
-    val logoW = (if (kind.series) 460 else 560).mpx
-    val logoH = (if (kind.series) 84 else 176).mpx
-    val sceneW = (if (kind.series) 1180 else 1640).mpx
-    val sceneH = (if (kind.series) 470 else 922).mpx
+    val screen = LocalConfiguration.current
+    val screenW = screen.screenWidthDp.dp
+    val screenH = screen.screenHeightDp.dp
+    val maxSceneW = if (kind.series) (screenW - StageFrame.Nav).coerceAtLeast(1.dp) else screenW
+    val maxLogoW = if (kind.series) (screenW - StageFrame.Nav - StageFrame.Main).coerceAtLeast(1.dp)
+        else (screenW - 612.mpx - StageFrame.End).coerceAtLeast(1.dp)
+    val logoW = (if (kind.series) SeriesLogoWidth else 560.mpx).coerceAtMost(maxLogoW)
+    val logoH = (if (kind.series) SeriesLogoHeight else 176.mpx).coerceAtMost(screenH)
+    val sceneW = (if (kind.series) SeriesSceneWidth else 1640.mpx).coerceAtMost(maxSceneW)
+    val sceneH = (if (kind.series) SeriesSceneHeight else 922.mpx).coerceAtMost(screenH)
     val logoWidth = with(density) { logoW.roundToPx() }
     val logoHeight = with(density) { logoH.roundToPx() }
     val sceneWidth = with(density) { sceneW.roundToPx() }
     val sceneHeight = with(density) { sceneH.roundToPx() }
     // Who looks at a title for a moment may open its page: what is large there is then no longer far away.
-    LaunchedEffect(shown?.logoUrl, shown?.backdropUrl) {
+    LaunchedEffect(shown?.logoUrl, shown?.backdropUrl, logoWidth, logoHeight, sceneWidth, sceneHeight) {
         delay(REST_MS)
         fetchAhead(context, shown?.logoUrl, logoWidth, logoHeight)
         fetchAheadScene(context, shown?.backdropUrl, sceneWidth, sceneHeight)
@@ -828,7 +842,7 @@ private fun <T : Any> VodTitles(
             contentPadding = PaddingValues(horizontal = if (asList) 0.mpx else StageFrame.RowInset, vertical = StageFrame.PosterInset),
             modifier = if (asList) modifier.focusTrail(trail) else modifier,
         ) {
-            items(titles.itemCount, key = titles.itemKey { vm.card(it).id }, contentType = titles.itemContentType { "title" }) { index ->
+            items(titles.itemCount, key = titles.itemKey { vm.idOf(it) }, contentType = titles.itemContentType { "title" }) { index ->
                 val title = titles[index]
                 if (title == null) {
                     // It keeps its room, so the list does not jump when it comes in.
