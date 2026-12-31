@@ -498,8 +498,6 @@ class EpgViewModel(
         lists.drop()
     }
 
-    private var aheadJob: kotlinx.coroutines.Job? = null
-
     private val listKeeper = GuideListKeeper(viewModelScope, KEEP_LIST_MS) { if (!onScreen.value) letGo() }
 
     /** Something changed off screen that the list does not show yet. */
@@ -1083,20 +1081,28 @@ class EpgViewModel(
     /**
      * The user is about to open the guide: reads the list of [category] for it, unless it has that already. The
      * category is only read here. It is placed when the guide opens, as the user can still go elsewhere.
+     *
+     * Then the rows of the first screen and as many below it, so that the guide does not open with empty ones. Those stop
+     * with the caller, when the focus goes on. A list that is being read does not: the guide that opens now waits for it.
      */
-    fun readAhead(category: suspend () -> tv.own.owntv.core.live.LiveKey?) {
+    suspend fun readAhead(category: suspend () -> tv.own.owntv.core.live.LiveKey?) {
         if (onScreen.value) return
-        aheadJob?.cancel()
-        aheadJob = viewModelScope.launch {
-            val profile = followed
-            val key = category().takeUnless { it == tv.own.owntv.core.live.LiveKey.All }
-            if (onScreen.value || (profile != null && profile != followed)) return@launch
-            if (!outdated && (lists.holds(key, _query.value) || isReadAhead(key))) return@launch
+        listKeeper.startOver()
+        val profile = followed
+        val key = category().takeUnless { it == tv.own.owntv.core.live.LiveKey.All }
+        if (onScreen.value || (profile != null && profile != followed)) return
+        if (outdated || !(lists.holds(key, _query.value) || isReadAhead(key))) {
             visit = null
             countDue = true
             load(GuideReadAhead(_query.value, key))
         }
-        listKeeper.startOver()
+        loadJob?.join()
+        // None when the guide has opened meanwhile: its rows read themselves.
+        val list = lists.ahead?.takeIf { it.category == key }?.list ?: return
+        val missing = list.channels.take(2 * ROWS_AHEAD).filter { cachedProgrammes(it) == null }
+        for (rows in missing.chunked(ROWS_AHEAD)) {
+            if (!onScreen.value) readStoredRows(rows, list.windowStart, list.windowEnd)
+        }
     }
 
     private fun isReadAhead(category: tv.own.owntv.core.live.LiveKey?): Boolean =
@@ -1107,7 +1113,6 @@ class EpgViewModel(
      * this a moment ago, or still is, is that list: starting over would only make the user wait longer.
      */
     fun open() {
-        aheadJob?.cancel()
         onScreen.value = true
         val ready = isReadAhead(_categoryFilter.value)
         lists.open(_categoryFilter.value, _query.value)
@@ -1326,12 +1331,6 @@ class EpgViewModel(
                 "stored=$stored sources=${ids.size} " +
                 "rebuilt=$windowChanged reason=$rebuildReason cachedRows=${cachedRowCount()} " +
                 "totalMs=${android.os.SystemClock.elapsedRealtime() - loadStartedAt}"
-        }
-
-        // The first screen, and then as many below it: the guide opens with its programmes and not with empty rows.
-        // Once it is open its rows read themselves.
-        if (ahead != null) for (rows in channels.take(2 * ROWS_AHEAD).chunked(ROWS_AHEAD)) {
-            if (!onScreen.value) readStoredRows(rows, windowStart, windowEnd)
         }
     }
 
