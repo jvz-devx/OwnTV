@@ -284,20 +284,4 @@ class GuideGridStateTest {
         assertEquals(home + HALF_HOUR_MS, viewShowing(home + fits - HALF_HOUR_MS + min, home, fits))
         assertEquals(19 * h, viewShowing(19 * h + 10 * min, home, fits))
     }
-
-    @Test
-    fun `loaded rows retain a bidirectional buffer around the viewport while pruning distant rows`() {
-        val s = state((1L..40L).map(::channel))
-        // Scroll down so firstRow = 10, visibleRows = 10 (visible channels 11..20, buffer 7..24).
-        s.scrollRows(10)
-        assertEquals(10, s.firstRow)
-        for (id in 1L..35L) s.loaded(id, hourly)
-        // Rows just above (7..10) and visible (11..20) and just below (21..24) stay cached; far rows (1..6) were pruned.
-        assertNull(s.programmesOfChannel(1L))
-        assertNull(s.programmesOfChannel(6L))
-        assertEquals(hourly, s.programmesOfChannel(7L))
-        assertEquals(hourly, s.programmesOfChannel(10L))
-        assertEquals(hourly, s.programmesOfChannel(15L))
-        assertEquals(hourly, s.programmesOfChannel(24L))
-    }
 }

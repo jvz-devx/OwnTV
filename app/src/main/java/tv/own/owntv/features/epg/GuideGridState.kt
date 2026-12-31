@@ -131,16 +131,8 @@ internal class GuideGridState {
     /** Called by a row for what it shows. */
     fun loaded(channelId: Long, programmes: List<EpgProgrammeEntity>?) {
         if (programmes == null || loaded[channelId] === programmes) return
-        // Keep the visible rows plus a small bidirectional buffer so reversing scroll does not blank
-        // rows that just left the viewport, while still dropping distant rows evicted from the LRU.
-        val keepStart = (firstRow - LOADED_BUFFER_ROWS).coerceAtLeast(0)
-        val keepEnd = minOf(firstRow + visibleRows + LOADED_BUFFER_ROWS, channels.size)
-        if (loaded.size >= maxOf(visibleRows + LOADED_BUFFER_ROWS * 2 + 4, 24)) {
-            val keep = HashSet<Long>((keepEnd - keepStart + 2) * 2)
-            for (i in keepStart until keepEnd) keep.add(channels[i].id)
-            keep.add(channelId)
-            loaded.keys.retainAll(keep)
-        }
+        // Only the rows on screen matter. The others are read again when they come back.
+        if (loaded.size > 60) loaded.keys.retainAll(channels.subList(firstRow, minOf(firstRow + visibleRows, channels.size)).mapTo(HashSet()) { it.id })
         loaded[channelId] = programmes
     }
 
@@ -281,8 +273,4 @@ internal class GuideGridState {
     }
 
     private object NoList
-
-    private companion object {
-        const val LOADED_BUFFER_ROWS = 4
-    }
 }
