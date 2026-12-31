@@ -453,9 +453,14 @@ fun DownloadsScreen(
         )
     }
     // The question goes with its row: a lock that shut meanwhile takes both away. A download can have the number of
-    // a recording.
+    // a recording. The button that asked is gone then as well, so the focus goes to the tabs.
     val asked = confirmDelete?.takeIf { it.recording == (tab == DownloadsTab.RECORDINGS) && it.id in listIds }
-    SideEffect { if (asked == null) confirmDelete = null }
+    SideEffect {
+        if (asked == null && confirmDelete != null) {
+            confirmDelete = null
+            scope.launch { withFrameNanos { }; runCatching { tabFocus.requestFocus() } }
+        }
+    }
     asked?.let { p ->
         tv.own.owntv.features.settings.ConfirmDialog(
             title = stringResource(R.string.content_downloads_delete_title, p.title),
