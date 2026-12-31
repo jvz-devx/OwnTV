@@ -51,7 +51,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.util.lerp
@@ -130,6 +129,7 @@ import tv.own.owntv.ui.stage.leaveRoom
 import tv.own.owntv.ui.stage.pageMotionMs
 import tv.own.owntv.ui.stage.posterCard
 import tv.own.owntv.ui.stage.rememberFocusTrail
+import tv.own.owntv.ui.stage.rememberKeptMeasurer
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.mpxSp
@@ -665,7 +665,7 @@ private const val SEARCH_LABEL_GAP = 9
 private fun VodSearchTool(onClick: () -> Unit, modifier: Modifier) {
     val label = stringResource(R.string.common_search)
     val style = stageText(24, 500)
-    val measurer = rememberTextMeasurer()
+    val measurer = rememberKeptMeasurer()
     val density = LocalDensity.current
     val needed = remember(label, style, density, measurer) {
         // One pixel more for the rounding of the parts.
