@@ -214,4 +214,18 @@ class LibraryRulesTest {
         assertEquals(FavouriteSpot(MediaType.LIVE, onHeart = true, removed = false), favouriteSpotOf(key, onCell = true, readyRemovedAfterReAdd))
         assertNull(favouriteSpotOf(null, onCell = true, readyRemovedAfterRemove))
     }
+
+    @Test
+    fun `guide refresh waits only the remaining interval after tab round trips and fires immediately when overdue`() {
+        val loadedAt = 1_000_000L
+        // Returned after 20 s, 40 s, and 59 s: deadline stays at loadedAt + 60 s.
+        assertEquals(40_000L, remainingGuideDelayMs(loadedAt, loadedAt + 20_000L))
+        assertEquals(20_000L, remainingGuideDelayMs(loadedAt, loadedAt + 40_000L))
+        assertEquals(1_000L, remainingGuideDelayMs(loadedAt, loadedAt + 59_000L))
+        // Exactly due or overdue: refresh immediately.
+        assertEquals(0L, remainingGuideDelayMs(loadedAt, loadedAt + 60_000L))
+        assertEquals(0L, remainingGuideDelayMs(loadedAt, loadedAt + 95_000L))
+        // Uninitialized timestamp waits one interval.
+        assertEquals(60_000L, remainingGuideDelayMs(0L, loadedAt))
+    }
 }

@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -29,7 +30,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import tv.own.owntv.R
@@ -175,16 +179,21 @@ internal fun FavoritesPage(
     val posterChunks = remember(posters) { posters.chunked(POSTERS_PER_ROW) }
     val keys = remember(live, posters) { live.map { MediaType.LIVE to it.id } + posters.map { it.key } }
 
-    // What is on a channel now changes while live channels are actually on screen.
-    val hasVisibleLive = live.isNotEmpty()
-    LaunchedEffect(hasVisibleLive) {
+    // Tick the guide only while the page is started and showing live rows, preserving the due deadline across tab switches.
+    val latestRefreshedAt by rememberUpdatedState(stored.now)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val hasVisibleLive = loaded && live.isNotEmpty()
+    LaunchedEffect(hasVisibleLive, lifecycleOwner) {
         if (!hasVisibleLive) return@LaunchedEffect
-        if (stored.now > 0L && System.currentTimeMillis() - stored.now >= ON_NOW_REFRESH_MS) {
-            vm.refreshOnNow()
-        }
-        while (true) {
-            delay(ON_NOW_REFRESH_MS)
-            vm.refreshOnNow()
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var lastBaseline = latestRefreshedAt
+            while (true) {
+                val now = System.currentTimeMillis()
+                val waitMs = remainingGuideDelayMs(maxOf(lastBaseline, latestRefreshedAt), now)
+                if (waitMs > 0L) delay(waitMs)
+                lastBaseline = System.currentTimeMillis()
+                vm.refreshOnNow()
+            }
         }
     }
     val toTabs: () -> Boolean = { runCatching { tabFocus.requestFocus() }.getOrDefault(false) }
@@ -311,6 +320,17 @@ internal fun FavoritesPage(
 }
 
 private const val ON_NOW_REFRESH_MS = 60_000L
+
+/** Remaining milliseconds until the next guide refresh is due, or 0 when overdue. */
+internal fun remainingGuideDelayMs(
+    lastRefreshedMs: Long,
+    nowMs: Long,
+    intervalMs: Long = ON_NOW_REFRESH_MS,
+): Long {
+    if (lastRefreshedMs <= 0L) return intervalMs
+    val elapsed = (nowMs - lastRefreshedMs).coerceAtLeast(0L)
+    return (intervalMs - elapsed).coerceAtLeast(0L)
+}
 
 /** Keeps a saved long-press menu visible only while the current access scope is ready and still includes its row. */
 internal fun visibleMenuTarget(
