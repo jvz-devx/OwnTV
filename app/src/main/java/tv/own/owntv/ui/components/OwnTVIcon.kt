@@ -1,6 +1,7 @@
 package tv.own.owntv.ui.components
 
 import android.util.LruCache
+import androidx.collection.mutableLongObjectMapOf
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -98,6 +99,17 @@ private data class IconPicture(val icon: OwnTVIcon, val isFilled: Boolean, val s
  */
 private val iconPictures = LruCache<IconPicture, ImageBitmap>(200)
 
+/** The color of an icon, by its bits. One keeps a piece of native memory, and every icon on screen asked for a new one each time it was drawn. */
+private val iconColors = mutableLongObjectMapOf<ColorFilter>()
+
+private fun iconColor(tint: Color): ColorFilter {
+    val solid = tint.copy(alpha = 1f)
+    iconColors[solid.value.toLong()]?.let { return it }
+    // A color on its way to another one makes many that never come back.
+    if (iconColors.size >= 64) iconColors.clear()
+    return ColorFilter.tint(solid).also { iconColors[solid.value.toLong()] = it }
+}
+
 /** Around the picture of an icon, for a line that reaches over the edge. */
 private const val ICON_EDGE = 2
 
@@ -105,7 +117,7 @@ private fun DrawScope.drawIconPicture(icon: OwnTVIcon, filled: Boolean, tint: Co
     if (sizePx <= 0f) return
     val key = IconPicture(icon, filled && icon in StageFillable, sizePx, tint.alpha)
     val picture = iconPictures[key] ?: iconPicture(key).also { iconPictures.put(key, it) }
-    drawImage(picture, Offset(at.x - ICON_EDGE.toFloat(), at.y - ICON_EDGE.toFloat()), colorFilter = ColorFilter.tint(tint.copy(alpha = 1f)))
+    drawImage(picture, Offset(at.x - ICON_EDGE.toFloat(), at.y - ICON_EDGE.toFloat()), colorFilter = iconColor(tint))
 }
 
 private fun DrawScope.iconPicture(of: IconPicture): ImageBitmap {
