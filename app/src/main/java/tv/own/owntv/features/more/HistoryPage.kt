@@ -1,5 +1,6 @@
 package tv.own.owntv.features.more
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,7 +43,7 @@ import tv.own.owntv.ui.components.ShownTitles
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageTool
-import tv.own.owntv.ui.stage.stageStillBackground
+import tv.own.owntv.ui.stage.stageStillBack
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
 
@@ -63,13 +64,8 @@ internal fun HistoryPage(
     onPlayEpisode: (Long, Long, Long) -> Unit,
     onOpenSeries: (Long) -> Unit,
 ) {
-    val activeScope by vm.activeScope.collectAsStateWithLifecycle()
-    val rawCounts by vm.history.collectAsStateWithLifecycle()
-    val rawLists by vm.historyLists.collectAsStateWithLifecycle()
-    // Refuse snapshots from another profile or an older lock state before the first composition paints them.
-    val counts = if (rawCounts.matches(activeScope)) rawCounts else TypeCounts()
-    val loaded = rawLists.matches(activeScope)
-    val lists = if (loaded) rawLists else HistoryLists()
+    val counts by vm.history.collectAsStateWithLifecycle()
+    val lists by vm.historyLists.collectAsStateWithLifecycle()
     val place = vm.place.history
     val tab = place.tab
     val entries = remember(lists, tab) {
@@ -85,14 +81,11 @@ internal fun HistoryPage(
     val scope = rememberCoroutineScope()
     val list = rememberListState(place)
     val rows = rememberRowFocus(place, list)
-    // Key both the ordered key list and lookup map on entries so order-only updates keep focus indices aligned.
-    val index = remember(entries) { historyKeyIndex(entries) }
-    val keys = index.keys
-    val byKey = index.byKey
-    // Read only inside the hint line so stepping between rows or to the remove cell never recomposes the page.
-    val spot = remember(rows, byKey) {
+    val keys = remember(entries) { entries.map(::rowKey) }
+    // Derived, so a step to the next row of the same kind does not draw the page again.
+    val spot by remember(rows, entries) {
         derivedStateOf {
-            rows.focused?.let(byKey::get)?.let { HistorySpot(it.plays, rows.onCell) }
+            rows.focused?.let { key -> entries.firstOrNull { rowKey(it) == key } }?.let { HistorySpot(it.plays, rows.onCell) }
         }
     }
 
@@ -104,31 +97,28 @@ internal fun HistoryPage(
         }
     }
     val toTabs: () -> Boolean = { runCatching { tabFocus.requestFocus() }.getOrDefault(false) }
-    rows.Follow(keys, loaded = loaded, otherwise = toTabs, itemOf = keys::indexOf)
-    SideEffect { setEntry { rows.enter(keys, loaded = loaded, otherwise = toTabs) } }
+    rows.Follow(keys, toTabs, keys::indexOf)
+    SideEffect { setEntry { rows.enter(keys, toTabs) } }
 
     val titles = rememberShownTitles()
     val remove = stringResource(R.string.settings_customize_remove)
     LibraryPageFrame(
         title = stringResource(R.string.content_category_history),
         count = counts.total.toString(),
-        hints = emptyList(),
-        hintsOf = {
-            buildList {
-                val on = spot.value
-                add(
-                    stringResource(R.string.common_ok) to stringResource(
-                        when {
-                            on == null -> R.string.content_key_select
-                            on.onCell -> R.string.content_remove_history
-                            on.plays -> R.string.content_key_watch
-                            else -> R.string.settings_key_open
-                        },
-                    ),
-                )
-                if (on != null && !on.onCell) add(HorizontalDirection.END.arrow(LocalLayoutDirection.current) to remove)
-                add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
-            }
+        hints = buildList {
+            val on = spot
+            add(
+                stringResource(R.string.common_ok) to stringResource(
+                    when {
+                        on == null -> R.string.content_key_select
+                        on.onCell -> R.string.content_remove_history
+                        on.plays -> R.string.content_key_watch
+                        else -> R.string.settings_key_open
+                    },
+                ),
+            )
+            if (on != null && !on.onCell) add(HorizontalDirection.END.arrow(LocalLayoutDirection.current) to remove)
+            add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
         },
         tools = {
             LibraryTabs(
@@ -149,7 +139,6 @@ internal fun HistoryPage(
             }
         },
     ) {
-        if (!loaded) return@LibraryPageFrame
         if (entries.isEmpty()) {
             LibraryNote(stringResource(R.string.more_history_empty))
             return@LibraryPageFrame
@@ -160,7 +149,6 @@ internal fun HistoryPage(
                     onClick = { play(e) },
                     height = HistoryRowHeight,
                     rowModifier = rows.modifier(rowKey(e)),
-                    picture = { HistoryArt(e, titles) },
                     cell = { rowFocused ->
                         LibraryCell(OwnTVIcon.CLOSE, remove, visible = rowFocused, modifier = rows.cellModifier(rowKey(e)), onClick = {
                             // The removed row takes its focus with it, so the one beside it gets it first.
@@ -172,6 +160,7 @@ internal fun HistoryPage(
                         })
                     },
                 ) {
+                    HistoryArt(e, titles)
                     LibraryRowText(if (e.type == MediaType.LIVE) e.title else titles.of(e.title), historyLine(e, titles))
                     if (e.durationMs > 0 && e.positionMs > 0) {
                         StageProgress((e.positionMs.toFloat() / e.durationMs).coerceIn(0f, 1f), Modifier.width(150.mpx), flat = true)
@@ -188,28 +177,12 @@ internal fun HistoryPage(
     }
 }
 
-internal fun rowKey(e: HistoryEntry): String = e.type.name + e.id
-
-internal data class HistoryKeyIndex(
-    val keys: List<String>,
-    val byKey: Map<String, HistoryEntry>,
-)
-
-internal fun historyKeyIndex(entries: List<HistoryEntry>): HistoryKeyIndex {
-    val keys = ArrayList<String>(entries.size)
-    val byKey = HashMap<String, HistoryEntry>(entries.size)
-    for (entry in entries) {
-        val key = rowKey(entry)
-        keys.add(key)
-        byKey[key] = entry
-    }
-    return HistoryKeyIndex(keys, byKey)
-}
+private fun rowKey(e: HistoryEntry): String = e.type.name + e.id
 
 @Composable
 private fun HistoryArt(e: HistoryEntry, titles: ShownTitles) {
     Box(
-        Modifier.size(142.mpx, 80.mpx).clip(RoundedCornerShape(StageRadii.Plate)).stageStillBackground(),
+        Modifier.size(142.mpx, 80.mpx).clip(RoundedCornerShape(StageRadii.Plate)).background(stageStillBack),
         contentAlignment = Alignment.Center,
     ) {
         when {

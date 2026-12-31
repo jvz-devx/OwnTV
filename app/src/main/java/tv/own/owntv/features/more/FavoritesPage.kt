@@ -20,7 +20,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -30,20 +29,15 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.ChannelEntity
-import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.database.entity.MovieEntity
 import tv.own.owntv.core.database.entity.SeriesEntity
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
-import tv.own.owntv.core.live.GuideSlot
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.features.episodes.newEpisodesLabel
 import tv.own.owntv.features.home.ChannelPlate
@@ -68,13 +62,7 @@ import tv.own.owntv.ui.theme.stageText
 internal typealias FavouriteKey = Pair<MediaType, Long>
 
 /** What the focus is on, as far as the key hints care. [removed]: its heart was taken away. */
-internal data class FavouriteSpot(val type: MediaType, val onHeart: Boolean, val removed: Boolean)
-
-internal fun favouriteSpotOf(
-    focused: FavouriteKey?,
-    onCell: Boolean,
-    removed: Set<FavouriteKey>,
-): FavouriteSpot? = focused?.let { FavouriteSpot(it.first, onCell, it in removed) }
+private data class FavouriteSpot(val type: MediaType, val onHeart: Boolean, val removed: Boolean)
 
 /** A film or show, as one kind of card. */
 private data class PosterItem(val key: FavouriteKey, val name: String, val art: String?)
@@ -96,13 +84,8 @@ internal fun FavoritesPage(
     onPlayMovie: (Long) -> Unit,
     onOpenSeries: (Long) -> Unit,
 ) {
-    val activeScope by vm.activeScope.collectAsStateWithLifecycle()
-    val rawCounts by vm.favorites.collectAsStateWithLifecycle()
-    val rawStored by vm.favouriteLists.collectAsStateWithLifecycle()
-    // Refuse snapshots from another profile or an older lock state before the first composition paints them.
-    val counts = if (rawCounts.matches(activeScope)) rawCounts else TypeCounts()
-    val loaded = rawStored.matches(activeScope)
-    val stored = if (loaded) rawStored else FavouriteLists()
+    val counts by vm.favorites.collectAsStateWithLifecycle()
+    val stored by vm.favouriteLists.collectAsStateWithLifecycle()
     val move by vm.move.collectAsStateWithLifecycle()
     val place = vm.place.favorites
     val filter = place.tab
@@ -111,38 +94,19 @@ internal fun FavoritesPage(
     val rows = rememberRowFocus(place, list)
 
     // Touched here means its heart was pressed since this tab opened: it stays listed whatever the heart says.
-    // Keyed on activeScope as well so a profile switch or category relock drops retained rows immediately.
-    var touched by remember(filter, activeScope) { mutableStateOf(emptySet<FavouriteKey>()) }
-    val removedState = remember(filter, activeScope) { mutableStateOf(emptySet<FavouriteKey>()) }
-    var removed by removedState
-    val touchedLive = remember(touched) { touched.filter { it.first == MediaType.LIVE }.mapTo(HashSet()) { it.second } }
-    val touchedMovies = remember(touched) { touched.filter { it.first == MediaType.MOVIE }.mapTo(HashSet()) { it.second } }
-    val touchedSeries = remember(touched) { touched.filter { it.first == MediaType.SERIES }.mapTo(HashSet()) { it.second } }
-    val retainedRemovedLive = remember(removed) { removed.filter { it.first == MediaType.LIVE }.mapTo(HashSet()) { it.second } }
-
-    // Cache membership merges separately from guide ticks so minute refreshes skip list and poster work.
-    val shownLive = remember(filter, activeScope) { arrayOf(stored.live) }
-    val shownMovies = remember(filter, activeScope) { arrayOf(stored.movies) }
-    val shownSeries = remember(filter, activeScope) { arrayOf(stored.series) }
-    val shownOnNow = remember(filter, activeScope) { arrayOf(stored.onNow) }
-    val mergedLive = remember(stored.live, touchedLive, filter, activeScope) {
-        keepListed(shownLive[0], stored.live, touchedLive) { it.id }
+    var touched by remember(filter) { mutableStateOf(emptySet<FavouriteKey>()) }
+    var removed by remember(filter) { mutableStateOf(emptySet<FavouriteKey>()) }
+    val shown = remember(filter) { arrayOf(stored) }
+    val lists = remember(stored, touched, filter) {
+        fun ids(type: MediaType) = touched.filter { it.first == type }.mapTo(HashSet()) { it.second }
+        stored.copy(
+            live = keepListed(shown[0].live, stored.live, ids(MediaType.LIVE)) { it.id },
+            movies = keepListed(shown[0].movies, stored.movies, ids(MediaType.MOVIE)) { it.id },
+            series = keepListed(shown[0].series, stored.series, ids(MediaType.SERIES)) { it.id },
+            onNow = shown[0].onNow + stored.onNow,
+        )
     }
-    val mergedMovies = remember(stored.movies, touchedMovies, filter, activeScope) {
-        keepListed(shownMovies[0], stored.movies, touchedMovies) { it.id }
-    }
-    val mergedSeries = remember(stored.series, touchedSeries, filter, activeScope) {
-        keepListed(shownSeries[0], stored.series, touchedSeries) { it.id }
-    }
-    val mergedOnNow = remember(stored.onNow, retainedRemovedLive, filter, activeScope) {
-        mergeFavouriteOnNow(shownOnNow[0], stored.onNow, retainedRemovedLive)
-    }
-    SideEffect {
-        shownLive[0] = mergedLive
-        shownMovies[0] = mergedMovies
-        shownSeries[0] = mergedSeries
-        shownOnNow[0] = mergedOnNow
-    }
+    SideEffect { shown[0] = lists }
     fun toggle(key: FavouriteKey) {
         touched = touched + key
         if (key in removed) {
@@ -154,13 +118,19 @@ internal fun FavoritesPage(
         }
     }
 
-    // Keyed on activeScope so a profile switch or category relock drops any open menu or return target at once.
-    var menu by remember(activeScope) { mutableStateOf<Pair<FavouriteKey, String>?>(null) }
-    var returnTo by remember(activeScope) { mutableStateOf<FavouriteKey?>(null) }
-    val activeMove = move?.takeIf { it.matches(activeScope) }
-    LaunchedEffect(menu, activeMove, activeScope) {
+    // What is on a channel now changes while the page is open.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(ON_NOW_REFRESH_MS)
+            vm.refreshOnNow()
+        }
+    }
+
+    var menu by remember { mutableStateOf<Pair<FavouriteKey, String>?>(null) }
+    var returnTo by remember { mutableStateOf<FavouriteKey?>(null) }
+    LaunchedEffect(menu, move) {
         val target = returnTo
-        if (menu == null && activeMove == null && target != null) {
+        if (menu == null && move == null && target != null) {
             withFrameNanos { }
             // Its new place comes with the next reading of the list, and the focus goes along then.
             rows.reveal(target)
@@ -170,39 +140,17 @@ internal fun FavoritesPage(
 
     val titles = rememberShownTitles()
     val newEpisodes by vm.newEpisodes.collectAsStateWithLifecycle()
-    val live = remember(mergedLive, filter) { if (filter == null || filter == MediaType.LIVE) mergedLive else emptyList() }
-    val posters = remember(mergedMovies, mergedSeries, filter, titles) {
-        val movies = if (filter == null || filter == MediaType.MOVIE) mergedMovies.map { posterOf(it, titles) } else emptyList()
-        val series = if (filter == null || filter == MediaType.SERIES) mergedSeries.map { posterOf(it, titles) } else emptyList()
-        movies + series
-    }
-    val posterChunks = remember(posters) { posters.chunked(POSTERS_PER_ROW) }
-    val keys = remember(live, posters) { live.map { MediaType.LIVE to it.id } + posters.map { it.key } }
-
-    // Tick the guide only while the page is started and showing live rows, preserving the due deadline across tab switches.
-    val latestRefreshedAt by rememberUpdatedState(stored.now)
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val hasVisibleLive = loaded && live.isNotEmpty()
-    LaunchedEffect(hasVisibleLive, lifecycleOwner) {
-        if (!hasVisibleLive) return@LaunchedEffect
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var lastBaseline = latestRefreshedAt
-            while (true) {
-                val now = System.currentTimeMillis()
-                val waitMs = remainingGuideDelayMs(maxOf(lastBaseline, latestRefreshedAt), now)
-                if (waitMs > 0L) delay(waitMs)
-                lastBaseline = System.currentTimeMillis()
-                vm.refreshOnNow()
-            }
-        }
-    }
+    val live = if (filter == null || filter == MediaType.LIVE) lists.live else emptyList()
+    val movies = if (filter == null || filter == MediaType.MOVIE) lists.movies.map { posterOf(it, titles) } else emptyList()
+    val series = if (filter == null || filter == MediaType.SERIES) lists.series.map { posterOf(it, titles) } else emptyList()
+    val posters = movies + series
+    val keys = live.map { MediaType.LIVE to it.id } + posters.map { it.key }
     val toTabs: () -> Boolean = { runCatching { tabFocus.requestFocus() }.getOrDefault(false) }
-    rows.Follow(keys, loaded = loaded, otherwise = toTabs) { favouriteItemOf(keys.indexOf(it), channels = live.size, perRow = POSTERS_PER_ROW) }
-    SideEffect { setEntry { rows.enter(keys, loaded = loaded, otherwise = toTabs) } }
-    // Read only inside the hint line so moving to the heart cell and back does not recompose the page.
-    // Keyed on activeScope and removedState so a cold-open unready->ready transition never captures an older holder.
-    val spot = remember(rows, filter, activeScope, removedState) {
-        derivedStateOf { favouriteSpotOf(rows.focused, rows.onCell, removedState.value) }
+    rows.Follow(keys, toTabs) { favouriteItemOf(keys.indexOf(it), channels = live.size, perRow = POSTERS_PER_ROW) }
+    SideEffect { setEntry { rows.enter(keys, toTabs) } }
+    // Derived, so a step to the next row of the same kind does not draw the page again.
+    val spot by remember(rows, filter) {
+        derivedStateOf { rows.focused?.let { FavouriteSpot(it.first, rows.onCell, it in removed) } }
     }
 
     val add = stringResource(R.string.content_add_favourite)
@@ -211,25 +159,22 @@ internal fun FavoritesPage(
     LibraryPageFrame(
         title = stringResource(R.string.content_category_favorites),
         count = counts.total.toString(),
-        hints = emptyList(),
-        hintsOf = {
-            buildList {
-                val on = spot.value
-                add(
-                    stringResource(R.string.common_ok) to when {
-                        on == null -> stringResource(R.string.content_key_select)
-                        on.onHeart -> if (on.removed) add else remove
-                        on.type == MediaType.SERIES -> stringResource(R.string.settings_key_open)
-                        else -> stringResource(R.string.content_key_watch)
-                    },
-                )
-                if (on != null && !on.onHeart) {
-                    // Beside a poster is the next poster: its heart is in the menu.
-                    if (on.type == MediaType.LIVE) add(end to stringResource(R.string.library_key_heart))
-                    add(stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_key_options))
-                }
-                add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
+        hints = buildList {
+            val on = spot
+            add(
+                stringResource(R.string.common_ok) to when {
+                    on == null -> stringResource(R.string.content_key_select)
+                    on.onHeart -> if (on.removed) add else remove
+                    on.type == MediaType.SERIES -> stringResource(R.string.settings_key_open)
+                    else -> stringResource(R.string.content_key_watch)
+                },
+            )
+            if (on != null && !on.onHeart) {
+                // Beside a poster is the next poster: its heart is in the menu.
+                if (on.type == MediaType.LIVE) add(end to stringResource(R.string.library_key_heart))
+                add(stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_key_options))
             }
+            add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
         },
         tools = {
             LibraryTabs(
@@ -246,7 +191,6 @@ internal fun FavoritesPage(
             )
         },
     ) {
-        if (!loaded) return@LibraryPageFrame
         if (keys.isEmpty()) {
             LibraryNote(stringResource(R.string.more_fav_empty_title), stringResource(R.string.more_fav_empty_body))
             return@LibraryPageFrame
@@ -256,22 +200,16 @@ internal fun FavoritesPage(
                 val key = MediaType.LIVE to channel.id
                 val favourite = key !in removed
                 val name = channel.shownName()
-                val programme = mergedOnNow[channel.id]?.now
                 ChannelRow(
-                    channel = channel,
-                    name = name,
-                    programme = programme,
-                    now = if (programme != null) stored.now else 0L,
-                    onPlay = onPlayChannel,
-                    rowModifier = rows.modifier(key),
+                    channel, name, lists, onPlayChannel, rows.modifier(key),
                     onLongClick = { returnTo = key; menu = key to name },
                 ) { rowFocused ->
                     StageHeartCell(favourite, if (favourite) remove else add, onToggle = { toggle(key) }, visible = favourite || rowFocused, modifier = rows.cellModifier(key))
                 }
             }
-            if (posterChunks.isNotEmpty()) {
+            if (posters.isNotEmpty()) {
                 if (live.isNotEmpty()) item(key = "heading") { LibraryHeading(stringResource(R.string.more_fav_movies_series)) }
-                posterRows(posterChunks) { item ->
+                posterRows(posters) { item ->
                     StagePoster(
                         title = item.name,
                         line = stringResource(if (item.key.first == MediaType.MOVIE) R.string.search_movie else R.string.search_series),
@@ -280,7 +218,6 @@ internal fun FavoritesPage(
                         width = 223.mpx, height = 317.mpx,
                         favorite = item.key !in removed,
                         label = if (item.key.first == MediaType.SERIES) newEpisodesLabel(newEpisodes[item.key.second]) else null,
-                        artworkUsesFocusPalette = false,
                         modifier = rows.modifier(item.key),
                     ) {
                         FoundPosterArt(item.key.second, isSeries = item.key.first == MediaType.SERIES, item.art, item.name)
@@ -290,7 +227,7 @@ internal fun FavoritesPage(
         }
     }
 
-    visibleMenuTarget(menu, activeScope, keys)?.let { (key, name) ->
+    menu?.let { (key, name) ->
         val favourite = key !in removed
         LibraryMenu(name, onDismiss = { menu = null }) { first ->
             StagePopupOption(
@@ -306,7 +243,7 @@ internal fun FavoritesPage(
             }
         }
     }
-    activeMove?.let { m ->
+    move?.let { m ->
         MoveOrderOverlay(
             title = stringResource(R.string.content_move),
             // Channels are named without their tags already.
@@ -321,51 +258,12 @@ internal fun FavoritesPage(
 
 private const val ON_NOW_REFRESH_MS = 60_000L
 
-/** Remaining milliseconds until the next guide refresh is due, or 0 when overdue. */
-internal fun remainingGuideDelayMs(
-    lastRefreshedMs: Long,
-    nowMs: Long,
-    intervalMs: Long = ON_NOW_REFRESH_MS,
-): Long {
-    if (lastRefreshedMs <= 0L) return intervalMs
-    val elapsed = (nowMs - lastRefreshedMs).coerceAtLeast(0L)
-    return (intervalMs - elapsed).coerceAtLeast(0L)
-}
-
-/** Keeps a saved long-press menu visible only while the current access scope is ready and still includes its row. */
-internal fun visibleMenuTarget(
-    menu: Pair<FavouriteKey, String>?,
-    activeScope: LibraryScope,
-    visibleKeys: List<FavouriteKey>,
-): Pair<FavouriteKey, String>? =
-    menu?.takeIf { activeScope.ready && it.first in visibleKeys }
-
-/**
- * Uses [fresh] guide slots for every current channel so ended programmes clear when [GuideReader]
- * omits them, keeping [previous] slots only for channels deliberately retained after unfavoriting.
- */
-internal fun mergeFavouriteOnNow(
-    previous: Map<Long, GuideSlot>,
-    fresh: Map<Long, GuideSlot>,
-    retainedRemovedLiveIds: Set<Long>,
-): Map<Long, GuideSlot> {
-    if (retainedRemovedLiveIds.isEmpty() || previous.isEmpty()) return fresh
-    var merged: HashMap<Long, GuideSlot>? = null
-    for (id in retainedRemovedLiveIds) {
-        if (id !in fresh) {
-            val kept = previous[id] ?: continue
-            if (merged == null) merged = HashMap(fresh)
-            merged[id] = kept
-        }
-    }
-    return merged ?: fresh
-}
-
 private fun posterOf(movie: MovieEntity, titles: ShownTitles) = PosterItem(MediaType.MOVIE to movie.id, titles.of(movie.name), movie.posterUrl)
 private fun posterOf(series: SeriesEntity, titles: ShownTitles) = PosterItem(MediaType.SERIES to series.id, titles.of(series.name), series.posterUrl)
 
 /** Posters in rows of five, as items of the page's one list. */
-private fun LazyListScope.posterRows(rows: List<List<PosterItem>>, card: @Composable (PosterItem) -> Unit) {
+private fun LazyListScope.posterRows(posters: List<PosterItem>, card: @Composable (PosterItem) -> Unit) {
+    val rows = posters.chunked(POSTERS_PER_ROW)
     items(rows, key = { row -> "posters" + row.first().key.first.name + row.first().key.second }, contentType = { "posters" }) { row ->
         Row(
             Modifier.fillMaxWidth().padding(start = StageFrame.RowInset, top = 12.mpx, bottom = 16.mpx).focusGroup(),
@@ -382,18 +280,15 @@ private fun LazyListScope.posterRows(rows: List<List<PosterItem>>, card: @Compos
 private fun ChannelRow(
     channel: ChannelEntity,
     name: String,
-    programme: EpgProgrammeEntity?,
-    now: Long,
+    lists: FavouriteLists,
     onPlay: (Long) -> Unit,
     rowModifier: Modifier,
     onLongClick: () -> Unit,
     heart: @Composable (rowFocused: Boolean) -> Unit,
 ) {
-    LibraryRow(
-        onClick = { onPlay(channel.id) }, onLongClick = onLongClick, rowModifier = rowModifier,
-        picture = { ChannelPlate(channel, Modifier.size(96.mpx, 60.mpx)) },
-        cell = { heart(it) },
-    ) {
+    val programme = lists.onNow[channel.id]?.now
+    LibraryRow(onClick = { onPlay(channel.id) }, onLongClick = onLongClick, rowModifier = rowModifier, cell = { heart(it) }) {
+        ChannelPlate(channel, Modifier.size(96.mpx, 60.mpx))
         LibraryRowText(
             name,
             programme?.title ?: stringResource(R.string.library_nothing_on),
@@ -401,10 +296,10 @@ private fun ChannelRow(
         if (programme != null) {
             val duration = (programme.stopMs - programme.startMs).coerceAtLeast(1L)
             Text(
-                timeLeftText(((programme.stopMs - now).coerceAtLeast(0L) + 59_999L) / 60_000L),
+                timeLeftText(((programme.stopMs - lists.now).coerceAtLeast(0L) + 59_999L) / 60_000L),
                 style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
             )
-            StageProgress(((now - programme.startMs).toFloat() / duration).coerceIn(0f, 1f), Modifier.width(150.mpx), flat = true)
+            StageProgress(((lists.now - programme.startMs).toFloat() / duration).coerceIn(0f, 1f), Modifier.width(150.mpx), flat = true)
         }
     }
 }

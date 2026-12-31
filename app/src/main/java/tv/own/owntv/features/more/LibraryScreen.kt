@@ -119,7 +119,6 @@ fun LibraryScreen(
 
     val open: (LibraryPage) -> Unit = { item ->
         if (item != page) {
-            vm.place.cancelPendingEnter()
             pageEntry = null
             if (item.section() == MainSection.MORE) vm.place.page = item
             if (item.section() != section) onSection(item.section())
@@ -177,15 +176,11 @@ fun LibraryScreen(
     BackHandler(enabled = pageFocused) {
         // Back does not come past the page as a key on every version of Android.
         walkedOn[0] = true
-        vm.place.cancelPendingEnter()
         toColumn()
     }
 
-    val activeScope by vm.activeScope.collectAsStateWithLifecycle()
-    val rawFavorites by vm.favorites.collectAsStateWithLifecycle()
-    val rawHistory by vm.history.collectAsStateWithLifecycle()
-    val favorites = if (rawFavorites.matches(activeScope)) rawFavorites else TypeCounts()
-    val history = if (rawHistory.matches(activeScope)) rawHistory else TypeCounts()
+    val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val history by vm.history.collectAsStateWithLifecycle()
     val sync by vm.sync.collectAsStateWithLifecycle()
     val lastBackup by vm.lastBackup.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -196,10 +191,7 @@ fun LibraryScreen(
         modifier.fillMaxSize()
             .onFocusChanged { if (it.hasFocus) onChildFocused() }
             .onPreviewKeyEvent { e ->
-                if (e.type == KeyEventType.KeyDown) {
-                    walkedOn[0] = true
-                    vm.place.cancelPendingEnter()
-                }
+                if (e.type == KeyEventType.KeyDown) walkedOn[0] = true
                 false
             },
     ) {
