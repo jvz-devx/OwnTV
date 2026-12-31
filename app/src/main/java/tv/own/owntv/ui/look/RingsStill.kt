@@ -185,8 +185,6 @@ internal class RingsStill {
         val footAmt = x[RingsIdx.FOOT]
         val railAmt = x[RingsIdx.RAIL]
         val railTo = max(1.0, x[RingsIdx.RAIL_TO])
-        val railFrom = railTo * 0.385
-        val invRailSpan = 1.0 / max(1.0, railTo - railFrom)
 
         val bite = x[RingsIdx.BITE]
         val soft = x[RingsIdx.SOFT]
@@ -263,7 +261,7 @@ internal class RingsStill {
                         still = evalStill(
                             px, py,
                             calmX, calmY, calmX2, calmY2, calmAmt, invCalmFall,
-                            clockAmt, footX, footAmt, railAmt, railFrom, invRailSpan,
+                            clockAmt, footX, footAmt, railAmt, railTo,
                         )
                         along = (th - dir) * rad
                         pxScale = hypot(cos(th), sin(th) * invSquash) * dev
@@ -358,8 +356,7 @@ internal class RingsStill {
         footX: Double,
         footAmt: Double,
         railAmt: Double,
-        railFrom: Double,
-        invRailSpan: Double,
+        railTo: Double,
     ): Double {
         var still = 1.0
         if (calmAmt > 0.0) {
@@ -369,19 +366,19 @@ internal class RingsStill {
             still *= 1.0 - calmAmt * (1.0 - s)
         }
         if (clockAmt > 0.0) {
-            val qx = max(max(1692.0 - px, px - 1880.0), 0.0)
-            val qy = max(max(48.0 - py, py - 106.0), 0.0)
-            val s = smooth01(hypot(qx, qy) / 170.0)
+            val qx = max(max(1672.0 - px, px - 1900.0), 0.0)
+            val qy = max(max(26.0 - py, py - 126.0), 0.0)
+            val s = smooth01(hypot(qx, qy) / 64.0)
             still *= 1.0 - clockAmt * (1.0 - s)
         }
         if (footAmt > 0.0) {
             val qx = max(max(600.0 - px, px - footX), 0.0)
-            val qy = max(max(990.0 - py, py - 1030.0), 0.0)
-            val s = smooth01(hypot(qx, qy) / 130.0)
+            val qy = max(max(976.0 - py, py - 1080.0), 0.0)
+            val s = smooth01(hypot(qx, qy) * invCalmFall)
             still *= 1.0 - footAmt * (1.0 - s)
         }
         if (railAmt > 0.0) {
-            val s = smooth01((px - railFrom) * invRailSpan)
+            val s = smooth01((px - railTo) * invCalmFall)
             still *= 1.0 - railAmt * (1.0 - s)
         }
         return still
