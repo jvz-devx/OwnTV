@@ -228,6 +228,24 @@ internal class BoundedLogoUrls(private val limit: Int = MAX_LOGOS) {
 private const val MAX_LOGOS = 100
 
 /**
+ * Returns [logoUrl] immediately without waiting for the 350 ms picture delay when the logo is in
+ * [logos], recorded on the bounded metadata cache, or present in the image cache.
+ */
+internal fun immediateStageLogo(
+    logoUrl: String?,
+    logos: BoundedLogoUrls,
+    knownInMetadata: Boolean,
+    inImageCache: () -> Boolean,
+): String? {
+    if (logoUrl.isNullOrBlank()) return null
+    if (logoUrl in logos || knownInMetadata || inImageCache()) {
+        logos.add(logoUrl)
+        return logoUrl
+    }
+    return null
+}
+
+/**
  * The stage, which follows [target]: the text at once, the picture after a short rest and the video after a longer one.
  * Nothing changes while a key is held. Null from [target] leaves everything as it is.
  *
@@ -263,11 +281,20 @@ internal fun rememberHomeStage(vm: HomeViewModel, enabled: Boolean, plays: () ->
                 if (isSettled) return@collectLatest
             }
             isSettled = false
-            val known = (next as? StageItem.Title)?.let(vm::knownInfo)
+            val title = next as? StageItem.Title
+            val known = title?.let(vm::knownInfo)
             val isOther = stage.item?.key != next.key
             stage.item = next
             stage.info = known
-            stage.logo = known?.logoUrl?.takeIf { it in stage.logos }
+            val knownLogo = known?.logoUrl
+            stage.logo = immediateStageLogo(
+                logoUrl = knownLogo,
+                logos = stage.logos,
+                knownInMetadata = title != null && knownLogo != null && vm.hasLoadedLogo(title.about, knownLogo),
+                inImageCache = {
+                    knownLogo != null && SingletonImageLoader.get(context).memoryCache?.keys?.any { it.key == knownLogo } == true
+                },
+            )
             if (isOther && !isFirst && textMs > 0) stage.text = 0f
             coroutineScope {
                 launch { glide(textMs) { if (it > stage.text) stage.text = it } }
@@ -289,7 +316,12 @@ internal fun rememberHomeStage(vm: HomeViewModel, enabled: Boolean, plays: () ->
                 if (info == null) return@coroutineScope
                 stage.info = info
                 stage.picture = info.backdropUrl
-                info.logoUrl?.let { if (load(it)) stage.logo = it }
+                info.logoUrl?.let { url ->
+                    if (load(url)) {
+                        vm.markLogoLoaded(next.about, url)
+                        stage.logo = url
+                    }
+                }
             }
         }
     }

@@ -75,4 +75,36 @@ class HomeStageTest {
         assertTrue("u3" in cache)
         assertTrue("u4" in cache)
     }
+
+    @Test
+    fun evictedLogoStillShowsImmediatelyWhenMetadataOrImageCacheHoldsIt() {
+        val cache = BoundedLogoUrls(limit = 2)
+        cache.add("logo-1")
+        cache.add("logo-2")
+        cache.add("logo-3")
+        assertFalse("logo-1" in cache)
+
+        // Still known on the bounded metadata cache: resolves immediately without checking image cache.
+        var cacheChecks = 0
+        assertEquals(
+            "logo-1",
+            immediateStageLogo("logo-1", cache, knownInMetadata = true) { cacheChecks++; false },
+        )
+        assertEquals(0, cacheChecks)
+        assertTrue("logo-1" in cache)
+
+        // Evict logo-1 again and verify an image-cache hit also resolves immediately.
+        cache.add("logo-4")
+        cache.add("logo-5")
+        assertFalse("logo-1" in cache)
+        assertEquals(
+            "logo-1",
+            immediateStageLogo("logo-1", cache, knownInMetadata = false) { cacheChecks++; true },
+        )
+        assertEquals(1, cacheChecks)
+        assertTrue("logo-1" in cache)
+
+        // Unseen logo with neither metadata knowledge nor image cache returns null.
+        assertNull(immediateStageLogo("logo-unseen", cache, knownInMetadata = false) { false })
+    }
 }
