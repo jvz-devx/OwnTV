@@ -124,6 +124,8 @@ internal class VodListFocus(private val scope: CoroutineScope, private val count
 
     /** How far to scroll to have item [i] in sight. Null when nothing is laid out yet. */
     private fun wayTo(i: Int): Int? {
+        // Not scrolled, so the first row is in sight, also while the list is still too low for the room around it.
+        if (i < columns && grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0) return 0
         val info = grid.layoutInfo
         val first = info.visibleItemsInfo.firstOrNull() ?: return null
         val top = info.visibleItemsInfo.firstOrNull { it.index == i }?.offset?.y
