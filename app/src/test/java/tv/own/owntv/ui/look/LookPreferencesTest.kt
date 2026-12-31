@@ -68,30 +68,7 @@ class LookPreferencesTest {
         assertEquals("another version of the app", 0f, open().speedOf("GLOW", "Chip 2 1920x1080"), 0f)
         open().keepSpeed("GLOW", "Chip 2 1920x1080", 5f)
         assertEquals("only the last one is kept", 0f, open().speedOf("GLOW", "Chip 1 1920x1080"), 0f)
-    }
-
-    private class Stored(private val all: HashMap<String, Any?>) : SharedPreferences, SharedPreferences.Editor {
-        override fun getString(key: String, defValue: String?) = all[key] as String? ?: defValue
-        override fun getBoolean(key: String, defValue: Boolean) = all[key] as Boolean? ?: defValue
-        override fun getAll() = all
-        override fun getInt(key: String, defValue: Int) = all[key] as Int? ?: defValue
-        override fun getLong(key: String, defValue: Long) = throw UnsupportedOperationException()
-        override fun getFloat(key: String, defValue: Float) = throw UnsupportedOperationException()
-        override fun getStringSet(key: String, defValues: Set<String>?) = throw UnsupportedOperationException()
-        override fun contains(key: String) = key in all
-        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
-        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
-
-        override fun edit() = this
-        override fun putString(key: String, value: String?) = apply { all[key] = value }
-        override fun putBoolean(key: String, value: Boolean) = apply { all[key] = value }
-        override fun putStringSet(key: String, values: Set<String>?) = throw UnsupportedOperationException()
-        override fun putInt(key: String, value: Int) = apply { all[key] = value }
-        override fun putLong(key: String, value: Long) = throw UnsupportedOperationException()
-        override fun putFloat(key: String, value: Float) = throw UnsupportedOperationException()
-        override fun remove(key: String) = apply { all.remove(key) }
-        override fun clear() = apply { all.clear() }
-        override fun commit() = true
-        override fun apply() = Unit
+        open().keepSpeed("GLOW", "Chip 2 1920x1080", 0f)
+        assertEquals("nothing is known any more", 0f, open().speedOf("GLOW", "Chip 2 1920x1080"), 0f)
     }
 }
