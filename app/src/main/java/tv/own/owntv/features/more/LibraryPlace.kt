@@ -31,12 +31,6 @@ class LibraryPlace {
     var page by mutableStateOf(LibraryPage.FAVORITES)
     val favorites = ListPlace<Pair<MediaType, Long>>()
     val history = ListPlace<String>()
-
-    /** Marks explicit user navigation so a pending post-player restore does not steal focus later. */
-    fun cancelPendingEnter() {
-        favorites.cancelPendingEnter()
-        history.cancelPendingEnter()
-    }
 }
 
 /** The open tab of a list (null shows everything), the row that last had the focus, and how far it was scrolled. */
@@ -46,12 +40,6 @@ class ListPlace<K> {
     var row: K? = null
     var firstItem = 0
     var firstItemOffset = 0
-    internal var navigationEpoch = 0
-        private set
-
-    fun cancelPendingEnter() {
-        navigationEpoch++
-    }
 
     /** Another tab starts at its top. */
     fun open(tab: MediaType?) {
@@ -59,7 +47,6 @@ class ListPlace<K> {
         row = null
         firstItem = 0
         firstItemOffset = 0
-        navigationEpoch++
     }
 }
 
@@ -87,31 +74,10 @@ fun <K> rememberListState(place: ListPlace<K>): LazyListState {
 class RowFocus<K>(private val place: ListPlace<K>, private val list: LazyListState?, private val scope: CoroutineScope) {
     private val targets = HashMap<K, FocusRequester>()
     private val cells = HashMap<K, FocusRequester>()
-    // Kept per key next to the requesters so visible rows receive the same Modifier and can skip.
-    private val rowModifiers = HashMap<K, Modifier>()
-    private val cellModifiers = HashMap<K, Modifier>()
     private var itemOf: (K) -> Int = { -1 }
-
-    internal val cachedKeyCount: Int get() = rowModifiers.size
-
-    /** Drops focus requesters and cached modifiers for keys no longer in [activeKeys]. */
-    internal fun prune(activeKeys: Set<K>) {
-        targets.keys.retainAll(activeKeys)
-        cells.keys.retainAll(activeKeys)
-        rowModifiers.keys.retainAll(activeKeys)
-        cellModifiers.keys.retainAll(activeKeys)
-    }
 
     /** The rows as [Follow] saw them last. */
     private var listed: List<K> = emptyList()
-
-    /** Set when [enter] ran before the current scope's first list arrived, so [Follow] restores the saved row once loaded. */
-    private var pendingEnter = false
-    private var pendingEnterEpoch = 0
-    private var pendingOtherwise: (() -> Boolean)? = null
-
-    internal val hasPendingEnter: Boolean
-        get() = pendingEnter && pendingEnterEpoch == place.navigationEpoch
 
     /** The row the focus is on, or beside which it is on the cell. Null while the focus is somewhere else. */
     var focused by mutableStateOf<K?>(null)
@@ -125,18 +91,12 @@ class RowFocus<K>(private val place: ListPlace<K>, private val list: LazyListSta
 
     private fun cellOf(key: K): FocusRequester = cells.getOrPut(key) { FocusRequester() }
 
-    fun modifier(key: K): Modifier = rowModifiers.getOrPut(key) {
-        Modifier.focusRequester(of(key)).onFocusChanged { moved(key, cell = false, here = it.hasFocus) }
-    }
+    fun modifier(key: K): Modifier = Modifier.focusRequester(of(key)).onFocusChanged { moved(key, cell = false, here = it.hasFocus) }
 
-    fun cellModifier(key: K): Modifier = cellModifiers.getOrPut(key) {
-        Modifier.focusRequester(cellOf(key)).onFocusChanged { moved(key, cell = true, here = it.hasFocus) }
-    }
+    fun cellModifier(key: K): Modifier = Modifier.focusRequester(cellOf(key)).onFocusChanged { moved(key, cell = true, here = it.hasFocus) }
 
     private fun moved(key: K, cell: Boolean, here: Boolean) {
         if (here) {
-            pendingEnter = false
-            pendingOtherwise = null
             place.row = key
             focused = key
             onCell = cell
@@ -144,11 +104,7 @@ class RowFocus<K>(private val place: ListPlace<K>, private val list: LazyListSta
     }
 
     /** The focus is on something else of the page. A row that was removed does not say itself that it lost it. */
-    fun left() {
-        focused = null
-        pendingEnter = false
-        pendingOtherwise = null
-    }
+    fun left() { focused = null }
 
     fun request(key: K, cell: Boolean = false): Boolean =
         runCatching { (if (cell) cellOf(key) else of(key)).requestFocus() }.getOrDefault(false)
@@ -170,18 +126,9 @@ class RowFocus<K>(private val place: ListPlace<K>, private val list: LazyListSta
 
     /**
      * Into the list: to the row that had the focus last, else the first one on screen, else [otherwise]. True also
-     * when the row still has to be scrolled to, or when [loaded] is false and the request stays pending until the
-     * current scope's first list arrives.
+     * when the row still has to be scrolled to. The focus stays where it is until that is done.
      */
-    fun enter(keys: List<K>, loaded: Boolean = true, otherwise: () -> Boolean = { false }): Boolean {
-        if (!loaded) {
-            pendingEnter = true
-            pendingEnterEpoch = place.navigationEpoch
-            pendingOtherwise = otherwise
-            return true
-        }
-        pendingEnter = false
-        pendingOtherwise = null
+    fun enter(keys: List<K>, otherwise: () -> Boolean = { false }): Boolean {
         val kept = place.row?.takeIf { it in keys }
         if (kept != null) {
             if (request(kept)) return true
@@ -193,65 +140,36 @@ class RowFocus<K>(private val place: ListPlace<K>, private val list: LazyListSta
         return keys.any(::request) || otherwise()
     }
 
-    /** Resolves a pending [enter] once [loaded] becomes true, unless the viewer already navigated away. */
-    internal fun consumePendingEnter(keys: List<K>, loaded: Boolean, fallback: () -> Boolean): Boolean {
-        if (!loaded || !pendingEnter) return false
-        val valid = pendingEnterEpoch == place.navigationEpoch && focused == null
-        val otherwise = pendingOtherwise ?: fallback
-        pendingEnter = false
-        pendingOtherwise = null
-        if (!valid) return false
-        enter(keys, loaded = true, otherwise = otherwise)
-        return true
-    }
-
     /**
      * What the list shows now: [keys], each in the item that [itemOf] gives. The focus goes along with a row that
      * gets another place, such as a film that was just moved or watched. When the row in focus is gone, the one that
      * came after it gets the focus, and [otherwise] when nothing is left.
      */
     @Composable
-    fun Follow(keys: List<K>, loaded: Boolean = true, otherwise: () -> Boolean, itemOf: (K) -> Int) {
+    fun Follow(keys: List<K>, otherwise: () -> Boolean, itemOf: (K) -> Int) {
         SideEffect { this.itemOf = itemOf }
         // Read while the new list is being drawn. A poster that goes to another line is made again there, and the
         // focus is lost before an effect could still see where it was.
-        val held = remember(keys, loaded) { Snapshot.withoutReadObservation { focused?.let { it to onCell } } }
-        LaunchedEffect(keys, loaded) {
-            if (!loaded) return@LaunchedEffect
+        val held = remember(keys) { Snapshot.withoutReadObservation { focused?.let { it to onCell } } }
+        LaunchedEffect(keys) {
             val before = listed
             listed = keys
-            val activeKeys = keys.toHashSet()
-            if (pendingEnter) {
-                withFrameNanos { }
-                consumePendingEnter(keys, loaded = true, fallback = otherwise)
-                prune(activeKeys)
-                return@LaunchedEffect
-            }
-            val (key, cell) = held ?: run {
-                prune(activeKeys)
-                return@LaunchedEffect
-            }
+            val (key, cell) = held ?: return@LaunchedEffect
             withFrameNanos { }
             // The user went on to another row in the meantime.
-            if (focused.let { it != null && it != key }) {
-                prune(activeKeys)
-                return@LaunchedEffect
-            }
-            val target = if (key in activeKeys) key else heirOf(before, keys, key)
+            if (focused.let { it != null && it != key }) return@LaunchedEffect
+            val target = if (key in keys) key else heirOf(before, keys, key)
             if (target == null) {
                 focused = null
                 otherwise()
-                prune(activeKeys)
                 return@LaunchedEffect
             }
             // A row that is only out of sight still has the focus, so asking for it would not bring it back.
             val item = itemOf(target)
             if (list != null && item >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == item }) list.scrollToItem(item)
             // Only the row itself for sure has the heart that had the focus. Its neighbor can be a poster without one.
-            if (!(cell && target == key && reveal(target, cell = true))) {
-                if (!reveal(target)) otherwise()
-            }
-            prune(activeKeys)
+            if (cell && target == key && reveal(target, cell = true)) return@LaunchedEffect
+            if (!reveal(target)) otherwise()
         }
     }
 }

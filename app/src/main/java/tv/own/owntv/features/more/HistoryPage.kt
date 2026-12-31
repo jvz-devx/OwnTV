@@ -63,13 +63,10 @@ internal fun HistoryPage(
     onPlayEpisode: (Long, Long, Long) -> Unit,
     onOpenSeries: (Long) -> Unit,
 ) {
-    val activeScope by vm.activeScope.collectAsStateWithLifecycle()
-    val rawCounts by vm.history.collectAsStateWithLifecycle()
-    val rawLists by vm.historyLists.collectAsStateWithLifecycle()
-    // Refuse snapshots from another profile or an older lock state before the first composition paints them.
-    val counts = if (rawCounts.matches(activeScope)) rawCounts else TypeCounts()
-    val loaded = rawLists.matches(activeScope)
-    val lists = if (loaded) rawLists else HistoryLists()
+    val view by vm.view.collectAsStateWithLifecycle()
+    val counts = vm.history.collectAsStateWithLifecycle().value.visibleIn(view)
+    val stored by vm.historyLists.collectAsStateWithLifecycle()
+    val lists = remember(stored, view) { stored.visibleIn(view) }
     val place = vm.place.history
     val tab = place.tab
     val entries = remember(lists, tab) {
@@ -85,15 +82,11 @@ internal fun HistoryPage(
     val scope = rememberCoroutineScope()
     val list = rememberListState(place)
     val rows = rememberRowFocus(place, list)
-    // Key both the ordered key list and lookup map on entries so order-only updates keep focus indices aligned.
-    val index = remember(entries) { historyKeyIndex(entries) }
-    val keys = index.keys
-    val byKey = index.byKey
-    // Read only inside the hint line so stepping between rows or to the remove cell never recomposes the page.
+    val keys = remember(entries) { entries.map(::rowKey) }
+    val byKey = remember(entries) { entries.associateBy(::rowKey) }
+    // Derived, so a step to the next row of the same kind draws nothing again. Read in the hint line only.
     val spot = remember(rows, byKey) {
-        derivedStateOf {
-            rows.focused?.let(byKey::get)?.let { HistorySpot(it.plays, rows.onCell) }
-        }
+        derivedStateOf { rows.focused?.let(byKey::get)?.let { HistorySpot(it.plays, rows.onCell) } }
     }
 
     val play: (HistoryEntry) -> Unit = { e ->
@@ -104,32 +97,29 @@ internal fun HistoryPage(
         }
     }
     val toTabs: () -> Boolean = { runCatching { tabFocus.requestFocus() }.getOrDefault(false) }
-    rows.Follow(keys, loaded = loaded, otherwise = toTabs, itemOf = keys::indexOf)
-    SideEffect { setEntry { rows.enter(keys, loaded = loaded, otherwise = toTabs) } }
+    rows.Follow(keys, toTabs, keys::indexOf)
+    SideEffect { setEntry { rows.enter(keys, toTabs) } }
 
     val titles = rememberShownTitles()
     val remove = stringResource(R.string.settings_customize_remove)
     LibraryPageFrame(
         title = stringResource(R.string.content_category_history),
         count = counts.total.toString(),
-        hints = emptyList(),
-        hintsOf = {
-            buildList {
-                val on = spot.value
-                add(
-                    stringResource(R.string.common_ok) to stringResource(
-                        when {
-                            on == null -> R.string.content_key_select
-                            on.onCell -> R.string.content_remove_history
-                            on.plays -> R.string.content_key_watch
-                            else -> R.string.settings_key_open
-                        },
-                    ),
-                )
-                if (on != null && !on.onCell) add(HorizontalDirection.END.arrow(LocalLayoutDirection.current) to remove)
-                add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
-            }
-        },
+        hintsOf = { buildList {
+            val on = spot.value
+            add(
+                stringResource(R.string.common_ok) to stringResource(
+                    when {
+                        on == null -> R.string.content_key_select
+                        on.onCell -> R.string.content_remove_history
+                        on.plays -> R.string.content_key_watch
+                        else -> R.string.settings_key_open
+                    },
+                ),
+            )
+            if (on != null && !on.onCell) add(HorizontalDirection.END.arrow(LocalLayoutDirection.current) to remove)
+            add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
+        } },
         tools = {
             LibraryTabs(
                 tabs = listOf(
@@ -149,9 +139,8 @@ internal fun HistoryPage(
             }
         },
     ) {
-        if (!loaded) return@LibraryPageFrame
         if (entries.isEmpty()) {
-            LibraryNote(stringResource(R.string.more_history_empty))
+            if (lists.profileId >= 0) LibraryNote(stringResource(R.string.more_history_empty))
             return@LibraryPageFrame
         }
         LazyColumn(Modifier.fillMaxSize().focusGroup(), state = list, contentPadding = PaddingValues(bottom = 24.mpx)) {
@@ -188,23 +177,7 @@ internal fun HistoryPage(
     }
 }
 
-internal fun rowKey(e: HistoryEntry): String = e.type.name + e.id
-
-internal data class HistoryKeyIndex(
-    val keys: List<String>,
-    val byKey: Map<String, HistoryEntry>,
-)
-
-internal fun historyKeyIndex(entries: List<HistoryEntry>): HistoryKeyIndex {
-    val keys = ArrayList<String>(entries.size)
-    val byKey = HashMap<String, HistoryEntry>(entries.size)
-    for (entry in entries) {
-        val key = rowKey(entry)
-        keys.add(key)
-        byKey[key] = entry
-    }
-    return HistoryKeyIndex(keys, byKey)
-}
+private fun rowKey(e: HistoryEntry): String = e.type.name + e.id
 
 @Composable
 private fun HistoryArt(e: HistoryEntry, titles: ShownTitles) {

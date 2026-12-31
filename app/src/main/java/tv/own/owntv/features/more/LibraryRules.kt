@@ -44,6 +44,21 @@ internal fun <T> keepListed(before: List<T>, now: List<T>, kept: Set<Long>, id: 
     return result
 }
 
+/**
+ * These stored favorites with what the user took out of them, see [keepListed]. A channel that is only kept listed
+ * keeps its programme too, because the guide was not asked about it. For a stored one, no answer means nothing is on.
+ */
+internal fun FavouriteLists.keeping(before: FavouriteLists, touched: Set<FavouriteKey>): FavouriteLists {
+    fun ids(type: MediaType) = touched.filter { it.first == type }.mapTo(HashSet()) { it.second }
+    val gone = ids(MediaType.LIVE) - live.mapTo(HashSet()) { it.id }
+    return copy(
+        live = keepListed(before.live, live, ids(MediaType.LIVE)) { it.id },
+        movies = keepListed(before.movies, movies, ids(MediaType.MOVIE)) { it.id },
+        series = keepListed(before.series, series, ids(MediaType.SERIES)) { it.id },
+        onNow = before.onNow.filterKeys { it in gone } + onNow,
+    )
+}
+
 /** Where focus goes when the item at [index] leaves a list: the next one, or the one before it at the end. */
 internal fun <T> neighbourOf(list: List<T>, index: Int): T? = list.getOrNull(index + 1) ?: list.getOrNull(index - 1)
 
