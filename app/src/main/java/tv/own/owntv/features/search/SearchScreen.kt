@@ -25,13 +25,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,8 +121,8 @@ fun SearchScreen(
     onEntryHook: (((() -> Boolean)?) -> Unit)? = null,
 ) {
     val query by vm.query.collectAsStateWithLifecycle()
-    val activeEnv by vm.activeEnv.collectAsStateWithLifecycle()
-    val rawLayout by vm.layout.collectAsStateWithLifecycle()
+    val searchScope by vm.scope.collectAsStateWithLifecycle()
+    val lastFound by vm.found.collectAsStateWithLifecycle()
     val intent by vm.intent.collectAsStateWithLifecycle()
     val recent by vm.recentSearches.collectAsStateWithLifecycle()
     val kinds by vm.kinds.collectAsStateWithLifecycle()
@@ -141,23 +142,28 @@ fun SearchScreen(
     val jumpFocus = remember { FocusRequester() }
     val itemFocus = remember { HashMap<String, FocusRequester>() }
     fun requesterFor(key: String) = itemFocus.getOrPut(key) { FocusRequester() }
-    // Where each line of posters is scrolled to, kept while that line itself is scrolled off the page.
-    val posterStates = remember { HashMap<String, LazyListState>() }
+    // Where each line of posters is scrolled to, kept while that line itself is scrolled off the page. Per
+    // search, so the films of another one start at the first.
+    val posterStates = remember { HashMap<Pair<SearchRequest?, String?>, LazyListState>() }
     val toast = rememberInAppToast()
     val sayFavorite = rememberFavouriteToast(toast)
     val nowMs = rememberMinuteClock()
 
-    val trimmedQuery = query.trim()
-    val searching = trimmedQuery.length >= 2
-    val showingResults = searching || intent != null
-    val layout = remember(rawLayout, activeEnv, trimmedQuery, intent) {
-        if (rawLayout.matches(activeEnv.context, activeEnv.generation, trimmedQuery, intent)) rawLayout
-        else SearchLayout.Empty
+    val request = SearchRequest.of(query, intent)
+    val searching = request.isTyped
+    val showingResults = !request.isNothing
+    // While typing the rows of the text before stay; a page that opens has only those of its own search.
+    var typedHere by remember { mutableStateOf(false) }
+    val found = remember(lastFound, searchScope, request, typedHere) {
+        lastFound?.takeIf { it.isFor(request, searchScope) && (typedHere || it.request == request) }
     }
-    val display = layout.display
-    val shown = layout.shown
-    val showTotalCount = layout.showTotalCount
-    val showNothingFound = layout.showNothingFound
+    val results = found?.results ?: SearchResults()
+    val shown = if (searching) results.only(kinds) else results
+    // Before the first rows are complete, nothing found says nothing yet. While typing, what is said about the
+    // text before stays, like its rows.
+    val foundAll = found?.isPending == false
+    // One kind on: all of it. Otherwise the kinds stand under each other, each with its heading.
+    val singleKind = searching && kinds.size == 1
     // Down from the field and Up out of the results land on the first button that is on, else the first.
     val filterEntry = filterFocus.getValue(SearchKindOrder.firstOrNull { it in kinds } ?: SearchKindOrder.first())
     var filterFocused by remember { mutableStateOf<SearchKind?>(null) }
@@ -168,17 +174,14 @@ fun SearchScreen(
 
     BoxWithConstraints(modifier.fillMaxSize().onFocusChanged { pageFocused = it.hasFocus; if (it.hasFocus) onChildFocused() }) {
         val fit = SearchFit.of(maxWidth / 1.mpx)
-        SideEffect { vm.setColumns(fit.columns) }
-        val entries = layout.entries
-        val entryPlaces = layout.places
-        LaunchedEffect(entries, entryPlaces) {
-            pruneSearchState(entries, entryPlaces, vm.lastFocusKey, itemFocus, posterStates)
+        val entries = remember(shown, singleKind, searching, fit.columns) {
+            searchEntries(shown, grouped = !singleKind, capChannels = searching && !singleKind, columns = fit.columns)
         }
 
         // The item in focus is the one shown in the details; nothing focused yet = the first result.
         var focusedKey by remember { mutableStateOf<String?>(null) }
         // Read only by what follows the focus, so a step does not draw the whole page again.
-        val active = { focusedKey?.let { key -> entryPlaces[key]?.let { (line, at) -> entries[line].items[at] } } ?: entries.firstNotNullOfOrNull { it.items.firstOrNull() } }
+        val active = { focusedKey?.let { key -> entries.placeOf(key)?.let { (line, at) -> entries[line].items[at] } } ?: entries.firstNotNullOfOrNull { it.items.firstOrNull() } }
         // The preview plays only while the user is on a channel, never just because a channel is the first
         // result under the field.
         var listHasFocus by remember { mutableStateOf(false) }
@@ -210,16 +213,15 @@ fun SearchScreen(
         }
         // Back from a "Go to" lands on the result it left from; otherwise the field.
         val latest = rememberUpdatedState(entries)
-        val latestPlaces = rememberUpdatedState(entryPlaces)
         LaunchedEffect(Unit) {
             if (!focusOnOpen) return@LaunchedEffect
             val back = vm.lastFocusKey
-            if (back != null) {
+            if (back != null && showingResults) {
                 repeat(30) {
-                    latestPlaces.value[back]?.let { (line, at) ->
+                    latest.value.placeOf(back)?.let { (line, at) ->
                         runCatching { listState.scrollToItem(line) }
                         withFrameNanos { }
-                        posterStates[latest.value.getOrNull(line)?.key]?.let { state -> runCatching { state.scrollToItem(at) }; withFrameNanos { } }
+                        posterStates[lastFound?.request to latest.value.getOrNull(line)?.key]?.let { state -> runCatching { state.scrollToItem(at) }; withFrameNanos { } }
                         if (runCatching { requesterFor(back).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
                     }
                     delay(100)
@@ -234,23 +236,37 @@ fun SearchScreen(
                 runCatching { requesterFor(first.key).requestFocus() }
             }
         }
+        // Rows that change while one of them has the focus can take it away: an update puts a film on another
+        // line, or removes it. The focus goes back to the same item, or to the field when that is gone.
+        val focusedBefore = remember(entries) { Snapshot.withoutReadObservation { focusedKey.takeIf { listHasFocus } } }
+        LaunchedEffect(entries) {
+            if (focusedBefore == null || !showingResults) return@LaunchedEffect
+            withFrameNanos { }
+            val place = entries.placeOf(focusedBefore)
+            if (entries.isNotEmpty() && listHasFocus && (place == null || focusedKey == focusedBefore)) return@LaunchedEffect
+            place?.let { (line, _) ->
+                if (runCatching { requesterFor(focusedBefore).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+                runCatching { listState.scrollToItem(line) }
+                withFrameNanos { }
+                if (runCatching { requesterFor(focusedBefore).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            }
+            runCatching { fieldFocus.requestFocus() }
+        }
         // Other results start at the top, not where the last ones were scrolled to.
         var opened by remember { mutableStateOf(false) }
-        LaunchedEffect(activeEnv.generation, trimmedQuery, kinds, intent) {
+        LaunchedEffect(query.trim(), kinds, intent) {
             if (opened) runCatching { listState.scrollToItem(0) }
             opened = true
         }
 
         val goTo: (SearchItem) -> Unit = { item ->
-            if (vm.isCurrentContext(layout.context, layout.generation)) {
-                vm.lastFocusKey = item.key
-                vm.rememberCurrentQuery()
-                when (item) {
-                    is SearchItem.Channel -> onGoToChannel(item.row.channel)
-                    is SearchItem.Programme -> onGoToChannel(item.found.channel)
-                    is SearchItem.Movie -> onGoToMovie(item.movie)
-                    is SearchItem.Series -> onOpenSeries(item.series)
-                }
+            vm.lastFocusKey = item.key
+            vm.rememberCurrentQuery()
+            when (item) {
+                is SearchItem.Channel -> onGoToChannel(item.row.channel)
+                is SearchItem.Programme -> onGoToChannel(item.found.channel)
+                is SearchItem.Movie -> onGoToMovie(item.movie)
+                is SearchItem.Series -> onOpenSeries(item.series)
             }
         }
 
@@ -262,13 +278,13 @@ fun SearchScreen(
         ) {
             SearchFieldRow(
                 query = query,
-                onQueryChange = { landOnFirst = false; vm.setQuery(it) },
+                onQueryChange = { landOnFirst = false; typedHere = true; vm.setQuery(it) },
                 fieldFocus = fieldFocus,
                 focusDown = if (searching) filterEntry else if (!showingResults) jumpFocus else FocusRequester.Default,
                 modifier = Modifier.weight(1f, fill = false).widthIn(max = 812.mpx).fillMaxWidth(),
             )
-            if (showingResults && showTotalCount) {
-                val total = shown.channels.size + shown.movies.size + shown.series.size + shown.programmes.size
+            val total = shown.channels.size + shown.movies.size + shown.series.size + shown.programmes.size
+            if (showingResults && (total > 0 || foundAll)) {
                 val count = pluralStringResource(R.plurals.search_result_count, total, total)
                 Text(
                     if (searching) count else intent?.displayLabel().orEmpty() + dotSeparator() + count,
@@ -285,7 +301,7 @@ fun SearchScreen(
                 SearchKindOrder.forEach { k ->
                     StageTab(
                         label = k.label(),
-                        count = if (display.showTabCount(k)) formatCount(display.results.count(k)) else "",
+                        count = found?.count(k)?.let(::formatCount).orEmpty(),
                         selected = k in kinds,
                         onClick = { vm.toggleKind(k) },
                         modifier = Modifier
@@ -309,13 +325,11 @@ fun SearchScreen(
                     modifier = Modifier.padding(start = listStart, top = listTop, bottom = StageFrame.BodyBottom).width(fit.listWidth.mpx),
                 )
             } else if (shown.isEmpty) {
-                if (showNothingFound) {
-                    NothingFound(
-                        title = if (searching) stringResource(R.string.search_nothing_found, trimmedQuery)
-                        else stringResource(R.string.search_nothing_in_list, intent?.displayLabel().orEmpty()),
-                        modifier = Modifier.padding(start = StageFrame.Start, top = listTop + 40.mpx).width((fit.listWidth - 60f).mpx),
-                    )
-                }
+                if (foundAll) NothingFound(
+                    title = if (searching) stringResource(R.string.search_nothing_found, query.trim())
+                    else stringResource(R.string.search_nothing_in_list, intent?.displayLabel().orEmpty()),
+                    modifier = Modifier.padding(start = StageFrame.Start, top = listTop + 40.mpx).width((fit.listWidth - 60f).mpx),
+                )
             } else {
                 val formatTime = rememberSystemTimeFormatter()
                 val sep = dotSeparator()
@@ -351,7 +365,7 @@ fun SearchScreen(
                                     scope.launch {
                                         shown.channels.firstOrNull()?.let { first ->
                                             val key = SearchItem.Channel(first).key
-                                            runCatching { listState.scrollToItem(entryPlaces[key]?.first ?: 0) }
+                                            runCatching { listState.scrollToItem(entries.placeOf(key)?.first ?: 0) }
                                             withFrameNanos { }
                                             runCatching { requesterFor(key).requestFocus() }
                                         }
@@ -359,13 +373,18 @@ fun SearchScreen(
                                     }
                                 },
                             )
-                            is SearchEntry.Posters -> SearchPosters(
-                                entry = e,
-                                state = posterStates.getOrPut(e.key) { LazyListState() },
-                                requesterFor = ::requesterFor,
-                                onFocus = { focusedKey = it.key; onHeart = false },
-                                onClick = goTo,
-                            )
+                            is SearchEntry.Posters -> {
+                                val state = posterStates.getOrPut(lastFound?.request to e.key) { LazyListState() }
+                                key(state) {
+                                    SearchPosters(
+                                        entry = e,
+                                        state = state,
+                                        requesterFor = ::requesterFor,
+                                        onFocus = { focusedKey = it.key; onHeart = false },
+                                        onClick = goTo,
+                                    )
+                                }
+                            }
                             is SearchEntry.Line -> when (val item = e.item) {
                                 is SearchItem.Channel -> {
                                     val ch = item.row.channel
@@ -379,12 +398,7 @@ fun SearchScreen(
                                         mark = marks[ch.sourceId],
                                         favorite = favorite,
                                         onClick = { goTo(item) },
-                                        onToggleFavorite = {
-                                            if (vm.isCurrentContext(layout.context, layout.generation)) {
-                                                liveVm.toggleFavorite(ch)
-                                                sayFavorite(shownChannelName(ch.name), !favorite)
-                                            }
-                                        },
+                                        onToggleFavorite = { liveVm.toggleFavorite(ch); sayFavorite(shownChannelName(ch.name), !favorite) },
                                         row = requesterFor(item.key),
                                         onFocus = { heart -> focusedKey = item.key; onHeart = heart },
                                     )

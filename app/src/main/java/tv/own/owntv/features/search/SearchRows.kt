@@ -190,7 +190,7 @@ internal fun SearchPosters(
     onClick: (SearchItem) -> Unit,
 ) {
     val titles = rememberShownTitles()
-    var last by remember(entry.key) { mutableStateOf(entry.items.first().key) }
+    var last by remember { mutableStateOf(entry.items.first().key) }
     LazyRow(
         state = state,
         // The focus fill reaches outside the picture.
@@ -202,7 +202,9 @@ internal fun SearchPosters(
                 if (entry.grid) Modifier else Modifier.focusProperties {
                     onEnter = {
                         if (requestedFocusDirection == FocusDirection.Down || requestedFocusDirection == FocusDirection.Up) {
-                            runCatching { requesterFor(last).requestFocus() }
+                            // After an update the film that had the focus can be gone.
+                            val to = entry.items.firstOrNull { it.key == last } ?: entry.items.first()
+                            runCatching { requesterFor(to.key).requestFocus() }
                         }
                     }
                 },
