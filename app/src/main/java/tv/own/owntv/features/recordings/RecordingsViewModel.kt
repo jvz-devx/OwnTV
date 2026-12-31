@@ -18,7 +18,9 @@ import tv.own.owntv.core.database.entity.RecordingRuleEntity
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.model.RecordingStatus
 import tv.own.owntv.core.player.ExternalPlayerLauncher
+import tv.own.owntv.core.recording.RecordingActivityTracker
 import tv.own.owntv.core.recording.RecordingManager
+import tv.own.owntv.core.recording.RecordingProgress
 import tv.own.owntv.core.recording.SeriesRecording
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.core.storage.missingFiles
@@ -54,7 +56,11 @@ class RecordingsViewModel(
     private val channelDao: ChannelDao,
     private val customize: CustomizationStore,
     private val playingFiles: PlayingFileCategory,
+    tracker: RecordingActivityTracker,
 ) : ViewModel() {
+
+    /** What runs now, with its size of this moment: the table only hears of that every few seconds. */
+    val running: StateFlow<Map<Long, RecordingProgress>> = tracker.active
 
     /** Now, and each time a playlist changes channels, which can put one in a locked category; once a second at most. */
     private val channelChanges = db.invalidationTracker.createFlow("channels").throttleLatest()

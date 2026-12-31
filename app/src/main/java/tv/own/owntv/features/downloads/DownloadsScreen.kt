@@ -378,6 +378,7 @@ fun DownloadsScreen(
                                     tv.own.owntv.core.download.isServerDownload(r.filePath)) { recVm.delete(r) } },
                             onStopSeries = { rule -> acted(tv.own.owntv.features.recordings.seriesRowId(rule)); recVm.stopSeries(rule) },
                             missing = recMissing,
+                            running = recVm.running,
                         )
                     } else {
                         val askDelete: (DownloadEntity) -> Unit = { d ->
