@@ -37,6 +37,12 @@ internal fun nameTint(name: String, isLight: Boolean): NameTint = (if (isLight) 
 @ReadOnlyComposable
 internal fun nameTint(name: String): NameTint = nameTint(name, LocalStagePalette.current.let { it.isLight != it.focused })
 
+/** Computes both tint tables off the main thread at start so the first cover or channel plate does not. */
+internal fun warmNameTints() {
+    darkTints
+    lightTints
+}
+
 private val darkTints by lazy { LookHue.entries.map { tintOf(it, 0.39, 0.45, 0.96, 0.78, 0.09) } }
 private val lightTints by lazy { LookHue.entries.map { tintOf(it, 0.87, 0.82, 0.32, 0.58, 0.065) } }
 

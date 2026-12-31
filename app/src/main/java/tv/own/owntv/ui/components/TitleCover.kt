@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
@@ -53,28 +54,38 @@ private fun CacheDrawScope.cover(name: String, tint: NameTint, style: TextStyle,
     }
     val letters = min(size.width * 0.17f, size.height * 0.27f)
     if (letters < 23.mpx.toPx()) {
-        val text = measurer.measure(initials(name), style.copy(fontSize = min(size.width * 0.42f, size.height * 0.42f).coerceAtLeast(1f).toSp(), color = tint.ink), maxLines = 1, softWrap = false)
+        val text = measurer.measure(initials(name), style.copy(fontSize = min(size.width * 0.42f, size.height * 0.42f).coerceAtLeast(1f).toSp()), maxLines = 1, softWrap = false)
         return onDrawBehind {
             drawRect(tint.fill)
             drawPath(slope, tint.second)
-            drawText(text, topLeft = Offset((size.width - text.size.width) / 2f, (size.height - text.size.height) / 2f))
+            drawText(text, tint.ink, Offset((size.width - text.size.width) / 2f, (size.height - text.size.height) / 2f))
         }
     }
     val side = min(size.width, size.height) * 0.09f
     val room = (size.width - 2 * side).toInt().coerceAtLeast(1)
     // Smaller until the widest word fits, so no word is broken; a word longer than that is. Not to the pixel: letters
     // do not shrink quite evenly, and then the last one would stand on a line of its own.
-    val widest = measurer.measure(name.replace(' ', '\n'), style.copy(fontSize = letters.toSp()), softWrap = false).size.width
+    val hasSpace = ' ' in name
+    val probe = measurer.measure(
+        if (hasSpace) name.replace(' ', '\n') else name,
+        style.copy(fontSize = letters.toSp(), lineHeight = (letters * 1.14f).toSp()),
+        softWrap = false,
+    )
+    val widest = probe.size.width
     val type = letters * (room * 0.95f / widest.coerceAtLeast(1)).coerceIn(0.6f, 1f)
     val line = type * 1.14f
     val barHigh = 4.mpx.toPx()
     val barGap = type * 0.5f
     val top = if (tall) size.height * 0.19f else 0f
     val free = size.height * (if (tall) 0.80f else 0.94f) - top - barHigh - barGap
-    val text = measurer.measure(
-        name, style.copy(fontSize = type.toSp(), lineHeight = line.toSp(), color = tint.ink), TextOverflow.Ellipsis,
-        maxLines = (free / line).toInt().coerceIn(1, 5), constraints = Constraints(minWidth = room, maxWidth = room),
-    )
+    val text = if (name.isNotEmpty() && !hasSpace && '\n' !in name && type == letters && layoutDirection == LayoutDirection.Ltr && probe.getParagraphDirection(0) == ResolvedTextDirection.Ltr) {
+        probe
+    } else {
+        measurer.measure(
+            name, style.copy(fontSize = type.toSp(), lineHeight = line.toSp()), TextOverflow.Ellipsis,
+            maxLines = (free / line).toInt().coerceIn(1, 5), constraints = Constraints(minWidth = room, maxWidth = room),
+        )
+    }
     val block = barHigh + barGap + text.size.height
     val start = if (tall) top else (size.height - block) / 2f
     val barWide = type * 1.1f
@@ -82,7 +93,7 @@ private fun CacheDrawScope.cover(name: String, tint: NameTint, style: TextStyle,
         drawRect(tint.fill)
         drawPath(slope, tint.second)
         drawRect(tint.accent, Offset(if (rtl) size.width - side - barWide else side, start), Size(barWide, barHigh))
-        drawText(text, topLeft = Offset(side, start + barHigh + barGap))
+        drawText(text, tint.ink, Offset(side, start + barHigh + barGap))
     }
 }
 

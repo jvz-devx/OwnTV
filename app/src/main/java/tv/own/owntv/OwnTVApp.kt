@@ -40,6 +40,7 @@ import tv.own.owntv.ui.components.addPictureLoading
 import tv.own.owntv.ui.components.pictureThreads
 import tv.own.owntv.ui.components.warmIcons
 import tv.own.owntv.ui.format.warmFormats
+import tv.own.owntv.ui.look.warmNameTints
 import tv.own.owntv.ui.stage.forgetLightTitleArt
 import tv.own.owntv.ui.theme.asComposeFamily
 import tv.own.owntv.ui.theme.subtitleFontResource
@@ -134,6 +135,7 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
             // The first page would otherwise make these itself, while it is composed and drawn.
             runCatching { warmIcons() }
             runCatching { warmFormats(this@OwnTVApp, day = HOME_DAY) }
+            runCatching { warmNameTints() }
         }
         // Core has its own BuildConfig, which carries none of this: a library gets no version at all,
         // and the edge key and the maintainer switch are the app's build inputs. Hand them over before

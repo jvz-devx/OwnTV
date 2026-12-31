@@ -34,21 +34,23 @@ internal fun ChannelNamePlate(name: String, modifier: Modifier = Modifier) {
         modifier.drawWithCache {
             val letters = (size.height * if (short.lines.size > 1) 0.34f else 0.42f).coerceAtLeast(1f)
             val text = measurer.measure(
-                short.lines.joinToString("\n"),
-                style.copy(fontSize = letters.toSp(), lineHeight = (letters * 1.06f).toSp(), textAlign = TextAlign.Center, color = tint.ink),
+                short.text,
+                style.copy(fontSize = letters.toSp(), lineHeight = (letters * 1.06f).toSp(), textAlign = TextAlign.Center),
                 softWrap = false,
             )
             val fit = (size.width * 0.84f / text.size.width.coerceAtLeast(1)).coerceAtMost(1f)
             onDrawBehind {
                 drawRect(tint.fill)
-                scale(fit) { drawText(text, topLeft = Offset((size.width - text.size.width) / 2f, (size.height - text.size.height) / 2f)) }
+                scale(fit) { drawText(text, tint.ink, Offset((size.width - text.size.width) / 2f, (size.height - text.size.height) / 2f)) }
             }
         },
     )
 }
 
 /** A channel's name on its plate: one line or two short ones. Channels of one [family] ("npo") have the same color. */
-internal class ShortName(val lines: List<String>, val family: String)
+internal class ShortName(val lines: List<String>, val family: String) {
+    val text: String = lines.joinToString("\n")
+}
 
 // The same few hundred names come by again and again while a list scrolls.
 private val kept = ConcurrentHashMap<String, ShortName>()
