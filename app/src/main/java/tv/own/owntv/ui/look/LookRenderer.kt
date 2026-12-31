@@ -186,6 +186,8 @@ internal class LookRenderer(
         LookPattern.GLOW -> GlowLive(app, chip, preferences, style)
         LookPattern.FLOW -> FlowLive(app, chip, preferences, style)
         LookPattern.RINGS -> RingsLive(app, chip, preferences, style)
+        LookPattern.SILK -> SilkLive(app, chip, preferences, style)
+        LookPattern.RIBBED -> RibbedLive(app, chip, preferences, style)
         else -> null
     }
 
@@ -439,7 +441,7 @@ internal class LookRenderer(
         val show = show ?: return
         val pattern = show.claim.style.choice.pattern
         isShown = false
-        if (!egl.hasSurface || width != pattern.bufferWidth(show.isSmall) || height != pattern.bufferHeight(show.isSmall)) return
+        if (!egl.hasSurface || width != pattern.surfaceWidth(show.isSmall) || height != pattern.surfaceHeight(show.isSmall)) return
         rest()
         tempo = LookTempo()
         go = false
@@ -592,6 +594,10 @@ internal class LookRenderer(
  */
 internal fun LookPattern.bufferWidth(isSmall: Boolean) = SCREEN_WIDTH / steps(isSmall).first
 internal fun LookPattern.bufferHeight(isSmall: Boolean) = SCREEN_HEIGHT / steps(isSmall).second
+
+/** Surface size used by [LookSurfaceView]: live looks draw crisp edges and grain at full 1920x1080. */
+internal fun LookPattern.surfaceWidth(isSmall: Boolean) = if (usesLive && !isSmall) SCREEN_WIDTH else bufferWidth(isSmall)
+internal fun LookPattern.surfaceHeight(isSmall: Boolean) = if (usesLive && !isSmall) SCREEN_HEIGHT else bufferHeight(isSmall)
 
 internal const val SCREEN_WIDTH = 1920
 internal const val SCREEN_HEIGHT = 1080

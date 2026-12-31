@@ -11,7 +11,7 @@ enum class LookPattern { NONE, SILK, GLOW, RIBBED, FLOW, RINGS }
 internal val LookPattern.formsFromLight: Boolean get() = this != LookPattern.FLOW && this != LookPattern.RINGS
 
 /** True for patterns rendered by a live procedural GPU engine ([LookLive]) rather than baked `.look` patterns. */
-internal val LookPattern.usesLive: Boolean get() = this == LookPattern.GLOW || this == LookPattern.FLOW || this == LookPattern.RINGS
+internal val LookPattern.usesLive: Boolean get() = this != LookPattern.NONE
 
 /**
  * Which screen is open and where it stands in the menu, for live looks that move in the menu step's direction
