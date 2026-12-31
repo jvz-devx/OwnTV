@@ -787,11 +787,11 @@ internal object RingsScenes {
     }
 
     // Tight resting seed-0 bounding boxes (all multiples of 4) for CPU still pictures in RingsStill.
-    private val PIC_HOME = LookPicture("rings-home", "rings-home", left = 1556, top = 188, width = 364, height = 332, column = 0f)
+    private val PIC_HOME = LookPicture("rings-home", "rings-home", left = 1492, top = 188, width = 428, height = 332, column = 0f)
     private val PIC_LIST = LookPicture("rings-list", "rings-list", left = 1864, top = 352, width = 56, height = 660, column = 0f)
     private val PIC_LIVE = LookPicture("rings-live", "rings-live", left = 1616, top = 980, width = 304, height = 100, column = 0f)
     private val PIC_PROGRAMMES = LookPicture("rings-programmes", "rings-programmes", left = 1864, top = 132, width = 56, height = 816, column = 0f)
-    private val PIC_DETAILS = LookPicture("rings-film", "rings-film", left = 0, top = 0, width = 568, height = 952, column = 0f)
+    private val PIC_DETAILS = LookPicture("rings-film", "rings-film", left = 0, top = 0, width = 560, height = 1012, column = 0f)
     private val PIC_PROFILES = LookPicture("rings-profiles", "rings-profiles", left = 168, top = 840, width = 1752, height = 240, column = 0f)
     private val PIC_SETTINGS = LookPicture("rings-settings", "rings-settings", left = 1472, top = 980, width = 448, height = 100, column = 0f)
     private val PIC_PLAYER = LookPicture("rings-player", "rings-player", left = 1416, top = 976, width = 504, height = 104, column = 0f)
