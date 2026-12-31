@@ -47,6 +47,7 @@ import tv.own.owntv.core.live.CatchupWindow
 import tv.own.owntv.core.live.serialize
 import tv.own.owntv.features.live.LiveCategoryMemory
 import tv.own.owntv.features.live.LiveRailItem
+import tv.own.owntv.features.profiles.keptForProfile
 import tv.own.owntv.core.parser.XtreamClient
 import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.customize.CustomizeKeys
@@ -172,6 +173,9 @@ class EpgViewModel(
 
     // --- Recording, from the guide ---------------------------------------------------------------
 
+    /** Recordings and their marks stay for a guide that opens again, but not past a profile switch. */
+    private val keptHere = keptForProfile(settings.activeProfileId)
+
     /**
      * This profile's recordings, so a programme cell knows whether it is already spoken for.
      *
@@ -181,7 +185,7 @@ class EpgViewModel(
     val recordingRows: StateFlow<List<tv.own.owntv.core.database.entity.RecordingEntity>> =
         settings.activeProfileId
             .flatMapLatest { pid -> if (pid < 0) flowOf(emptyList()) else recordings.observe(pid) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+            .stateIn(viewModelScope, keptHere, emptyList())
 
     /**
      * Recording identity and status only, distinct, so byte-count ticks while a recording runs do not
@@ -190,13 +194,13 @@ class EpgViewModel(
     internal val recordingMarks: StateFlow<List<RecordingMark>> = recordingRows
         .map(::recordingMarksOf)
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, keptHere, emptyList())
 
     /** Per-channel programme start times with a non-cancelled recording, kept steady across byte ticks. */
     val recordingsByChannel: StateFlow<Map<Long, Set<Long>>> = recordingMarks
         .map(::recordingStartsByChannel)
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+        .stateIn(viewModelScope, keptHere, emptyMap())
 
     /**
      * This profile's standing series rules, observed directly so byte ticks never touch them. After a while without
