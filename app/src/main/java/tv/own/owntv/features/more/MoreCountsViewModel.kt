@@ -140,7 +140,10 @@ class MoreCountsViewModel(
     val newEpisodes: StateFlow<Map<Long, Int>> = newEpisodes.counts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    /** The focus rests on this page in the menu: reads what its first picture needs, off the main thread. Cancelled when the focus goes on. */
+    /**
+     * The focus rests on this page in the menu: reads what its first picture needs, off the main thread. Cancelled when
+     * the focus goes on, but what is being read then goes on for a few seconds more. See [followAll].
+     */
     suspend fun readAhead() {
         val open = when (place.page) {
             LibraryPage.FAVORITES -> favouriteLists

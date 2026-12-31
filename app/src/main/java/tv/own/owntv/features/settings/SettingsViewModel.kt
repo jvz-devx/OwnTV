@@ -100,7 +100,10 @@ class SettingsViewModel(
         private const val TAG = "OwnTVHome"
     }
 
-    /** The focus rests on this page in the menu: reads what its first picture needs, off the main thread. Cancelled when the focus goes on. */
+    /**
+     * The focus rests on this page in the menu: reads what its first picture needs, off the main thread. Cancelled when
+     * the focus goes on, but what is being read then goes on for a few seconds more. See [followAll].
+     */
     suspend fun readAhead(): Unit = coroutineScope {
         launch(Dispatchers.Default) {
             // The words of all rows, made together with the first of them.

@@ -11,11 +11,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Like collectAsStateWithLifecycle, but it starts with the first use of the value. For a page that names all its
@@ -42,7 +42,10 @@ internal class StateWhenRead<T>(private val flow: StateFlow<T>, private val scop
 }
 
 /**
- * Follows [flows] until it is cancelled, for a page that may open next. Shared ones go on for a few seconds after that, so
- * the page finds their values in its first frame.
+ * Follows [flows] for [forMs], for a page that may open next: it finds their last values in its first frame. Not for as
+ * long as the focus rests in the menu, which can be hours with the app in the background. A shared flow goes on for the
+ * few seconds of its own after this, also when this is cancelled.
  */
-internal suspend fun followAll(vararg flows: Flow<*>): Unit = coroutineScope { flows.forEach { launch { it.collect() } } }
+internal suspend fun followAll(vararg flows: Flow<*>, forMs: Long = 5_000) {
+    withTimeoutOrNull(forMs) { flows.forEach { launch { it.collect() } } }
+}

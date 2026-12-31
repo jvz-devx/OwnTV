@@ -31,4 +31,13 @@ class FollowAllTest {
             coroutineContext.cancelChildren()
         }
     }
+
+    @Test
+    fun `it ends by itself while the focus stays in the menu`() = runBlocking {
+        withTimeout(10_000) {
+            val stored = MutableStateFlow("stored")
+            followAll(stored, forMs = 50)
+            assertEquals(0, stored.subscriptionCount.value)
+        }
+    }
 }
