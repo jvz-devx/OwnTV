@@ -44,6 +44,7 @@ import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.features.settings.LocalBesideSettingsColumn
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.longPressMenuGuard
+import tv.own.owntv.ui.stage.StageFocusPalette
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeader
 import tv.own.owntv.ui.stage.StageHintLine
@@ -85,13 +86,15 @@ val LocalLibraryColumnFocused = compositionLocalOf { false }
 @Composable
 fun LibraryPageFrame(
     title: String,
-    hints: List<Pair<String, String>>,
+    hints: List<Pair<String, String>> = emptyList(),
     modifier: Modifier = Modifier,
     contentStart: Dp = StageFrame.Main,
     count: String? = null,
     headerTools: (@Composable RowScope.() -> Unit)? = null,
     tools: (@Composable RowScope.() -> Unit)? = null,
     panel: (@Composable ColumnScope.() -> Unit)? = null,
+    /** Instead of [hints], for ones that follow the focus: only the hint line is drawn again for them. */
+    hintsOf: (@Composable () -> List<Pair<String, String>>)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(modifier.fillMaxSize().focusGroup()) {
@@ -120,19 +123,23 @@ fun LibraryPageFrame(
             Box(Modifier.weight(1f).fillMaxHeight(), content = content)
             if (panel != null) Column(Modifier.width(LibraryFrame.PanelWidth).fillMaxHeight(), content = panel)
         }
-        LibraryHintLine(hints, Modifier.padding(start = contentStart))
+        LibraryHintLine(hints, Modifier.padding(start = contentStart), hintsOf)
     }
 }
 
 /** [hints], or what the keys do in the Library's column while focus is there. */
 @Composable
-fun BoxScope.LibraryHintLine(hints: List<Pair<String, String>>, modifier: Modifier = Modifier) {
+fun BoxScope.LibraryHintLine(
+    hints: List<Pair<String, String>>,
+    modifier: Modifier = Modifier,
+    hintsOf: (@Composable () -> List<Pair<String, String>>)? = null,
+) {
     val column = listOf(
         stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open),
         HorizontalDirection.END.arrow(LocalLayoutDirection.current) to stringResource(R.string.content_key_enter),
         stringResource(R.string.common_back) to stringResource(R.string.content_key_menu),
     )
-    StageHintLine(if (LocalLibraryColumnFocused.current) column else hints, modifier)
+    StageHintLine(if (LocalLibraryColumnFocused.current) column else hintsOf?.invoke() ?: hints, modifier)
 }
 
 /** What Back does in a page: to the Library's column, or to the menu when the page has the screen to itself. */
@@ -184,6 +191,8 @@ fun LibraryRow(
     /** On the row itself, not on the cell. */
     rowModifier: Modifier = Modifier,
     cell: (@Composable RowScope.(rowFocused: Boolean) -> Unit)? = null,
+    /** What stands before [content]. It keeps the colours of the page, so moving the focus does not draw it again. */
+    picture: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable RowScope.(focused: Boolean) -> Unit,
 ) {
     var hasFocus by remember { mutableStateOf(false) }
@@ -194,12 +203,16 @@ fun LibraryRow(
         StageSurface(
             onClick = onClick, radius = StageRadii.Row, onLongClick = onLongClick,
             modifier = rowModifier.weight(1f).fillMaxHeight(),
+            providePalette = false,
         ) { focused ->
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = StageFrame.RowInset),
                 horizontalArrangement = Arrangement.spacedBy(20.mpx),
                 verticalAlignment = Alignment.CenterVertically,
-            ) { content(focused) }
+            ) {
+                picture?.invoke(this)
+                StageFocusPalette(focused) { content(focused) }
+            }
         }
         cell?.invoke(this, hasFocus)
     }

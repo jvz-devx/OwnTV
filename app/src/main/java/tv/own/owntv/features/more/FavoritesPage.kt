@@ -145,15 +145,17 @@ internal fun FavoritesPage(
     val titles = rememberShownTitles()
     val newEpisodes by vm.newEpisodes.collectAsStateWithLifecycle()
     val live = if (filter == null || filter == MediaType.LIVE) lists.live else emptyList()
-    val movies = if (filter == null || filter == MediaType.MOVIE) lists.movies.map { posterOf(it, titles) } else emptyList()
-    val series = if (filter == null || filter == MediaType.SERIES) lists.series.map { posterOf(it, titles) } else emptyList()
-    val posters = movies + series
-    val keys = live.map { MediaType.LIVE to it.id } + posters.map { it.key }
+    val posters = remember(lists, filter, titles) {
+        val movies = if (filter == null || filter == MediaType.MOVIE) lists.movies.map { posterOf(it, titles) } else emptyList()
+        val series = if (filter == null || filter == MediaType.SERIES) lists.series.map { posterOf(it, titles) } else emptyList()
+        movies + series
+    }
+    val keys = remember(live, posters) { live.map { MediaType.LIVE to it.id } + posters.map { it.key } }
     val toTabs: () -> Boolean = { runCatching { tabFocus.requestFocus() }.getOrDefault(false) }
     rows.Follow(keys, toTabs) { favouriteItemOf(keys.indexOf(it), channels = live.size, perRow = POSTERS_PER_ROW) }
     SideEffect { setEntry { rows.enter(keys, toTabs) } }
-    // Derived, so a step to the next row of the same kind does not draw the page again.
-    val spot by remember(rows, filter) {
+    // Derived, so a step to the next row of the same kind draws nothing again. Read in the hint line only.
+    val spot = remember(rows, filter) {
         derivedStateOf { rows.focused?.let { FavouriteSpot(it.first, rows.onCell, it in removed) } }
     }
 
@@ -163,22 +165,24 @@ internal fun FavoritesPage(
     LibraryPageFrame(
         title = stringResource(R.string.content_category_favorites),
         count = counts.total.toString(),
-        hints = buildList {
-            val on = spot
-            add(
-                stringResource(R.string.common_ok) to when {
-                    on == null -> stringResource(R.string.content_key_select)
-                    on.onHeart -> if (on.removed) add else remove
-                    on.type == MediaType.SERIES -> stringResource(R.string.settings_key_open)
-                    else -> stringResource(R.string.content_key_watch)
-                },
-            )
-            if (on != null && !on.onHeart) {
-                // Beside a poster is the next poster: its heart is in the menu.
-                if (on.type == MediaType.LIVE) add(end to stringResource(R.string.library_key_heart))
-                add(stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_key_options))
+        hintsOf = {
+            val on = spot.value
+            buildList {
+                add(
+                    stringResource(R.string.common_ok) to when {
+                        on == null -> stringResource(R.string.content_key_select)
+                        on.onHeart -> if (on.removed) add else remove
+                        on.type == MediaType.SERIES -> stringResource(R.string.settings_key_open)
+                        else -> stringResource(R.string.content_key_watch)
+                    },
+                )
+                if (on != null && !on.onHeart) {
+                    // Beside a poster is the next poster: its heart is in the menu.
+                    if (on.type == MediaType.LIVE) add(end to stringResource(R.string.library_key_heart))
+                    add(stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_key_options))
+                }
+                add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
             }
-            add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
         },
         tools = {
             LibraryTabs(
@@ -222,6 +226,7 @@ internal fun FavoritesPage(
                         width = 223.mpx, height = 317.mpx,
                         favorite = item.key !in removed,
                         label = if (item.key.first == MediaType.SERIES) newEpisodesLabel(newEpisodes[item.key.second]) else null,
+                        artworkUsesFocusPalette = false,
                         modifier = rows.modifier(item.key),
                     ) {
                         FoundPosterArt(item.key.second, isSeries = item.key.first == MediaType.SERIES, item.art, item.name)
@@ -291,8 +296,10 @@ private fun ChannelRow(
     heart: @Composable (rowFocused: Boolean) -> Unit,
 ) {
     val programme = lists.onNow[channel.id]?.now
-    LibraryRow(onClick = { onPlay(channel.id) }, onLongClick = onLongClick, rowModifier = rowModifier, cell = { heart(it) }) {
-        ChannelPlate(channel, Modifier.size(96.mpx, 60.mpx))
+    LibraryRow(
+        onClick = { onPlay(channel.id) }, onLongClick = onLongClick, rowModifier = rowModifier, cell = { heart(it) },
+        picture = { ChannelPlate(channel, Modifier.size(96.mpx, 60.mpx)) },
+    ) {
         LibraryRowText(
             name,
             programme?.title ?: stringResource(R.string.library_nothing_on),
