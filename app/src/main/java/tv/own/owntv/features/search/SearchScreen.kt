@@ -41,6 +41,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -238,17 +241,22 @@ fun SearchScreen(
             }
         }
         // Rows that change while one of them has the focus can take it away: an update puts a film on another
-        // line, or removes it. The focus goes back to the same item, or to the field when that is gone.
+        // line, or removes it. The focus goes back to the same item, or to the field when that is gone. Not when the
+        // user pressed a key in the list meanwhile: then it is where they went. Not drawn, so no state.
+        val keysPressed = remember { intArrayOf(0) }
         val focusedBefore = remember(entries) { Snapshot.withoutReadObservation { focusedKey.takeIf { listHasFocus } } }
         LaunchedEffect(entries) {
             if (focusedBefore == null || !showingResults) return@LaunchedEffect
+            val pressedBefore = keysPressed[0]
             withFrameNanos { }
+            if (keysPressed[0] != pressedBefore) return@LaunchedEffect
             val place = entries.placeOf(focusedBefore)
             if (entries.isNotEmpty() && listHasFocus && (place == null || focusedKey == focusedBefore)) return@LaunchedEffect
             place?.let { (line, _) ->
                 if (runCatching { requesterFor(focusedBefore).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
                 runCatching { listState.scrollToItem(line) }
                 withFrameNanos { }
+                if (keysPressed[0] != pressedBefore) return@LaunchedEffect
                 if (runCatching { requesterFor(focusedBefore).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
             }
             runCatching { fieldFocus.requestFocus() }
@@ -343,6 +351,7 @@ fun SearchScreen(
                         .width(fit.listWidth.mpx)
                         .fillMaxHeight()
                         .onFocusChanged { listHasFocus = it.hasFocus }
+                        .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) keysPressed[0]++; false }
                         // Up out of the results lands on the first button that is on, not the one nearest the row.
                         .focusProperties {
                             onExit = {
