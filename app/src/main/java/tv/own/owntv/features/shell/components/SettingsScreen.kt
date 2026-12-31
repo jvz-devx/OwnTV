@@ -340,11 +340,11 @@ private fun GroupItem(ui: SettingsUi, group: SettingsGroup, toRows: () -> Boolea
 /** The languages you watch, right under Quick: the choice that decides which groups every list starts with. */
 @Composable
 private fun LanguagesItem(ui: SettingsUi) {
-    val languages by koinViewModel<GroupLanguagesViewModel>().state.collectAsStateWithLifecycle()
+    val chosen by koinViewModel<GroupLanguagesViewModel>().chosen.collectAsStateWithLifecycle()
     StageGroupItem(
         text = stringResource(R.string.settings_languages_item),
         icon = OwnTVIcon.LANGUAGE,
-        value = languagesValue(languages.chosen, LocalConfiguration.current.locales[0]),
+        value = languagesValue(chosen, LocalConfiguration.current.locales[0]),
         onClick = { ui.open(SettingsDialog.LANGUAGES, LANGUAGES_ITEM) },
         modifier = Modifier.focusRequester(ui.rowFocus(LANGUAGES_ITEM)),
     )
@@ -353,10 +353,10 @@ private fun LanguagesItem(ui: SettingsUi) {
 /** The same choice as a row on Live TV: that is where people look for it when they think of the group list. */
 @Composable
 private fun LanguagesRow(ui: SettingsUi) {
-    val languages by koinViewModel<GroupLanguagesViewModel>().state.collectAsStateWithLifecycle()
+    val chosen by koinViewModel<GroupLanguagesViewModel>().chosen.collectAsStateWithLifecycle()
     val title = stringResource(R.string.groups_languages_title)
     val line = stringResource(R.string.groups_languages_body)
-    val value = SettingValue.Opens(languagesValue(languages.chosen, LocalConfiguration.current.locales[0]))
+    val value = SettingValue.Opens(languagesValue(chosen, LocalConfiguration.current.locales[0]))
     StageSettingsHeading(stringResource(R.string.content_live_groups), 1, first = true)
     StageSettingRow(
         icon = OwnTVIcon.LANGUAGE,
