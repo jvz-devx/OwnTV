@@ -8,7 +8,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.live.LiveTimeshift
@@ -123,6 +125,34 @@ class LivePicksTest {
         archive.complete(true); settle()
         link.complete(false); settle()
         assertEquals(listOf("rewind"), screen)
+    }
+
+    @Test
+    fun `a rewind also lets a third pick go first, which took the place of the second`() = watch {
+        val link = CompletableDeferred<Boolean>()
+        rewind(channel); settle()
+        open("second", CompletableDeferred()); settle()
+        archive.complete(true); settle()
+        open("third", link); settle()
+        assertEquals(emptyList<String>(), screen)
+        link.complete(true); settle()
+        assertEquals(listOf("third"), screen)
+        assertNull(timeshift.offsetSec.value)
+    }
+
+    @Test
+    fun `a pick is on its way until it opened, was refused, or made room for a rewind`() = watch {
+        assertFalse(picks.isOpening)
+        for (answer in listOf(true, false)) {
+            val link = CompletableDeferred<Boolean>()
+            open("channel", link); settle()
+            assertTrue(picks.isOpening)
+            link.complete(answer); settle()
+            assertFalse(picks.isOpening)
+        }
+        open("channel", CompletableDeferred()); settle()
+        rewind(channel)
+        assertFalse(picks.isOpening)
     }
 
     @Test

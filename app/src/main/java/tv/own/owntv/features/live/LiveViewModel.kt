@@ -507,6 +507,10 @@ class LiveViewModel(
     /** The hand-over to another app that is still looking up its address. */
     private var externalJob: Job? = null
 
+    /** What the viewer picked last is still on its way, here or to another app, or a zap waits out its delay. Until then
+     *  the archive on screen may end or stop, and nothing that follows on it by itself may take the place of that pick. */
+    private val pickOnItsWay: Boolean get() = picks.isOpening || pendingZapTuneJob?.isActive == true || externalJob?.isActive == true
+
     private val nowPlaying = NowPlaying(MAX_NOW_PLAYING)
 
     /** Bumped when a channel's EPG mapping changes so [nowNext] reloads for the same focused channel. */
@@ -527,7 +531,7 @@ class LiveViewModel(
             override val hasActiveStream: Boolean get() = player.hasActiveStream
         },
         loadArchive = ::loadArchiveStream,
-        onLiveEdge = { goToLive() },
+        onLiveEdge = { if (!pickOnItsWay) goToLive() },
         // A channel without catch-up rewinds into its own saved copy. Forwarded, because the
         // controller is built further down.
         local = object : LiveTimeshift.Local {
@@ -2387,13 +2391,13 @@ class LiveViewModel(
      * puts something else there — tuning live, a rewind, leaving full-screen.
      */
     private fun continueAfterCatchup() {
-        if (!_catchupActive.value) return
+        if (!_catchupActive.value || pickOnItsWay) return
         val ch = _previewChannel.value ?: return
         val ended = playingCatchupProgramme ?: return
         val pick = picks.last
         viewModelScope.launch {
             val next = epgReader.programmeAfter(ch, ended.stopMs, custom.value, epgOffset.value, ctx.value.sourceIds)
-            if (pick != picks.last) return@launch // the viewer chose something else, or left
+            if (pick != picks.last || pickOnItsWay) return@launch // the viewer chose something else, or left
             when (CatchupContinue.decide(next?.startMs, next?.stopMs, System.currentTimeMillis())) {
                 is CatchupContinue.Next.Programme -> next?.let { playCatchupProgramme(ch, it) }
                 CatchupContinue.Next.Live -> {
@@ -2412,6 +2416,7 @@ class LiveViewModel(
      * the player's own recovery. The rule is core's [CatchupContinue.liveAfterStall].
      */
     private fun liveAfterStall() {
+        if (pickOnItsWay) return
         val programmeStop = if (_catchupActive.value) playingCatchupProgramme?.stopMs else null
         val rewound = timeshift.offsetSec.value != null
         if (programmeStop == null && !rewound) return

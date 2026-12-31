@@ -18,6 +18,9 @@ internal class LivePicks(private val cancelWaiting: () -> Unit) {
 
     private var opening: Job? = null
 
+    /** The last pick has not opened yet, nor was it refused: what is on screen is still what was there before it. */
+    val isOpening: Boolean get() = opening?.isActive == true
+
     /** Something new is asked for, or the viewer leaves. */
     fun next(): Int {
         cancelWaiting()
@@ -29,7 +32,7 @@ internal class LivePicks(private val cancelWaiting: () -> Unit) {
 
     /**
      * For a rewind that has its archive: waits until what was picked after it has opened, or was refused. When it opened,
-     * the rewind was cleared, which cancels the caller here.
+     * the rewind was cleared, which cancels the caller here. A pick that made room for another one is not the last.
      */
-    suspend fun awaitOpening() { opening?.join() }
+    suspend fun awaitOpening() { while (isOpening) opening?.join() }
 }
