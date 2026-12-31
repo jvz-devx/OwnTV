@@ -7,7 +7,6 @@ import android.view.Choreographer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
-import tv.own.owntv.BuildConfig
 import tv.own.owntv.R
 
 /**
@@ -94,6 +93,13 @@ internal class LookRenderer(
                 main.post { onReady(true) }
                 return@post
             }
+            val warming = comingLive
+            if (warming != null && warming.pattern == pattern) {
+                warming.updateStyle(style)
+                comingLiveDone?.let { oldDone -> main.post { oldDone(false) } }
+                comingLiveDone = onReady
+                return@post
+            }
             comingLive?.release()
             comingLive = null
             comingLiveDone?.let { oldDone -> main.post { oldDone(false) } }
@@ -114,9 +120,9 @@ internal class LookRenderer(
                     try {
                         created.warmStep(step)
                     } catch (e: Exception) {
-                        refuseLive(created, e, onReady)
+                        refuseLive(created, e)
                     } catch (e: OutOfMemoryError) {
-                        refuseLive(created, e, onReady)
+                        refuseLive(created, e)
                     }
                 }
             }
@@ -124,21 +130,22 @@ internal class LookRenderer(
                 if (comingLive !== created) return@post
                 try {
                     val ok = created.finishWarm(preferences, isSmall)
+                    val done = comingLiveDone
                     comingLive = null
                     comingLiveDone = null
                     if (ok) {
                         live = created
                         liveReadyPattern = pattern
-                        main.post { onReady(true) }
+                        done?.let { main.post { it(true) } }
                     } else {
                         created.release()
                         liveReadyPattern = null
-                        main.post { onReady(false) }
+                        done?.let { main.post { it(false) } }
                     }
                 } catch (e: Exception) {
-                    refuseLive(created, e, onReady)
+                    refuseLive(created, e)
                 } catch (e: OutOfMemoryError) {
-                    refuseLive(created, e, onReady)
+                    refuseLive(created, e)
                 }
             }
         }
@@ -153,16 +160,18 @@ internal class LookRenderer(
         LookPattern.NONE -> null
     }
 
-    private fun refuseLive(created: LookLive, e: Throwable, onReady: (Boolean) -> Unit) {
+    private fun refuseLive(created: LookLive, e: Throwable) {
         Log.w(LOOK_TAG, "live look unavailable", e)
-        if (comingLive === created) {
+        val done = if (comingLive === created) {
             comingLive = null
-            comingLiveDone = null
+            comingLiveDone.also { comingLiveDone = null }
+        } else {
+            null
         }
         created.release()
         chip.forgetErrors()
         liveReadyPattern = null
-        main.post { onReady(false) }
+        done?.let { main.post { it(false) } }
     }
 
     /** Starts an interruptible directional transition on the active live background. */
@@ -432,8 +441,8 @@ internal class LookChip(private val context: Context) {
         GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, values.size * 2, strip, GLES30.GL_STATIC_DRAW)
     }
 
-    /** The chip, this version and a size: with these three together a picture always takes as long. */
-    fun deviceOf(width: Int, height: Int) = "${GLES30.glGetString(GLES30.GL_RENDERER)} ${BuildConfig.VERSION_CODE} ${width}x$height"
+    /** The chip, OS build/app version stamp, and size: any update re-measures both GL and GL-free keys. */
+    fun deviceOf(width: Int, height: Int) = "${GLES30.glGetString(GLES30.GL_RENDERER)} ${lookStampProvider()} ${width}x$height"
 
     /** How long [draw] takes on a surface of this size, in ms: the best of a few, because a chip has to get going. */
     inline fun time(width: Int, height: Int, times: Int, hasMask: Boolean = false, draw: () -> Unit): Float = unseen(width, height, hasMask) {

@@ -67,9 +67,11 @@ fun Modifier.lookBackdrop(
     val pictures = koinInject<LookPictures>()
     val (request, spot, ground, fit) = still
     val menu = fit.menu
-    // Live looks stay on the still picture when movement is off or device memory is tight.
-    val stays = screen.canGlide && choice.moves && !pictures.small
-    val claim = if (stays && LocalLookOnSurface.current) lookClaim(request, fit, stays, page) else null
+    val look = koinInject<LookMotion>()
+    // Live looks stay on the still picture when movement is off, device memory is tight, or this GPU measured STILL.
+    val maySurface = screen.canGlide && LocalLookOnSurface.current &&
+        (look.mayOpenSurface(choice) || choice.moves && look.isClosingSurface(choice.pattern))
+    val claim = if (maySurface) lookClaim(request, fit, stays = true, page) else null
     val first = remember(request) { pictures.ready(request) }
     val shown = remember { ShownLook(first?.let { ShownPicture(it, spot, ground) }) }
     val fadeMs by rememberUpdatedState(LocalAnimationLevel.current.scale(LOOK_FADE_MS))
@@ -85,7 +87,6 @@ fun Modifier.lookBackdrop(
         }
     }
     // The last screen may have had a panel over its picture. Then that stays until the picture has changed.
-    val look = koinInject<LookMotion>()
     val left = remember(request, spot) { look.panelNow() }
     val panel = LastPanel(spot, palette.panel.copy(alpha = left), fit)
     val tint = stillTint(request.choice, request.tokens)
@@ -253,9 +254,17 @@ internal data class LookFit(val spot: LookSpot, val menu: Float, val columnFrom:
 internal fun lookSurface(width: Float, height: Float): IntRect =
     IntRect(0, (height - DESIGN_HEIGHT * width / DESIGN_WIDTH).roundToInt(), width.roundToInt(), height.roundToInt())
 
+/** True when a live background surface may open for the current look on this device. */
+@Composable
+private fun lookCanMove(): Boolean {
+    val choice = LocalLook.current
+    return choice.moves && LocalLookOnSurface.current && koinInject<LookMotion>().mayOpenSurface(choice)
+}
+
 /** Tells the picture behind the page how much of the panel color lies over its column, so that it can go on from that. */
 @Composable
 internal fun LookPanelOnScreen(share: () -> Float) {
+    if (LocalLook.current.pattern == LookPattern.NONE || !LocalLookOnSurface.current) return
     val motion = koinInject<LookMotion>()
     DisposableEffect(motion) {
         motion.panels += share
@@ -298,6 +307,7 @@ internal fun BoxScope.LookColumnFill() {
  */
 @Composable
 internal fun BoxScope.LookColumnLeaves() {
+    if (!lookCanMove()) return
     val motion = koinInject<LookMotion>()
     // While this is composed for the first time the column before it is still there. Without the surface the still
     // picture takes care of this: see LastPanel.
@@ -315,12 +325,12 @@ internal fun BoxScope.LookColumnLeaves() {
 
 /** True while an open live surface draws the side column panel itself (so Compose yields its opaque fill). */
 @Composable
-internal fun lookDrawsColumn(): Boolean = LocalLookOnSurface.current && koinInject<LookMotion>().drawsColumn
+internal fun lookDrawsColumn(): Boolean = lookCanMove() && koinInject<LookMotion>().drawsColumn
 
 /** Tells the live background whether the current screen displays a side column beside the menu. */
 @Composable
 internal fun LookReportColumn(present: Boolean) {
-    if (!present || !LocalLookOnSurface.current) return
+    if (!present || !lookCanMove()) return
     val motion = koinInject<LookMotion>()
     DisposableEffect(motion) {
         motion.columnChanged(true)

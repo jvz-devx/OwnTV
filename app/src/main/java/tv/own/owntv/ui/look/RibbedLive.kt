@@ -263,8 +263,9 @@ internal class RibbedLive(
             fullNeedsFloat = false,
             lightNeedsFloat = false,
         )
-        preferences.keepLevel(PREF_KEY, device, chosen)
-        Log.i(LOOK_TAG, "ribbed level chosen: $chosen")
+        val measured = chosen != LookLevel.STILL || (ms1 > 0f && ms1 < Float.MAX_VALUE)
+        if (measured) preferences.keepLevel(pattern, PREF_KEY, device, chosen)
+        Log.i(LOOK_TAG, "ribbed level chosen: $chosen (measured=$measured)")
         return chosen
     }
 
@@ -319,7 +320,7 @@ internal class RibbedLive(
         val next = tracker.level
         Log.i(LOOK_TAG, "ribbed quality lowered: $level -> $next")
         level = next
-        preferences.keepLevel(PREF_KEY, device, next)
+        preferences.keepLevel(pattern, PREF_KEY, device, next)
         if (next == LookLevel.STILL) {
             releaseTargets()
             return true

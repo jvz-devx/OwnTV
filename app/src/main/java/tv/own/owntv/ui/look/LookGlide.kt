@@ -53,8 +53,15 @@ internal class LookGlides(private val motion: LookMotion) {
     }
 
     private fun liveStopped() {
-        motion.claim?.style?.choice?.pattern?.let(liveDamaged::add)
-        motion.shut()
+        val pattern = motion.claim?.style?.choice?.pattern
+        pattern?.let(liveDamaged::add)
+        motion.updateStillPatterns(motion.preferences.stillPatterns.value)
+        // When a surface is open, MotionSurface observes stillPatterns, waits for the still picture via
+        // motion.close(fadeMs), fades back, and then releases the engine. Otherwise release at once.
+        if (motion.claim == null || motion.claim?.open == 0f || pattern?.let(motion.preferences::isStill) != true) {
+            motion.shut()
+            letGo()
+        }
     }
 
     /** There is a screen for it again, also one where nothing moves yet: from here on it is not let go for being idle. */
@@ -162,8 +169,8 @@ internal class LookGlides(private val motion: LookMotion) {
     /** Warms up a live background on LookThread in small pieces, then opens the surface when ready. */
     private suspend fun settleLive(context: Context, claim: LookClaim) {
         val pattern = claim.style.choice.pattern
-        val isSmall = isSmallDevice(context)
-        if (!claim.stays || isSmall || pattern in liveDamaged) return
+        val isSmall = motion.preferences.isSmall
+        if (!claim.stays || !motion.mayOpenSurface(claim.style.choice) || pattern in liveDamaged) return
         if (!canLive(pattern)) {
             val done = CompletableDeferred<Boolean>()
             engine(context).warmLive(claim.style, claim.page, motion.hasColumn, isSmall) { ok ->
@@ -171,7 +178,10 @@ internal class LookGlides(private val motion: LookMotion) {
             }
             val ready = done.await()
             if (!ready) {
-                liveDamaged += pattern
+                val isStillVerdict = motion.preferences.isStill(pattern)
+                if (isStillVerdict) motion.updateStillPatterns(motion.preferences.stillPatterns.value)
+                if (motion.claim === claim || isStillVerdict) liveDamaged += pattern
+                if (isStillVerdict || motion.show == null) letGo()
                 return
             }
             motion.tints.hue?.let { hue ->
