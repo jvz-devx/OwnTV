@@ -45,7 +45,8 @@ android {
 
     defaultConfig {
         // This fork's own id, so it installs beside the original app and never replaces it.
-        applicationId = "dev.jvz.owntv"
+        // Another id only for the copy the compile list is recorded with (see BaselineProfileGenerator).
+        applicationId = providers.gradleProperty("owntv.applicationId").getOrElse("dev.jvz.owntv")
         minSdk = 26
         targetSdk = 36
         // CI injects these from the git tag (see .github/workflows/android.yml) so releases never
@@ -268,10 +269,9 @@ androidComponents {
 }
 
 // The profile is a list of code paths, not machine code, so one recording serves every ABI flavor.
-// mergeIntoMain writes it to `src/main/generated/baselineProfiles/` instead of the recording flavor's
-// own source set — required here because it has to be recorded on an x86_64 emulator (baseline
-// profile collection needs API 33+, and the arm TV boxes this app targets are older) yet shipped in
-// the `standard` arm APK.
+// mergeIntoMain is for `./gradlew :app:generateBaselineProfile`: it writes to
+// `src/main/generated/baselineProfiles/` instead of the source set of the recording flavor, which follows
+// owntv.recordAbi (baselineprofile/build.gradle.kts) and need not be the one that ships.
 baselineProfile {
     mergeIntoMain = true
 }
@@ -409,10 +409,9 @@ dependencies {
     // Compat splash screen — branded cold start instead of a blank window.
     implementation(libs.androidx.core.splashscreen)
 
-    // The recorded startup journey. Regenerate with
-    // `./gradlew :app:generateBaselineProfile` whenever the startup path changes. `mergeIntoMain`
-    // collapses the per-variant tasks into that single one; it records against :app's x86_64 flavor
-    // (see baselineprofile/build.gradle.kts) because collection needs an API 33+ device.
+    // The recorded start and first minutes. Record again when pages or movements change, as described in
+    // BaselineProfileGenerator. A recording goes through tools/release/compile_list.py, never straight into
+    // src/main/generated: `./gradlew :app:generateBaselineProfile` does not see that a page was missed.
     baselineProfile(project(":baselineprofile"))
 
     // Database (Room, via KSP) + Paging
