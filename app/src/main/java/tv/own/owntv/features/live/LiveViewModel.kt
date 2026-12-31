@@ -101,7 +101,6 @@ import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.live.LiveBuiltIns
 import tv.own.owntv.core.live.liveLandingKey
 import tv.own.owntv.core.live.shownLiveBuiltIns
-import tv.own.owntv.features.search.positionOf
 import tv.own.owntv.core.live.isChannelVisible
 import tv.own.owntv.core.live.liveCountFlow
 import tv.own.owntv.core.live.livePagingSource
@@ -1298,7 +1297,7 @@ class LiveViewModel(
             val remembered = if (preferRemembered) rememberedKey(c) else null
             val candidates = listOfNotNull(remembered, folder.takeIf { inRail }, fallbackKey(railItems.value)).distinct()
             for (key in candidates) {
-                val position = pagingSource(key, c, "", sort).positionOf(channel.id, { it.id }) ?: continue
+                val position = pagingSource(key, c, "", sort).positionOfOrHint(channel.id, knownPlace(channel.id, key, c, sort), { it.id }) ?: continue
                 show(key)
                 _reveal.value = tv.own.owntv.features.search.Reveal(key, channel.id, position)
                 return@launch
@@ -1329,7 +1328,7 @@ class LiveViewModel(
         val remembered = rememberedKey(c) ?: return railKeyOf(channel)
         if (remembered == LiveKey.All) return remembered
         val sort = settings.sortLive.first()
-        return if (pagingSource(remembered, c, "", sort).positionOf(channel.id, { it.id }) != null) remembered
+        return if (pagingSource(remembered, c, "", sort).positionOfOrHint(channel.id, knownPlace(channel.id, remembered, c, sort), { it.id }) != null) remembered
         else railKeyOf(channel)
     }
 

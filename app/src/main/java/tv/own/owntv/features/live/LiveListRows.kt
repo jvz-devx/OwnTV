@@ -9,6 +9,7 @@ import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.live.isChannelVisible
+import tv.own.owntv.features.search.positionOf
 
 /** Several times the largest playlists. The search for one channel stops there, so it always ends. */
 private const val MAX_ROWS = 250_000
@@ -62,10 +63,11 @@ internal suspend fun <T : Any> PagingSource<Int, T>.windowAround(
         val out = ArrayList<T>(limit.coerceAtMost(2_000))
         var offset = 0
         while (out.size < limit && offset < MAX_ROWS) {
-            val page = load(PagingSource.LoadParams.Append(offset, limit - out.size, false)) as? PagingSource.LoadResult.Page
+            val request = minOf(limit - out.size, MAX_ROWS - offset)
+            val page = load(PagingSource.LoadParams.Append(offset, request, false)) as? PagingSource.LoadResult.Page
             val items = page?.data.orEmpty()
             if (items.isEmpty()) break
-            val take = minOf(items.size, limit - out.size)
+            val take = minOf(items.size, request)
             for (i in 0 until take) out += items[i]
             offset += items.size
             if (page?.nextKey == null) break
@@ -79,8 +81,14 @@ internal suspend fun <T : Any> PagingSource<Int, T>.windowAround(
     var offset = 0
     var more = true
     suspend fun next(): List<T> {
-        val page = load(PagingSource.LoadParams.Append(offset, half, false)) as? PagingSource.LoadResult.Page
-        val items = page?.data.orEmpty()
+        val request = minOf(half, MAX_ROWS - offset)
+        if (request <= 0) {
+            more = false
+            return emptyList()
+        }
+        val page = load(PagingSource.LoadParams.Append(offset, request, false)) as? PagingSource.LoadResult.Page
+        val raw = page?.data.orEmpty()
+        val items = if (raw.size <= request) raw else raw.subList(0, request)
         offset += items.size
         more = items.isNotEmpty() && page?.nextKey != null && offset < MAX_ROWS
         return items
@@ -109,14 +117,23 @@ private suspend fun <T : Any> PagingSource<Int, T>.windowFromHint(
     isCenter: (T) -> Boolean,
 ): List<T>? {
     val start = (hint - half).coerceAtLeast(0)
-    val first = load(PagingSource.LoadParams.Append(start, limit, false)) as? PagingSource.LoadResult.Page ?: return null
+    if (start >= MAX_ROWS) return null
+    val firstRequest = minOf(limit, MAX_ROWS - start)
+    val first = load(PagingSource.LoadParams.Append(start, firstRequest, false)) as? PagingSource.LoadResult.Page ?: return null
     val data = first.data
-    val at = data.indexOfFirst(isCenter)
+    val boundedSize = minOf(data.size, MAX_ROWS - start)
+    var at = -1
+    for (i in 0 until boundedSize) {
+        if (isCenter(data[i])) {
+            at = i
+            break
+        }
+    }
     if (at < 0) return null
 
     val beforeStart = (at - half).coerceAtLeast(0)
     val needBefore = (half - at).coerceAtLeast(0).coerceAtMost(start)
-    val window = ArrayList<T>(limit.coerceAtMost(data.size + needBefore))
+    val window = ArrayList<T>(limit.coerceAtMost(boundedSize + needBefore))
     if (needBefore > 0) {
         var readFrom = start - needBefore
         var remaining = needBefore
@@ -130,21 +147,41 @@ private suspend fun <T : Any> PagingSource<Int, T>.windowFromHint(
             remaining -= take
         }
     }
-    val takeEnd = minOf(data.size, beforeStart + (limit - window.size))
+    val takeEnd = minOf(boundedSize, beforeStart + (limit - window.size))
     for (i in beforeStart until takeEnd) window += data[i]
 
-    var offset = start + data.size
-    var more = data.isNotEmpty() && first.nextKey != null && offset < MAX_ROWS
+    var offset = start + boundedSize
+    var more = boundedSize > 0 && first.nextKey != null && offset < MAX_ROWS
     while (more && window.size < limit) {
-        val page = load(PagingSource.LoadParams.Append(offset, limit - window.size, false)) as? PagingSource.LoadResult.Page
+        val request = minOf(limit - window.size, MAX_ROWS - offset)
+        if (request <= 0) break
+        val page = load(PagingSource.LoadParams.Append(offset, request, false)) as? PagingSource.LoadResult.Page
         val items = page?.data.orEmpty()
         if (items.isEmpty()) break
-        val take = minOf(items.size, limit - window.size)
+        val take = minOf(items.size, request)
         for (i in 0 until take) window += items[i]
-        offset += items.size
+        offset += take
         more = page?.nextKey != null && offset < MAX_ROWS
     }
     return window
+}
+
+/**
+ * Finds [id]'s raw query position in this [PagingSource], verifying [hint] (from [ChannelPlaces]) in a
+ * single-row probe within [maxRows] before falling back to scanning from the start via [positionOf].
+ */
+internal suspend fun <T : Any> PagingSource<Int, T>.positionOfOrHint(
+    id: Long,
+    hint: Int?,
+    idOf: (T) -> Long,
+    maxRows: Int = MAX_ROWS,
+): Int? {
+    if (hint != null && hint in 0 until maxRows) {
+        val page = load(PagingSource.LoadParams.Append(hint, 1, false)) as? PagingSource.LoadResult.Page
+        val hit = page?.data?.firstOrNull()
+        if (hit != null && idOf(hit) == id) return hint
+    }
+    return positionOf(id, idOf, maxRows)
 }
 
 /**
