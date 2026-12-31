@@ -4,13 +4,9 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneOffset
 import java.util.Locale
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -171,102 +167,53 @@ class SportsPartsTest {
         assertFalse(filter.passes(match("2", Sport.BASKETBALL, "nba", teamId = "10")))
     }
 
-    @Test fun delayedHubWorkerDiscardsSupersededFilterAndCarriesMatchingFilterWithLists() = runBlocking {
+    @Test fun chipFilterCacheReusesFilterAndMatchesCachedBoardImmediatelyOnSelectionChange() {
         val zone = ZoneOffset.UTC
         val day = LocalDate.of(2026, 10, 24)
         val nowMs = day.atTime(18, 0).toInstant(zone).toEpochMilli()
         val config = SportsConfig(leagues = listOf("soccer/eng.1", "basketball/nba"))
         val soccerMatch = match("s1", Sport.SOCCER, "eng.1", startMs = nowMs - 1_000, state = MatchState.IN)
         val nbaMatch = match("b1", Sport.BASKETBALL, "nba", startMs = nowMs - 1_000, state = MatchState.IN)
-        val boardFlow = MutableStateFlow(
-            SportsBoard(today = mapOf("soccer/eng.1" to listOf(soccerMatch), "basketball/nba" to listOf(nbaMatch))),
+        val cachedBoard = SportsBoard(
+            today = mapOf("soccer/eng.1" to listOf(soccerMatch), "basketball/nba" to listOf(nbaMatch)),
         )
-        val allFilter = ChipFilter(config, ChipSelection())
-        val soccerFilter = ChipFilter(config, ChipSelection(chips = setOf(HubChip.One(Sport.SOCCER))))
-        val nbaFilter = ChipFilter(config, ChipSelection(chips = setOf(HubChip.One(Sport.BASKETBALL))))
-        val filterFlow = MutableStateFlow(allFilter)
-        val tickFlow = MutableStateFlow(1L)
+        val cache = ChipFilterCache()
+        val soccerSel = ChipSelection(chips = setOf(HubChip.One(Sport.SOCCER)))
+        val nbaSel = ChipSelection(chips = setOf(HubChip.One(Sport.BASKETBALL)))
 
-        val soccerStarted = CompletableDeferred<Unit>()
-        val releaseSoccer = CompletableDeferred<Unit>()
-        val collected = mutableListOf<HubSnapshot>()
+        val filter1 = cache.get(config, soccerSel)
+        val filter2 = cache.get(config, soccerSel)
+        assertSame(filter1, filter2)
 
-        val job = launch {
-            hubSnapshotsFlow(
-                board = boardFlow,
-                filter = filterFlow,
-                minuteTick = tickFlow,
-                zoneFlow = flowOf(zone),
-                nowProvider = { nowMs },
-                compute = { b, f, now, z ->
-                    if (f === soccerFilter) {
-                        soccerStarted.complete(Unit)
-                        releaseSoccer.await()
-                    }
-                    buildHubLists(b, f, now, z)
-                },
-                dispatcher = Dispatchers.Default,
-            ).take(2).collect { collected.add(it) }
-        }
+        // Switching tabs and returning with a new selection filters the cached board immediately with real counts.
+        val listsSoccer = buildHubLists(cachedBoard, filter1, nowMs, zone)
+        assertEquals(1, listsSoccer.liveCount)
+        assertEquals(1, listsSoccer.todayCount)
+        assertEquals(listOf(soccerMatch.key), listsSoccer.live.map { it.key })
 
-        // Wait until initial All emission lands, then switch rapidly Soccer -> Basketball while Soccer is delayed.
-        while (collected.isEmpty()) kotlinx.coroutines.delay(5)
-        assertSame(allFilter, collected[0].filter)
-        assertEquals(2, collected[0].lists.live.size)
-
-        filterFlow.value = soccerFilter
-        soccerStarted.await()
-        // Basketball supersedes the delayed Soccer work before Soccer completes.
-        filterFlow.value = nbaFilter
-        releaseSoccer.complete(Unit)
-        job.join()
-
-        assertEquals(2, collected.size)
-        // Second emission must be Basketball (Soccer was cancelled/discarded) with filter & lists in lockstep.
-        assertSame(nbaFilter, collected[1].filter)
-        assertEquals(listOf(nbaMatch.key), collected[1].lists.live.map { it.key })
-        assertTrue(isHubEntrySettled(alreadySettled = false, stateSelection = nbaFilter.selection, wantedSelection = nbaFilter.selection))
-        assertFalse(isHubEntrySettled(alreadySettled = false, stateSelection = allFilter.selection, wantedSelection = nbaFilter.selection))
+        val nbaFilter = cache.get(config, nbaSel)
+        assertNotSame(filter1, nbaFilter)
+        val listsNba = buildHubLists(cachedBoard, nbaFilter, nowMs, zone)
+        assertEquals(1, listsNba.liveCount)
+        assertEquals(1, listsNba.todayCount)
+        assertEquals(listOf(nbaMatch.key), listsNba.live.map { it.key })
     }
 
-    @Test fun hubSnapshotsSampleLiveWallTimeBetweenMinuteTicksAndReuseFilterAndToday() = runBlocking {
+    @Test fun startingSoonAndReminderCutoffUseLiveWallTimeBetweenMinuteTicks() {
         val zone = ZoneOffset.UTC
         val day = LocalDate.of(2026, 10, 24)
         val at1800 = day.atTime(18, 0, 0).toInstant(zone).toEpochMilli()
         val at180030 = day.atTime(18, 0, 30).toInstant(zone).toEpochMilli()
         val at180045 = day.atTime(18, 0, 45).toInstant(zone).toEpochMilli()
-        var wallClock = at1800
 
         val config = SportsConfig(leagues = listOf("soccer/eng.1"))
         val filter = ChipFilter(config, ChipSelection())
         val mSoon = match("m1", startMs = at180030, state = MatchState.PRE)
         val mLater = match("m2", startMs = at180045 + 60_000L, state = MatchState.PRE)
-        val boardFlow = MutableStateFlow(SportsBoard(today = mapOf("soccer/eng.1" to listOf(mSoon, mLater))))
-        val filterFlow = MutableStateFlow(filter)
-        val tickFlow = MutableStateFlow(1L)
+        val board = SportsBoard(today = mapOf("soccer/eng.1" to listOf(mSoon, mLater)))
 
-        val snapshots = mutableListOf<HubSnapshot>()
-        val job = launch {
-            hubSnapshotsFlow(
-                board = boardFlow,
-                filter = filterFlow,
-                minuteTick = tickFlow,
-                zoneFlow = flowOf(zone),
-                nowProvider = { wallClock },
-                dispatcher = Dispatchers.Default,
-            ).take(2).collect { snapshots.add(it) }
-        }
-        while (snapshots.isEmpty()) kotlinx.coroutines.delay(5)
-        assertEquals(listOf(mSoon.key, mLater.key), snapshots[0].lists.soon.map { it.key })
-
-        // Board refreshes at 18:00:45 (same minute tick): live wall clock drops the 18:00:30 match from Starting soon.
-        wallClock = at180045
-        boardFlow.value = SportsBoard(today = mapOf("soccer/eng.1" to listOf(mSoon, mLater)), rebuiltAt = at180045)
-        job.join()
-
-        assertEquals(listOf(mLater.key), snapshots[1].lists.soon.map { it.key })
-        assertSame(filter, snapshots[1].filter)
-        assertSame(snapshots[0].today, snapshots[1].today)
+        assertEquals(listOf(mSoon.key, mLater.key), buildHubLists(board, filter, at1800, zone).soon.map { it.key })
+        assertEquals(listOf(mLater.key), buildHubLists(board, filter, at180045, zone).soon.map { it.key })
 
         val ch = WatchOption(
             channel = ChannelEntity(id = 1L, sourceId = 1L, name = "Sports 1", streamUrl = "http://x"),

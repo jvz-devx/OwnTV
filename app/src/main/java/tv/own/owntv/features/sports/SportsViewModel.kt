@@ -181,6 +181,17 @@ internal class ChipFilter(val config: SportsConfig, val selection: ChipSelection
     }
 }
 
+/** One-entry cache so Scores, Calendar and Leagues share a single [ChipFilter] per (config, selection). */
+internal class ChipFilterCache {
+    @Volatile private var cached: ChipFilter? = null
+
+    fun get(config: SportsConfig, selection: ChipSelection): ChipFilter {
+        val prev = cached
+        if (prev != null && prev.config == config && prev.selection == selection) return prev
+        return ChipFilter(config, selection).also { cached = it }
+    }
+}
+
 /** A team page: the team, in the league its schedule is fetched for. [from] is the match row it was opened from, which takes focus again on Back. */
 data class TeamRef(val league: League, val team: Team, val from: String? = null)
 
@@ -425,52 +436,6 @@ internal fun buildHubLists(
     )
 }
 
-/** Worker output for the Scores tab: carries the exact [filter], [today] and [zone] used to compute [lists]. */
-internal class HubSnapshot(
-    val board: SportsBoard,
-    val filter: ChipFilter,
-    val today: LocalDate,
-    val zone: ZoneId,
-    val lists: SportsHubLists,
-)
-
-/**
- * Builds hub snapshots off the main thread. [mapLatest] discards superseded work on rapid chip or
- * board changes, [filter] travels alongside [SportsHubLists] so chips, counts, cards and scroll reset
- * always agree, and wall time is sampled fresh on each calculation rather than from a stale tick.
- */
-@OptIn(ExperimentalCoroutinesApi::class)
-internal fun hubSnapshotsFlow(
-    board: Flow<SportsBoard>,
-    filter: Flow<ChipFilter>,
-    minuteTick: Flow<Long>,
-    zoneFlow: Flow<ZoneId> = flowOf(ZoneId.systemDefault()),
-    nowProvider: () -> Long = System::currentTimeMillis,
-    compute: suspend (SportsBoard, ChipFilter, Long, ZoneId) -> SportsHubLists = { b, f, now, z -> buildHubLists(b, f, now, z) },
-    dispatcher: CoroutineDispatcher = Dispatchers.Default,
-): Flow<HubSnapshot> {
-    var keptToday: LocalDate? = null
-    return combine(board, filter, minuteTick, zoneFlow) { b, f, _, z -> Triple(b, f, z) }
-        .mapLatest { (b, f, zone) ->
-            val now = nowProvider()
-            val computedToday = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-            val today = keptToday?.takeIf { it == computedToday } ?: computedToday.also { keptToday = it }
-            HubSnapshot(b, f, today, zone, compute(b, f, now, zone))
-        }
-        .flowOn(dispatcher)
-}
-
-/**
- * Guards the first cached [SportsHubState] when entering Scores: if chips changed on another tab
- * while Scores was unsubscribed, hold off displaying the previous filter's lists until the worker
- * emits a matching selection. Once settled on Scores, every part renders from the same hub emission.
- */
-internal fun isHubEntrySettled(
-    alreadySettled: Boolean,
-    stateSelection: ChipSelection,
-    wantedSelection: ChipSelection,
-): Boolean = alreadySettled || stateSelection == wantedSelection
-
 /**
  * Everything the hub draws. No channels: those are found per match, on the
  * match page ([SportsViewModel.matchPage]). [rebuilding] is true while the board is being rebuilt.
@@ -483,14 +448,6 @@ data class SportsHubState(
     val rebuilding: Boolean = false,
     /** Start times of the profile's programme reminders, keyed `start|title`, so a card can show "Reminder". */
     val reminders: Set<String> = emptySet(),
-    internal val filter: ChipFilter = ChipFilter(SportsConfig(), ChipSelection()),
-    val today: LocalDate = LocalDate.now(),
-    val zone: ZoneId = ZoneId.systemDefault(),
-    val todayCount: Int = 0,
-    val liveCount: Int = 0,
-    val live: List<Match> = emptyList(),
-    val soon: List<Match> = emptyList(),
-    val cardKeys: Set<String> = emptySet(),
 )
 
 /**
@@ -564,41 +521,15 @@ class SportsViewModel(
     /** Both chip rows are multi-select and published atomically: nothing chosen = All. Kept in [SportsPlayback]. */
     internal val selection: StateFlow<ChipSelection> = _selection.asStateFlow()
 
-    /** One [ChipFilter] built per (config, selection), shared by all tabs and the hub worker. */
-    internal val chipFilter: StateFlow<ChipFilter> = combine(config, _selection) { c, s ->
-        ChipFilter(c, s)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChipFilter(SportsConfig(), _selection.value))
+    private val filterCache = ChipFilterCache()
 
-    private val _zone = MutableStateFlow(ZoneId.systemDefault())
+    /** One [ChipFilter] reused across Scores, Calendar and Leagues while config and selection stay unchanged. */
+    internal fun filterFor(config: SportsConfig, selection: ChipSelection): ChipFilter = filterCache.get(config, selection)
 
-    internal fun syncTimeZone(zone: ZoneId) {
-        if (_zone.value != zone) _zone.value = zone
-    }
-
-    private val hubBoard: Flow<HubSnapshot> = hubSnapshotsFlow(board, chipFilter, minuteTick, _zone)
-
-    val hub: StateFlow<SportsHubState> = combine(hubBoard, onNow, hasPlaylist, repository.rebuild, reminderKeys) { snap, n, has, r, rem ->
-        SportsHubState(
-            board = snap.board,
-            config = snap.filter.config,
-            onNow = n,
-            hasPlaylist = has,
-            rebuilding = r is RebuildState.Running,
-            reminders = rem,
-            filter = snap.filter,
-            today = snap.today,
-            zone = snap.zone,
-            todayCount = snap.lists.todayCount,
-            liveCount = snap.lists.liveCount,
-            live = snap.lists.live,
-            soon = snap.lists.soon,
-            cardKeys = snap.lists.cardKeys,
-        )
-    }.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
-        SportsHubState(filter = chipFilter.value),
-    )
+    val hub: StateFlow<SportsHubState> = combine(board, config, onNow, hasPlaylist, repository.rebuild) { b, c, n, has, r ->
+        SportsHubState(b, c, n, has, rebuilding = r is RebuildState.Running)
+    }.combine(reminderKeys) { s, r -> s.copy(reminders = r) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsHubState())
 
     /** The profile's programme reminders, keyed `start|title` ([reminderKey]), so a row can show its bell. */
     val reminderSet: StateFlow<Set<String>> = reminderKeys.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())

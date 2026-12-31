@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -120,15 +119,11 @@ fun SportsHubScreen(
     val state by vm.hub.collectAsStateWithLifecycle()
     val minuteTick by vm.minuteTick.collectAsStateWithLifecycle()
     val zone = rememberTimeZone()
-    SideEffect { vm.syncTimeZone(zone) }
+    val today = rememberToday(minuteTick, zone)
     val cardFocus = remember { KeyFocus() }
-    var entrySettled by remember { mutableStateOf(state.filter.selection == vm.selection.value) }
-    val pendingFilter = if (!entrySettled) rememberChipFilter(vm) else null
-    val ready = isHubEntrySettled(entrySettled, state.filter.selection, pendingFilter?.selection ?: state.filter.selection)
-    SideEffect { if (ready && !entrySettled) entrySettled = true }
 
-    // Chips, counts, cards, focus keys and scroll reset all render from the same hub snapshot once settled.
-    val filter = if (ready) state.filter else pendingFilter!!
+    // Chips, counts, cards, focus keys and scroll reset all derive synchronously from the same board and filter.
+    val filter = rememberChipFilter(vm)
     val config = filter.config
     var menuFor by remember { mutableStateOf<Match?>(null) }
     // The menu's Remind me needs a channel: one Find channels already found for that match, if any.
@@ -137,11 +132,14 @@ fun SportsHubScreen(
     // The tab under focus in the header, read only in HubHints so tab focus moves do not recompose the page.
     var tabFocused by remember { mutableStateOf<SportsTab?>(null) }
 
-    val live = if (ready) state.live else emptyList()
-    val soon = if (ready) state.soon else emptyList()
-    val cardKeys = if (ready) state.cardKeys else emptySet()
-    val todayCount = if (ready) state.todayCount else 0
-    val liveCount = if (ready) state.liveCount else 0
+    val lists = remember(state.board, filter, minuteTick, zone) {
+        buildHubLists(state.board, filter, System.currentTimeMillis(), zone)
+    }
+    val live = lists.live
+    val soon = lists.soon
+    val cardKeys = lists.cardKeys
+    val todayCount = lists.todayCount
+    val liveCount = lists.liveCount
     val onNow = remember(state.onNow) { onChannelsShown(state.onNow) }
 
     val featuredFocus = remember { FocusRequester() }
@@ -174,8 +172,8 @@ fun SportsHubScreen(
         // The match has left the lists since.
         enter()
     }
-    androidx.compose.runtime.LaunchedEffect(ready, cardKeys, restoreKey) {
-        if (ready) cardFocus.retain(cardKeys, restoreKey)
+    androidx.compose.runtime.LaunchedEffect(cardKeys, restoreKey) {
+        cardFocus.retain(cardKeys, restoreKey)
     }
     RefocusWhenGone({ cardFocus.focused }, cardKeys) { enter() }
     Box(modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onChildFocused() }) {
@@ -190,7 +188,7 @@ fun SportsHubScreen(
                 val nothing = live.isEmpty() && soon.isEmpty() && onNow.isEmpty()
                 if (config.followedLeagues().isEmpty()) {
                     item(key = "none") { NothingFollowedNote(Modifier.padding(start = contentStart, top = 80.mpx, end = 360.mpx)) }
-                } else if (ready && nothing && !state.rebuilding) {
+                } else if (nothing && !state.rebuilding) {
                     item(key = "empty") {
                         val unreachable = state.board.failing.isNotEmpty() && state.board.today.isEmpty()
                         Text(
@@ -224,8 +222,8 @@ fun SportsHubScreen(
                                         reminded = false,
                                         onClick = { onOpenMatch(m) }, onPlay = { onOpenMatch(m) }, onHold = { menuFor = m },
                                         modifier = cardMod,
-                                        today = state.today,
-                                        zone = state.zone,
+                                        today = today,
+                                        zone = zone,
                                         followed = filter.isMine(m),
                                     )
                                 }
@@ -272,8 +270,8 @@ fun SportsHubScreen(
                                         reminded = SportsViewModel.reminderKey(m.startMs, MatchNotifications.pair(context, m)) in state.reminders,
                                         onClick = { onOpenMatch(m) }, onPlay = { onOpenMatch(m) }, onHold = { menuFor = m },
                                         modifier = cardMod,
-                                        today = state.today,
-                                        zone = state.zone,
+                                        today = today,
+                                        zone = zone,
                                         followed = filter.isMine(m),
                                     )
                                 }
