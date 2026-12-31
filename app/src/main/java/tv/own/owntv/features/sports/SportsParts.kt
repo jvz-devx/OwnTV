@@ -104,15 +104,18 @@ internal class KeyFocus {
         }
     }
 
-    /** Drops requesters no longer in [keys], keeping [keep] while focus restoration is pending. */
-    fun retain(keys: Set<String>, keep: String? = null) {
+    /** Drops requesters that do not satisfy [shouldKeep], keeping [keep] while focus restoration is pending. */
+    fun retainWhere(keep: String? = null, shouldKeep: (String) -> Boolean) {
         if (requesters.isEmpty()) return
         val it = requesters.entries.iterator()
         while (it.hasNext()) {
             val k = it.next().key
-            if (k != keep && k !in keys) it.remove()
+            if (k != keep && !shouldKeep(k)) it.remove()
         }
     }
+
+    /** Drops requesters no longer in [keys], keeping [keep] while focus restoration is pending. */
+    fun retain(keys: Set<String>, keep: String? = null) = retainWhere(keep) { it in keys }
 }
 
 /**

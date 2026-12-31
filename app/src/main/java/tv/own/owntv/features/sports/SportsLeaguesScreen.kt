@@ -86,13 +86,13 @@ import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.theme.stageText
 
 /** A league's own tabs, which depend on its sport. */
-private enum class LeaguePane { TABLE, FIXTURES, RESULTS, DRIVERS, CONSTRUCTORS, RACES, RANKINGS, MATCHES }
+internal enum class LeaguePane { TABLE, FIXTURES, RESULTS, DRIVERS, CONSTRUCTORS, RACES, RANKINGS, MATCHES }
 
 /**
  * Football and the other team sports: Table | Fixtures | Results (no table: Fixtures | Results). F1:
  * Drivers | Constructors | Races; the other racing series Drivers | Races. ATP / WTA: Rankings | Matches.
  */
-private fun panesOf(league: League): List<LeaguePane> = when {
+internal fun panesOf(league: League): List<LeaguePane> = when {
     league.sport == Sport.RACING -> listOfNotNull(LeaguePane.DRIVERS, LeaguePane.CONSTRUCTORS.takeIf { league.slug == "f1" }, LeaguePane.RACES)
     SportsWindow.hasRanking(league) -> listOf(LeaguePane.RANKINGS, LeaguePane.MATCHES)
     SportsWindow.hasTable(league) -> listOf(LeaguePane.TABLE, LeaguePane.FIXTURES, LeaguePane.RESULTS)
@@ -365,18 +365,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
     LaunchedEffect(view, restoreKey, rowFocus) {
         val v = view ?: return@LaunchedEffect
         val groups = v.board.standings[league.key]?.groups
-        val keep = if (groups.isNullOrEmpty()) {
-            v.matchKeys
-        } else {
-            HashSet<String>(v.matchKeys.size + 32).apply {
-                addAll(v.matchKeys)
-                for (i in 0 until groups.size) {
-                    val rows = groups[i].rows
-                    for (j in 0 until rows.size) add(teamKey(rows[j].team.id))
-                }
-            }
+        rowFocus.retainWhere(restoreKey) { key ->
+            key in v.matchKeys || isStandingTeamKey(key, groups)
         }
-        rowFocus.retain(keep, restoreKey)
     }
     RefocusWhenGone({ rowFocus.focused }, view?.matchKeys ?: emptySet()) { runCatching { paneFocus.requestFocus() } }
     val rowOf: @Composable (Match, Boolean) -> Unit = { m, withDay ->
@@ -531,8 +522,27 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
     }
 }
 
+private const val TEAM_KEY_PREFIX = "team:"
+
 /** What a team's row in the table is remembered by, next to the keys of the matches. */
-private fun teamKey(id: String) = "team:$id"
+private fun teamKey(id: String) = "$TEAM_KEY_PREFIX$id"
+
+internal fun isStandingTeamKey(
+    key: String,
+    groups: List<tv.own.owntv.core.sports.model.StandingsGroup>?,
+): Boolean {
+    if (groups.isNullOrEmpty() || !key.startsWith(TEAM_KEY_PREFIX)) return false
+    val prefixLen = TEAM_KEY_PREFIX.length
+    val idLen = key.length - prefixLen
+    for (i in 0 until groups.size) {
+        val rows = groups[i].rows
+        for (j in 0 until rows.size) {
+            val id = rows[j].team.id
+            if (id.length == idLen && key.regionMatches(prefixLen, id, 0, idLen)) return true
+        }
+    }
+    return false
+}
 
 /** A heading between the parts of a list. */
 @Composable

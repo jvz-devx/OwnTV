@@ -33,6 +33,8 @@ import tv.own.owntv.core.sports.model.League
 import tv.own.owntv.core.sports.model.Match
 import tv.own.owntv.core.sports.model.MatchState
 import tv.own.owntv.core.sports.model.Sport
+import tv.own.owntv.core.sports.model.StandingsGroup
+import tv.own.owntv.core.sports.model.StandingsRow
 import tv.own.owntv.core.sports.model.Team
 
 class SportsPartsTest {
@@ -306,67 +308,115 @@ class SportsPartsTest {
         assertEquals(setOf(LocalDate.of(2026, 10, 25)), collected[1]!!.days.keys)
     }
 
-    @Test fun leagueMatchKeysAvoidSortingAndLeagueViewFlowBuildsOffMain() = runBlocking {
+    @Test fun leagueViewMergesOnceSortsOnlyActivePaneAndKeepsBoardPriorityAndStableOrder() = runBlocking {
         val league = League(Sport.SOCCER, "eng.1", "Premier League")
-        val live = match("live1", startMs = 2_000, state = MatchState.IN)
-        val finished = match("live1", startMs = 2_000, state = MatchState.POST)
-        val monthMatch = match("m1", startMs = 1_000, state = MatchState.PRE)
+        val monthCopy = match("live1", startMs = 2_000, state = MatchState.PRE)
+        val boardLive = match("live1", startMs = 2_000, state = MatchState.IN)
+        val boardFinished = match("live1", startMs = 2_000, state = MatchState.POST)
+        val tieA = match("tieA", startMs = 1_000, state = MatchState.PRE)
+        val tieB = match("tieB", startMs = 1_000, state = MatchState.PRE)
+        val post1 = match("p1", startMs = 500, state = MatchState.POST)
+        val post2 = match("p2", startMs = 800, state = MatchState.POST)
         val tomorrowMatch = match("t1", startMs = 3_000, state = MatchState.PRE)
         val month = CalendarMonth(
             month = YearMonth.of(2026, 10),
-            days = mapOf(LocalDate.of(2026, 10, 24) to listOf(monthMatch)),
+            days = mapOf(LocalDate.of(2026, 10, 24) to listOf(monthCopy, tieA, tieB, post1, post2)),
             seasonStart = null,
             status = CalendarStatus.Ready,
         )
         val emptyMonth = CalendarMonth(YearMonth.of(2026, 9), emptyMap(), null, CalendarStatus.Ready)
         val liveBoard = SportsBoard(
-            today = mapOf(league.key to listOf(live)),
+            today = mapOf(league.key to listOf(boardLive)),
             tomorrow = mapOf(league.key to listOf(tomorrowMatch)),
         )
         val finishedBoard = SportsBoard(
-            today = mapOf(league.key to listOf(finished)),
+            today = mapOf(league.key to listOf(boardFinished)),
             tomorrow = mapOf(league.key to listOf(tomorrowMatch)),
         )
 
-        // Direct matchKeys read computes membership without forcing all/onBoard or sorting.
-        val direct = LeagueView(league, liveBoard, listOf(month))
-        val keys = direct.matchKeys
-        assertEquals(setOf(monthMatch.key, live.key, tomorrowMatch.key), keys)
-        assertFalse(direct.hasComputedAll)
-        assertFalse(direct.hasComputedOnBoard)
-
-        // Transitioning a live match to POST preserves its key for focus recovery.
-        val afterFinish = LeagueView(league, finishedBoard, listOf(month))
-        assertTrue(finished.key in afterFinish.matchKeys)
-
-        // leagueViewFlow precomputes keys and sorted lists on the worker dispatcher before emission.
-        val emitted = leagueViewFlow(
+        // Table pane with a populated matchday prepares membership & onBoard without sorting fixtures or results.
+        val tableView = leagueViewFlow(
             league = league,
             board = flowOf(liveBoard),
             previousMonth = flowOf(emptyMonth),
             currentMonth = flowOf(month),
             nextMonth = flowOf(emptyMonth),
+            activePane = { LeaguePane.TABLE },
             dispatcher = Dispatchers.Default,
         ).first()
-        assertTrue(emitted.hasComputedMatchKeys)
-        assertTrue(emitted.hasComputedAll)
-        assertTrue(emitted.hasComputedOnBoard)
-        assertEquals(listOf(monthMatch.key, live.key, tomorrowMatch.key), emitted.fixtures.map { it.key })
+        assertTrue(tableView.hasMerged)
+        assertFalse(tableView.hasSortedFixtures)
+        assertFalse(tableView.hasSortedResults)
+        assertEquals(setOf(boardLive.key, tieA.key, tieB.key, post1.key, post2.key, tomorrowMatch.key), tableView.matchKeys)
+        assertEquals(listOf(boardLive.key, tomorrowMatch.key), tableView.onBoard.map { it.key })
+
+        // Fixtures pane sorts fixtures only, keeps board copy over calendar copy and preserves stable tie order.
+        val fixturesView = leagueViewFlow(
+            league = league,
+            board = flowOf(liveBoard),
+            previousMonth = flowOf(emptyMonth),
+            currentMonth = flowOf(month),
+            nextMonth = flowOf(emptyMonth),
+            activePane = { LeaguePane.FIXTURES },
+            dispatcher = Dispatchers.Default,
+        ).first()
+        assertTrue(fixturesView.hasSortedFixtures)
+        assertFalse(fixturesView.hasSortedResults)
+        assertEquals(listOf(tieA.key, tieB.key, boardLive.key, tomorrowMatch.key), fixturesView.fixtures.map { it.key })
+        assertEquals(MatchState.IN, fixturesView.fixtures.first { it.key == boardLive.key }.state)
+
+        // Results pane sorts results only, and live->POST transition preserves key membership.
+        val resultsView = leagueViewFlow(
+            league = league,
+            board = flowOf(finishedBoard),
+            previousMonth = flowOf(emptyMonth),
+            currentMonth = flowOf(month),
+            nextMonth = flowOf(emptyMonth),
+            activePane = { LeaguePane.RESULTS },
+            dispatcher = Dispatchers.Default,
+        ).first()
+        assertFalse(resultsView.hasSortedFixtures)
+        assertTrue(resultsView.hasSortedResults)
+        assertTrue(boardFinished.key in resultsView.matchKeys)
+        assertEquals(listOf(boardFinished.key, post2.key, post1.key), resultsView.results.map { it.key })
     }
 
-    @Test fun keyFocusRetainsActiveAndPendingRequestersAndPreservesSimultaneousAppearanceFocus() {
+    @Test fun keyFocusRetainsActiveAndPendingRequestersAndStandingTeamsWithoutCopyingMatchKeys() {
         val focus = KeyFocus()
         val reqA = focus.requester("m1")
         val reqB = focus.requester("m2")
+        val reqTeam = focus.requester("team:ars")
+        val reqOldTeam = focus.requester("team:old")
         val reqRestore = focus.requester("m3")
-        assertEquals(3, focus.requesterCount)
+        assertEquals(5, focus.requesterCount)
 
-        // Retain only m1 plus pending restore m3: m2 is pruned while m1 and m3 keep their instances.
-        focus.retain(setOf("m1"), keep = "m3")
-        assertEquals(2, focus.requesterCount)
+        val groups = listOf(
+            StandingsGroup(
+                name = "Table",
+                rows = listOf(
+                    StandingsRow(
+                        rank = 1,
+                        team = Team("ars", "Arsenal"),
+                        played = 10,
+                        won = 8,
+                        drawn = 1,
+                        lost = 1,
+                        scored = 22,
+                        conceded = 7,
+                        difference = "+15",
+                        points = 25,
+                    ),
+                ),
+            ),
+        )
+        val matchKeys = setOf("m1")
+        focus.retainWhere(keep = "m3") { key -> key in matchKeys || isStandingTeamKey(key, groups) }
+        assertEquals(3, focus.requesterCount)
         assertSame(reqA, focus.requester("m1"))
+        assertSame(reqTeam, focus.requester("team:ars"))
         assertSame(reqRestore, focus.requester("m3"))
         assertNotSame(reqB, focus.requester("m2"))
+        assertNotSame(reqOldTeam, focus.requester("team:old"))
 
         // Same key shown simultaneously in Fixtures and My teams: focus moving from left to right
         // keeps focused set even if the new row reports focus before the old row clears it.
