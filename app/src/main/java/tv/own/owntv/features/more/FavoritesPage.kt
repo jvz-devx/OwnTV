@@ -64,7 +64,13 @@ import tv.own.owntv.ui.theme.stageText
 internal typealias FavouriteKey = Pair<MediaType, Long>
 
 /** What the focus is on, as far as the key hints care. [removed]: its heart was taken away. */
-private data class FavouriteSpot(val type: MediaType, val onHeart: Boolean, val removed: Boolean)
+internal data class FavouriteSpot(val type: MediaType, val onHeart: Boolean, val removed: Boolean)
+
+internal fun favouriteSpotOf(
+    focused: FavouriteKey?,
+    onCell: Boolean,
+    removed: Set<FavouriteKey>,
+): FavouriteSpot? = focused?.let { FavouriteSpot(it.first, onCell, it in removed) }
 
 /** A film or show, as one kind of card. */
 private data class PosterItem(val key: FavouriteKey, val name: String, val art: String?)
@@ -103,7 +109,8 @@ internal fun FavoritesPage(
     // Touched here means its heart was pressed since this tab opened: it stays listed whatever the heart says.
     // Keyed on activeScope as well so a profile switch or category relock drops retained rows immediately.
     var touched by remember(filter, activeScope) { mutableStateOf(emptySet<FavouriteKey>()) }
-    var removed by remember(filter, activeScope) { mutableStateOf(emptySet<FavouriteKey>()) }
+    val removedState = remember(filter, activeScope) { mutableStateOf(emptySet<FavouriteKey>()) }
+    var removed by removedState
     val touchedLive = remember(touched) { touched.filter { it.first == MediaType.LIVE }.mapTo(HashSet()) { it.second } }
     val touchedMovies = remember(touched) { touched.filter { it.first == MediaType.MOVIE }.mapTo(HashSet()) { it.second } }
     val touchedSeries = remember(touched) { touched.filter { it.first == MediaType.SERIES }.mapTo(HashSet()) { it.second } }
@@ -184,8 +191,9 @@ internal fun FavoritesPage(
     rows.Follow(keys, loaded = loaded, otherwise = toTabs) { favouriteItemOf(keys.indexOf(it), channels = live.size, perRow = POSTERS_PER_ROW) }
     SideEffect { setEntry { rows.enter(keys, loaded = loaded, otherwise = toTabs) } }
     // Read only inside the hint line so moving to the heart cell and back does not recompose the page.
-    val spot = remember(rows, filter) {
-        derivedStateOf { rows.focused?.let { FavouriteSpot(it.first, rows.onCell, it in removed) } }
+    // Keyed on activeScope and removedState so a cold-open unready->ready transition never captures an older holder.
+    val spot = remember(rows, filter, activeScope, removedState) {
+        derivedStateOf { favouriteSpotOf(rows.focused, rows.onCell, removedState.value) }
     }
 
     val add = stringResource(R.string.content_add_favourite)

@@ -201,4 +201,17 @@ class LibraryRulesTest {
         assertFalse(rows.consumePendingEnter(listOf("row-1", "row-20"), loaded = true, fallback = toTabs))
         assertEquals(1, fallbackCalls)
     }
+
+    @Test
+    fun `favourite heart hint tracks both remove and re-add toggles on the current scope holder`() {
+        val key = MediaType.LIVE to 42L
+        val unreadyRemoved = emptySet<FavouriteKey>()
+        val readyRemovedAfterRemove = setOf(key)
+        val readyRemovedAfterReAdd = emptySet<FavouriteKey>()
+
+        assertEquals(FavouriteSpot(MediaType.LIVE, onHeart = true, removed = false), favouriteSpotOf(key, onCell = true, unreadyRemoved))
+        assertEquals(FavouriteSpot(MediaType.LIVE, onHeart = true, removed = true), favouriteSpotOf(key, onCell = true, readyRemovedAfterRemove))
+        assertEquals(FavouriteSpot(MediaType.LIVE, onHeart = true, removed = false), favouriteSpotOf(key, onCell = true, readyRemovedAfterReAdd))
+        assertNull(favouriteSpotOf(null, onCell = true, readyRemovedAfterRemove))
+    }
 }
