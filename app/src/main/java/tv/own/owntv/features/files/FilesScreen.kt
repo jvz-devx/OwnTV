@@ -33,7 +33,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import java.io.File
 import java.io.IOException
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -74,11 +73,7 @@ import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
 
-private data class FolderContents(
-    val listing: FileListing,
-    val entries: List<LocalFile>,
-    val subtitleTitles: Set<String>,
-)
+private data class FolderContents(val listing: FileListing, val entries: List<LocalFile>)
 private data class SavedFolder(val path: String?)
 
 /** A finished folder load: the folder it is for (null = the starting points) and its listing. */
@@ -119,9 +114,7 @@ internal fun FilesScreen(
     var musicOpened by remember { mutableStateOf(false) }
     // Which tabs and folders there are is known a moment later. Drawn before that, the screen would open on This
     // device for want of the others, and take the focus there.
-    val activeProfile = profile ?: return
-    LaunchedEffect(activeProfile) { FilesMediaPreviewStore.shared.syncProfile(activeProfile) }
-    val spots = FilesSpots.of(activeProfile)
+    val spots = profile?.let(FilesSpots::of) ?: return
     val rawMusicSources = musicSources ?: return
     val jellyfinSources = remember(rawMusicSources) {
         rawMusicSources.filter { it.type == tv.own.owntv.core.model.SourceType.JELLYFIN && !it.password.isNullOrBlank() }
@@ -229,13 +222,6 @@ internal fun FilesScreen(
         }
         deviceRoots + addedRoots
     }
-    val previousRoots = remember { mutableStateOf<Set<String>>(emptySet()) }
-    LaunchedEffect(roots) {
-        val currentPaths = roots.mapTo(HashSet(roots.size)) { it.file.path }
-        val removed = previousRoots.value - currentPaths
-        for (prefix in removed) forgetFilesMediaPreviewsUnder(prefix)
-        previousRoots.value = currentPaths
-    }
     val candidate = remember(savedFolder) { savedFolder?.path?.let { File(it).normalize() } }
     val root = remember(candidate, roots) { rootOf(candidate, roots) }
     val folder = candidate.takeIf { root != null }
@@ -243,10 +229,7 @@ internal fun FilesScreen(
         DeviceLoaded(folder, folder?.let { directory ->
             try {
                 val listing = LocalFiles.list(directory)
-                val (visible, subtitleTitles) = withContext(Dispatchers.IO) {
-                    listing.visible(sort.first, sort.second) to subtitleTitlesIn(directory)
-                }
-                Result.success(FolderContents(listing, visible, subtitleTitles))
+                Result.success(FolderContents(listing, withContext(Dispatchers.IO) { listing.visible(sort.first, sort.second) }))
             } catch (e: IOException) {
                 Result.failure(e)
             } catch (e: SecurityException) {
@@ -275,8 +258,9 @@ internal fun FilesScreen(
         }
     }
     val http = koinInject<okhttp3.OkHttpClient>()
-    val media = remember(http) { FilesMediaPreview(http) }
-    LaunchedEffect(refresh) { if (refresh > 0) media.clearVisitFailures() }
+    // Another drive may hold other files under the same names, so nothing is kept when the drives change.
+    val previews = remember(roots) { KeptPreviews() }
+    val media = remember(http, previews, contents) { FilesMediaPreview(http, previews) }
     val integerFormat = remember { java.text.NumberFormat.getIntegerInstance() }
     var focusedPath by rememberSaveable { mutableStateOf<String?>(null) }
     var showSort by remember { mutableStateOf(false) }
@@ -414,7 +398,7 @@ internal fun FilesScreen(
                 if (file != null) {
                     FilesDetails(
                         file, media,
-                        sidecarSubtitles = hasSubtitleTitle(file, listing?.subtitleTitles.orEmpty()),
+                        sidecarSubtitles = rememberHasSubtitles(listing?.listing, file),
                         audioArtwork = selectedArtwork.value?.takeIf { it.first == file }?.second,
                         onOpen = { open(file) },
                         onActions = { menu = file },
@@ -426,12 +410,7 @@ internal fun FilesScreen(
         },
     ) {
         when {
-            failed -> FilesUnavailable(retryFocus) {
-                media.clearVisitFailures()
-                park.park()
-                pendingFolderFocus = shown?.path to null
-                refresh++
-            }
+            failed -> FilesUnavailable(retryFocus) { park.park(); pendingFolderFocus = shown?.path to null; refresh++ }
             listing != null && entries.isEmpty() ->
                 LibraryNote(if (query.isBlank()) stringResource(R.string.files_empty) else stringResource(R.string.search_nothing_found, query))
             entries.isNotEmpty() -> FilesList(
@@ -533,7 +512,6 @@ internal fun FilesScreen(
                 scope.launch {
                     val deleted = player.deleteLocalFile(file) { LocalFiles.delete(context.contentResolver, file) }
                     if (deleted) {
-                        forgetFilesMediaPreview(file)
                         profile?.let { progressStore.deleted(it, file) }
                         // Its row goes, and the focus with it: wait on the row beside it until the list is read again.
                         val next = neighbourOf(entries, entries.indexOf(file))
@@ -584,27 +562,3 @@ private fun rootOf(file: File?, roots: List<DeviceRoot>): DeviceRoot? {
     }
     return best
 }
-
-private val SUBTITLE_EXTENSIONS = setOf("srt", "ass", "ssa", "sub", "vtt")
-
-/**
- * Case-insensitive set of sidecar subtitle titles in [directory], matching [LocalFiles.classify]
- * so moving focus through videos checks subtitle presence in O(1) instead of scanning the folder.
- */
-internal fun subtitleTitlesIn(directory: File): Set<String> {
-    val names = directory.list() ?: return emptySet()
-    val titles = HashSet<String>()
-    for (name in names) {
-        if (name.startsWith('.') || name.isBlank()) continue
-        val dot = name.lastIndexOf('.')
-        if (dot <= 0) continue
-        val ext = name.substring(dot + 1).lowercase(Locale.ROOT)
-        if (ext in SUBTITLE_EXTENSIONS && File(directory, name).isFile) {
-            titles += name.substring(0, dot).lowercase(Locale.ROOT)
-        }
-    }
-    return titles
-}
-
-internal fun hasSubtitleTitle(file: LocalFile, subtitleTitles: Set<String>): Boolean =
-    file.kind == LocalFileKind.VIDEO && subtitleTitles.isNotEmpty() && file.title.lowercase(Locale.ROOT) in subtitleTitles

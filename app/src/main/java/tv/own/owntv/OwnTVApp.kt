@@ -274,7 +274,6 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
                 forgetLightTitleArt()
                 tv.own.owntv.ui.stage.forgetScenes()
                 tv.own.owntv.core.files.AudioDetails.trim()
-                tv.own.owntv.features.files.forgetFilesMediaPreviews()
             }
             MemoryTrimAction.HALF -> {
                 runCatching {
@@ -282,7 +281,6 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
                         cache.trimToSize(cache.size / 2)
                     }
                 }
-                tv.own.owntv.features.files.forgetFilesMediaPreviews(half = true)
             }
             MemoryTrimAction.NONE -> Unit
         }
