@@ -339,8 +339,9 @@ class MovieViewModel(
     private val hiddenCategoryIds: Flow<Set<Long>> = rulesRead.mapNotNull { it?.rules?.hiddenCats }.distinctUntilChanged()
 
     /**
-     * The focus rests on this page in the menu: reads what its first picture needs, off the main thread, for as long
-     * as it rests there. Not how many titles there are: that is counted once the page is open ([isOpen]).
+     * The focus rests on this page in the menu: reads what its first picture needs, off the main thread, while it rests
+     * there and 5 seconds longer, which carries it over the key press. Not how many titles there are: that is counted
+     * once the page is open ([isOpen]).
      */
     suspend fun readAhead() = coroutineScope {
         listOf(rail, rulesRead, playlistMarks, titleProgress).forEach { launch { it.collect() } }
