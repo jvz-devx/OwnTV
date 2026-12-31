@@ -80,7 +80,6 @@ fun LookChooserPage(chooser: LookChooser, onClose: () -> Unit, modifier: Modifie
     fun press(key: LookKey, isHeld: Boolean = false) {
         if (chooser.isClosed) return
         chooser.press(key, isHeld)
-        if (chooser.isClosed) onClose()
     }
 
     fun take(event: KeyEvent): Boolean {
@@ -120,7 +119,14 @@ fun LookChooserPage(chooser: LookChooser, onClose: () -> Unit, modifier: Modifie
     val density = LocalDensity.current
     val comesInMs = pageMotionMs(COME_IN_MS)
     var come by remember { mutableFloatStateOf(if (comesInMs == 0) 1f else 0f) }
-    LaunchedEffect(art) {
+    val goesOutMs = pageMotionMs(PageMotion.OVER_OUT_MS)
+    LaunchedEffect(chooser, art, chooser.isClosed) {
+        if (chooser.isClosed) {
+            val from = come
+            if (from > 0f) glide(goesOutMs) { come = from * (1f - it) }
+            onClose()
+            return@LaunchedEffect
+        }
         if (come < 1f) {
             withTimeoutOrNull(DRAWINGS_MS) { art.prepare(chooser.example, density) }
             glide(comesInMs, LinearEasing) { come = it }

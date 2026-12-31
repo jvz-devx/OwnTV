@@ -66,6 +66,7 @@ import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.jumpLazyListTo
 import tv.own.owntv.ui.components.trapVerticalFocusExit
 import tv.own.owntv.ui.stage.ArrivingPage
+import tv.own.owntv.ui.stage.ChangingList
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeartCell
 import tv.own.owntv.ui.theme.StageColors
@@ -281,6 +282,7 @@ fun CustomizeScreen(
             )
         },
     ) {
+        ChangingList(section, Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 if (rangeAnchorKey != null) {
                     SpanBanner(
@@ -423,6 +425,7 @@ fun CustomizeScreen(
                     }
                 }
             }
+        }
     }
 
     if (showMoreMenu) {

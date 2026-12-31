@@ -2,6 +2,7 @@ package tv.own.owntv.features.settings
 
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.key
+import tv.own.owntv.ui.stage.ArrivingPage
 import tv.own.owntv.ui.stage.stageGlass
 import tv.own.owntv.ui.theme.stageText
 import tv.own.owntv.ui.theme.StageColors
@@ -162,7 +163,15 @@ fun ManageSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier, start
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    val page = when {
+        editingSource != null -> if (editRemote) PlaylistPage.EDIT_REMOTE else PlaylistPage.EDIT
+        !showAdd -> PlaylistPage.LIST
+        importState !is SettingsViewModel.ImportState.Idle -> PlaylistPage.IMPORT
+        addMode == AddMode.REMOTE -> PlaylistPage.REMOTE
+        addMode == AddMode.MANUAL -> PlaylistPage.MANUAL
+        else -> PlaylistPage.ADD
+    }
+    ArrivingPage(page, page.depth, modifier.fillMaxSize()) {
         if (editingSource != null && editRemote) {
             val src = editingSource!!
             RemoteSetupScreen(
@@ -607,6 +616,10 @@ internal fun ConfirmDialog(
         title = title, body = message, confirm = stringResource(confirmLabel),
         onConfirm = onConfirm, onCancel = onDismiss, focusCancel = true, modifier = modifier,
     )
+}
+
+private enum class PlaylistPage(val depth: Int) {
+    LIST(0), ADD(1), REMOTE(2), MANUAL(3), IMPORT(4), EDIT(1), EDIT_REMOTE(2),
 }
 
 /** How the user chose to add a source: fill it from another device (Remote) or type it here (Manual). */

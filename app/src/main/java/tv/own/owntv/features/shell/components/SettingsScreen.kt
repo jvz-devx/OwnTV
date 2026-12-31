@@ -179,8 +179,12 @@ internal fun SettingsScreen(
             val root = ui.tab == SettingsTab.ROOT
             // A page a row opens comes after the groups, so Back from it goes up.
             ArrivingPage(
-                page = if (root) ui.group else ui.tab,
-                place = if (root) ui.group.ordinal else SettingsGroup.entries.size + ui.tab.ordinal,
+                page = if (root && !ui.searching) ui.group else ui.tab,
+                place = when {
+                    !root -> SettingsGroup.entries.size + ui.tab.ordinal
+                    ui.searching -> -1
+                    else -> ui.group.ordinal
+                },
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             ) {
                 if (root) {

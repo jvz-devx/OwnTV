@@ -1,5 +1,6 @@
 package tv.own.owntv.features.settings
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,6 +21,7 @@ import tv.own.owntv.core.epg.EpgSource
 import tv.own.owntv.core.settings.EpgRefresh
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.core.sync.work.EpgSyncState
+import tv.own.owntv.ui.stage.ArrivingPage
 
 /**
  * Settings → EPG Sources: standalone XMLTV feeds that fill the guide, independent of playlists.
@@ -80,70 +82,71 @@ fun EpgSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier, startOnA
         runCatching { contextFocus.requestFocus() }
     }
 
-    // Add / edit form.
-    if (adding || editing != null) {
-        EpgSourceForm(
-            initial = editing,
-            initialAutoRefresh = editing?.let { autoRefreshMap[it.id] } ?: EpgRefresh.OFF,
-            initialUseLogos = editing?.let { it.id in useLogosIds } ?: false,
-            loadPlaylistOptions = { vm.playlistEpgOptions() },
-            onSave = { name, url, ua, autoRefresh, useLogos ->
-                val e = editing
-                if (e == null) vm.add(name, url, ua, autoRefresh, useLogos)
-                else { vm.update(e, name, url, ua); vm.setAutoRefresh(e, autoRefresh); vm.setUseLogos(e, useLogos) }
-                adding = false; editing = null
-            },
-            onCancel = { adding = false; editing = null },
-            modifier = modifier,
-        )
-        return
-    }
-
-    // The guides as rows; the focused one's Re-sync / Edit / Delete in the panel.
-    val actionsFocus = remember { FocusRequester() }
-    StageFullPage(
-        parents = listOf(stringResource(R.string.settings_group_sources)),
-        title = stringResource(R.string.settings_epg_sources_title),
-        count = "",
-        onBack = onBack,
-        modifier = modifier,
-        toolbar = {
-            tv.own.owntv.ui.stage.StageTool(
-                stringResource(R.string.content_epg_add), onClick = { adding = true },
-                icon = OwnTVIcon.ADD, boxed = true, modifier = Modifier.focusRequester(addFocus),
+    val form = adding || editing != null
+    ArrivingPage(form, if (form) 1 else 0, modifier.fillMaxSize()) {
+        // Add / edit form.
+        if (form) {
+            EpgSourceForm(
+                initial = editing,
+                initialAutoRefresh = editing?.let { autoRefreshMap[it.id] } ?: EpgRefresh.OFF,
+                initialUseLogos = editing?.let { it.id in useLogosIds } ?: false,
+                loadPlaylistOptions = { vm.playlistEpgOptions() },
+                onSave = { name, url, ua, autoRefresh, useLogos ->
+                    val e = editing
+                    if (e == null) vm.add(name, url, ua, autoRefresh, useLogos)
+                    else { vm.update(e, name, url, ua); vm.setAutoRefresh(e, autoRefresh); vm.setUseLogos(e, useLogos) }
+                    adding = false; editing = null
+                },
+                onCancel = { adding = false; editing = null },
             )
-        },
-    ) {
-        if (sources.isEmpty()) StageSettingsNote(stringResource(R.string.settings_epg_sources_empty), null)
-        sources.forEachIndexed { index, source ->
-            // Keyed: Move up / Move down reorder the rows, and the moved guide keeps its panel.
-            key(source.id) {
-                val syncState by remember(source.id) { vm.observeSync(source.id) }
-                    .collectAsStateWithLifecycle(EpgSyncState.Idle)
-                EpgRow(
-                    source = source,
-                    autoRefresh = autoRefreshMap[source.id] ?: EpgRefresh.OFF,
-                    counts = { vm.counts(source.id) },
-                    syncState = syncState,
-                    deleting = source.id in deletingIds,
-                    // Bind contextFocus to the acted-on row (restore target), firstRowFocus to row 0.
-                    rowFocus = when {
-                        source.id == contextId -> contextFocus
-                        index == 0 -> firstRowFocus
-                        else -> null
-                    },
-                    actionsFocus = actionsFocus,
-                    keepPanel = source.id == contextId,
-                    priority = epgSourcePriorityLine(index, sources.size),
-                    orderActions = epgSourceOrderActions(sources.size) { up ->
-                        contextId = source.id; contextIndex = index; vm.move(source, up)
-                    },
-                    onFocused = { contextId = source.id; contextIndex = index },
-                    onResync = { contextId = source.id; contextIndex = index; vm.resync(source) },
-                    onCancelSync = { contextId = source.id; contextIndex = index; vm.cancelSync(source) },
-                    onEdit = { contextId = source.id; contextIndex = index; editing = source },
-                    onDelete = { contextId = source.id; contextIndex = index; confirmDelete = source },
+            return@ArrivingPage
+        }
+
+        // The guides as rows; the focused one's Re-sync / Edit / Delete in the panel.
+        val actionsFocus = remember { FocusRequester() }
+        StageFullPage(
+            parents = listOf(stringResource(R.string.settings_group_sources)),
+            title = stringResource(R.string.settings_epg_sources_title),
+            count = "",
+            onBack = onBack,
+            toolbar = {
+                tv.own.owntv.ui.stage.StageTool(
+                    stringResource(R.string.content_epg_add), onClick = { adding = true },
+                    icon = OwnTVIcon.ADD, boxed = true, modifier = Modifier.focusRequester(addFocus),
                 )
+            },
+        ) {
+            if (sources.isEmpty()) StageSettingsNote(stringResource(R.string.settings_epg_sources_empty), null)
+            sources.forEachIndexed { index, source ->
+                // Keyed: Move up / Move down reorder the rows, and the moved guide keeps its panel.
+                key(source.id) {
+                    val syncState by remember(source.id) { vm.observeSync(source.id) }
+                        .collectAsStateWithLifecycle(EpgSyncState.Idle)
+                    EpgRow(
+                        source = source,
+                        autoRefresh = autoRefreshMap[source.id] ?: EpgRefresh.OFF,
+                        counts = { vm.counts(source.id) },
+                        syncState = syncState,
+                        deleting = source.id in deletingIds,
+                        // Bind contextFocus to the acted-on row (restore target), firstRowFocus to row 0.
+                        rowFocus = when {
+                            source.id == contextId -> contextFocus
+                            index == 0 -> firstRowFocus
+                            else -> null
+                        },
+                        actionsFocus = actionsFocus,
+                        keepPanel = source.id == contextId,
+                        priority = epgSourcePriorityLine(index, sources.size),
+                        orderActions = epgSourceOrderActions(sources.size) { up ->
+                            contextId = source.id; contextIndex = index; vm.move(source, up)
+                        },
+                        onFocused = { contextId = source.id; contextIndex = index },
+                        onResync = { contextId = source.id; contextIndex = index; vm.resync(source) },
+                        onCancelSync = { contextId = source.id; contextIndex = index; vm.cancelSync(source) },
+                        onEdit = { contextId = source.id; contextIndex = index; editing = source },
+                        onDelete = { contextId = source.id; contextIndex = index; confirmDelete = source },
+                    )
+                }
             }
         }
     }
