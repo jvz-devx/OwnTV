@@ -2,6 +2,7 @@
 
 package tv.own.owntv.features.epg
 
+import tv.own.owntv.core.content.allItemIds
 import tv.own.owntv.core.content.listChannels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -1169,6 +1170,8 @@ class EpgViewModel(
                 sort: SettingsRepository.SortMode,
                 limit: Int,
             ) = customCategoryDao.listChannels(pid, customId, playlistIds, folders, sort, limit)
+            override suspend fun customMemberIds(customId: String, folders: List<Long>): Set<Long> =
+                customCategoryDao.allItemIds(pid, MediaType.LIVE, customId, folders)
             override suspend fun favorites(playlistIds: List<Long>, limit: Int) =
                 channelDao.snapshotFavoritesManual(pid, tv.own.owntv.core.database.entity.ContentOrderEntity.FAV_CONTEXT, playlistIds, limit)
             override suspend fun historyIds(): Set<Long> =
@@ -1179,6 +1182,11 @@ class EpgViewModel(
                 customCategoryDao.channelsByIds(ids)
             override suspend fun epgIdsWithProgrammes(epgIds: List<String>) =
                 epgDao.epgIdsWithProgrammes(epgIds)
+            override suspend fun hasOtherSourceProgrammes(): Boolean {
+                val activeSet = ids.toHashSet()
+                val otherSources = sourceDao.allSourceIds().filter { it !in activeSet }
+                return otherSources.isNotEmpty() && epgDao.hasProgrammes(otherSources)
+            }
             override suspend fun findByRemoteIds(playlistIds: List<Long>, remoteIds: List<String>) =
                 channelDao.findByRemoteIds(playlistIds, remoteIds)
         }

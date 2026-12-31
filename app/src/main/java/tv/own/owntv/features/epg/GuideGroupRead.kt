@@ -19,7 +19,7 @@ import tv.own.owntv.core.settings.SettingsRepository
  * as well as parity with the old full-list path.
  */
 internal interface GuideChannelQueries {
-    /** Full playlist read, used only for "All" (or with limit = 1 to distinguish EmptyGroup from MismatchedIds). */
+    /** Full playlist read, used for "All", cap/source-filter fallback, or limit = 1 empty checks. */
     suspend fun allForGuide(playlistIds: List<Long>, nameKey: String, limit: Int): List<ChannelEntity>
     suspend fun allWithGuide(sourceIds: List<Long>, nameKey: String, limit: Int): List<ChannelEntity>
 
@@ -32,6 +32,8 @@ internal interface GuideChannelQueries {
         sort: SettingsRepository.SortMode,
         limit: Int,
     ): List<ChannelEntity>
+    /** Untruncated custom-category member IDs, used only on the full-list fallback path. */
+    suspend fun customMemberIds(customId: String, folders: List<Long>): Set<Long>
     suspend fun favorites(playlistIds: List<Long>, limit: Int): List<ChannelEntity>
     suspend fun historyIds(): Set<Long>
     suspend fun catchup(playlistIds: List<Long>, limit: Int): List<ChannelEntity>
@@ -39,6 +41,8 @@ internal interface GuideChannelQueries {
 
     /** Guide existence and manual-match lookup helpers. */
     suspend fun epgIdsWithProgrammes(epgIds: List<String>): List<String>
+    /** True when another playlist outside [sourceIds] stores programmes in epg_programmes. */
+    suspend fun hasOtherSourceProgrammes(): Boolean
     suspend fun findByRemoteIds(playlistIds: List<Long>, remoteIds: List<String>): List<ChannelEntity>
 }
 
@@ -50,16 +54,53 @@ internal data class GuideGroupReadResult(
     val rawChannels: RawChannelCount,
     /**
      * Whether ANY channel of the active playlists appears in the unfiltered guide list.
-     * Already known for "All"; null for a non-All group (queried with limit 1 only if empty).
+     * Already known for "All" (or unfiltered fallback); null for a non-All group (checked with limit 1 only if empty).
      */
     val hasAnyInGuide: Boolean?,
 )
 
+/** SQLite's `ORDER BY number ASC, name ASC`: NULL numbers sort first, then ascending number, then original name. */
+private val SQL_GUIDE_ORDER: Comparator<ChannelEntity> = compareBy({ it.number }, { it.name })
+
 /**
- * Builds the guide's channel list for [filter], reading only that group's rows for folders,
- * custom categories, favourites, history and catch-up, and keeping the full read for "All".
+ * Matches [nameKey] (already folded via [nameKeyOf]) with SQLite's `nameKey LIKE '%' || :pattern || '%'`
+ * semantics (`%` = zero or more chars, `_` = any single char). Plain substrings take a zero-allocation fast path.
+ */
+internal fun matchesSqlLike(nameKey: String, pattern: String): Boolean {
+    if (pattern.isEmpty()) return true
+    if ('%' !in pattern && '_' !in pattern) return pattern in nameKey
+    return sqlLikeRegex(pattern).containsMatchIn(nameKey)
+}
+
+internal fun sqlLikeRegex(pattern: String): Regex {
+    val sb = StringBuilder(pattern.length + 16)
+    val literal = StringBuilder()
+    fun flush() {
+        if (literal.isNotEmpty()) {
+            sb.append(Regex.escape(literal.toString()))
+            literal.setLength(0)
+        }
+    }
+    for (c in pattern) {
+        when (c) {
+            '%' -> { flush(); sb.append('.').append('*') }
+            '_' -> { flush(); sb.append('.') }
+            else -> literal.append(c)
+        }
+    }
+    flush()
+    return Regex(sb.toString(), RegexOption.DOT_MATCHES_ALL)
+}
+
+/**
+ * Builds the guide's channel list for [filter] off the main thread, reading only that group's rows
+ * for folders, custom categories, favourites, history and catch-up when safe, and keeping the full
+ * SQL read for "All" (or when a direct group hits [maxChannels] or another inactive playlist has
+ * stored programmes that could differ from `sourceId IN (:sourceIds)`).
+ *
  * Reuses the direct query's rows for manual/Live TV order, applies visibility and group filters
- * before sorting, and keeps manual EPG matches, renames, hidden and moved channels identical to
+ * before sorting, restores SQLite's `ORDER BY number ASC, name ASC` tie order for automatic rows,
+ * and keeps manual EPG matches, renames, SQL LIKE wildcards, hidden and moved channels identical to
  * the old full-list path.
  */
 internal suspend fun readGuideChannels(
@@ -77,7 +118,7 @@ internal suspend fun readGuideChannels(
     visit: GuideVisit,
     maxChannels: Int,
     queryChunk: Int,
-): GuideGroupReadResult {
+): GuideGroupReadResult = withContext(Dispatchers.Default) {
     // "Catch-up first" was an order once; those channels have a page of their own now.
     val normalizedSort = if (sortMode == SettingsRepository.GuideSort.CATCHUP) SettingsRepository.GuideSort.PROVIDER else sortMode
     val alphaSort = normalizedSort == SettingsRepository.GuideSort.ALPHA
@@ -89,128 +130,214 @@ internal suspend fun readGuideChannels(
 
     // A sealed group or a hidden provider folder cannot show any channel; skip all reads.
     if (cust.seals(filter) || (filter is LiveKey.Folder && filter.id in hiddenCatIds)) {
-        return GuideGroupReadResult(channels = emptyList(), rawChannels = RawChannelCount(0), hasAnyInGuide = null)
+        return@withContext GuideGroupReadResult(channels = emptyList(), rawChannels = RawChannelCount(0), hasAnyInGuide = null)
     }
 
     val playlistSet = playlistIds.toHashSet()
+    val likeRegex = if (nameQuery.isNotEmpty() && ('%' in nameQuery || '_' in nameQuery)) sqlLikeRegex(nameQuery) else null
+    fun matchesName(ch: ChannelEntity): Boolean = when {
+        nameQuery.isEmpty() -> true
+        likeRegex != null -> likeRegex.containsMatchIn(ch.nameKey)
+        else -> nameQuery in ch.nameKey
+    }
+
     var liveOrder: Map<Long, Int>? = null
     var memberIds: Set<Long>? = null
     var groupTails: Set<String>? = null
     var hasAnyInGuide: Boolean? = null
+    var alreadyInSqlOrder = false
 
-    val rawChannels: List<ChannelEntity> = if (isAll) {
+    suspend fun loadFullSql(): List<ChannelEntity> {
         val listed = if (showEmpty) queries.allForGuide(playlistIds, nameQuery, maxChannels)
         else queries.allWithGuide(sourceIds, nameQuery, maxChannels)
-        hasAnyInGuide = listed.isNotEmpty()
-        listed
+        if (nameQuery.isEmpty()) hasAnyInGuide = listed.isNotEmpty()
+        return listed
+    }
+
+    suspend fun readGroupDirect(): Pair<List<ChannelEntity>, Boolean> = when (filter) {
+        is LiveKey.Folder -> {
+            val raw = queries.folder(filter.id, folderKey.orEmpty(), liveTvSort && alphaSort, maxChannels)
+            val truncated = raw.size >= maxChannels
+            val rows = if (raw.all { it.sourceId in playlistSet }) raw else raw.filter { it.sourceId in playlistSet }
+            if (liveTvSort && folderKey != null) liveOrder = rows.indexById()
+            rows to truncated
+        }
+        is LiveKey.Custom -> {
+            val sort = if (alphaSort) SettingsRepository.SortMode.ALPHA else SettingsRepository.SortMode.PLAYLIST
+            val rows = queries.custom(filter.id, playlistIds, cust.foldersOf(filter.id), sort, maxChannels)
+            val truncated = rows.size >= maxChannels
+            if (liveTvSort) {
+                val order = rows.indexById()
+                liveOrder = order
+                memberIds = order.keys
+            } else {
+                memberIds = rows.mapTo(HashSet(rows.size * 2)) { it.id }
+            }
+            rows to truncated
+        }
+        LiveKey.Favorites -> {
+            val wanted = visit.listed(favoriteIds)
+            memberIds = wanted
+            val favRows = queries.favorites(playlistIds, maxChannels)
+            val truncated = favRows.size >= maxChannels
+            if (liveTvSort) liveOrder = visit.keepPlaces(favRows.indexById())
+            // Only fetch channels genuinely unfavourited during this visit (absent from current favoriteIds),
+            // never favourites belonging to inactive playlists that snapshotFavoritesManual already excluded.
+            val present = favRows.mapTo(HashSet(favRows.size * 2)) { it.id }
+            val removedIds = wanted.filter { it !in favoriteIds && it !in present }
+            val rows = if (removedIds.isEmpty()) favRows
+            else favRows + removedIds.chunked(queryChunk).flatMap { queries.channelsByIds(it) }.filter { it.sourceId in playlistSet }
+            rows to truncated
+        }
+        LiveKey.History -> {
+            val ids = queries.historyIds()
+            memberIds = ids
+            val rows = if (ids.isEmpty()) emptyList()
+            else ids.chunked(queryChunk).flatMap { queries.channelsByIds(it) }.filter { it.sourceId in playlistSet }
+            rows to false
+        }
+        LiveKey.Catchup -> {
+            val rows = queries.catchup(playlistIds, maxChannels)
+            rows to (rows.size >= maxChannels)
+        }
+        null, LiveKey.All -> emptyList<ChannelEntity>() to false
+    }
+
+    val rawChannels: List<ChannelEntity> = if (isAll) {
+        alreadyInSqlOrder = true
+        loadFullSql()
+    } else if (!showEmpty && queries.hasOtherSourceProgrammes()) {
+        // Another inactive playlist stores programmes in epg_programmes. Because epgIdsWithProgrammes
+        // does not filter by sourceId, use the SQL channelsWithGuide(sourceIds) read so group membership
+        // matches "All" for the active playlists.
+        val listed = loadFullSql()
+        if (listed.size < maxChannels) {
+            alreadyInSqlOrder = true
+            when (filter) {
+                is LiveKey.Custom -> memberIds = queries.customMemberIds(filter.id, cust.foldersOf(filter.id))
+                LiveKey.Favorites -> memberIds = visit.listed(favoriteIds)
+                LiveKey.History -> memberIds = queries.historyIds()
+                else -> Unit
+            }
+            if (liveTvSort) {
+                liveOrder = when (filter) {
+                    is LiveKey.Folder -> folderKey?.let { queries.folder(filter.id, it, alphaSort, maxChannels).indexById() }
+                    is LiveKey.Custom -> queries.custom(
+                        filter.id, playlistIds, cust.foldersOf(filter.id),
+                        if (alphaSort) SettingsRepository.SortMode.ALPHA else SettingsRepository.SortMode.PLAYLIST, maxChannels,
+                    ).indexById()
+                    LiveKey.Favorites -> visit.keepPlaces(queries.favorites(playlistIds, maxChannels).indexById())
+                    else -> null
+                }
+            }
+            listed
+        } else {
+            val (groupRows, _) = readGroupDirect()
+            val named = if (nameQuery.isEmpty()) groupRows else groupRows.filter(::matchesName)
+            channelsWithProgrammes(named) { queries.epgIdsWithProgrammes(it) }
+        }
     } else {
-        val groupRows: List<ChannelEntity> = when (filter) {
-            is LiveKey.Folder -> {
-                val rows = queries.folder(filter.id, folderKey.orEmpty(), liveTvSort && alphaSort, maxChannels)
-                    .filter { it.sourceId in playlistSet }
-                if (liveTvSort && folderKey != null) liveOrder = rows.indexById()
-                rows
+        val (groupRows, truncated) = readGroupDirect()
+        if (truncated) {
+            // A group reaching maxChannels could lose matches that SQL filters before LIMIT.
+            val listed = loadFullSql()
+            if (listed.size < maxChannels) {
+                alreadyInSqlOrder = true
+                if (filter is LiveKey.Custom) memberIds = queries.customMemberIds(filter.id, cust.foldersOf(filter.id))
+                listed
+            } else {
+                val named = if (nameQuery.isEmpty()) groupRows else groupRows.filter(::matchesName)
+                if (showEmpty) named else channelsWithProgrammes(named) { queries.epgIdsWithProgrammes(it) }
             }
-            is LiveKey.Custom -> {
-                val sort = if (alphaSort) SettingsRepository.SortMode.ALPHA else SettingsRepository.SortMode.PLAYLIST
-                val rows = queries.custom(filter.id, playlistIds, cust.foldersOf(filter.id), sort, maxChannels)
-                memberIds = rows.mapTo(HashSet(rows.size)) { it.id }
-                if (liveTvSort) liveOrder = rows.indexById()
-                rows
+        } else {
+            // Only tails present in this group can survive the group filter after resolving manual matches.
+            if (cust.epgMatches.isNotEmpty()) {
+                groupTails = groupRows.mapTo(HashSet(groupRows.size * 2)) { it.remoteId ?: it.name }
             }
-            LiveKey.Favorites -> {
-                val wanted = visit.listed(favoriteIds)
-                memberIds = wanted
-                val favRows = queries.favorites(playlistIds, maxChannels)
-                if (liveTvSort) liveOrder = visit.keepPlaces(favRows.indexById())
-                // A favourite removed during this visit stays in the list until the user leaves (GuideVisit).
-                val present = favRows.mapTo(HashSet(favRows.size)) { it.id }
-                val removedIds = wanted.filter { it !in present }
-                if (removedIds.isEmpty()) favRows
-                else favRows + removedIds.chunked(queryChunk).flatMap { queries.channelsByIds(it) }.filter { it.sourceId in playlistSet }
-            }
-            LiveKey.History -> {
-                val ids = queries.historyIds()
-                memberIds = ids
-                if (ids.isEmpty()) emptyList()
-                else ids.chunked(queryChunk).flatMap { queries.channelsByIds(it) }.filter { it.sourceId in playlistSet }
-            }
-            LiveKey.Catchup -> queries.catchup(playlistIds, maxChannels)
-            LiveKey.All -> emptyList()
-        }
-        // Only tails present in this group can survive the group filter after resolving manual matches.
-        if (groupRows.size < maxChannels && cust.epgMatches.isNotEmpty()) {
-            groupTails = groupRows.mapTo(HashSet(groupRows.size)) { it.remoteId ?: it.name }
-        }
-        withContext(Dispatchers.Default) {
-            val named = if (nameQuery.isEmpty()) groupRows else groupRows.filter { nameQuery in it.nameKey }
+            val named = if (nameQuery.isEmpty()) groupRows else groupRows.filter(::matchesName)
             if (showEmpty) named else channelsWithProgrammes(named) { queries.epgIdsWithProgrammes(it) }
         }
     }
 
-    val channels = withContext(Dispatchers.Default) {
-        val hasHiddenItems = cust.hiddenItems.isNotEmpty()
-        val hasRenames = cust.itemNames.isNotEmpty()
-        val hasMoved = filter is LiveKey.Folder && folderKey != null && cust.movedFromOrigin.isNotEmpty()
-        val checkHiddenCat = hiddenCategoryApplies(filter) && hiddenCatIds.isNotEmpty()
-        val hasSealedCats = cust.sealedCategoryIds.isNotEmpty()
-        val needKey = hasHiddenItems || hasMoved || hasRenames
+    val hasHiddenItems = cust.hiddenItems.isNotEmpty()
+    val hasRenames = cust.itemNames.isNotEmpty()
+    val hasMoved = filter is LiveKey.Folder && folderKey != null && cust.movedFromOrigin.isNotEmpty()
+    val checkHiddenCat = hiddenCategoryApplies(filter) && hiddenCatIds.isNotEmpty()
+    val hasSealedCats = cust.sealedCategoryIds.isNotEmpty()
+    val needKey = hasHiddenItems || hasMoved || hasRenames
 
-        fun inGroup(ch: ChannelEntity): Boolean = when (filter) {
-            null, LiveKey.All -> true
-            LiveKey.Catchup -> ch.catchup
-            is LiveKey.Folder -> ch.categoryId == filter.id
-            else -> ch.id in memberIds.orEmpty()
-        }
+    fun inGroup(ch: ChannelEntity): Boolean = when (filter) {
+        null, LiveKey.All -> true
+        LiveKey.Catchup -> ch.catchup
+        is LiveKey.Folder -> ch.categoryId == filter.id
+        else -> ch.id in memberIds.orEmpty()
+    }
 
-        fun passes(ch: ChannelEntity, precomputedKey: String?): Boolean {
-            if (!inGroup(ch)) return false
-            if (hasSealedCats && cust.sealsItemIn(ch.categoryId)) return false
-            if (checkHiddenCat && ch.categoryId != null && ch.categoryId in hiddenCatIds) return false
-            if (!hasHiddenItems && !hasMoved) return true
-            val key = precomputedKey ?: CustomizeKeys.channel(ch)
-            if (hasHiddenItems && key in cust.hiddenItems) return false
-            if (hasMoved && cust.movedFromOrigin[key] == folderKey) return false
-            return true
-        }
+    fun passesUnkeyed(ch: ChannelEntity): Boolean {
+        if (!inGroup(ch)) return false
+        if (hasSealedCats && cust.sealsItemIn(ch.categoryId)) return false
+        if (checkHiddenCat && ch.categoryId != null && ch.categoryId in hiddenCatIds) return false
+        return true
+    }
 
-        // Filter to visible group members and apply renames before sorting, building the key at most once.
-        val auto = ArrayList<ChannelEntity>(rawChannels.size)
-        for (ch in rawChannels) {
-            val key = if (needKey) CustomizeKeys.channel(ch) else null
-            if (!passes(ch, key)) continue
-            val renamed = if (hasRenames) cust.itemNames[key!!]?.let { ch.copy(name = it) } ?: ch else ch
-            auto.add(renamed)
-        }
+    fun passesKeyed(key: String): Boolean {
+        if (hasHiddenItems && key in cust.hiddenItems) return false
+        if (hasMoved && cust.movedFromOrigin[key] == folderKey) return false
+        return true
+    }
 
-        val matched = applyGuideEpgMatches(
-            auto = auto,
-            cust = cust,
-            playlistIds = playlistIds,
-            query = query,
-            groupTails = groupTails,
-            queryChunk = queryChunk,
-            findByRemoteIds = queries::findByRemoteIds,
-            passes = { ch -> passes(ch, null) },
-        )
+    // Filter to visible group members before sorting; check cheap unkeyed rules before building the key.
+    val visibleRaw = ArrayList<ChannelEntity>(rawChannels.size)
+    for (ch in rawChannels) {
+        if (!passesUnkeyed(ch)) continue
+        if ((hasHiddenItems || hasMoved) && !passesKeyed(CustomizeKeys.channel(ch))) continue
+        visibleRaw.add(ch)
+    }
 
-        val byAlpha = byNameIgnoringCase(if (alphaSort) matched else emptyList())
-        val byProvider = providerOrder(playlistIds)
-        val byLiveTv = liveOrder?.let { order ->
-            compareBy<ChannelEntity> { order[it.id] ?: Int.MAX_VALUE }.then(if (alphaSort) byAlpha else byProvider)
-        }
-        when (normalizedSort) {
-            SettingsRepository.GuideSort.ALPHA -> matched.sortedWith(byLiveTv ?: byAlpha)
-            SettingsRepository.GuideSort.PROVIDER,
-            SettingsRepository.GuideSort.LIVE_TV,
-            SettingsRepository.GuideSort.CATCHUP,
-            -> matched.sortedWith(byLiveTv ?: byProvider)
-            SettingsRepository.GuideSort.FAVORITES ->
-                matched.sortedWith(compareByDescending<ChannelEntity> { it.id in visit.favourites }.then(byProvider))
+    // Restore SQLite's `ORDER BY number ASC, name ASC` tie order (using original un-renamed names)
+    // before renames and before appending manual matches, so equal displayed names never swap places.
+    if (!alreadyInSqlOrder && visibleRaw.size > 1) {
+        visibleRaw.sortWith(SQL_GUIDE_ORDER)
+    }
+
+    val auto = if (!hasRenames) {
+        visibleRaw
+    } else {
+        ArrayList<ChannelEntity>(visibleRaw.size).apply {
+            for (ch in visibleRaw) {
+                val renamed = cust.itemNames[CustomizeKeys.channel(ch)]?.let { ch.copy(name = it) } ?: ch
+                add(renamed)
+            }
         }
     }
 
-    return GuideGroupReadResult(channels = channels, rawChannels = RawChannelCount(rawChannels.size), hasAnyInGuide = hasAnyInGuide)
+    val matched = applyGuideEpgMatches(
+        auto = auto,
+        cust = cust,
+        playlistIds = playlistIds,
+        query = query,
+        groupTails = groupTails,
+        queryChunk = queryChunk,
+        findByRemoteIds = queries::findByRemoteIds,
+        passes = { ch -> passesUnkeyed(ch) && (!needKey || (!hasHiddenItems && !hasMoved) || passesKeyed(CustomizeKeys.channel(ch))) },
+    )
+
+    val byAlpha = byNameIgnoringCase(if (alphaSort) matched else emptyList())
+    val byProvider = providerOrder(playlistIds)
+    val byLiveTv = liveOrder?.let { order ->
+        compareBy<ChannelEntity> { order[it.id] ?: Int.MAX_VALUE }.then(if (alphaSort) byAlpha else byProvider)
+    }
+    val channels = when (normalizedSort) {
+        SettingsRepository.GuideSort.ALPHA -> matched.sortedWith(byLiveTv ?: byAlpha)
+        SettingsRepository.GuideSort.PROVIDER,
+        SettingsRepository.GuideSort.LIVE_TV,
+        SettingsRepository.GuideSort.CATCHUP,
+        -> matched.sortedWith(byLiveTv ?: byProvider)
+        SettingsRepository.GuideSort.FAVORITES ->
+            matched.sortedWith(compareByDescending<ChannelEntity> { it.id in visit.favourites }.then(byProvider))
+    }
+
+    GuideGroupReadResult(channels = channels, rawChannels = RawChannelCount(rawChannels.size), hasAnyInGuide = hasAnyInGuide)
 }
 
 /**

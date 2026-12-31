@@ -44,6 +44,7 @@ class GuideGroupReadTest {
     private class FakeGuideQueries(
         val allChannels: List<ChannelEntity>,
         val programmesBySource: Map<Long, Set<String>>,
+        val activeSourceIds: Set<Long> = emptySet(),
         val folderManualOrder: Map<Long, List<Long>> = emptyMap(),
         val customExplicitIds: Map<String, List<Long>> = emptyMap(),
         val customManualOrder: Map<String, List<Long>> = emptyMap(),
@@ -57,6 +58,7 @@ class GuideGroupReadTest {
         var favoritesCalls = 0
         var historyCalls = 0
         var catchupCalls = 0
+        var channelsByIdsCalls = 0
         val findByRemoteIdRequests = mutableListOf<List<String>>()
 
         fun resetCounts() {
@@ -67,17 +69,19 @@ class GuideGroupReadTest {
             favoritesCalls = 0
             historyCalls = 0
             catchupCalls = 0
+            channelsByIdsCalls = 0
             findByRemoteIdRequests.clear()
         }
 
+        // Matches SQLite's `ORDER BY number ASC, name ASC`: NULL numbers sort first.
         private fun sortLikeSqlGuide(rows: List<ChannelEntity>): List<ChannelEntity> =
-            rows.sortedWith(compareBy<ChannelEntity>({ it.number ?: Int.MAX_VALUE }, { it.name }))
+            rows.sortedWith(compareBy<ChannelEntity>({ it.number }, { it.name }))
 
         override suspend fun allForGuide(playlistIds: List<Long>, nameKey: String, limit: Int): List<ChannelEntity> {
             allForGuideCalls++
             val set = playlistIds.toSet()
             return sortLikeSqlGuide(
-                allChannels.filter { it.sourceId in set && (nameKey.isEmpty() || nameKey in it.nameKey) },
+                allChannels.filter { it.sourceId in set && matchesSqlLike(it.nameKey, nameKey) },
             ).take(limit)
         }
 
@@ -90,7 +94,7 @@ class GuideGroupReadTest {
                     ch.sourceId in set &&
                         !ch.epgChannelId.isNullOrBlank() &&
                         ch.epgChannelId!!.trim().lowercase() in knownEpg &&
-                        (nameKey.isEmpty() || nameKey in ch.nameKey)
+                        matchesSqlLike(ch.nameKey, nameKey)
                 },
             ).take(limit)
         }
@@ -135,6 +139,9 @@ class GuideGroupReadTest {
             return members.sortedWith(comparator).take(limit)
         }
 
+        override suspend fun customMemberIds(customId: String, folders: List<Long>): Set<Long> =
+            allCustomMemberIds(customId, folders)
+
         fun allCustomMemberIds(customId: String, folders: List<Long>): Set<Long> {
             val out = customExplicitIds[customId].orEmpty().toHashSet()
             if (folders.isNotEmpty()) {
@@ -166,6 +173,7 @@ class GuideGroupReadTest {
         }
 
         override suspend fun channelsByIds(ids: List<Long>): List<ChannelEntity> {
+            channelsByIdsCalls++
             val set = ids.toSet()
             return allChannels.filter { it.id in set }
         }
@@ -174,6 +182,9 @@ class GuideGroupReadTest {
             val known = programmesBySource.values.flatten().toHashSet()
             return epgIds.filter { it in known }
         }
+
+        override suspend fun hasOtherSourceProgrammes(): Boolean =
+            programmesBySource.any { (sid, epgs) -> sid !in activeSourceIds && epgs.isNotEmpty() }
 
         override suspend fun findByRemoteIds(playlistIds: List<Long>, remoteIds: List<String>): List<ChannelEntity> {
             findByRemoteIdRequests += remoteIds
@@ -327,6 +338,7 @@ class GuideGroupReadTest {
                 1L to setOf("epg.one"),
                 -1L to setOf("epg.two", "epg.manual"),
             ),
+            activeSourceIds = sourceIds.toSet(),
             folderManualOrder = mapOf(10L to listOf(104L, 101L)),
             customExplicitIds = mapOf("custom:mix" to listOf(107L, 301L, 401L, 103L)),
             customManualOrder = mapOf("custom:mix" to listOf(301L, 201L)),
@@ -615,5 +627,181 @@ class GuideGroupReadTest {
         assertTrue(pruned.changed)
         assertEquals(2, countCalls)
         assertEquals(4, newestCalls)
+    }
+
+    @Test
+    fun `group excludes channels whose guide ID only exists under an inactive playlist`() = runBlocking {
+        val activePlaylist = 1L
+        val inactivePlaylist = 2L
+        val channels = listOf(
+            ch(1, activePlaylist, 10, "Valid Channel", epgId = "epg.active", catchup = true),
+            ch(2, activePlaylist, 20, "Inactive Guide Only", epgId = "epg.only.inactive", catchup = true),
+            ch(3, inactivePlaylist, 30, "Other Playlist", epgId = "epg.only.inactive", catchup = true),
+        )
+        val playlistIds = listOf(activePlaylist)
+        val sourceIds = listOf(activePlaylist, -1L)
+        val queries = FakeGuideQueries(
+            allChannels = channels,
+            programmesBySource = mapOf(
+                activePlaylist to setOf("epg.active"),
+                inactivePlaylist to setOf("epg.only.inactive"),
+            ),
+            activeSourceIds = sourceIds.toSet(),
+            favoriteOrder = listOf(1L, 2L),
+            history = setOf(1L, 2L),
+        )
+        val cust = SectionCustomizations()
+        val favs = setOf(1L, 2L)
+
+        for (filter in listOf(LiveKey.All, LiveKey.Folder(20L), LiveKey.Favorites, LiveKey.History, LiveKey.Catchup)) {
+            val folderKey = if (filter is LiveKey.Folder) "1:cat20" else null
+            val oldRes = oldReadGuideChannels(
+                queries, playlistIds, sourceIds, filter, folderKey, "", false,
+                SettingsRepository.GuideSort.PROVIDER, cust, emptySet(), favs, GuideVisit("old", favs),
+            )
+            val newRes = readGuideChannels(
+                queries, playlistIds, sourceIds, filter, folderKey, "", false,
+                SettingsRepository.GuideSort.PROVIDER, cust, emptySet(), favs, GuideVisit("new", favs), 20_000, 500,
+            )
+            assertEquals("Mismatch for $filter", oldRes.map { it.signature() }, newRes.channels.map { it.signature() })
+            assertFalse("Inactive-only guide channel leaked into $filter", newRes.channels.any { it.id == 2L })
+        }
+        // Folder 20 has only the inactive-guide channel, so it stays empty while All has channel 1 (EmptyGroup).
+        val folder20 = readGuideChannels(
+            queries, playlistIds, sourceIds, LiveKey.Folder(20L), "1:cat20", "", false,
+            SettingsRepository.GuideSort.PROVIDER, cust, emptySet(), favs, GuideVisit("f20", favs), 20_000, 500,
+        )
+        assertTrue(folder20.channels.isEmpty())
+        assertEquals(true, folder20.hasAnyInGuide)
+    }
+
+    @Test
+    fun `search and sparse guide still find channels past the group cap`() = runBlocking {
+        val channels = listOf(
+            ch(1, 1, 10, "Alpha 1", epgId = null, sortOrder = 1, catchup = true),
+            ch(2, 1, 10, "Alpha 2", epgId = null, sortOrder = 2, catchup = true),
+            ch(3, 1, 10, "Alpha 3", epgId = null, sortOrder = 3, catchup = true),
+            ch(4, 1, 10, "Alpha 4", epgId = null, sortOrder = 4, catchup = true),
+            ch(5, 1, 10, "Unique Tail", epgId = "epg.tail", sortOrder = 5, catchup = true),
+        )
+        val playlistIds = listOf(1L)
+        val sourceIds = listOf(1L)
+        val queries = FakeGuideQueries(
+            allChannels = channels,
+            programmesBySource = mapOf(1L to setOf("epg.tail")),
+            activeSourceIds = sourceIds.toSet(),
+            customExplicitIds = mapOf("custom:big" to listOf(1L, 2L, 3L, 4L, 5L)),
+        )
+        val cust = SectionCustomizations(customCategories = listOf(CustomCategory("custom:big", "Big")))
+
+        for ((filter, folderKey) in listOf(
+            LiveKey.Folder(10L) to "1:cat10",
+            LiveKey.Custom("custom:big") to null,
+            LiveKey.Catchup to null,
+        )) {
+            // 1. Search with showEmpty = true for channel #5 beyond maxChannels = 3.
+            val searchOld = oldReadGuideChannels(
+                queries, playlistIds, sourceIds, filter, folderKey, "Unique Tail", true,
+                SettingsRepository.GuideSort.PROVIDER, cust, emptySet(), emptySet(), GuideVisit("s", emptySet()), maxChannels = 3,
+            )
+            val searchNew = readGuideChannels(
+                queries, playlistIds, sourceIds, filter, folderKey, "Unique Tail", true,
+                SettingsRepository.GuideSort.PROVIDER, cust, emptySet(), emptySet(), GuideVisit("s", emptySet()), maxChannels = 3, queryChunk = 500,
+            )
+            assertEquals(listOf(5L), searchNew.channels.map { it.id })
+            assertEquals(searchOld.map { it.signature() }, searchNew.channels.map { it.signature() })
+
+            // 2. Sparse guide with showEmpty = false where only channel #5 has programmes.
+            val sparseOld = oldReadGuideChannels(
+                queries, playlistIds, sourceIds, filter, folderKey, "", false,
+                SettingsRepository.GuideSort.PROVIDER, cust, emptySet(), emptySet(), GuideVisit("sp", emptySet()), maxChannels = 3,
+            )
+            val sparseNew = readGuideChannels(
+                queries, playlistIds, sourceIds, filter, folderKey, "", false,
+                SettingsRepository.GuideSort.PROVIDER, cust, emptySet(), emptySet(), GuideVisit("sp", emptySet()), maxChannels = 3, queryChunk = 500,
+            )
+            assertEquals(listOf(5L), sparseNew.channels.map { it.id })
+            assertEquals(sparseOld.map { it.signature() }, sparseNew.channels.map { it.signature() })
+        }
+    }
+
+    @Test
+    fun `equal displayed names preserve SQLite number-then-name tie order in History, Catchup and renames`() = runBlocking {
+        // Provider sortOrder is opposite to SQLite's `ORDER BY number ASC, name ASC` (NULL first, then 2, then 10).
+        val channels = listOf(
+            ch(1, 1, 10, "News", epgId = "epg.n", number = 10, sortOrder = 1, catchup = true),
+            ch(2, 1, 10, "News", epgId = "epg.n", number = 2, sortOrder = 2, catchup = true),
+            ch(3, 1, 10, "News", epgId = "epg.n", number = null, sortOrder = 3, catchup = true),
+            ch(4, 1, 10, "Zeta Orig", epgId = "epg.n", number = 5, sortOrder = 1, catchup = true),
+            ch(5, 1, 10, "Alpha Orig", epgId = "epg.n", number = 5, sortOrder = 2, catchup = true),
+        )
+        val playlistIds = listOf(1L)
+        val sourceIds = listOf(1L)
+        val queries = FakeGuideQueries(
+            allChannels = channels,
+            programmesBySource = mapOf(1L to setOf("epg.n")),
+            activeSourceIds = sourceIds.toSet(),
+            history = setOf(1L, 2L, 3L, 4L, 5L),
+        )
+        val cust = SectionCustomizations(
+            itemNames = mapOf("1:r4" to "Renamed Tie", "1:r5" to "Renamed Tie"),
+        )
+
+        for (filter in listOf(LiveKey.History, LiveKey.Catchup)) {
+            val oldRes = oldReadGuideChannels(
+                queries, playlistIds, sourceIds, filter, null, "", false,
+                SettingsRepository.GuideSort.ALPHA, cust, emptySet(), emptySet(), GuideVisit("t", emptySet()),
+            )
+            val newRes = readGuideChannels(
+                queries, playlistIds, sourceIds, filter, null, "", false,
+                SettingsRepository.GuideSort.ALPHA, cust, emptySet(), emptySet(), GuideVisit("t", emptySet()), 20_000, 500,
+            )
+            // NULL number (3) -> 2 (2) -> 10 (1), then "Alpha Orig" (5) before "Zeta Orig" (4).
+            assertEquals(listOf(3L, 2L, 1L, 5L, 4L), newRes.channels.map { it.id })
+            assertEquals(oldRes.map { it.signature() }, newRes.channels.map { it.signature() })
+        }
+    }
+
+    @Test
+    fun `SQL LIKE wildcards match identically in All and in groups`() = runBlocking {
+        val channels = listOf(
+            ch(1, 1, 10, "BBC 1", epgId = "epg.1", catchup = true),
+            ch(2, 1, 10, "BBC News 1", epgId = "epg.1", catchup = true),
+            ch(3, 1, 10, "CNN", epgId = "epg.1", catchup = true),
+        )
+        val queries = FakeGuideQueries(
+            allChannels = channels,
+            programmesBySource = mapOf(1L to setOf("epg.1")),
+            activeSourceIds = setOf(1L),
+        )
+        val cust = SectionCustomizations()
+        for (q in listOf("BBC_1", "BBC%1")) {
+            val allRes = readGuideChannels(
+                queries, listOf(1L), listOf(1L), LiveKey.All, null, q, false,
+                SettingsRepository.GuideSort.PROVIDER, cust, emptySet(), emptySet(), GuideVisit("w", emptySet()), 20_000, 500,
+            )
+            val folderRes = readGuideChannels(
+                queries, listOf(1L), listOf(1L), LiveKey.Folder(10L), "1:cat10", q, false,
+                SettingsRepository.GuideSort.PROVIDER, cust, emptySet(), emptySet(), GuideVisit("w", emptySet()), 20_000, 500,
+            )
+            assertEquals("Wildcard '$q' mismatch", allRes.channels.map { it.id }, folderRes.channels.map { it.id })
+            assertTrue("Expected match for '$q'", folderRes.channels.isNotEmpty())
+        }
+        assertEquals(listOf(1L), listOf("bbc 1", "bbc news 1", "cnn").mapIndexedNotNull { i, s -> if (matchesSqlLike(s, "bbc_1")) i + 1L else null })
+        assertEquals(listOf(1L, 2L), listOf("bbc 1", "bbc news 1", "cnn").mapIndexedNotNull { i, s -> if (matchesSqlLike(s, "bbc%1")) i + 1L else null })
+    }
+
+    @Test
+    fun `favourites on inactive playlists do not trigger channelsByIds lookups`() = runBlocking {
+        val fx = buildFixture()
+        val favsWithInactive = fx.favoriteIds + 901L // 901 belongs to inactive playlist 3
+        fx.queries.resetCounts()
+        val res = readGuideChannels(
+            fx.queries, fx.playlistIds, fx.sourceIds, LiveKey.Favorites, null, "", false,
+            SettingsRepository.GuideSort.PROVIDER, fx.cust, fx.hiddenCatIds, favsWithInactive,
+            GuideVisit("fav-inactive", favsWithInactive), 20_000, 500,
+        )
+        assertEquals(0, fx.queries.channelsByIdsCalls)
+        assertFalse(901L in res.channels.map { it.id })
     }
 }
