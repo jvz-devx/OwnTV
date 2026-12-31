@@ -293,8 +293,8 @@ private fun SettingsColumn(ui: SettingsUi, panel: SettingsPanelState, typeAtOnce
                     GroupItem(ui, group, toRows)
                     if (group == SettingsGroup.QUICK) LanguagesItem(ui)
                 }
-                // Last in the column, so nothing moves when they come. The marked one gets the focus and has to be there.
-                InTurn(enabled = ui.markedGroup in FirstGroups) {
+                // Last in the column, so nothing moves when they come.
+                InTurn(enabled = remember { ui.columnInTurns }) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.mpx)) { LaterGroups.forEach { GroupItem(ui, it, toRows) } }
                 }
             }
@@ -306,6 +306,12 @@ private fun SettingsColumn(ui: SettingsUi, panel: SettingsPanelState, typeAtOnce
 /** What of the column is there at once when Settings opens, and what comes a frame or two later. */
 private val FirstGroups = SettingsGroup.entries.take(4)
 private val LaterGroups = SettingsGroup.entries.drop(4)
+
+/** The marked group gets the focus and has to be there. An open page is there again after another language was chosen. */
+internal val SettingsUi.columnInTurns: Boolean get() = tab == SettingsTab.ROOT && markedGroup in FirstGroups
+
+/** Settings opens on Quick with the focus in the column. Not when that is on its way to a row, or after a search. */
+internal val SettingsUi.quickInTurns: Boolean get() = focus == null && !typing
 
 @Composable
 private fun GroupItem(ui: SettingsUi, group: SettingsGroup, toRows: () -> Boolean) {
@@ -477,8 +483,7 @@ private fun ColumnScope.GroupRows(
         }
     } }
     if (inQuick) {
-        // Settings opens here with the focus in the column. Not when it is on its way to a row, or after a search.
-        val inTurn = remember { ui.focus == null && !ui.typing }
+        val inTurn = remember { ui.quickInTurns }
         InTurn(enabled = inTurn) { Column(verticalArrangement = Arrangement.spacedBy(4.mpx)) { list() } }
     } else list()
     if (group == SettingsGroup.APP) VideoPlayerGroupRows(VideoGroup.DIAGNOSTICS, ui.scroll, firstHeading = false)

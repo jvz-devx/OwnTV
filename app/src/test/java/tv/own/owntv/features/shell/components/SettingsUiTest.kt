@@ -33,6 +33,41 @@ class SettingsUiTest {
     }
 
     @Test
+    fun `the first visit comes bit by bit, and what the focus goes to is always there`() {
+        assertTrue(SettingsUi().columnInTurns)
+        assertTrue(SettingsUi().quickInTurns)
+
+        SettingsGroup.entries.forEach { group ->
+            val back = SettingsUi.at(SettingsUi(group).placeOf("a_row"))
+            assertEquals("$group", group.ordinal < 4, back.columnInTurns)
+            assertFalse("$group", back.quickInTurns)
+        }
+
+        val page = SettingsUi(tab = SettingsTab.LANGUAGE)
+        assertFalse("the page is there again after another language was chosen", page.columnInTurns)
+
+        val pin = SettingsUi()
+        pin.openVideoRow(SettingsGroup.PICTURE, "vp_zoom", fromPin = true)
+        pin.backFromRows()
+        assertFalse("back on the pin", pin.quickInTurns)
+
+        val tab = SettingsUi()
+        tab.open(SettingsTab.HOME)
+        tab.closeTab()
+        assertFalse("back from a page", tab.quickInTurns)
+
+        val search = SettingsUi()
+        search.typing = true
+        search.type("d")
+        search.type("")
+        assertFalse("the last letter was deleted", search.quickInTurns)
+        search.typing = false
+        search.type("d")
+        search.backFromColumn()
+        assertFalse("the search was cleared with Back", search.quickInTurns)
+    }
+
+    @Test
     fun `a page opened from a pin on Quick returns to the pin`() {
         val ui = SettingsUi()
         ui.open(SettingsTab.HOME)
