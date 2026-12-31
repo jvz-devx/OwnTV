@@ -629,14 +629,11 @@ private fun OpenProgramme(
     LaunchedEffect(buttons.size) {
         onActions(buttons.size) { i -> latest.value.getOrNull(i)?.takeIf { it.second }?.let { it.third(); true } ?: false }
     }
-    // The stored copy carries the synopsis and details; the times stay this row's (they carry the EPG offset).
-    val full by produceState<EpgProgrammeEntity?>(null, p.id) { value = if (p.description == null && p.id > 0) vm.programmeFull(p.id) else null }
-    val shown = full?.copy(startMs = p.startMs, stopMs = p.stopMs) ?: p
-    val length = shown.details.lengthMin?.let { stringResource(R.string.player_duration_minutes, it) }
+    val length = p.details.lengthMin?.let { stringResource(R.string.player_duration_minutes, it) }
     val facts = listOfNotNull(
         stringResource(R.string.content_live_now).takeIf { time == ProgrammeTime.NOW },
-        stringResource(R.string.content_live_time_range_plain, formatTime(shown.startMs), formatTime(shown.stopMs)),
-    ) + programmeFacts(shown.details, length)
+        stringResource(R.string.content_live_time_range_plain, formatTime(p.startMs), formatTime(p.stopMs)),
+    ) + programmeFacts(p.details, length)
     // The block has the focus until one of its buttons does. Then it steps back and the button is filled.
     val outer = LocalStagePalette.current
     CompositionLocalProvider(LocalStagePalette provides if (inActions) outer else outer.onFocus) {
@@ -647,22 +644,22 @@ private fun OpenProgramme(
         horizontalArrangement = Arrangement.spacedBy(20.mpx),
     ) {
         Column(Modifier.width(130.mpx)) {
-            Text(formatTime(shown.startMs), style = stageText(26, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(formatTime(shown.stopMs), style = stageText(22, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(formatTime(p.startMs), style = stageText(26, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(formatTime(p.stopMs), style = stageText(22, 500), color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(Modifier.weight(1f)) {
-            Text(shown.title, style = stageText(34, 700, (-0.5).mpxSp).copy(textDirection = TextDirection.Content), color = StageColors.Text)
+            Text(p.title, style = stageText(34, 700, (-0.5).mpxSp).copy(textDirection = TextDirection.Content), color = StageColors.Text)
             Text(facts.joinToString(" · "), style = stageText(24, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 6.mpx))
             if (time == ProgrammeTime.NOW) {
-                OwnScope { StageProgress(progressOf(shown, clock.value), Modifier.width(560.mpx).padding(top = 10.mpx)) }
+                OwnScope { StageProgress(progressOf(p, clock.value), Modifier.width(560.mpx).padding(top = 10.mpx)) }
             }
-            val tags = shown.details.categoryList
+            val tags = p.details.categoryList
             if (tags.isNotEmpty()) {
                 FlowRow(Modifier.padding(top = 12.mpx), horizontalArrangement = Arrangement.spacedBy(10.mpx), verticalArrangement = Arrangement.spacedBy(8.mpx)) {
                     tags.forEach { StageTag(it) }
                 }
             }
-            shown.description?.takeIf { it.isNotBlank() }?.let {
+            p.description?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     it, style = stageText(24, 400).copy(lineHeight = 35.mpxSp, textDirection = TextDirection.Content),
                     color = StageColors.ItemText, modifier = Modifier.padding(top = 12.mpx).widthIn(max = 1300.mpx),
