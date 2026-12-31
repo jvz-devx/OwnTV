@@ -30,7 +30,7 @@ class LiveTimelineTest {
 
     private fun test(block: suspend CoroutineScope.(StateFlow<LiveTimeline?>) -> Unit) = runBlocking {
         val scope = CoroutineScope(coroutineContext + Job())
-        val timeline = liveTimeline(scope, onScreen, refresh, keptMs = 40) { c ->
+        val timeline = liveTimeline(scope, onScreen, refresh, restMs = 0, keptMs = 40) { c ->
             slow[c.id]?.await()
             listOf(LiveProgramme(0, 1, "$title ${c.id}"))
         }
@@ -50,6 +50,28 @@ class LiveTimelineTest {
         slow.getValue(2).complete(Unit)
         delay(20)
         assertEquals(listOf("Show 2"), timeline.bar())
+    }
+
+    @Test
+    fun `channels passed with a held key are never read`() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val read = mutableListOf<Long>()
+        val timeline = liveTimeline(scope, onScreen, refresh, restMs = 200) { c ->
+            read += c.id
+            emptyList()
+        }
+        try {
+            scope.launch { timeline.collect {} }
+            delay(400)
+            for (id in 2L..6L) {
+                onScreen.value = ch(id)
+                delay(10)
+            }
+            delay(400)
+            assertEquals(listOf(1L, 6L), read)
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test

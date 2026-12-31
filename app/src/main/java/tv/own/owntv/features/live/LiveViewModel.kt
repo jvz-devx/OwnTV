@@ -615,7 +615,7 @@ class LiveViewModel(
      * alone — scrubbing must not re-query the guide, the whole two-hour window is already here.
      * Show them through [marksOf]: for a moment after a zap they are still those of the channel before.
      */
-    val timeline: StateFlow<LiveTimeline?> = liveTimeline(viewModelScope, _previewChannel, epgRefresh) { ch ->
+    val timeline: StateFlow<LiveTimeline?> = liveTimeline(viewModelScope, _previewChannel, epgRefresh, REST_MS) { ch ->
         catchupProgrammes(ch).map { p -> LiveProgramme(p.startMs, p.stopMs, p.title) }
     }
 
@@ -2328,9 +2328,9 @@ class LiveViewModel(
     // ---- Catch-up from Live TV: pick a recent programme to replay from the archive (#proposal) ----
 
     /** Recent (already-aired) programmes for a catch-up channel, newest first — drives the player's live
-     *  timeline. Bounded to the EPG we retain (≈ 2 days) and the channel's archive window. */
+     *  timeline. Bounded to the EPG we retain (≈ 2 days) and the channel's archive window. Without descriptions. */
     suspend fun catchupProgrammes(ch: ChannelEntity): List<tv.own.owntv.core.database.entity.EpgProgrammeEntity> =
-        epgReader.catchupProgrammes(ch, custom.value, epgOffset.value, ctx.value.sourceIds)
+        epgReader.catchupProgrammes(ch, custom.value, epgOffset.value, ctx.value.sourceIds, withText = false)
 
     /** True while a catch-up **archive programme** is what's on screen, rather than the live stream.
      *  The HUD keys off this: an archive is VOD-style playback, so it must offer the mpv/ExoPlayer VOD
