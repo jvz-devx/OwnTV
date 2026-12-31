@@ -1927,15 +1927,13 @@ class LiveViewModel(
         // Diagnostics only: the tune this press causes claims it and times its first frame from here.
         tv.own.owntv.player.ZapTiming.shared.markPress(now)
         if (delayMs <= 0L) {
-            startTune(channel)
+            openPicked(channel)
             return
         }
         pendingZapTuneJob = viewModelScope.launch {
             delay(delayMs)
-            // Cleared before handing over, so this tune's own [startTune] doesn't cancel the job
-            // it is running inside.
-            pendingZapTuneJob = null
-            startTune(channel)
+            // Still the pick of the press itself: a number typed after it is newer, also while that is being looked up.
+            openPicked(channel)
         }
     }
 
@@ -2145,7 +2143,10 @@ class LiveViewModel(
     fun ensurePlaying(channel: ChannelEntity) {
         // A deliberate pick, not a CH+/- step: an unclaimed zap press must not be timed against it.
         tv.own.owntv.player.ZapTiming.shared.clear()
-        startTune(channel)
+        // It supersedes a CH+/- step still waiting out its delay — otherwise the deferred
+        // tune would land half a second later and drag the user off the channel they just chose.
+        picks.next()
+        openPicked(channel)
     }
 
     /** [ensurePlaying] for a channel picked outside the zap list (the last channel, History, a Multiview
@@ -2163,11 +2164,8 @@ class LiveViewModel(
 
     private var pickedSource: Long? = null
 
-    /** [ensurePlaying] without forgetting the zap press: the tune a CH+/- step opens, timed from that press. */
-    private fun startTune(channel: ChannelEntity) {
-        // A deliberate pick supersedes a CH+/- step still waiting out its delay — otherwise the deferred
-        // tune would land half a second later and drag the user off the channel they just chose.
-        picks.next()
+    /** Opens the channel of the last pick: a deliberate one, or a CH+/- step, whose tune is timed from its press. */
+    private fun openPicked(channel: ChannelEntity) {
         zapList.cancelPendingRebuild()
         // Before the full-screen player is first drawn: a channel ExoPlayer is already previewing opens on
         // ExoPlayer's surface straight away, instead of on mpv's until the tune below gets there.
