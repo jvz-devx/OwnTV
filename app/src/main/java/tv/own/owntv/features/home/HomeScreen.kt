@@ -381,7 +381,7 @@ private fun homeGroupTitle(group: LiveRailItem): String {
 @Composable
 private fun HomeHeader(vm: HomeViewModel, modifier: Modifier) {
     val loading by vm.libraryLoadingTitles.collectAsStateWithLifecycle()
-    val day = rememberBestDateFormatter(DAY)
+    val day = rememberBestDateFormatter(HOME_DAY)
     StageHeader(
         title = day(rememberMinuteClock()),
         count = if (loading > 0) pluralStringResource(R.plurals.home_library_loading, loading, formatCount(loading)) else null,
@@ -459,4 +459,4 @@ private fun BoxScope.HomeHints(column: GroupColumnState, focus: HomeFocus, secti
 }
 
 /** "Monday, December 28", as the user's language writes it. */
-private const val DAY = "EEEEdMMMM"
+internal const val HOME_DAY = "EEEEdMMMM"

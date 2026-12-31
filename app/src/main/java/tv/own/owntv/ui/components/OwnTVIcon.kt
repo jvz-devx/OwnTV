@@ -74,6 +74,9 @@ private val StagePaths: Map<OwnTVIcon, Path> by lazy {
     StageGlyphPaths.mapValues { PathParser().parsePathString(it.value).toPath() }
 }
 
+/** Reads the lines of all icons, which otherwise happens while the first icon is drawn. For any thread. */
+internal fun warmIcons() { StagePaths.size }
+
 /** Only these are drawn solid; every other glyph ignores [filled]. */
 private val StageFillable = setOf(OwnTVIcon.PLAY, OwnTVIcon.STAR, OwnTVIcon.FAVORITE, OwnTVIcon.REC)
 

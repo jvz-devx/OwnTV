@@ -48,15 +48,28 @@ private val writers = LruCache<DateFormatterKey, TimeWriter>(12)
 private fun writer(key: DateFormatterKey, format: () -> java.text.DateFormat): TimeWriter =
     writers[key] ?: TimeWriter(format()).also { writers.put(key, it) }
 
+private fun timeWriter(context: Context): TimeWriter {
+    val locale = context.resources.configuration.locales[0]
+    val key = DateFormatterKey(locale, skeleton = null, TimeZone.getDefault().id, DateFormat.is24HourFormat(context))
+    return writer(key) { DateFormat.getTimeFormat(context) }
+}
+
+private fun dateWriter(locale: Locale, skeleton: String): TimeWriter {
+    val timeZone = TimeZone.getDefault()
+    return writer(DateFormatterKey(locale, skeleton, timeZone.id)) { bestDateFormatter(locale, skeleton, timeZone) }
+}
+
+/** Makes what the first pages would make while they are composed: the format of the time, and of the [day] on Home. For any thread. */
+internal fun warmFormats(context: Context, day: String) {
+    dateWriter(context.resources.configuration.locales[0], day)
+    timeWriter(context)
+}
+
 @Composable
 fun rememberSystemTimeFormatter(): (Long) -> String {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    return remember(context, configuration) {
-        val locale = context.resources.configuration.locales[0]
-        val key = DateFormatterKey(locale, skeleton = null, TimeZone.getDefault().id, DateFormat.is24HourFormat(context))
-        writer(key) { DateFormat.getTimeFormat(context) }
-    }
+    return remember(context, configuration) { timeWriter(context) }
 }
 
 fun formatSystemTime(context: Context, ms: Long): String {
@@ -69,9 +82,7 @@ fun rememberBestDateFormatter(
 ): (Long) -> String {
     val configuration = LocalConfiguration.current
     val locale = configuration.locales[0]
-    val timeZone = TimeZone.getDefault()
-    val key = DateFormatterKey(locale, skeleton, timeZone.id)
-    return remember(key) { writer(key) { bestDateFormatter(locale, skeleton, timeZone) } }
+    return remember(locale, skeleton, TimeZone.getDefault().id) { dateWriter(locale, skeleton) }
 }
 
 /**

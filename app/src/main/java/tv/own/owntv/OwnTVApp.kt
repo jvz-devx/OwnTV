@@ -33,10 +33,13 @@ import tv.own.owntv.core.di.databaseModule
 import tv.own.owntv.core.di.dataModule
 import tv.own.owntv.di.appModule
 import tv.own.owntv.di.playerModule
+import tv.own.owntv.features.home.HOME_DAY
 import tv.own.owntv.ui.components.FailedPictures
 import tv.own.owntv.ui.components.PictureTurnsInterceptor
 import tv.own.owntv.ui.components.addPictureLoading
 import tv.own.owntv.ui.components.pictureThreads
+import tv.own.owntv.ui.components.warmIcons
+import tv.own.owntv.ui.format.warmFormats
 import tv.own.owntv.ui.stage.forgetLightTitleArt
 import tv.own.owntv.ui.theme.asComposeFamily
 import tv.own.owntv.ui.theme.subtitleFontResource
@@ -128,6 +131,9 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
                 androidx.compose.ui.text.font.createFontFamilyResolver(this@OwnTVApp)
                     .preload(tv.own.owntv.core.theme.AppFontFamily.PLUS_JAKARTA_SANS.asComposeFamily())
             }
+            // The first page would otherwise make these itself, while it is composed and drawn.
+            runCatching { warmIcons() }
+            runCatching { warmFormats(this@OwnTVApp, day = HOME_DAY) }
         }
         // Core has its own BuildConfig, which carries none of this: a library gets no version at all,
         // and the edge key and the maintainer switch are the app's build inputs. Hand them over before
