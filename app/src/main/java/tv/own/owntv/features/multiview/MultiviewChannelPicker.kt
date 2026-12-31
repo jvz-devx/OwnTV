@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import tv.own.owntv.R
@@ -231,13 +232,16 @@ internal fun MultiviewChannelPicker(
     // Ask the guide only for rows near the viewport while up to four streams decode, not all 2,000.
     LaunchedEffect(channels) {
         if (channels.isEmpty()) return@LaunchedEffect
-        var asked = pickerRowsNear(channelTarget.intValue, channels.size)
-        vm.ensureNowPlaying(channels.slice(asked))
-        repeat(2) { withFrameNanos { } }
-        snapshotFlow { pickerRowsNear(channelList.firstVisibleItemIndex, channels.size) }.collect { near ->
-            if (near != asked) {
-                asked = near
-                vm.ensureNowPlaying(channels.slice(near))
+        // Another round starts it over, as in the Live list.
+        vm.nowProgrammesRound.collectLatest {
+            var asked = pickerRowsNear(channelTarget.intValue, channels.size)
+            vm.ensureNowPlaying(channels.slice(asked))
+            repeat(2) { withFrameNanos { } }
+            snapshotFlow { pickerRowsNear(channelList.firstVisibleItemIndex, channels.size) }.collect { near ->
+                if (near != asked) {
+                    asked = near
+                    vm.ensureNowPlaying(channels.slice(near))
+                }
             }
         }
     }

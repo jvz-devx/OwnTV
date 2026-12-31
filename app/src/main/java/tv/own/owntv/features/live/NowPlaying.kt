@@ -10,9 +10,11 @@ import tv.own.owntv.core.parser.XtEpgEntry
  * The programme on now per channel, shared by the Live list and the lists over the player.
  *
  * Bounded and least-recently-used: any screen may add to it, and none of them prunes on another's
- * behalf. Versioned by generation so a late answer from before [clear] (profile switch, EPG match
- * or shift change) is discarded rather than refilling the cleared cache, and tracks in-flight IDs
- * so overlapping requests do not query the same channels twice concurrently.
+ * behalf. An earlier version had each caller drop everything outside its own list, which made the
+ * Live list and the channel-list overlay evict each other's work every time one opened.
+ *
+ * What is being asked is not asked a second time meanwhile. When the guide itself moves, a new [round] begins:
+ * everything is asked again, and answers to questions of the round before no longer count.
  *
  * May be used from any thread.
  */
@@ -26,11 +28,11 @@ internal class NowPlaying(private val limit: Int) {
         }
     }
 
-    /** Incremented on [clear] so in-flight lookups started under an earlier profile/shift are ignored. */
-    private var gen: Long = 0L
-
-    /** Channel IDs currently being queried, to coalesce overlapping picker or scroll requests. */
+    /** Channels that are being asked about now. */
     private val inFlight = HashSet<Long>()
+
+    /** Channels whose programme was read before the guide moved. It stays on their row until there is another answer. */
+    private val outdated = HashSet<Long>()
 
     /** What the rows show is no longer what [programmes] says. */
     private var changed = false
@@ -40,62 +42,55 @@ internal class NowPlaying(private val limit: Int) {
     /** Channel id → the programme airing now. A channel without one has no entry, and its row no second line. */
     val programmes: StateFlow<Map<Long, XtEpgEntry>> = _programmes.asStateFlow()
 
-    /** Current generation; pass to [answered] so answers arriving after a [clear] are discarded. */
-    fun generation(): Long = synchronized(known) { gen }
+    private val _round = MutableStateFlow(0)
+
+    /** A list that is on screen asks again for its rows when this changes. */
+    val round: StateFlow<Int> = _round.asStateFlow()
 
     /**
-     * Those of [channels] that have to be asked. A programme that has ended counts as missing: otherwise a list
-     * kept open (the in-player channel list) shows it for good.
+     * Those of [channels] that have to be asked, with the round to give to [answered], or to [release] when no answer
+     * came. A programme that has ended counts as missing: otherwise a list kept open (the in-player channel list) shows
+     * it for good.
      */
-    fun missing(channels: List<ChannelEntity>, nowMs: Long): List<ChannelEntity> = synchronized(known) {
-        channels.filter { ch -> !known.containsKey(ch.id) || known[ch.id]?.let { it.stopMs <= nowMs } == true }
-    }
-
-    /**
-     * Atomically claims those of [channels] that are missing and not already in flight, returning
-     * the current generation paired with the deduplicated list to query. Callers must call
-     * [answered] or [release] in a `finally` block with the returned generation.
-     */
-    fun claimMissing(channels: List<ChannelEntity>, nowMs: Long): Pair<Long, List<ChannelEntity>> = synchronized(known) {
-        val toRead = ArrayList<ChannelEntity>()
-        for (ch in channels) {
-            val expiredOrUnknown = !known.containsKey(ch.id) || known[ch.id]?.let { it.stopMs <= nowMs } == true
-            if (expiredOrUnknown && inFlight.add(ch.id)) toRead.add(ch)
+    fun claimMissing(channels: List<ChannelEntity>, nowMs: Long): Pair<Int, List<ChannelEntity>> = synchronized(known) {
+        _round.value to channels.filter { ch ->
+            val ended = known[ch.id]?.let { it.stopMs <= nowMs } == true
+            (ended || ch.id in outdated || !known.containsKey(ch.id)) && inFlight.add(ch.id)
         }
-        gen to toRead
     }
 
-    /** Releases claimed IDs if a query was cancelled before [answered] ran. */
-    fun release(asked: List<ChannelEntity>, expectedGen: Long): Unit = synchronized(known) {
-        if (gen != expectedGen) return
-        for (ch in asked) inFlight.remove(ch.id)
+    /** No answer came for [asked]: they may be asked again. */
+    fun release(asked: List<ChannelEntity>, askedIn: Int): Unit = synchronized(known) {
+        if (askedIn == _round.value) asked.forEach { inFlight.remove(it.id) }
     }
 
-    /**
-     * Keeps the answer for [asked] if [expectedGen] is still current (defaulting to the current
-     * generation for callers that do not span a suspension). The rows hear of it only when it
-     * changes what they show.
-     */
-    fun answered(
-        asked: List<ChannelEntity>,
-        found: Map<Long, XtEpgEntry>,
-        expectedGen: Long = generation(),
-    ): Unit = synchronized(known) {
-        if (gen != expectedGen) return
+    /** Keeps the answer for [asked]. The rows hear of it only when it is another one than they show. */
+    fun answered(asked: List<ChannelEntity>, found: Map<Long, XtEpgEntry>, askedIn: Int): Unit = synchronized(known) {
+        if (askedIn != _round.value) return
         changed = false
-        for (ch in asked) {
+        asked.forEach { ch ->
             inFlight.remove(ch.id)
+            outdated.remove(ch.id)
             val now = found[ch.id]
             if (known.put(ch.id, now) != now) changed = true
         }
         if (changed) _programmes.value = buildMap { known.forEach { (id, p) -> if (p != null) put(id, p) } }
     }
 
-    /** Forget everything: the profile, guide data, match or offset moved underneath it. */
+    /** The guide moved (a match, a shift): everything is asked again, and the rows keep what they show until then. */
+    fun askAgain(): Unit = synchronized(known) {
+        outdated.clear()
+        outdated.addAll(known.keys)
+        inFlight.clear()
+        _round.value++
+    }
+
+    /** Forget everything: this is another profile. */
     fun clear(): Unit = synchronized(known) {
-        gen++
         known.clear()
+        outdated.clear()
         inFlight.clear()
         _programmes.value = emptyMap()
+        _round.value++
     }
 }

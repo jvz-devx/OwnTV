@@ -46,7 +46,6 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,6 +69,7 @@ import tv.own.owntv.features.groups.GroupRailEditor
 import tv.own.owntv.features.groups.arrangedRail
 import tv.own.owntv.features.groups.keepGroupFoldsFor
 import tv.own.owntv.features.groups.preferredLanding
+import tv.own.owntv.features.profiles.onProfileSwitch
 import tv.own.owntv.core.database.dao.CategoryDao
 import tv.own.owntv.core.database.dao.ChannelDao
 import tv.own.owntv.core.database.dao.ContentOrderDao
@@ -497,6 +497,21 @@ class LiveViewModel(
     /** Which player a catch-up programme goes to, and the hand-over to another app. */
     private val catchupPlayback = tv.own.owntv.core.live.CatchupPlayback(settings, sourceDao, archiveUrls, externalPlayerLauncher)
 
+    /** Which of the things that were asked for goes on the screen. Every way to play something passes it. */
+    private val picks = LivePicks {
+        cancelPendingZap()
+        externalJob?.cancel()
+    }
+
+    /** The hand-over to another app that is still looking up its address. */
+    private var externalJob: Job? = null
+
+    /** What the viewer picked last is still on its way, here or to another app, or a zap waits out its delay. Until then
+     *  the archive on screen may end or stop, and nothing that follows on it by itself may take the place of that pick. */
+    private val pickOnItsWay: Boolean get() = picks.isOpening || pendingZapTuneJob?.isActive == true || externalJob?.isActive == true
+
+    private val nowPlaying = NowPlaying(MAX_NOW_PLAYING)
+
     /** Bumped when a channel's EPG mapping changes so [nowNext] reloads for the same focused channel. */
     private val epgRefresh = MutableStateFlow(0)
 
@@ -515,7 +530,7 @@ class LiveViewModel(
             override val hasActiveStream: Boolean get() = player.hasActiveStream
         },
         loadArchive = ::loadArchiveStream,
-        onLiveEdge = { goToLive() },
+        onLiveEdge = { if (!pickOnItsWay) goToLive() },
         // A channel without catch-up rewinds into its own saved copy. Forwarded, because the
         // controller is built further down.
         local = object : LiveTimeshift.Local {
@@ -585,19 +600,13 @@ class LiveViewModel(
 
     /**
      * The playing channel's guide entries, for the player's live timeline: they become the programme
-     * boundary ticks drawn on the bar and the name the scrub bubble reads out. Clears immediately on
-     * channel or profile switches so the previous channel's marks are never shown on a new channel,
-     * starts fresh or isolated reads at once, and coalesces rapid zapping bursts.
+     * boundary ticks drawn on the bar and the name the scrub bubble reads out. Keyed on the channel
+     * alone — scrubbing must not re-query the guide, the whole two-hour window is already here.
+     * Show them through [marksOf]: for a moment after a zap they are still those of the channel before.
      */
-    val timelineProgrammes: StateFlow<List<LiveProgramme>> =
-        combine(_previewChannel, ctx, epgRefresh) { ch, c, tick -> TimelineRequest(ch, c.profileId, tick) }
-            .timelineProgrammesFlow(
-                rapidDelayMs = REST_MS,
-                nowElapsedMs = { android.os.SystemClock.elapsedRealtime() },
-                currentIdentity = { _previewChannel.value?.id to ctx.value.profileId },
-                load = { ch -> catchupProgrammes(ch).map { p -> LiveProgramme(p.startMs, p.stopMs, p.title) } },
-            )
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val timeline: StateFlow<LiveTimeline?> = liveTimeline(viewModelScope, _previewChannel, epgRefresh) { ch ->
+        catchupProgrammes(ch).map { p -> LiveProgramme(p.startMs, p.stopMs, p.title) }
+    }
 
     /** This profile's customizations for Live TV with the [ctx] they were read for, null until read. Read once here for
      *  all of Live TV, because reading them means going through the whole stored text. */
@@ -614,11 +623,10 @@ class LiveViewModel(
 
     /** Global guide shift (minutes); a per-channel override in [custom] wins over it. Changing it
      *  drops the now/next cache so the details pane reflects the new offset straight away. */
-    // The first value is the stored one, not a change — and it can arrive synchronously during
-    // construction, before nowPlaying below exists (a monitor-enter NPE on cold start).
+    // The first value is the stored one, not a change.
     private val epgOffset: StateFlow<Int> = settings.epgOffsetMinutes
         .withIndex()
-        .onEach { if (it.index > 0) { epgReader.clearCache(); epgRefresh.value++; nowPlaying.clear() } }
+        .onEach { if (it.index > 0) { epgReader.clearCache(); epgRefresh.value++; nowPlaying.askAgain() } }
         .map { it.value }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
@@ -918,7 +926,7 @@ class LiveViewModel(
                 customize.setEpgMatch(pid, MediaType.LIVE, CustomizeKeys.channel(channel), null)
             }
             epgReader.invalidate(channel.id)
-            nowPlaying.clear()
+            nowPlaying.askAgain()
             epgRefresh.value++
         }
     }
@@ -1011,7 +1019,7 @@ class LiveViewModel(
             // The guide read takes the shift off `custom` — let the DataStore edit reach it before refreshing.
             kotlinx.coroutines.withTimeoutOrNull(1_000) { custom.first { it.epgShifts[key]?.toIntOrNull() == minutes } }
             epgReader.invalidate(channel.id) // the cached now/next was built on the old shift
-            nowPlaying.clear()
+            nowPlaying.askAgain() // a row may have asked between the edit and this, and got that one
             epgRefresh.value++
         }
     }
@@ -1693,20 +1701,16 @@ class LiveViewModel(
     // Declared HERE, below _liveOnExo/previewEngine: viewModelScope is Main.immediate, so this collector
     // starts inline during construction and must not touch a property initialized further down the class.
     init {
-        // Profile switch invalidates any in-flight pick (including slow external URL resolution)
-        // and clears nowPlaying so another profile never inherits this one's matches or shifts.
-        viewModelScope.launch {
-            ctx.map { it.profileId }.distinctUntilChanged().drop(1).collect {
-                pickGate.invalidate()
-                externalJob?.cancel()
-                nowPlaying.clear()
-            }
+        // What one profile asked for does not open for the next one, and the programmes in the rows are read again:
+        // each profile has its own guide matches and shifts.
+        viewModelScope.onProfileSwitch(ctx.map { it.profileId }) {
+            picks.next()
+            clearTimeshift()
+            nowPlaying.clear()
         }
-        // Manual EPG matches or per-channel shifts changed (e.g. from the Guide): drop cached now-playing rows.
+        // A match or shift was changed, here or in the Guide: `custom` has the new one now, so the rows can ask again.
         viewModelScope.launch {
-            custom.map { it.epgMatches to it.epgShifts }.distinctUntilChanged().drop(1).collect {
-                nowPlaying.clear()
-            }
+            custom.map { it.epgMatches to it.epgShifts }.distinctUntilChanged().drop(1).collect { nowPlaying.askAgain() }
         }
         // The previewed channel's category was just locked: its picture and its info pane go.
         viewModelScope.launch { _previewChannel.whileSealed(sealedCategoryIds) { it.categoryId }.collect { if (_previewChannel.value?.id == it.id) stopPreview() } }
@@ -1738,7 +1742,7 @@ class LiveViewModel(
      *  pane may re-take the engine (and re-apply the preview mute) on the next focus. Keeps the stream
      *  playing (no stop) — just clears the flag so [playPreview] works again. */
     fun onFullscreenExited() {
-        cancelPendingZap()
+        picks.next()
         endCatchup()
         sourceSwitch.end()
         live.detach() // the stream stays; its watchers and the give-up alarm stand down
@@ -1753,7 +1757,13 @@ class LiveViewModel(
     }
 
     fun clearLiveOnExo() {
-        cancelPendingZap()
+        picks.next()
+        clearTimeshift() // a rewind still loading would open over the film
+        leaveLive()
+    }
+
+    /** The live channel makes room for something else on mpv. */
+    private fun leaveLive() {
         endCatchup()
         sourceSwitch.end()
         // A live tune still in flight would otherwise start over whatever takes mpv now.
@@ -1886,7 +1896,9 @@ class LiveViewModel(
      * costs at most two opens — the first step and the channel the user stops on.
      */
     private fun zapTo(channel: ChannelEntity) {
+        picks.next()
         tuned(channel)
+        clearTimeshift() // the channel before this one: its rewind may still be loading
         val now = android.os.SystemClock.elapsedRealtime()
         val delayMs = zapTuneDelayMs(lastZapPressMs, now)
         // Logged only: single-connection panels follow the same rule (see ZAP_ISOLATED_PRESS_MS).
@@ -1898,9 +1910,7 @@ class LiveViewModel(
         lastZapPressMs = now
         // Diagnostics only: the tune this press causes claims it and times its first frame from here.
         tv.own.owntv.player.ZapTiming.shared.markPress(now)
-        pendingZapTuneJob?.cancel()
         if (delayMs <= 0L) {
-            pendingZapTuneJob = null
             startTune(channel)
             return
         }
@@ -1936,6 +1946,7 @@ class LiveViewModel(
         try {
             val currentChannel = playingChannel ?: return tv.own.owntv.player.DirectTuneResult.NotFound(number)
             val snapshotSourceIds = ctx.value.sourceIds
+            val pick = picks.last
             // Snapshot the zap list at lookup START so the resolver's zap-context tiebreaker is
             // stable for the duration of the IO query. After the lookup completes and context
             // validity is verified we re-read zapList: a previous background rebuild may have
@@ -2001,7 +2012,7 @@ class LiveViewModel(
 
             // Verify context hasn't changed during lookup. If the playing channel or active source
             // set moved, the resolved channel is stale — return Cancelled and do nothing.
-            if (_previewChannel.value?.id != currentChannel.id ||
+            if (pick != picks.last || _previewChannel.value?.id != currentChannel.id ||
                 ctx.value.sourceIds != snapshotSourceIds
             ) return tv.own.owntv.player.DirectTuneResult.Cancelled
 
@@ -2016,7 +2027,10 @@ class LiveViewModel(
             }
 
             // Playback starts IMMEDIATELY — the rebuild that follows it is the zap list's business.
-            zapList.directTune(currentChannel.id, tuned) { live.launch { playChannel(it) }.join() }
+            picks.next()
+            zapList.directTune(currentChannel.id, tuned) { channel ->
+                live.launch { playChannel(channel) }.also(picks::opens).join()
+            }
 
             return tv.own.owntv.player.DirectTuneResult.Found(
                 tv.own.owntv.player.DirectTuneChannelInfo(
@@ -2072,22 +2086,17 @@ class LiveViewModel(
      *  intent extra carries a licence URL, so the external player would open it and fail immediately. */
     fun playsInApp(channel: ChannelEntity): Boolean = !externalPlayerOn.value || channel.drmConfig != null
 
-    /** Monotonic gate so superseded picks and pre-relock external launches cannot win after suspension. */
-    private val pickGate = PickGate()
-    private var externalJob: Job? = null
-
     /** Hand [channel] to an external app (VLC, MX Player). Used by the Live TV long-press menu, and by
      *  [playChannel] when Live TV's external-player default is on. Stalker channels store a portal
      *  cmd rather than a URL, so it's resolved first — an external app can't mint one. */
     fun playExternal(channel: ChannelEntity) {
-        launchExternal(channel, pickGate.claim())
+        picks.next()
+        handToExternal(channel)
     }
 
-    private fun launchExternal(channel: ChannelEntity, token: Long) {
-        externalJob?.cancel()
+    private fun handToExternal(channel: ChannelEntity) {
         externalJob = viewModelScope.launch {
-            val allowedProfile = mayPlayCategoryForProfile(channel.categoryId) ?: return@launch
-            if (!pickGate.isCurrent(token)) return@launch
+            val viewer = viewerOf(channel) ?: return@launch
             val source = withContext(Dispatchers.IO) { sourceDao.getById(channel.sourceId) }
             val url = if (streamUrlResolver.needsResolve(source)) {
                 withContext(Dispatchers.IO) {
@@ -2098,9 +2107,8 @@ class LiveViewModel(
             } else {
                 channel.streamUrl
             }
-            // Re-check after slow resolution: a relock, profile change or newer pick must block the hand-off.
-            val currentProfile = mayPlayCategoryForProfile(channel.categoryId)
-            if (!pickGate.stillAllowed(token, allowedProfile, currentProfile)) return@launch
+            // Asked again: a portal can take seconds, and the category may have been locked meanwhile.
+            if (viewerOf(channel) != viewer) return@launch
             externalPlayerLauncher.launch(
                 url = url,
                 title = channel.name,
@@ -2140,48 +2148,41 @@ class LiveViewModel(
     private var pickedSource: Long? = null
 
     /** [ensurePlaying] without forgetting the zap press: the tune a CH+/- step opens, timed from that press. */
-    private fun startTune(channel: ChannelEntity, token: Long = pickGate.claim()) {
-        externalJob?.cancel()
-        zapList.cancelPendingRebuild()
+    private fun startTune(channel: ChannelEntity) {
         // A deliberate pick supersedes a CH+/- step still waiting out its delay — otherwise the deferred
         // tune would land half a second later and drag the user off the channel they just chose.
-        cancelPendingZap()
+        picks.next()
+        zapList.cancelPendingRebuild()
         // Before the full-screen player is first drawn: a channel ExoPlayer is already previewing opens on
         // ExoPlayer's surface straight away, instead of on mpv's until the tune below gets there.
         live.expectPromotion(channel)
         // The controller's one tune job: a quicker second pick cancels the first wherever it has
         // got to, so two picks can no longer finish in the wrong order.
-        live.launch { playChannel(channel, token) }
+        picks.opens(live.launch { playChannel(channel) })
     }
 
     private suspend fun getSource(sourceId: Long): tv.own.owntv.core.database.entity.SourceEntity? =
         sourceById[sourceId] ?: sourceDao.getById(sourceId)
 
-    /**
-     * Resolves the active profile once on [Dispatchers.IO], checks kids restriction first and live
-     * category locks second, and returns the allowed profile ID (or null if blocked).
-     */
-    private suspend fun mayPlayCategoryForProfile(categoryId: Long?): Long? = withContext(Dispatchers.IO) {
+    /** The profile in use when it may play [channel], else null (see [mayPlay]). One trip away from the main thread:
+     *  every zap waits for it. */
+    private suspend fun viewerOf(channel: ChannelEntity): Long? = withContext(Dispatchers.IO) {
         val preferred = settings.activeProfileId.first()
         if (preferred < 0L) return@withContext null
         val profile = profileDao.getById(preferred) ?: profileDao.getAllOnce().firstOrNull() ?: return@withContext null
-        if (profile.isKids) {
-            val categoryName = categoryId?.let { categoryDao.getById(it)?.name }
-            if (tv.own.owntv.core.content.AdultCategoryClassifier.isAdult(categoryName)) return@withContext null
+        profile.id.takeIf {
+            mayPlay(profile, channel, channelDao::getById, { categoryDao.getById(it)?.name }, { customize.sealsItem(profile.id, it) })
         }
-        if (customize.sealsCategory(profile.id, categoryId)) null else profile.id
     }
 
     /** Internal playback: the canonical ExoPlayer / mpv / Stalker / history side-effects for a
      *  channel. Direct-tune's background rebuild path calls this without cancelling the rebuild
      *  so the in-flight rebuild it owns isn't killed by its own play. */
-    private suspend fun playChannel(channel: ChannelEntity, token: Long = pickGate.claim()) {
-        if (!pickGate.isCurrent(token)) return
-        if (mayPlayCategoryForProfile(channel.categoryId) == null) return
-        if (!pickGate.isCurrent(token)) return
+    private suspend fun playChannel(channel: ChannelEntity) {
+        if (viewerOf(channel) == null) return
         // Live TV set to play externally: hand the channel over instead of tuning an in-app engine.
         // History is still recorded, so the channel shows up in History/Recently watched either way.
-        if (!playsInApp(channel)) { launchExternal(channel, token); return }
+        if (!playsInApp(channel)) { handToExternal(channel); return }
         tuned(channel)
         clearTimeshift() // normal live = not timeshifted
         _catchupActive.value = false // tuning live ends any archive playback the HUD was showing
@@ -2218,27 +2219,23 @@ class LiveViewModel(
 
     fun previousChannel() {
         val previous = sourceSwitch.previousOf(live.previousChannel.value) ?: return
-        val token = pickGate.claim()
+        val pick = picks.next()
         viewModelScope.launch {
-            val channel = withContext(Dispatchers.IO) { channelDao.getById(previous.id) } ?: return@launch
-            if (!pickGate.isCurrent(token) || channel.sourceId !in ctx.value.sourceIds) return@launch
-            val named = custom.value.itemNames[CustomizeKeys.channel(channel)]?.let { channel.copy(name = it) } ?: channel
-            zapList.keepOrArmFor(named)
-            tv.own.owntv.player.ZapTiming.shared.clear()
-            startTune(named, token)
+            val channel = channelDao.getById(previous.id) ?: return@launch
+            if (pick != picks.last || channel.sourceId !in ctx.value.sourceIds) return@launch
+            tunePicked(custom.value.itemNames[CustomizeKeys.channel(channel)]?.let { channel.copy(name = it) } ?: channel)
         }
     }
 
     /** Open a channel from a caller-owned rail (for example Home favorites), preserving that rail as the
      *  playback browse/zap context instead of replacing it with provider-category metadata. True when the app
      *  plays it, so the caller opens the player: not for a channel in a locked or kids-blocked category or one
-     *  that is gone, not for a pick superseded by a newer one while resolving, and not for an external player. */
+     *  that is gone, not when something else was picked meanwhile, and not for an external player. [key] is the list
+     *  of Live TV that [zapChannels] come from, or null when they are none, such as the channels showing one match. */
     suspend fun ensurePlayingByIdAsync(channelId: Long, zapChannels: List<ChannelEntity> = emptyList(), key: LiveKey? = null): Boolean {
-        val token = pickGate.claim()
-        val channel = withContext(Dispatchers.IO) {
-            channelDao.getById(channelId)?.takeIf { mayPlayCategoryForProfile(it.categoryId) != null }
-        } ?: return false
-        if (!pickGate.isCurrent(token)) return false
+        val pick = picks.next()
+        val channel = withContext(Dispatchers.IO) { channelDao.getById(channelId)?.takeIf { viewerOf(it) != null } }
+        if (channel == null || pick != picks.last) return false
         if (zapChannels.isEmpty()) {
             // A single Home "continue watching" tile has no browse rail of its own.
             zapList.armFor(channel)
@@ -2247,8 +2244,7 @@ class LiveViewModel(
             // later still loads all of it.
             zapList.armFromBrowse(zapChannels, title = railItems.value.firstOrNull { it.key == key }?.title, key = key, categoryId = null)
         }
-        tv.own.owntv.player.ZapTiming.shared.clear()
-        startTune(channel, token)
+        ensurePlaying(channel)
         return playsInApp(channel)
     }
 
@@ -2304,8 +2300,12 @@ class LiveViewModel(
         playingCatchupProgramme = null
     }
 
-    /** Which player takes [ch]'s archive ("Play catch-up in…"); ASK means the shell puts the question. */
-    suspend fun catchupPlayerFor(ch: ChannelEntity): SettingsRepository.CatchupPlayer = catchupPlayback.playerFor(ch)
+    /** Which player takes [ch]'s archive ("Play catch-up in…"); ASK means the shell puts the question. The programme was
+     *  picked now, so null when something else was picked while the setting was read. */
+    suspend fun catchupPlayerFor(ch: ChannelEntity): SettingsRepository.CatchupPlayer? {
+        val pick = picks.next()
+        return catchupPlayback.playerFor(ch).takeIf { pick == picks.last }
+    }
 
     /**
      * No archive URL could be built for what the user just picked.
@@ -2321,20 +2321,16 @@ class LiveViewModel(
     /** Hand an archive programme to an external app (VLC, MX Player). No HUD, resume or engine toggle
      *  once it leaves, but external players cope with mid-GOP archive segments some providers serve. */
     fun playCatchupExternal(ch: ChannelEntity, programme: tv.own.owntv.core.database.entity.EpgProgrammeEntity) {
-        val token = pickGate.claim()
-        externalJob?.cancel()
+        picks.next()
         externalJob = viewModelScope.launch {
-            val allowedProfile = mayPlayCategoryForProfile(ch.categoryId) ?: return@launch
-            if (!pickGate.isCurrent(token)) return@launch
+            val viewer = viewerOf(ch) ?: return@launch
             Log.i(ENGINE_TAG, "catch-up external '${ch.name}' prog='${programme.title}'")
             val url = archiveUrls.forProgramme(ch, programme) ?: run {
-                if (pickGate.isCurrent(token)) _catchupUnavailable.tryEmit(Unit)
+                _catchupUnavailable.tryEmit(Unit)
                 return@launch
             }
             val source = withContext(Dispatchers.IO) { sourceDao.getById(ch.sourceId) }
-            // Re-check after slow archive URL resolution so a relock, profile switch or newer pick blocks hand-off.
-            val currentProfile = mayPlayCategoryForProfile(ch.categoryId)
-            if (!pickGate.stillAllowed(token, allowedProfile, currentProfile)) return@launch
+            if (viewerOf(ch) != viewer) return@launch // as in [handToExternal]
             val opened = externalPlayerLauncher.launch(
                 url = url,
                 title = ch.name,
@@ -2353,23 +2349,22 @@ class LiveViewModel(
     /** Start of the archive programme on screen, so Watch back can open on it; null while live. */
     fun currentCatchupProgrammeStartMs(): Long? = if (_catchupActive.value) playingCatchupProgramme?.startMs else null
 
-    /** Replay a past programme from the channel's archive (seekable, like the Guide's "Watch from start"). */
-    fun playCatchupProgramme(ch: ChannelEntity, programme: tv.own.owntv.core.database.entity.EpgProgrammeEntity) {
+    /** Replay a past programme from the channel's archive (seekable, like the Guide's "Watch from start"). True once it
+     *  is being opened, so the caller opens the player: not when this profile may not play it, nor when something else
+     *  was picked meanwhile. */
+    suspend fun playCatchupProgramme(ch: ChannelEntity, programme: tv.own.owntv.core.database.entity.EpgProgrammeEntity): Boolean {
+        val pick = picks.next()
+        val viewer = viewerOf(ch)
+        if (viewer == null || pick != picks.last) return false
         // The controller's one tune job: a live tune still resolving is cancelled rather than starting
-        // over the programme a moment later — and so is a CH+/− step still waiting.
-        val token = pickGate.claim()
-        externalJob?.cancel()
-        cancelPendingZap()
-        live.launch {
-            val allowedProfile = mayPlayCategoryForProfile(ch.categoryId) ?: return@launch
-            if (!pickGate.isCurrent(token)) return@launch
+        // over the programme a moment later.
+        picks.opens(live.launch {
             val url = archiveUrls.forProgramme(ch, programme) ?: run {
-                if (pickGate.isCurrent(token)) _catchupUnavailable.tryEmit(Unit)
+                _catchupUnavailable.tryEmit(Unit)
                 return@launch
             }
             val sourceUa = withContext(Dispatchers.IO) { sourceDao.getById(ch.sourceId)?.userAgent }
-            val currentProfile = mayPlayCategoryForProfile(ch.categoryId)
-            if (!pickGate.stillAllowed(token, allowedProfile, currentProfile)) return@launch
+            if (viewerOf(ch) != viewer) return@launch // as in [handToExternal]
             // The archive URL shape decides whether ExoPlayer can take it at all (progressive .ts vs
             // .m3u8 vs an extension-less panel endpoint), so log it redacted — it's the first thing
             // needed when the HUD's engine toggle can't get a catch-up programme playing.
@@ -2398,7 +2393,8 @@ class LiveViewModel(
             // catch-up path above has always recorded it, and this one silently did not, so the channel
             // never reached History or Recently watched when catch-up played in-app.
             recordLiveHistory(ch, immediate = true)
-        }
+        })
+        return true
     }
 
     /**
@@ -2415,11 +2411,13 @@ class LiveViewModel(
      * puts something else there — tuning live, a rewind, leaving full-screen.
      */
     private fun continueAfterCatchup() {
-        if (!_catchupActive.value) return
+        if (!_catchupActive.value || pickOnItsWay) return
         val ch = _previewChannel.value ?: return
         val ended = playingCatchupProgramme ?: return
+        val pick = picks.last
         viewModelScope.launch {
             val next = epgReader.programmeAfter(ch, ended.stopMs, custom.value, epgOffset.value, ctx.value.sourceIds)
+            if (pick != picks.last || pickOnItsWay) return@launch // the viewer chose something else, or left
             when (CatchupContinue.decide(next?.startMs, next?.stopMs, System.currentTimeMillis())) {
                 is CatchupContinue.Next.Programme -> next?.let { playCatchupProgramme(ch, it) }
                 CatchupContinue.Next.Live -> {
@@ -2438,6 +2436,7 @@ class LiveViewModel(
      * the player's own recovery. The rule is core's [CatchupContinue.liveAfterStall].
      */
     private fun liveAfterStall() {
+        if (pickOnItsWay) return
         val programmeStop = if (_catchupActive.value) playingCatchupProgramme?.stopMs else null
         val rewound = timeshift.offsetSec.value != null
         if (programmeStop == null && !rewound) return
@@ -2521,6 +2520,7 @@ class LiveViewModel(
     fun jumpBackTo(offsetSec: Int) {
         val ch = rewindChannel() ?: return
         if (!timeshift.canRewind(ch)) return
+        rewinds(ch)
         _catchupActive.value = false // a live rewind, not a fixed programme: the HUD keeps its live chrome
         timeshift.beginAt(ch, offsetSec)
     }
@@ -2531,12 +2531,9 @@ class LiveViewModel(
      *  may not play it. */
     suspend fun playCatchupAt(ch: ChannelEntity, offsetSec: Int): Boolean {
         if (!ch.catchup) return false
-        val token = pickGate.claim()
-        externalJob?.cancel()
-        cancelPendingZap()
-        if (mayPlayCategoryForProfile(ch.categoryId) == null) return false
-        if (!pickGate.isCurrent(token)) return false
-        live.launch { } // cancel any earlier live tune still resolving in the controller
+        val pick = picks.next()
+        if (viewerOf(ch) == null || pick != picks.last) return false
+        rewinds(ch)
         zapList.keepOrArmFor(ch)
         tuned(ch)
         _catchupActive.value = false
@@ -2549,7 +2546,16 @@ class LiveViewModel(
      *  scrubber). */
     fun scrubLive(deltaSec: Int) {
         val ch = rewindChannel() ?: return
+        rewinds(ch)
         timeshift.scrub(ch, deltaSec)
+    }
+
+    /** The viewer asks for a point in [ch]'s archive: what was picked before that no longer opens. A copy saved on this
+     *  device is part of the channel that plays, so there is nothing to stop. */
+    private fun rewinds(ch: ChannelEntity) {
+        if (!ch.catchup) return
+        picks.next()
+        live.cancelTune()
     }
 
     /** Drop every trace of a live rewind. Anything that puts the channel back on a real-time stream has
@@ -2572,25 +2578,31 @@ class LiveViewModel(
      * and the only part of a rewind that needs this view model's collaborators.
      *
      * Returns the instant the archive really starts at (on the minute for Xtream), or null when no
-     * archive URL can be built, or when the user reached the live edge while it was being resolved.
+     * archive URL can be built, or when the user reached the live edge while it was being resolved. A null hands
+     * the picture back to live, so what was picked after this rewind goes first (see [LivePicks.awaitOpening]).
      */
     private suspend fun loadArchiveStream(ch: ChannelEntity, startMs: Long, offsetSec: Int): Long? {
-        val (archive, sourceUa) = withContext(Dispatchers.IO) {
+        val found = withContext(Dispatchers.IO) {
             val source = sourceDao.getById(ch.sourceId) ?: return@withContext null
             val tz = settings.resolveCatchupTimeZone(source)
             archiveUrls.forTimeshift(ch, source, startMs, offsetSec, tz)?.let { it to source.userAgent }
-        } ?: run {
+        }
+        // Judged after the wait, which can take seconds. What was picked while judging goes first as well.
+        picks.awaitOpening()
+        val allowed = viewerOf(ch) != null
+        picks.awaitOpening()
+        val (archive, sourceUa) = found ?: run {
             // The rewind hands back to the live edge from here (see LiveTimeshift.scheduleLoad), which
             // on its own looks exactly like the button doing nothing. Say why.
             _catchupUnavailable.tryEmit(Unit)
             return null
         }
         if (timeshift.offsetSec.value == null) return null // user jumped back to live meanwhile
-        if (mayPlayCategoryForProfile(ch.categoryId) == null) return null
+        if (!allowed) return null
         // Keep the rewind instant semantic. The player HUD formats it with the current
         // localized context, so an in-session locale switch updates an already-visible subtitle.
         tuned(ch)
-        clearLiveOnExo() // archive plays as a VOD-style mpv stream, not the live ExoPlayer channel
+        leaveLive() // archive plays as a VOD-style mpv stream, not the live ExoPlayer channel
         player.play(
             url = archive.url,
             title = ch.name,
@@ -2617,10 +2629,11 @@ class LiveViewModel(
         }
     }
 
+    /** The picture in the page stops. A channel on its way to another app still opens there: Search comes here with each
+     *  step off a channel, and nothing of the page is needed for it. */
     fun stopPreview() {
-        pickGate.invalidate()
-        externalJob?.cancel()
         cancelPendingZap()
+        clearTimeshift()
         sourceSwitch.end()
         live.stop() // both engines, every watcher and the give-up alarm, and the reconnect link
         _previewChannel.value = null
@@ -2638,10 +2651,17 @@ class LiveViewModel(
     suspend fun nowPlayingFor(channels: List<ChannelEntity>): Map<Long, tv.own.owntv.core.parser.XtEpgEntry> =
         epgReader.nowProgrammesFor(channels, custom.value, epgOffset.value)
 
-    private val nowPlaying = NowPlaying(MAX_NOW_PLAYING)
-
     /** Channel id → the programme airing now, for the second line, the time left and the progress of a row. */
     val nowProgrammes: StateFlow<Map<Long, tv.own.owntv.core.parser.XtEpgEntry>> get() = nowPlaying.programmes
+
+    /** Changes when the guide of the rows moved: a list on screen then calls [ensureNowPlaying] again. */
+    val nowProgrammesRound: StateFlow<Int> get() = nowPlaying.round
+
+    /** [ensureNowPlaying] for as long as [loaded] is on screen: now, and again each time the guide moves or the profile
+     *  changes. Does not return; the effect that calls it ends it. */
+    suspend fun keepNowPlaying(loaded: List<ChannelEntity>) {
+        nowPlaying.round.collect { ensureNowPlaying(loaded) }
+    }
 
     /**
      * Fill in "now playing" for [loaded], querying **only what is missing**.
@@ -2655,20 +2675,20 @@ class LiveViewModel(
         if (loaded.isEmpty()) return
         // Away from the main thread: this comes with each page while the list scrolls.
         viewModelScope.launch(Dispatchers.Default) {
-            val (gen, missing) = nowPlaying.claimMissing(loaded, System.currentTimeMillis())
+            val (round, missing) = nowPlaying.claimMissing(loaded, System.currentTimeMillis())
             if (missing.isEmpty()) return@launch
             try {
-                readNowPlaying(missing, gen)
+                readNowPlaying(missing, round)
             } finally {
-                nowPlaying.release(missing, gen)
+                nowPlaying.release(missing, round)
             }
         }
     }
 
     // The ones with no guide are remembered too — otherwise they are re-queried on every single append,
     // which is most of the cost this removes.
-    private suspend fun readNowPlaying(channels: List<ChannelEntity>, expectedGen: Long) =
-        nowPlaying.answered(channels, runCatching { nowPlayingFor(channels) }.getOrDefault(emptyMap()), expectedGen)
+    private suspend fun readNowPlaying(channels: List<ChannelEntity>, round: Int) =
+        nowPlaying.answered(channels, runCatching { nowPlayingFor(channels) }.getOrDefault(emptyMap()), round)
 
     /**
      * Re-read [loaded] because the programmes have turned over.
@@ -2683,10 +2703,7 @@ class LiveViewModel(
      */
     fun refreshNowPlaying(loaded: List<ChannelEntity>) {
         if (loaded.isEmpty()) return
-        viewModelScope.launch(Dispatchers.Default) {
-            val gen = nowPlaying.generation()
-            readNowPlaying(loaded, gen)
-        }
+        viewModelScope.launch(Dispatchers.Default) { readNowPlaying(loaded, nowPlaying.round.value) }
     }
 
     private suspend fun currentProfileId(): Long? {
@@ -2844,69 +2861,5 @@ class LiveViewModel(
 
         /** How long the focus rests on a channel before its programmes are read, as on a group before it opens. */
         const val REST_MS = 250L
-    }
-}
-
-/**
- * Monotonic generation gate for deliberate playback picks (in-app, catch-up, external).
- * Claimed synchronously before any suspension so an older slower pick cannot supersede a newer one,
- * and re-checked after slow URL resolution alongside the active profile and live category lock.
- */
-internal class PickGate {
-    private val gen = java.util.concurrent.atomic.AtomicLong(0L)
-
-    fun claim(): Long = gen.incrementAndGet()
-
-    fun isCurrent(token: Long): Boolean = gen.get() == token
-
-    fun invalidate() {
-        gen.incrementAndGet()
-    }
-
-    fun stillAllowed(token: Long, expectedProfileId: Long, currentProfileId: Long?): Boolean =
-        isCurrent(token) && currentProfileId != null && currentProfileId == expectedProfileId
-}
-
-internal data class TimelineRequest(
-    val channel: ChannelEntity?,
-    val profileId: Long,
-    val tick: Int,
-)
-
-/**
- * Builds the rewind timeline flow: immediately cancels any query in flight and clears the previous
- * channel's marks on channel or profile change, starts fresh or isolated requests immediately,
- * waits [rapidDelayMs] only during rapid back-to-back channel bursts, and checks that the channel
- * and profile still match before emitting.
- */
-internal fun Flow<TimelineRequest>.timelineProgrammesFlow(
-    rapidDelayMs: Long,
-    nowElapsedMs: () -> Long,
-    currentIdentity: () -> Pair<Long?, Long>,
-    load: suspend (ChannelEntity) -> List<LiveProgramme>,
-): Flow<List<LiveProgramme>> {
-    var lastChannelId: Long? = null
-    var lastProfileId: Long = Long.MIN_VALUE
-    var lastChangeAt = 0L
-    return distinctUntilChanged { a, b ->
-        a.channel?.id == b.channel?.id && a.profileId == b.profileId && a.tick == b.tick
-    }.transformLatest { (ch, profileId, _) ->
-        val switched = ch?.id != lastChannelId || profileId != lastProfileId
-        if (switched) {
-            emit(emptyList())
-            val now = nowElapsedMs()
-            val rapid = lastChannelId != null && lastChangeAt != 0L && now - lastChangeAt < rapidDelayMs
-            lastChannelId = ch?.id
-            lastProfileId = profileId
-            lastChangeAt = now
-            if (ch == null || !ch.catchup) return@transformLatest
-            if (rapid) delay(rapidDelayMs)
-        } else if (ch == null || !ch.catchup) {
-            emit(emptyList())
-            return@transformLatest
-        }
-        val list = load(ch)
-        val (curChId, curProfileId) = currentIdentity()
-        if (curChId == ch.id && curProfileId == profileId) emit(list)
     }
 }

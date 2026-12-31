@@ -65,17 +65,4 @@ class LiveListRulesTest {
         assertEquals(setOf(9L), listRules(flowOf(withAdult), flowOf(SectionCustomizations()), flowOf(true)).toList().last()?.hiddenCats)
         assertEquals(emptySet<Long>(), listRules(flowOf(withAdult), flowOf(SectionCustomizations()), flowOf(false)).toList().last()?.hiddenCats)
     }
-
-    @Test
-    fun `focus requester map prunes detached rows while preserving visible window and kept indices`() {
-        val map = HashMap<Int, String>()
-        for (i in 0..120) map[i] = "f$i"
-        pruneIndexMap(map, visibleStart = 50, visibleEnd = 60, keepIndices = intArrayOf(0, 99), limit = 64)
-        assertTrue(0 in map)
-        assertTrue(99 in map)
-        assertTrue(42 in map)
-        assertTrue(68 in map)
-        assertTrue(10 !in map)
-        assertTrue(110 !in map)
-    }
 }

@@ -192,7 +192,7 @@ fun HomeScreen(
             }
         }.distinctBy { it.id }
     }
-    LaunchedEffect(channels, now) { liveVm.ensureNowPlaying(channels) }
+    LaunchedEffect(channels, now) { liveVm.keepNowPlaying(channels) }
     val programmes by liveVm.nowProgrammes.collectAsStateWithLifecycle()
     // Reads the programmes itself when a tile asks, so new ones draw only the tiles that show them.
     val onNow = remember(now) {

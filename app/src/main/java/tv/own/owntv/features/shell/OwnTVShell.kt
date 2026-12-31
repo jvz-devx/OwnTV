@@ -75,6 +75,7 @@ import tv.own.owntv.features.home.HomeScreen
 import tv.own.owntv.features.home.HomeViewModel
 import tv.own.owntv.features.live.LiveScreen
 import tv.own.owntv.features.live.LiveViewModel
+import tv.own.owntv.features.live.marksOf
 import tv.own.owntv.features.look.LookChooser
 import tv.own.owntv.features.look.LookChooserPage
 import tv.own.owntv.features.look.LookExample
@@ -392,9 +393,9 @@ fun OwnTVShell(
     // The multi-day guide for the rewind timeline is read only while it can be shown (the same test
     // the HUD applies below); otherwise its query would re-run on every channel-list focus step.
     val wantTimeline = playerMode == PlayerMode.FULLSCREEN && zapSource == MainSection.LIVE_TV && !catchupActive && canRewindLive
-    val timelineProgrammes by remember(liveVm, wantTimeline) {
-        if (wantTimeline) liveVm.timelineProgrammes else flowOf(emptyList())
-    }.collectAsStateWithLifecycle(emptyList())
+    val timeline by remember(liveVm, wantTimeline) {
+        if (wantTimeline) liveVm.timeline else flowOf(null)
+    }.collectAsStateWithLifecycle(null)
     // In-player channel-list overlay (Left while controls hidden, live only).
     var showChannelList by remember { mutableStateOf(false) }
     // In-player watch-history list (Right while controls hidden, live only).
@@ -533,12 +534,12 @@ fun OwnTVShell(
     // rows near the screen instead.
     val longZapList = zapChannels.size > LiveViewModel.ZAP_LIST_LIMIT
     LaunchedEffect(showChannelList, zapChannels) {
-        if (showChannelList && zapChannels.size > 1 && !longZapList) liveVm.ensureNowPlaying(zapChannels)
+        if (showChannelList && zapChannels.size > 1 && !longZapList) liveVm.keepNowPlaying(zapChannels)
     }
     // The groups open on that same list, until the group itself is read.
     val longPeekList = peekChannels.size > LiveViewModel.ZAP_LIST_LIMIT
     LaunchedEffect(showChannelList, showCategoryBrowser, peekChannels) {
-        if (showChannelList && showCategoryBrowser && peekChannels.isNotEmpty() && !longPeekList) liveVm.ensureNowPlaying(peekChannels)
+        if (showChannelList && showCategoryBrowser && peekChannels.isNotEmpty() && !longPeekList) liveVm.keepNowPlaying(peekChannels)
     }
     // Recently-watched channels for the right-hand history overlay — re-read each time it opens (and
     // after a zap, since tuning writes a new history row) so the newest channel is always on top.
@@ -556,7 +557,7 @@ fun OwnTVShell(
     }
     val historyChannels = remember(historyEntries) { historyEntries.map { it.channel } }
     val historyWatchedAt = remember(historyEntries) { historyEntries.associate { it.channel.id to it.watchedAt } }
-    LaunchedEffect(historyChannels) { liveVm.ensureNowPlaying(historyChannels) }
+    LaunchedEffect(historyChannels) { liveVm.keepNowPlaying(historyChannels) }
     // The single most-recent resumable item, surfaced as a shared top-bar "Continue" chip.
     val continueTarget by homeVm.continueTarget.collectAsStateWithLifecycle()
 
@@ -737,8 +738,9 @@ fun OwnTVShell(
     var askCatchupPlayer by remember { mutableStateOf<Pair<ChannelEntity, EpgProgrammeEntity>?>(null) }
     // Watch back stays under the player: Back returns to the program that was picked.
     val playCatchupInApp: (ChannelEntity, EpgProgrammeEntity) -> Unit = { ch, prog ->
-        liveVm.playCatchupProgramme(ch, prog)
-        openFullscreen(MainSection.LIVE_TV, fromPage = selectedSection == MainSection.WATCH_BACK)
+        scope.launch {
+            if (liveVm.playCatchupProgramme(ch, prog)) openFullscreen(MainSection.LIVE_TV, fromPage = selectedSection == MainSection.WATCH_BACK)
+        }
     }
     val playCatchup: (ChannelEntity, EpgProgrammeEntity) -> Unit = { ch, prog ->
         scope.launch {
@@ -746,6 +748,7 @@ fun OwnTVShell(
                 tv.own.owntv.core.settings.SettingsRepository.CatchupPlayer.ASK -> askCatchupPlayer = ch to prog
                 tv.own.owntv.core.settings.SettingsRepository.CatchupPlayer.INTERNAL -> playCatchupInApp(ch, prog)
                 tv.own.owntv.core.settings.SettingsRepository.CatchupPlayer.EXTERNAL -> liveVm.playCatchupExternal(ch, prog)
+                null -> Unit // something else was picked meanwhile
             }
         }
     }
@@ -2138,7 +2141,7 @@ fun OwnTVShell(
                     goLive = if (isTunedLive) liveVm.hudGoLive else null,
                     onScrubLive = if (isTunedLive && canRewindLive) liveVm::scrubLive else null,
                     // Only collected where there is a timeline to draw them on.
-                    liveProgrammes = if (isTunedLive && canRewindLive) timelineProgrammes else emptyList(),
+                    liveProgrammes = if (isTunedLive && canRewindLive) timeline.marksOf(previewChannel) else emptyList(),
                     liveGaps = liveVm::timeshiftGaps,
                     // "Go back to…" is the provider archive's: a copy saved on this device rewinds with the
                     // bar and the buttons, and must not show a catch-up control on a channel without catch-up.

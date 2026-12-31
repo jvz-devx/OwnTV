@@ -99,6 +99,7 @@ import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.player.shownChannelName
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import tv.own.owntv.core.model.MediaType
@@ -192,15 +193,18 @@ fun LiveScreen(
     // in a large category was a dozen chunked queries a minute to learn nothing new.
     val nowProgrammes by vm.nowProgrammes.collectAsStateWithLifecycle()
     // Read the paging snapshot inside snapshotFlow so every 80-row append never recomposes the page body.
+    // Another round starts it over: the guide moved, so the same rows have to be asked again.
     LaunchedEffect(channels) {
-        snapshotFlow {
-            val items = channels.itemSnapshotList.items
-            Triple(items.size, items.firstOrNull()?.id, items.lastOrNull()?.id) to items
-        }
-            .distinctUntilChanged { a, b -> a.first == b.first }
-            .collect { (_, items) ->
-                if (items.isNotEmpty()) vm.ensureNowPlaying(items)
+        vm.nowProgrammesRound.collectLatest {
+            snapshotFlow {
+                val items = channels.itemSnapshotList.items
+                Triple(items.size, items.firstOrNull()?.id, items.lastOrNull()?.id) to items
             }
+                .distinctUntilChanged { a, b -> a.first == b.first }
+                .collect { (_, items) ->
+                    if (items.isNotEmpty()) vm.ensureNowPlaying(items)
+                }
+        }
     }
     // Turnover happens on the minute, so wait for the next one rather than 60s from mount — otherwise
     // rows change late and at different instants from each other.
@@ -384,13 +388,12 @@ fun LiveScreen(
         if (channels.itemSnapshotList.getOrNull(at) == null) return false
         revealRow(at)
         withFrameNanos { }
-        // Re-check after the frame in case the list changed while waiting to lay out.
+        // The list changed while the row was laid out: the row is somewhere else now, maybe outside the screen.
+        if (target() != at) return focusNear(i, channelId, wanted)
         if (!wanted()) return false
-        val finalAt = target() ?: return false
-        if (channels.itemSnapshotList.getOrNull(finalAt) == null) return false
         // Coming from outside, the first request lands on the row the list prefers. The second one is from inside.
-        runCatching { rowFocus(finalAt).requestFocus() }
-        return runCatching { rowFocus(finalAt).requestFocus() }.getOrDefault(false)
+        runCatching { rowFocus(at).requestFocus() }
+        return runCatching { rowFocus(at).requestFocus() }.getOrDefault(false)
     }
     // Move to row [i]: scroll just enough to show it with one row of room (the edge-scroll rule), wait for
     // it to be laid out, then focus it. Works for a held key: nothing depends on focus search.
@@ -578,21 +581,6 @@ fun LiveScreen(
     // its row by id and focus it. The list can still be the old category's for a moment, so focus is
     // re-asserted for a short while; nothing found after ~5 s lands on the first row.
     val reveal by vm.reveal.collectAsStateWithLifecycle()
-    // Keep the per-row focus requester maps bounded as the user scrolls long lists or switches groups.
-    LaunchedEffect(listKey, effectiveListState) {
-        snapshotFlow {
-            val info = effectiveListState.layoutInfo.visibleItemsInfo
-            val first = info.firstOrNull()?.index ?: 0
-            val last = info.lastOrNull()?.index ?: 0
-            first to last
-        }.distinctUntilChanged().collect { (first, last) ->
-            if (rowRequesters.size <= FOCUS_MAP_LIMIT && heartRequesters.size <= FOCUS_MAP_LIMIT) return@collect
-            if (restoreFocus || reveal != null || stepTarget != null) return@collect
-            val keep = intArrayOf(0, place?.index ?: 0)
-            pruneIndexMap(rowRequesters, first, last, keep, FOCUS_MAP_LIMIT)
-            pruneIndexMap(heartRequesters, first, last, keep, FOCUS_MAP_LIMIT)
-        }
-    }
     LaunchedEffect(reveal, listKey) {
         val r = reveal ?: return@LaunchedEffect
         if (listKey != r.key) return@LaunchedEffect
@@ -1515,31 +1503,5 @@ internal fun liveEpgShiftLabel(minutes: Int): String {
             number.format(hours),
             number.format(remainder),
         )
-    }
-}
-
-private const val FOCUS_MAP_LIMIT = 64
-
-/**
- * Drops detached index keys from [map] once it grows past [limit], retaining a window around
- * `[visibleStart, visibleEnd]` plus any explicit indices in [keepIndices].
- */
-internal fun <T> pruneIndexMap(
-    map: MutableMap<Int, T>,
-    visibleStart: Int,
-    visibleEnd: Int,
-    keepIndices: IntArray,
-    limit: Int = FOCUS_MAP_LIMIT,
-) {
-    if (map.size <= limit) return
-    val low = (visibleStart - 8).coerceAtLeast(0)
-    val high = visibleEnd + 8
-    val it = map.keys.iterator()
-    while (it.hasNext()) {
-        val idx = it.next()
-        if (idx in low..high) continue
-        var keep = false
-        for (k in keepIndices) if (k == idx) { keep = true; break }
-        if (!keep) it.remove()
     }
 }
