@@ -10,7 +10,6 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
-import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowRgb565
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
@@ -32,9 +31,8 @@ import tv.own.owntv.core.di.dataModule
 import tv.own.owntv.di.appModule
 import tv.own.owntv.di.playerModule
 import tv.own.owntv.ui.components.FailedPictures
-import tv.own.owntv.ui.components.FailedPicturesInterceptor
-import tv.own.owntv.ui.components.PictureSizeInterceptor
 import tv.own.owntv.ui.components.PictureTurnsInterceptor
+import tv.own.owntv.ui.components.addPictureLoading
 import tv.own.owntv.ui.components.pictureThreads
 import tv.own.owntv.ui.stage.forgetLightTitleArt
 import tv.own.owntv.ui.theme.asComposeFamily
@@ -227,11 +225,7 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         val failed = FailedPictures.shared.also { it.clearOnReconnect(this) }
         return ImageLoader.Builder(context)
             .components {
-                add(PictureTurnsInterceptor())
-                // Before the check for failed addresses, so a small copy and the original are each judged on their own.
-                add(PictureSizeInterceptor())
-                add(FailedPicturesInterceptor(failed, online = connectivity::isOnlineNow))
-                add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient }, cacheStrategy = { tv.own.owntv.ui.components.PictureCacheStrategy }))
+                addPictureLoading(failed, online = connectivity::isOnlineNow) { imageHttpClient }
             }
             .memoryCache {
                 MemoryCache.Builder()
