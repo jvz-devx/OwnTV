@@ -1721,6 +1721,7 @@ class LiveViewModel(
             picks.next()
             clearTimeshift()
             clearMultiviewSelection()
+            zapList.forget()
             nowPlaying.clear()
         }
         // A match or shift was changed, here or in the Guide: `custom` has the new one now, so the rows can ask again.
@@ -2186,8 +2187,18 @@ class LiveViewModel(
         if (preferred < 0L) return@withContext null
         val profile = profileDao.getById(preferred) ?: profileDao.getAllOnce().firstOrNull() ?: return@withContext null
         profile.id.takeIf {
-            mayPlay(profile, channel, channelDao::getById, { categoryDao.getById(it)?.name }, { customize.sealsItem(profile.id, it) })
+            mayPlay(
+                profile, channel, { hasPlaylist(profile.id, it) }, channelDao::getById,
+                { categoryDao.getById(it)?.name }, { customize.sealsItem(profile.id, it) },
+            )
         }
+    }
+
+    /** Whether the profile has this playlist. The ones on screen are known, so an ordinary zap reads nothing for it; only
+     *  one that is left out of the lists now is looked up. */
+    private suspend fun hasPlaylist(profileId: Long, sourceId: Long): Boolean {
+        val shown = ctx.value
+        return (shown.profileId == profileId && sourceId in shown.sourceIds) || sourceId in sourceDao.sourceIdsForProfile(profileId)
     }
 
     /** Internal playback: the canonical ExoPlayer / mpv / Stalker / history side-effects for a

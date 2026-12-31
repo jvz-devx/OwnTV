@@ -15,6 +15,7 @@ class LivePlayRulesTest {
     private val folders = mapOf(NEWS to "News", ADULT to "XXX Adults", LOCKED to "Films")
     private val stored = HashMap<Long, ChannelEntity>()
     private var lockOpen = false
+    private var playlists = setOf(1L)
 
     private val parent = ProfileEntity(id = 1, name = "Parent", avatarColor = 0)
     private val child = ProfileEntity(id = 2, name = "Child", avatarColor = 0, isKids = true)
@@ -25,7 +26,7 @@ class LivePlayRulesTest {
     private val picked = channel(NEWS)
 
     private fun plays(profile: ProfileEntity, hasLock: Boolean = true): Boolean = runBlocking {
-        mayPlay(profile, picked, { stored[it] }, { folders[it] }) { item: ItemCategory ->
+        mayPlay(profile, picked, { it in playlists }, { stored[it] }, { folders[it] }) { item: ItemCategory ->
             item.isSealed(anySealed = { hasLock && !lockOpen }, sealedIn = { hasLock && !lockOpen && it == LOCKED })
         }
     }
@@ -65,6 +66,14 @@ class LivePlayRulesTest {
     @Test
     fun `a number that another playlist's channel has now says nothing about the channel that was picked`() {
         stored[7] = channel(NEWS).copy(sourceId = 2)
+        assertFalse(plays(child))
+    }
+
+    @Test
+    fun `a channel of a playlist this profile does not have does not play`() {
+        stored[7] = channel(NEWS)
+        playlists = setOf(2L)
+        assertFalse(plays(parent, hasLock = false))
         assertFalse(plays(child))
     }
 
