@@ -19,6 +19,8 @@ import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.sports.CalendarMonth
 import tv.own.owntv.core.sports.CalendarStatus
 import tv.own.owntv.core.sports.FollowedTeam
+import tv.own.owntv.core.sports.GuideSport
+import tv.own.owntv.core.sports.GuideSportItem
 import tv.own.owntv.core.sports.SportsBoard
 import tv.own.owntv.core.sports.SportsConfig
 import tv.own.owntv.core.sports.WatchOption
@@ -221,6 +223,27 @@ class SportsPartsTest {
         )
         assertTrue(canRemind(mSoon, listOf(ch), at1800))
         assertFalse(canRemind(mSoon, listOf(ch), at180045))
+    }
+
+    @Test fun guideProgressUpdatesWithinAMinuteWhenGuideMetadataChangesWithSameEndpoints() {
+        val zone = ZoneOffset.UTC
+        val day = LocalDate.of(2026, 10, 24)
+        val start = day.atTime(18, 0, 0).toInstant(zone).toEpochMilli()
+        val stop = day.atTime(18, 5, 0).toInstant(zone).toEpochMilli()
+        val at45s = day.atTime(18, 0, 45).toInstant(zone).toEpochMilli()
+        val ch1 = ChannelEntity(id = 1L, sourceId = 1L, name = "Sports 1", streamUrl = "http://1")
+        val ch2 = ChannelEntity(id = 2L, sourceId = 1L, name = "Sports 2", streamUrl = "http://2")
+
+        val initialOnNow = mapOf(GuideSport.FOOTBALL to listOf(GuideSportItem(GuideSport.FOOTBALL, "Match A", start, stop, listOf(ch1))))
+        val renamedOnNow = mapOf(GuideSport.FOOTBALL to listOf(GuideSportItem(GuideSport.FOOTBALL, "Match A (HD)", start, stop, listOf(ch1))))
+        val moreChannelsOnNow = mapOf(GuideSport.FOOTBALL to listOf(GuideSportItem(GuideSport.FOOTBALL, "Match A", start, stop, listOf(ch1, ch2))))
+
+        // Changing title or channels invalidates the onNow remember key even with identical start/stop endpoints.
+        assertFalse(initialOnNow == renamedOnNow)
+        assertFalse(initialOnNow == moreChannelsOnNow)
+        assertEquals(0f, programmeProgress(start, stop, start), 0.0001f)
+        assertEquals(0.15f, programmeProgress(start, stop, at45s), 0.0001f)
+        assertEquals(1f, programmeProgress(start, stop, stop + 1_000L), 0.0001f)
     }
 
     @Test fun leagueRoundGroupingAndRowDatesAgreeAcrossTimeZoneChanges() {

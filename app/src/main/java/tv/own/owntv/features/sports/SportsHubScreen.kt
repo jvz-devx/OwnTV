@@ -141,6 +141,8 @@ fun SportsHubScreen(
     val todayCount = lists.todayCount
     val liveCount = lists.liveCount
     val onNow = remember(state.onNow) { onChannelsShown(state.onNow) }
+    // Sample wall time when guide data changes or the minute advances, passed only to guide rows.
+    val onNowAt = remember(state.onNow, minuteTick) { System.currentTimeMillis() }
 
     val featuredFocus = remember { FocusRequester() }
     val chipFocus = remember { FocusRequester() }
@@ -240,7 +242,7 @@ fun SportsHubScreen(
                                 onNow.chunked(3).forEach { row ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(21.mpx)) {
                                         row.forEach { item ->
-                                            OnChannelsRow(item, minuteTick, Modifier.weight(1f)) {
+                                            OnChannelsRow(item, onNowAt, Modifier.weight(1f)) {
                                                 onPlayChannel(item.channels.first(), item.channels)
                                             }
                                         }
@@ -622,7 +624,7 @@ private fun CardFooter(venue: String?, reminded: Boolean, followed: Boolean) {
 
 /** A program in "Sport on your channels now": the logo, what is on, the channel with its times, and how far it is. */
 @Composable
-private fun OnChannelsRow(item: GuideSportItem, minuteTick: Long, modifier: Modifier, onClick: () -> Unit) {
+private fun OnChannelsRow(item: GuideSportItem, nowMs: Long, modifier: Modifier, onClick: () -> Unit) {
     val ch = item.channels.first()
     StageRow(onClick = onClick, height = 96.mpx, modifier = modifier, horizontalPadding = 18.mpx) { _ ->
         LivePlate(ch.logoUrl, 78.mpx, 48.mpx, name = ch.name)
@@ -633,17 +635,19 @@ private fun OnChannelsRow(item: GuideSportItem, minuteTick: Long, modifier: Modi
                 ch.name + sep + stringResource(R.string.content_epg_time_range, timeText(item.startMs), timeText(item.stopMs)),
                 style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            OnChannelsProgress(item.startMs, item.stopMs, minuteTick)
+            OnChannelsProgress(item.startMs, item.stopMs, nowMs)
         }
     }
 }
 
+internal fun programmeProgress(startMs: Long, stopMs: Long, nowMs: Long): Float {
+    val span = (stopMs - startMs).coerceAtLeast(1L)
+    return ((nowMs - startMs).toFloat() / span).coerceIn(0f, 1f)
+}
+
 @Composable
-private fun OnChannelsProgress(startMs: Long, stopMs: Long, minuteTick: Long) {
-    // Sample live wall time when the guide programme updates or the minute ticks.
-    val now = remember(startMs, stopMs, minuteTick) { System.currentTimeMillis() }
-    val span = (stopMs - startMs).coerceAtLeast(1)
-    StageProgress(((now - startMs).toFloat() / span).coerceIn(0f, 1f), Modifier.padding(top = 7.mpx).fillMaxWidth(0.7f), flat = true)
+private fun OnChannelsProgress(startMs: Long, stopMs: Long, nowMs: Long) {
+    StageProgress(programmeProgress(startMs, stopMs, nowMs), Modifier.padding(top = 7.mpx).fillMaxWidth(0.7f), flat = true)
 }
 
 internal fun canRemind(match: Match, channels: List<WatchOption>, nowMs: Long): Boolean =
