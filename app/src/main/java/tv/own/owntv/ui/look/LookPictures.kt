@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import tv.own.owntv.whenMemoryIsCritical
 
 internal const val LOOK_TAG = "OwnTVLook"
 
@@ -68,6 +69,7 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
 
     init {
         app.registerComponentCallbacks(this)
+        scope.launch { whenMemoryIsCritical(::letGo) }
     }
 
     /** The picture when it is there already. */
@@ -118,6 +120,10 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
     override fun onTrimMemory(level: Int) {
         @Suppress("DEPRECATION")
         if (level < ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) return
+        letGo()
+    }
+
+    private fun letGo() {
         synchronized(this) { ready.clear() }
         if (making.tryLock()) try { workshop = null } finally { making.unlock() }
     }

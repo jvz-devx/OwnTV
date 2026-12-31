@@ -12,6 +12,7 @@ import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
 import coil3.request.allowRgb565
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.Dispatcher
@@ -24,6 +25,8 @@ import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 import org.koin.core.logger.Level
 import tv.own.owntv.core.network.ConnectivityObserver
+import tv.own.owntv.core.player.MemoryAlarm
+import tv.own.owntv.core.player.MemoryPressure
 import tv.own.owntv.core.util.Perf
 import tv.own.owntv.core.di.coreModule
 import tv.own.owntv.core.di.databaseModule
@@ -116,6 +119,9 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         // The auto-start wake listener's process stays this bare (see AutoStart.isAutoStartProcess).
         if (tv.own.owntv.features.autostart.AutoStart.isAutoStartProcess(this)) return
         isLowRam = getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
+        if (memoryIsAsked) appScope.launch(Dispatchers.Main) {
+            MemoryAlarm.raised.collect { dropPictures(half = it == MemoryPressure.LOW) }
+        }
         // Warm Compose's process-wide typeface caches off the main thread before first composition.
         appScope.launch {
             runCatching {
@@ -269,24 +275,26 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         when (memoryTrimAction(level, isLowRam)) {
-            MemoryTrimAction.CLEAR -> {
-                runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
-                forgetLightTitleArt()
-                tv.own.owntv.ui.stage.forgetScenes()
-                tv.own.owntv.core.files.AudioDetails.trim()
-            }
-            MemoryTrimAction.HALF -> {
-                runCatching {
-                    SingletonImageLoader.get(this).memoryCache?.let { cache ->
-                        cache.trimToSize(cache.size / 2)
-                    }
-                }
-            }
+            MemoryTrimAction.CLEAR -> dropPictures(half = false)
+            MemoryTrimAction.HALF -> dropPictures(half = true)
             MemoryTrimAction.NONE -> Unit
         }
         // The engines judge the level themselves: UI_HIDDEN (every Home press) is not pressure for them,
         // and used to leave mpv on a trimmed cache for the rest of the session.
         runCatching { GlobalContext.getOrNull()?.getOrNull<tv.own.owntv.player.PlaybackEngines>()?.onTrimMemory(level) }
+    }
+
+    /** Pictures that can be read again. The ones on screen stay, they are held by what draws them. */
+    private fun dropPictures(half: Boolean) {
+        runCatching {
+            SingletonImageLoader.get(this).memoryCache?.let { cache ->
+                if (half) cache.trimToSize(cache.size / 2) else cache.clear()
+            }
+        }
+        if (half) return
+        forgetLightTitleArt()
+        tv.own.owntv.ui.stage.forgetScenes()
+        tv.own.owntv.core.files.AudioDetails.trim()
     }
 }
 

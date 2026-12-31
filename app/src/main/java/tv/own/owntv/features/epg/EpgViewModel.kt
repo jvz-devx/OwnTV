@@ -55,6 +55,8 @@ import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.database.entity.nameKeyOf
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.network.ConnectivityObserver
+import tv.own.owntv.core.player.MemoryAlarm
+import tv.own.owntv.core.player.MemoryPressure
 import tv.own.owntv.core.repository.activeSourceIds
 import tv.own.owntv.core.settings.SettingsRepository
 
@@ -427,6 +429,13 @@ class EpgViewModel(
 
     private fun putRow(key: String, rows: List<EpgProgrammeEntity>) {
         synchronized(rowCache) { rowCache[key] = rows }
+    }
+
+    init {
+        // The rows on screen have theirs, the others are read again when they come. By far the most of what the guide holds.
+        viewModelScope.launch {
+            MemoryAlarm.raised.collect { if (it == MemoryPressure.CRITICAL) synchronized(rowCache) { rowCache.clear() } }
+        }
     }
 
     private fun clearRows() {

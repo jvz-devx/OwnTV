@@ -63,6 +63,7 @@ import tv.own.owntv.core.ui.findActivity
 import tv.own.owntv.ui.stage.StageConfirm
 import tv.own.owntv.ui.theme.LocalAnimationLevel
 import tv.own.owntv.ui.theme.animationsOn
+import tv.own.owntv.whenMemoryIsCritical
 
 /*
  * The moving picture behind the screens.
@@ -389,6 +390,7 @@ fun LookMotionSurface() {
 @Composable
 private fun LookMemory(motion: LookMotion) {
     val context = LocalContext.current
+    LaunchedEffect(motion) { whenMemoryIsCritical { motion.glides.trim() } }
     DisposableEffect(motion) {
         val app = context.applicationContext
         val callbacks = object : ComponentCallbacks2 {
