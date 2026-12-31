@@ -46,10 +46,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import java.io.IOException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.SourceEntity
@@ -293,7 +291,6 @@ internal fun RemoteFilesPane(
     }
     // Leaving a folder focuses it in its parent; a remote folder is known there by its id, not its address.
     val indexByKey = remember(entries) { remoteEntryIndex(entries) }
-    val sidecarCache = remember(listing?.first) { HashMap<String, Boolean>() }
     var pendingFocus by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf<LocalFile?>(null) }
     var info by remember { mutableStateOf<LocalFile?>(null) }
@@ -418,25 +415,14 @@ internal fun RemoteFilesPane(
             {
                 val file = entries.getOrNull(focusedIndexState.value)
                 if (file != null) {
-                    val currentListing = listing?.first
-                    val cachedSubtitles = if (kind == FilePlaceKind.JELLYFIN) false else sidecarCache[file.location]
                     FilesDetails(
                         file, media,
-                        sidecarSubtitles = cachedSubtitles == true,
+                        sidecarSubtitles = rememberHasSubtitles(listing?.first, file),
                         audioArtwork = selectedArtwork.value?.takeIf { it.first == file }?.second,
                         onOpen = { open(file) },
                         onActions = { menu = file },
                         openFocus = previewOpenFocus,
                         fileFocus = fileFocus,
-                        checkSidecarSubtitles = if (cachedSubtitles != null || currentListing == null || file.kind != LocalFileKind.VIDEO) {
-                            null
-                        } else {
-                            {
-                                withContext(Dispatchers.Default) {
-                                    currentListing.subtitlesFor(file).isNotEmpty()
-                                }.also { sidecarCache[file.location] = it }
-                            }
-                        },
                     )
                 }
             }
@@ -501,6 +487,14 @@ internal fun RemoteFilesPane(
         }
     }
 }
+
+/**
+ * Whether [file] has subtitles beside it in [listing], known in the frame it gets the focus. The same lookup
+ * playback uses, once per focused file: it only passes over the folder's names, most of them by their kind.
+ */
+@Composable
+internal fun rememberHasSubtitles(listing: FileListing?, file: LocalFile): Boolean =
+    remember(listing, file) { listing?.subtitlesFor(file).orEmpty().isNotEmpty() }
 
 /** Maps remote entry locations and folder up-navigation keys to their first list index. */
 internal fun remoteEntryIndex(entries: List<LocalFile>): Map<String, Int> =

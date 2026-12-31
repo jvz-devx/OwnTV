@@ -33,7 +33,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import java.io.File
 import java.io.IOException
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -74,11 +73,7 @@ import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
 
-private data class FolderContents(
-    val listing: FileListing,
-    val entries: List<LocalFile>,
-    val subtitleTitles: Set<String>,
-)
+private data class FolderContents(val listing: FileListing, val entries: List<LocalFile>)
 private data class SavedFolder(val path: String?)
 
 /** A finished folder load: the folder it is for (null = the starting points) and its listing. */
@@ -234,10 +229,7 @@ internal fun FilesScreen(
         DeviceLoaded(folder, folder?.let { directory ->
             try {
                 val listing = LocalFiles.list(directory)
-                val (visible, subtitleTitles) = withContext(Dispatchers.IO) {
-                    listing.visible(sort.first, sort.second) to subtitleTitlesIn(directory)
-                }
-                Result.success(FolderContents(listing, visible, subtitleTitles))
+                Result.success(FolderContents(listing, withContext(Dispatchers.IO) { listing.visible(sort.first, sort.second) }))
             } catch (e: IOException) {
                 Result.failure(e)
             } catch (e: SecurityException) {
@@ -406,7 +398,7 @@ internal fun FilesScreen(
                 if (file != null) {
                     FilesDetails(
                         file, media,
-                        sidecarSubtitles = hasSubtitleTitle(file, listing?.subtitleTitles.orEmpty()),
+                        sidecarSubtitles = rememberHasSubtitles(listing?.listing, file),
                         audioArtwork = selectedArtwork.value?.takeIf { it.first == file }?.second,
                         onOpen = { open(file) },
                         onActions = { menu = file },
@@ -570,27 +562,3 @@ private fun rootOf(file: File?, roots: List<DeviceRoot>): DeviceRoot? {
     }
     return best
 }
-
-private val SUBTITLE_EXTENSIONS = setOf("srt", "ass", "ssa", "sub", "vtt")
-
-/**
- * Case-insensitive set of sidecar subtitle titles in [directory], matching [LocalFiles.classify]
- * so moving focus through videos checks subtitle presence in O(1) instead of scanning the folder.
- */
-internal fun subtitleTitlesIn(directory: File): Set<String> {
-    val names = directory.list() ?: return emptySet()
-    val titles = HashSet<String>()
-    for (name in names) {
-        if (name.startsWith('.') || name.isBlank()) continue
-        val dot = name.lastIndexOf('.')
-        if (dot <= 0) continue
-        val ext = name.substring(dot + 1).lowercase(Locale.ROOT)
-        if (ext in SUBTITLE_EXTENSIONS && File(directory, name).isFile) {
-            titles += name.substring(0, dot).lowercase(Locale.ROOT)
-        }
-    }
-    return titles
-}
-
-internal fun hasSubtitleTitle(file: LocalFile, subtitleTitles: Set<String>): Boolean =
-    file.kind == LocalFileKind.VIDEO && subtitleTitles.isNotEmpty() && file.title.lowercase(Locale.ROOT) in subtitleTitles

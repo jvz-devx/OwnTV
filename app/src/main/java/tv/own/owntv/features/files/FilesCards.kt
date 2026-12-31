@@ -132,7 +132,6 @@ internal fun FilesDetails(
     onActions: () -> Unit,
     openFocus: FocusRequester,
     fileFocus: FocusRequester,
-    checkSidecarSubtitles: (suspend () -> Boolean)? = null,
 ) = key(file) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -145,14 +144,6 @@ internal fun FilesDetails(
         if (!directory && !audio) {
             delay(150)
             value = media.details(file)
-        }
-    }
-    val asyncSidecarSubtitles by produceState(sidecarSubtitles, file, sidecarSubtitles, checkSidecarSubtitles) {
-        if (!sidecarSubtitles && checkSidecarSubtitles != null && file.kind == LocalFileKind.VIDEO) {
-            delay(150)
-            value = checkSidecarSubtitles()
-        } else {
-            value = sidecarSubtitles
         }
     }
     val tags by produceState<AudioTags?>(null, file, panelCoverPx) {
@@ -201,7 +192,7 @@ internal fun FilesDetails(
         if (title != file.name) {
             Text(file.name, color = StageColors.Dim, style = stageText(22, 500), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (asyncSidecarSubtitles || details?.hasSubtitles == true) {
+        if (sidecarSubtitles || details?.hasSubtitles == true) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.mpx), verticalAlignment = Alignment.CenterVertically) {
                 OwnTVIcon(OwnTVIcon.SUBTITLE, StageColors.Muted, Modifier.size(24.mpx))
                 Text(stringResource(R.string.player_tool_subtitles), color = StageColors.Muted, style = stageText(24, 500), maxLines = 1, overflow = TextOverflow.Ellipsis)

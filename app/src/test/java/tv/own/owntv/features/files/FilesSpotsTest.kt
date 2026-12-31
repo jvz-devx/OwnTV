@@ -1,9 +1,6 @@
 package tv.own.owntv.features.files
 
-import java.io.File
-import java.nio.file.Files
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -92,30 +89,6 @@ class FilesSpotsTest {
         }
         // Very large targets cap cleanly at the previous full ceiling (AudioDetails.COVER_PX).
         assertEquals(AudioDetails.COVER_PX, coverPxFor(500))
-    }
-
-    @Test
-    fun `subtitleTitlesIn matches sidecar subtitles case-insensitively in O(1)`() {
-        val dir = Files.createTempDirectory("owntv-subs-test").toFile()
-        try {
-            File(dir, "Movie.One.mkv").writeText("v")
-            File(dir, "movie.one.SRT").writeText("s")
-            File(dir, ".hidden.srt").writeText("h")
-            File(dir, "DirSub.srt").mkdir()
-            File(dir, "NoSub.mp4").writeText("v")
-            File(dir, "Song.mp3").writeText("a")
-            File(dir, "Song.vtt").writeText("s")
-
-            val titles = subtitleTitlesIn(dir)
-            assertTrue(hasSubtitleTitle(LocalFile(File(dir, "Movie.One.mkv").path, "Movie.One.mkv", LocalFileKind.VIDEO), titles))
-            assertFalse(hasSubtitleTitle(LocalFile(File(dir, "NoSub.mp4").path, "NoSub.mp4", LocalFileKind.VIDEO), titles))
-            assertFalse(hasSubtitleTitle(LocalFile(File(dir, "DirSub.mkv").path, "DirSub.mkv", LocalFileKind.VIDEO), titles))
-            assertFalse(hasSubtitleTitle(LocalFile(File(dir, ".hidden.mkv").path, ".hidden.mkv", LocalFileKind.VIDEO), titles))
-            // Only videos check sidecar subtitles.
-            assertFalse(hasSubtitleTitle(LocalFile(File(dir, "Song.mp3").path, "Song.mp3", LocalFileKind.AUDIO), titles))
-        } finally {
-            dir.deleteRecursively()
-        }
     }
 
     @Test
