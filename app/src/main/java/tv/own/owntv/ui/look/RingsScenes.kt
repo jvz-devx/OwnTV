@@ -89,6 +89,15 @@ internal enum class RingsSceneId(val key: String, val hasRail: Boolean) {
     WHEEL("wheel", false),
 }
 
+/** A rectangle in 1920x1080 LTR design coordinates holding text or controls that resting rings stay clear of. */
+internal data class RingsZone(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int,
+    val label: String,
+)
+
 internal object RingsScenes {
     const val SEEDS = 200
     private const val RAD = PI / 180.0
@@ -149,8 +158,10 @@ internal object RingsScenes {
 
     private class SceneSpec(
         val text: DoubleArray?,
+        val fall: Double = 44.0,
         val clock: Double = 0.0,
         val foot: Double = 0.0,
+        val railTo: Double = 390.0,
         val edgeOut: Boolean = true,
         val fix: Boolean = false,
         val bands: Array<BandSpec>,
@@ -180,51 +191,58 @@ internal object RingsScenes {
 
     private val SPECS: Map<RingsSceneId, SceneSpec> = mapOf(
         RingsSceneId.HOME to SceneSpec(
-            text = box(600.0, 120.0, 830.0, 890.0),
-            clock = 0.92,
+            // Keeps nav, column, header+hero (left), rows (from y=540 across full width), clock, and hints clear.
+            text = box(596.0, 514.0, 1324.0, 470.0),
+            fall = 44.0,
+            clock = 1.0,
+            foot = 1388.0,
+            railTo = 1428.0,
             edgeOut = true,
             bands = arrayOf(
-                BandSpec(190.0, 0.0, PART_MIXED, 0.95, 90.0, 16.0, 0.0, 0.10, 5.0),
-                BandSpec(52.0, -6.0, PART_DENSE, 0.88, 10.0, 8.0, 0.40, 0.60, -4.0),
-                BandSpec(120.0, -4.0, PART_CALM, 0.97, 12.0, 3.0, 0.92, 1.0, 3.0),
-                BandSpec(8.0, 22.0, PART_DENSE, 0.75, 2.0, 2.0, 0.95, 1.0, -7.0, 5.0),
-                BandSpec(60.0, 12.0, PART_OPEN, 0.55, 4.0, 46.0, 1.0, 1.0, 4.0),
+                BandSpec(126.0, 0.0, PART_MIXED, 0.96, 58.0, 10.0, 0.0, 0.10, 5.0),
+                BandSpec(36.0, -4.0, PART_DENSE, 0.88, 8.0, 6.0, 0.40, 0.60, -4.0),
+                BandSpec(82.0, -3.0, PART_CALM, 0.97, 10.0, 3.0, 0.92, 1.0, 3.0),
+                BandSpec(6.0, 14.0, PART_DENSE, 0.75, 2.0, 2.0, 0.95, 1.0, -7.0, 4.0),
+                BandSpec(36.0, 9.0, PART_OPEN, 0.55, 3.0, 28.0, 1.0, 1.0, 4.0),
             ),
             views = arrayOf(
                 ViewSpec(
-                    1890.0, 360.0, -80.0, 1240.0, 0.60, -20.0, 660.0, 900.0, 0.0, -60.0, 460.0,
-                    112.0, 8.0, 1.15, 420.0, 560.0,
-                    vary = VarySpec(rngRange(-20.0, 40.0), rngRange(-46.0, 20.0), rngRange(-4.0, 5.0), rngRange(0.80, 1.2), rngRange(-0.08, 0.07), rngRange(-5.0, 5.0)),
+                    1880.0, 214.0, -104.0, 880.0, 0.64, -14.0, 460.0, 420.0, 0.0, -60.0, 380.0,
+                    74.0, 6.0, 1.15, 300.0, 320.0,
+                    vary = VarySpec(rngRange(-18.0, 30.0), rngRange(-16.0, 28.0), rngRange(-5.0, 5.0), rngRange(0.86, 1.16), rngRange(-0.06, 0.06), rngRange(-4.0, 4.0)),
                 ),
                 ViewSpec(
-                    1690.0, 466.0, -88.0, 352.0, 0.40, -19.0, 900.0, 900.0, 0.50, -70.0, 430.0,
-                    92.0, 5.5, 1.15, 420.0, 380.0,
-                    vary = VarySpec(rngRange(-10.0, 70.0), rngRange(-46.0, 20.0), null, rngRange(0.86, 1.04), rngRange(-0.05, 0.10), rngRange(-8.0, 12.0)),
+                    1816.0, 240.0, -118.0, 620.0, 0.72, -10.0, 440.0, 380.0, 0.0, -40.0, 360.0,
+                    66.0, 5.5, 1.15, 280.0, 260.0,
+                    vary = VarySpec(rngRange(-14.0, 36.0), rngRange(-14.0, 26.0), rngRange(-6.0, 6.0), rngRange(0.88, 1.14), rngRange(-0.06, 0.08), rngRange(-5.0, 5.0)),
                     bands = arrayOf(
-                        BandSpec(108.0, 0.0, PART_MIXED, 0.96, 40.0, 8.0, 0.0, 0.10, 6.0),
-                        BandSpec(30.0, -4.0, PART_GROOVE, 0.88, 8.0, 4.0, 0.42, 0.6, -5.0),
-                        BandSpec(62.0, 2.0, PART_CALM, 0.96, 6.0, 2.0, 0.94, 1.0, 4.0),
-                        BandSpec(5.0, 13.0, PART_DENSE, 0.75, 1.5, 1.5, 1.0, 1.0, -7.0, 4.0),
-                        BandSpec(26.0, 8.0, PART_OPEN, 0.5, 3.0, 22.0, 1.0, 1.0, 4.0),
+                        BandSpec(108.0, 0.0, PART_MIXED, 0.96, 48.0, 8.0, 0.0, 0.10, 6.0),
+                        BandSpec(30.0, -4.0, PART_GROOVE, 0.88, 7.0, 4.0, 0.42, 0.60, -5.0),
+                        BandSpec(66.0, 1.0, PART_CALM, 0.96, 6.0, 2.5, 0.94, 1.0, 4.0),
+                        BandSpec(5.0, 12.0, PART_DENSE, 0.75, 1.5, 1.5, 1.0, 1.0, -7.0, 3.5),
+                        BandSpec(28.0, 7.0, PART_OPEN, 0.50, 3.0, 22.0, 1.0, 1.0, 4.0),
                     ),
                 ),
                 ViewSpec(
-                    1448.0, 206.0, 158.0, 760.0, 0.92, 0.0, 1500.0, 900.0, 0.0, -180.0, 430.0,
-                    62.0, 6.0, 1.15, 300.0, 520.0,
-                    vary = VarySpec(rngRange(-6.0, 40.0), rngRange(-50.0, 40.0), rngRange(-6.0, 6.0), rngRange(0.94, 1.2), rngRange(-0.08, 0.08), rngRange(-6.0, 6.0)),
+                    1856.0, 258.0, -96.0, 1120.0, 0.56, -12.0, 480.0, 420.0, 0.0, -90.0, 380.0,
+                    64.0, 5.5, 1.15, 280.0, 300.0,
+                    vary = VarySpec(rngRange(-20.0, 30.0), rngRange(-16.0, 26.0), rngRange(-5.0, 5.0), rngRange(0.86, 1.16), rngRange(-0.06, 0.06), rngRange(-4.0, 4.0)),
                     bands = arrayOf(
-                        BandSpec(92.0, 0.0, PART_MIXED, 0.95, 48.0, 12.0, 0.0, 0.10, 5.0),
-                        BandSpec(30.0, -6.0, PART_DENSE, 0.86, 8.0, 6.0, 0.42, 0.6, -4.0),
-                        BandSpec(52.0, -2.0, PART_CALM, 0.95, 8.0, 3.0, 0.94, 1.0, 3.0),
-                        BandSpec(5.0, 13.0, PART_DENSE, 0.75, 2.0, 2.0, 1.0, 1.0, -7.0, 4.0),
-                        BandSpec(30.0, 8.0, PART_OPEN, 0.5, 3.0, 28.0, 1.0, 1.0, 4.0),
+                        BandSpec(104.0, 0.0, PART_MIXED, 0.95, 48.0, 10.0, 0.0, 0.10, 5.0),
+                        BandSpec(30.0, -5.0, PART_DENSE, 0.86, 7.0, 5.0, 0.42, 0.60, -4.0),
+                        BandSpec(62.0, -2.0, PART_CALM, 0.95, 7.0, 3.0, 0.94, 1.0, 3.0),
+                        BandSpec(5.0, 12.0, PART_DENSE, 0.75, 1.5, 1.5, 1.0, 1.0, -7.0, 3.5),
+                        BandSpec(30.0, 7.0, PART_OPEN, 0.50, 3.0, 24.0, 1.0, 1.0, 4.0),
                     ),
                 ),
             ),
         ),
         RingsSceneId.ROWS to SceneSpec(
-            text = box(600.0, 60.0, 1320.0, 780.0),
-            foot = 1360.0,
+            text = box(596.0, 40.0, 1266.0, 942.0),
+            fall = 16.0,
+            clock = 1.0,
+            foot = 1618.0,
+            railTo = 596.0,
             edgeOut = true,
             bands = arrayOf(
                 BandSpec(92.0, 0.0, PART_MIXED, 0.95, 46.0, 8.0, 0.0, 0.12, 5.0),
@@ -235,293 +253,252 @@ internal object RingsScenes {
             ),
             views = arrayOf(
                 ViewSpec(
-                    1680.0, 926.0, -100.0, 1100.0, 0.60, -9.0, 400.0, 620.0, 0.0, 210.0, 420.0,
-                    52.0, 4.5, 1.0, 220.0, 420.0,
-                    vary = VarySpec(rngRange(-10.0, 60.0), rngRange(-8.0, 20.0), rngRange(-6.0, 6.0), rngRange(0.85, 1.3), rngRange(-0.08, 0.06), rngRange(-1.0, 6.0)),
+                    1836.0, 994.0, -98.0, 1180.0, 0.46, -1.5, 420.0, 320.0, 0.0, -30.0, 320.0,
+                    52.0, 4.5, 1.0, 220.0, 240.0,
+                    vary = VarySpec(rngRange(-14.0, 26.0), rngRange(0.0, 7.0), rngRange(-3.0, 3.0), rngRange(0.86, 1.22), rngRange(-0.05, 0.06), rngRange(-1.2, 1.2)),
                 ),
                 ViewSpec(
-                    1760.0, 866.0, -90.0, 2300.0, 0.34, -3.4, 480.0, 500.0, 0.0, 60.0, 460.0,
-                    52.0, 4.5, 1.0, 360.0, 300.0,
-                    vary = VarySpec(rngRange(-60.0, 60.0), rngRange(0.0, 24.0), null, rngRange(0.8, 1.3), rngRange(-0.05, 0.06), rngRange(-1.4, 1.4)),
+                    1870.0, 994.0, -104.0, 920.0, 0.50, -2.0, 420.0, 340.0, 0.0, 20.0, 300.0,
+                    50.0, 4.5, 1.0, 240.0, 240.0,
+                    vary = VarySpec(rngRange(-12.0, 20.0), rngRange(0.0, 7.0), rngRange(-3.0, 3.0), rngRange(0.88, 1.20), rngRange(-0.05, 0.06), rngRange(-1.2, 1.2)),
                 ),
             ),
         ),
         RingsSceneId.LIST to SceneSpec(
-            text = box(600.0, 60.0, 1130.0, 920.0),
+            // Clears Library hearts (x=1790..1850), EPG guide grid, poster titles, Search, Sport, clock, and hints.
+            text = box(148.0, 40.0, 1714.0, 942.0),
+            fall = 16.0,
+            clock = 1.0,
+            foot = 1668.0,
+            railTo = 150.0,
             edgeOut = true,
             fix = true,
             bands = arrayOf(
                 BandSpec(0.0, 0.0, PART_OPEN, 0.0, 2.0, 2.0, 1.0, 1.0, 4.0),
-                BandSpec(5.0, 0.0, PART_DENSE, 0.7, 2.0, 2.0, 1.0, 1.0, -5.0, 2.0),
+                BandSpec(5.0, 0.0, PART_DENSE, 0.74, 2.0, 2.0, 1.0, 1.0, -5.0, 1.4),
                 BandSpec(17.0, 4.0, PART_CALM, 0.97, 3.0, 3.0, 0.90, 1.0, -4.0),
-                BandSpec(7.0, 4.0, PART_GROOVE, 0.9, 2.0, 2.0, 0.45, 0.62, 5.0),
-                BandSpec(27.0, 3.0, PART_DENSE, 1.0, 4.0, 3.0, 0.12, 0.0, 4.0),
+                BandSpec(7.0, 3.0, PART_GROOVE, 0.90, 2.0, 2.0, 0.45, 0.62, 5.0),
+                BandSpec(27.0, 2.0, PART_DENSE, 1.0, 4.0, 3.0, 0.12, 0.0, 4.0),
             ),
             views = arrayOf(
                 ViewSpec(
-                    1862.0, 732.0, 180.0, 1020.0, 1.0, 0.0, 560.0, 520.0, 0.0, -60.0, 420.0,
-                    46.0, 3.2, 1.15, 300.0, 340.0,
-                    vary = VarySpec(rngRange(0.0, 3.0), rngRange(-36.0, 30.0), null, rngRange(0.86, 1.2), null, rngRange(-1.5, 1.5)),
+                    1872.0, 680.0, 180.0, 1180.0, 1.0, 0.0, 560.0, 520.0, 0.0, -50.0, 420.0,
+                    44.0, 3.2, 1.15, 300.0, 320.0,
+                    vary = VarySpec(rngRange(0.0, 4.0), rngRange(-50.0, 50.0), null, rngRange(0.86, 1.22), null, rngRange(-0.5, 0.5)),
                 ),
                 ViewSpec(
-                    1740.0, 987.0, -90.0, 640.0, 0.42, -3.0, 900.0, 700.0, 0.0, -40.0, 430.0,
-                    70.0, 5.0, 1.15, 360.0, 260.0,
-                    vary = VarySpec(rngRange(-40.0, 60.0), rngRange(0.0, 6.0), rngRange(-3.0, 3.0), rngRange(0.86, 1.2), rngRange(-0.05, 0.07), rngRange(-2.5, 0.5)),
-                    bands = arrayOf(
-                        BandSpec(20.0, 0.0, PART_OPEN, 0.5, 16.0, 3.0, 1.0, 1.0, 4.0),
-                        BandSpec(7.0, 9.0, PART_DENSE, 0.7, 2.0, 2.0, 1.0, 1.0, -5.0, 3.0),
-                        BandSpec(52.0, 14.0, PART_CALM, 0.97, 6.0, 5.0, 0.92, 1.0, -4.0),
-                        BandSpec(20.0, 8.0, PART_GROOVE, 0.9, 4.0, 4.0, 0.45, 0.62, 5.0),
-                        BandSpec(96.0, 2.0, PART_MIXED, 1.0, 10.0, 6.0, 0.12, 0.0, 4.0),
-                    ),
-                    text = box(600.0, 60.0, 1130.0, 896.0),
-                    fall = 30.0,
+                    1872.0, 540.0, 180.0, 1520.0, 1.0, 0.0, 540.0, 560.0, 0.0, 40.0, 420.0,
+                    44.0, 3.2, 1.15, 320.0, 300.0,
+                    vary = VarySpec(rngRange(0.0, 4.0), rngRange(-60.0, 70.0), null, rngRange(0.84, 1.20), null, rngRange(-0.4, 0.4)),
                 ),
                 ViewSpec(
-                    1846.0, 1029.0, -37.0, 356.0, 0.24, -2.0, 900.0, 900.0, 0.5, -60.0, 330.0,
-                    54.0, 6.0, 1.2, 330.0, 240.0,
-                    vary = VarySpec(rngRange(-10.0, 16.0), rngRange(0.0, 7.0), null, rngRange(0.92, 1.04), rngRange(-0.03, 0.02), rngRange(-2.0, 1.0)),
-                    bands = arrayOf(
-                        BandSpec(22.0, 0.0, PART_OPEN, 0.5, 18.0, 3.0, 1.0, 1.0, 4.0),
-                        BandSpec(5.0, 8.0, PART_DENSE, 0.7, 2.0, 2.0, 1.0, 1.0, -5.0, 2.0),
-                        BandSpec(34.0, 10.0, PART_CALM, 0.97, 5.0, 3.0, 0.92, 1.0, -4.0),
-                        BandSpec(14.0, 6.0, PART_GROOVE, 0.9, 3.0, 3.0, 0.45, 0.62, 5.0),
-                        BandSpec(62.0, 2.0, PART_MIXED, 1.0, 8.0, 5.0, 0.12, 0.0, 4.0),
-                    ),
-                    text = box(600.0, 60.0, 1130.0, 896.0),
-                    fall = 30.0,
+                    1872.0, 780.0, 179.0, 1020.0, 1.0, 0.0, 560.0, 480.0, 0.0, -80.0, 380.0,
+                    44.0, 3.4, 1.15, 300.0, 280.0,
+                    vary = VarySpec(rngRange(0.0, 4.0), rngRange(-50.0, 40.0), rngRange(-1.0, 1.5), rngRange(0.88, 1.18), null, rngRange(-0.5, 0.5)),
                 ),
             ),
         ),
         RingsSceneId.LIVE to SceneSpec(
-            text = box(600.0, 60.0, 1260.0, 648.0),
-            foot = 1606.0,
+            // Clears channel list + hearts and right preview pane (including up to 9-line descriptions and upcoming rows).
+            text = box(596.0, 40.0, 1266.0, 942.0),
+            fall = 16.0,
+            clock = 1.0,
+            foot = 1638.0,
+            railTo = 596.0,
             edgeOut = true,
+            fix = true,
             bands = arrayOf(
-                BandSpec(90.0, 0.0, PART_MIXED, 0.96, 30.0, 6.0, 0.0, 0.10, 6.0),
-                BandSpec(22.0, -2.0, PART_GROOVE, 0.9, 6.0, 3.0, 0.46, 0.62, -5.0),
-                BandSpec(44.0, 2.0, PART_CALM, 0.96, 5.0, 2.0, 0.95, 1.0, 4.0),
-                BandSpec(4.0, 13.0, PART_DENSE, 0.75, 1.5, 1.5, 1.0, 1.0, -7.0, 4.0),
-                BandSpec(18.0, 7.0, PART_OPEN, 0.45, 3.0, 16.0, 1.0, 1.0, 4.0),
+                BandSpec(18.0, 0.0, PART_OPEN, 0.52, 10.0, 3.0, 1.0, 1.0, 4.0),
+                BandSpec(6.0, 4.0, PART_DENSE, 0.76, 2.0, 2.0, 1.0, 1.0, -5.0, 1.6),
+                BandSpec(32.0, 7.0, PART_CALM, 0.97, 5.0, 4.0, 0.92, 1.0, -4.0),
+                BandSpec(13.0, 4.0, PART_GROOVE, 0.90, 3.0, 3.0, 0.45, 0.62, 5.0),
+                BandSpec(56.0, 2.0, PART_MIXED, 1.0, 7.0, 5.0, 0.12, 0.0, 4.0),
             ),
             views = arrayOf(
                 ViewSpec(
-                    1752.0, 742.0, -100.0, 362.0, 0.36, -10.0, 760.0, 760.0, 0.46, 60.0, 430.0,
-                    60.0, 4.4, 1.15, 330.0, 380.0,
-                    vary = VarySpec(rngRange(-6.0, 40.0), rngRange(-8.0, 4.0), null, rngRange(0.88, 1.03), rngRange(-0.05, 0.02), rngRange(-2.0, 12.0)),
+                    1856.0, 992.0, -98.0, 1040.0, 0.46, -1.2, 340.0, 300.0, 0.0, -20.0, 280.0,
+                    48.0, 4.4, 1.15, 220.0, 220.0,
+                    vary = VarySpec(rngRange(-10.0, 22.0), rngRange(0.0, 6.0), rngRange(-3.0, 3.0), rngRange(0.88, 1.20), rngRange(-0.05, 0.06), rngRange(-1.0, 1.0)),
                 ),
                 ViewSpec(
-                    1744.0, 836.0, -126.0, 430.0, 1.0, 0.0, 420.0, 560.0, 0.0, 60.0, 330.0,
-                    66.0, 5.5, 1.15, 240.0, 300.0,
-                    vary = VarySpec(rngRange(-6.0, 40.0), rngRange(0.0, 44.0), rngRange(-6.0, 8.0), rngRange(0.92, 1.2), rngRange(-0.14, 0.0), rngRange(-8.0, 8.0)),
-                    bands = arrayOf(
-                        BandSpec(112.0, 0.0, PART_MIXED, 0.96, 60.0, 12.0, 0.0, 0.10, 5.0),
-                        BandSpec(34.0, -6.0, PART_DENSE, 0.88, 8.0, 6.0, 0.44, 0.6, -4.0),
-                        BandSpec(62.0, -2.0, PART_CALM, 0.96, 8.0, 3.0, 0.94, 1.0, 3.0),
-                        BandSpec(5.0, 13.0, PART_DENSE, 0.75, 2.0, 2.0, 1.0, 1.0, -7.0, 4.0),
-                        BandSpec(24.0, 8.0, PART_OPEN, 0.5, 3.0, 22.0, 1.0, 1.0, 4.0),
-                    ),
+                    1874.0, 992.0, -106.0, 840.0, 0.50, -1.6, 340.0, 320.0, 0.0, 20.0, 280.0,
+                    48.0, 4.4, 1.15, 220.0, 240.0,
+                    vary = VarySpec(rngRange(-8.0, 18.0), rngRange(0.0, 6.0), rngRange(-3.0, 3.0), rngRange(0.88, 1.20), rngRange(-0.05, 0.06), rngRange(-1.0, 1.0)),
                 ),
                 ViewSpec(
-                    1830.0, 778.0, -92.0, 450.0, 0.22, -9.0, 900.0, 900.0, 0.42, -120.0, 420.0,
-                    70.0, 4.4, 1.15, 360.0, 360.0,
-                    vary = VarySpec(rngRange(10.0, 60.0), rngRange(-20.0, 30.0), null, rngRange(0.84, 0.96), rngRange(-0.02, 0.05), rngRange(-6.0, 8.0)),
+                    1842.0, 994.0, -93.0, 1260.0, 0.44, -0.8, 320.0, 280.0, 0.0, -30.0, 280.0,
+                    48.0, 4.4, 1.15, 220.0, 220.0,
+                    vary = VarySpec(rngRange(-8.0, 22.0), rngRange(0.0, 6.0), rngRange(-2.5, 2.5), rngRange(0.88, 1.18), rngRange(-0.04, 0.05), rngRange(-1.0, 1.0)),
                 ),
             ),
         ),
         RingsSceneId.PROGRAMMES to SceneSpec(
-            text = box(600.0, 40.0, 1080.0, 960.0),
+            // Clears both ProgrammeDayPage (120..1800, 56..1040) and WatchbackOverPlayer (0..1856, 44..980 + hints).
+            text = box(0.0, 40.0, 1862.0, 942.0),
+            fall = 16.0,
+            foot = 1824.0,
             edgeOut = true,
             fix = true,
             bands = arrayOf(
                 BandSpec(0.0, 0.0, PART_OPEN, 0.0, 2.0, 2.0, 1.0, 1.0, 4.0),
-                BandSpec(6.0, 0.0, PART_DENSE, 0.7, 2.0, 2.0, 1.0, 1.0, -5.0, 2.0),
-                BandSpec(26.0, 9.0, PART_CALM, 0.95, 3.0, 3.0, 0.90, 1.0, -4.0),
-                BandSpec(11.0, 8.0, PART_GROOVE, 0.85, 2.0, 2.0, 0.45, 0.62, 5.0),
-                BandSpec(58.0, 3.0, PART_MIXED, 0.96, 6.0, 14.0, 0.12, 0.0, 4.0),
+                BandSpec(5.0, 0.0, PART_DENSE, 0.74, 2.0, 2.0, 1.0, 1.0, -5.0, 1.4),
+                BandSpec(17.0, 4.0, PART_CALM, 0.96, 3.0, 3.0, 0.90, 1.0, -4.0),
+                BandSpec(8.0, 3.0, PART_GROOVE, 0.88, 2.0, 2.0, 0.45, 0.62, 5.0),
+                BandSpec(28.0, 2.0, PART_MIXED, 0.98, 5.0, 4.0, 0.12, 0.0, 4.0),
             ),
             views = arrayOf(
                 ViewSpec(
-                    1806.0, 560.0, 180.0, 2300.0, 1.0, 1.4, 620.0, 620.0, 0.0, 120.0, 520.0,
-                    82.0, 4.0, 1.05, 360.0, 420.0,
-                    vary = VarySpec(rngRange(0.0, 8.0), rngRange(-160.0, 160.0), null, rngRange(0.75, 1.3), null, rngRange(-1.0, 1.0)),
+                    1872.0, 540.0, 180.0, 1820.0, 1.0, 0.0, 600.0, 600.0, 0.0, 80.0, 460.0,
+                    44.0, 3.4, 1.10, 340.0, 360.0,
+                    vary = VarySpec(rngRange(0.0, 4.0), rngRange(-100.0, 100.0), null, rngRange(0.78, 1.25), null, rngRange(-0.4, 0.4)),
                 ),
                 ViewSpec(
-                    330.0, 760.0, -66.0, 640.0, 0.86, -6.0, 1000.0, 420.0, 0.0, -140.0, 400.0,
-                    60.0, 4.5, 1.1, 360.0, 200.0,
-                    vary = VarySpec(rngRange(-50.0, 30.0), rngRange(-20.0, 50.0), null, rngRange(0.85, 1.2), rngRange(-0.1, 0.1), rngRange(-6.0, 6.0)),
+                    1872.0, 660.0, 180.0, 1280.0, 1.0, 0.0, 580.0, 540.0, 0.0, -60.0, 420.0,
+                    44.0, 3.4, 1.10, 320.0, 320.0,
+                    vary = VarySpec(rngRange(0.0, 4.0), rngRange(-90.0, 80.0), null, rngRange(0.82, 1.22), null, rngRange(-0.4, 0.4)),
                 ),
             ),
         ),
         RingsSceneId.FILM to SceneSpec(
-            text = box(590.0, 238.0, 1330.0, 800.0),
+            // Frames the poster on the left (x=0..556) and keeps all right-side text, buttons, cast, and hints clear.
+            text = box(556.0, 16.0, 1368.0, 982.0),
+            fall = 42.0,
+            foot = 1288.0,
             edgeOut = true,
             bands = arrayOf(
-                BandSpec(92.0, 0.0, PART_CALM, 0.96, 40.0, 8.0, 1.0, 0.92, 5.0),
-                BandSpec(36.0, -4.0, PART_DENSE, 0.88, 8.0, 6.0, 0.60, 0.42, -5.0),
-                BandSpec(150.0, -4.0, PART_MIXED, 0.97, 10.0, 3.0, 0.10, 0.0, 4.0),
-                BandSpec(7.0, 22.0, PART_DENSE, 0.75, 2.0, 2.0, 0.0, 0.0, -7.0, 5.0),
-                BandSpec(44.0, 12.0, PART_OPEN, 0.6, 3.0, 34.0, 0.0, 0.0, 4.0),
+                BandSpec(86.0, 0.0, PART_CALM, 0.96, 38.0, 8.0, 1.0, 0.92, 5.0),
+                BandSpec(32.0, -4.0, PART_DENSE, 0.88, 8.0, 6.0, 0.60, 0.42, -5.0),
+                BandSpec(132.0, -4.0, PART_MIXED, 0.97, 10.0, 3.0, 0.10, 0.0, 4.0),
+                BandSpec(6.0, 18.0, PART_DENSE, 0.75, 2.0, 2.0, 0.0, 0.0, -7.0, 4.0),
+                BandSpec(38.0, 10.0, PART_OPEN, 0.60, 3.0, 30.0, 0.0, 0.0, 4.0),
             ),
             views = arrayOf(
                 ViewSpec(
-                    90.0, 0.0, -120.0, 578.0, 1.0, 0.0, 1420.0, 640.0, 0.0, 120.0, 520.0,
-                    168.0, 7.0, 1.15, 760.0, 520.0,
-                    vary = VarySpec(rngRange(-30.0, 30.0), rngRange(-34.0, 30.0), rngRange(-10.0, 8.0), rngRange(0.92, 1.12), rngRange(-0.12, 0.0), rngRange(-12.0, 12.0)),
+                    76.0, 36.0, -120.0, 520.0, 1.0, 0.0, 1240.0, 520.0, 0.0, 100.0, 460.0,
+                    144.0, 6.5, 1.15, 640.0, 420.0,
+                    vary = VarySpec(rngRange(-30.0, 16.0), rngRange(-26.0, 26.0), rngRange(-8.0, 8.0), rngRange(0.90, 1.08), rngRange(-0.10, 0.0), rngRange(-10.0, 10.0)),
                 ),
                 ViewSpec(
-                    330.0, 52.0, -90.0, 790.0, 0.52, -22.0, 1500.0, 560.0, 0.0, -240.0, 560.0,
-                    150.0, 7.0, 1.15, 800.0, 420.0,
-                    vary = VarySpec(rngRange(-30.0, 20.0), rngRange(-16.0, 26.0), rngRange(-6.0, 4.0), rngRange(0.92, 1.1), rngRange(-0.06, 0.08), rngRange(-5.0, 6.0)),
+                    218.0, 74.0, -96.0, 620.0, 0.62, -18.0, 1480.0, 480.0, 0.0, -160.0, 480.0,
+                    132.0, 6.5, 1.15, 720.0, 380.0,
+                    vary = VarySpec(rngRange(-28.0, 14.0), rngRange(-16.0, 24.0), rngRange(-5.0, 4.0), rngRange(0.90, 1.08), rngRange(-0.06, 0.06), rngRange(-4.0, 5.0)),
                 ),
                 ViewSpec(
-                    118.0, 588.0, -128.0, 470.0, 1.0, 0.0, 1200.0, 760.0, 0.0, -160.0, 460.0,
-                    150.0, 7.0, 1.15, 520.0, 320.0,
-                    vary = VarySpec(rngRange(-34.0, 16.0), rngRange(-30.0, 30.0), rngRange(-8.0, 8.0), rngRange(0.94, 1.16), rngRange(-0.12, 0.0), rngRange(-10.0, 10.0)),
+                    98.0, 620.0, -128.0, 440.0, 1.0, 0.0, 1120.0, 620.0, 0.0, -140.0, 420.0,
+                    132.0, 6.5, 1.15, 500.0, 280.0,
+                    vary = VarySpec(rngRange(-34.0, 10.0), rngRange(-26.0, 26.0), rngRange(-8.0, 6.0), rngRange(0.92, 1.10), rngRange(-0.10, 0.0), rngRange(-8.0, 8.0)),
                 ),
             ),
         ),
         RingsSceneId.SERIES to SceneSpec(
-            text = box(600.0, 40.0, 1320.0, 660.0),
+            text = box(556.0, 16.0, 1368.0, 982.0),
+            fall = 42.0,
+            foot = 1288.0,
             edgeOut = true,
             bands = arrayOf(
-                BandSpec(210.0, 0.0, PART_CALM, 0.95, 90.0, 12.0, 0.0, 0.12, 5.0),
-                BandSpec(32.0, -6.0, PART_GROOVE, 0.9, 8.0, 6.0, 0.42, 0.58, -5.0),
-                BandSpec(76.0, -3.0, PART_DENSE, 0.97, 8.0, 3.0, 0.95, 1.0, 4.0),
-                BandSpec(5.0, 16.0, PART_DENSE, 0.75, 1.5, 1.5, 1.0, 1.0, -7.0, 4.0),
-                BandSpec(40.0, 10.0, PART_OPEN, 0.5, 3.0, 34.0, 1.0, 1.0, 4.0),
+                BandSpec(86.0, 0.0, PART_CALM, 0.96, 38.0, 8.0, 0.0, 0.12, 5.0),
+                BandSpec(32.0, -4.0, PART_GROOVE, 0.90, 8.0, 6.0, 0.42, 0.58, -5.0),
+                BandSpec(120.0, -3.0, PART_DENSE, 0.97, 8.0, 3.0, 0.95, 1.0, 4.0),
+                BandSpec(6.0, 16.0, PART_DENSE, 0.75, 1.5, 1.5, 1.0, 1.0, -7.0, 4.0),
+                BandSpec(36.0, 10.0, PART_OPEN, 0.50, 3.0, 30.0, 1.0, 1.0, 4.0),
             ),
             views = arrayOf(
                 ViewSpec(
-                    300.0, 724.0, -66.0, 720.0, 0.80, -4.0, 900.0, 360.0, 0.0, -120.0, 430.0,
-                    140.0, 6.5, 1.1, 520.0, 260.0,
-                    vary = VarySpec(rngRange(-50.0, 0.0), rngRange(0.0, 40.0), rngRange(-8.0, 8.0), rngRange(0.85, 1.30), rngRange(-0.12, 0.08), rngRange(-6.0, 6.0)),
-                ),
-                ViewSpec(
-                    1560.0, 800.0, -90.0, 1300.0, 0.46, -12.0, 620.0, 700.0, 0.0, 60.0, 520.0,
-                    104.0, 6.5, 1.1, 420.0, 420.0,
-                    vary = VarySpec(rngRange(-40.0, 60.0), rngRange(-10.0, 46.0), null, rngRange(0.8, 1.2), rngRange(-0.08, 0.08), rngRange(-4.0, 4.0)),
-                    bands = arrayOf(
-                        BandSpec(150.0, 0.0, PART_MIXED, 0.95, 80.0, 12.0, 0.0, 0.12, 5.0),
-                        BandSpec(38.0, -6.0, PART_DENSE, 0.9, 8.0, 6.0, 0.42, 0.58, -5.0),
-                        BandSpec(86.0, -3.0, PART_CALM, 0.97, 8.0, 3.0, 0.95, 1.0, 4.0),
-                        BandSpec(6.0, 17.0, PART_DENSE, 0.75, 1.5, 1.5, 1.0, 1.0, -7.0, 4.0),
-                        BandSpec(44.0, 10.0, PART_OPEN, 0.5, 3.0, 36.0, 1.0, 1.0, 4.0),
-                    ),
-                ),
-                ViewSpec(
-                    1640.0, 172.0, 110.0, 500.0, 0.42, -6.0, 680.0, 620.0, 0.0, 80.0, 430.0,
-                    60.0, 5.5, 1.1, 360.0, 380.0,
-                    vary = VarySpec(rngRange(-50.0, 50.0), rngRange(-14.0, 14.0), rngRange(-6.0, 8.0), rngRange(0.85, 1.25), rngRange(-0.07, 0.05), rngRange(-6.0, 4.0)),
-                    bands = arrayOf(
-                        BandSpec(98.0, 0.0, PART_MIXED, 0.95, 50.0, 10.0, 0.0, 0.12, 5.0),
-                        BandSpec(28.0, -5.0, PART_DENSE, 0.9, 6.0, 5.0, 0.42, 0.58, -5.0),
-                        BandSpec(50.0, -2.0, PART_CALM, 0.97, 6.0, 3.0, 0.95, 1.0, 4.0),
-                        BandSpec(5.0, 13.0, PART_DENSE, 0.75, 1.5, 1.5, 1.0, 1.0, -7.0, 4.0),
-                        BandSpec(28.0, 8.0, PART_OPEN, 0.5, 3.0, 26.0, 1.0, 1.0, 4.0),
-                    ),
-                    text = box(600.0, 316.0, 1320.0, 390.0),
+                    76.0, 36.0, -120.0, 520.0, 1.0, 0.0, 1240.0, 520.0, 0.0, 100.0, 460.0,
+                    140.0, 6.5, 1.10, 520.0, 260.0,
+                    vary = VarySpec(rngRange(-30.0, 16.0), rngRange(-26.0, 26.0), rngRange(-8.0, 8.0), rngRange(0.90, 1.08), rngRange(-0.10, 0.0), rngRange(-10.0, 10.0)),
                 ),
             ),
         ),
         RingsSceneId.PROFILES to SceneSpec(
-            text = box(560.0, 300.0, 760.0, 452.0),
-            edgeOut = false,
+            // Clears centered title and full-width row of profile tiles, 2-line names, and kids badges.
+            text = box(36.0, 274.0, 1848.0, 546.0),
+            fall = 44.0,
+            edgeOut = true,
             bands = arrayOf(
-                BandSpec(196.0, 0.0, PART_MIXED, 0.97, 120.0, 16.0, 0.0, 0.10, 5.0),
-                BandSpec(62.0, -6.0, PART_GROOVE, 0.90, 10.0, 8.0, 0.40, 0.60, -4.0),
-                BandSpec(150.0, -4.0, PART_CALM, 0.98, 14.0, 70.0, 0.90, 1.0, 4.0),
-                BandSpec(8.0, 18.0, PART_DENSE, 0.75, 2.0, 2.0, 1.0, 1.0, -7.0, 7.0),
-                BandSpec(70.0, 18.0, PART_OPEN, 0.5, 3.0, 40.0, 1.0, 1.0, 3.0),
+                BandSpec(110.0, 0.0, PART_MIXED, 0.97, 62.0, 12.0, 0.0, 0.10, 5.0),
+                BandSpec(34.0, -4.0, PART_GROOVE, 0.90, 8.0, 6.0, 0.40, 0.60, -4.0),
+                BandSpec(76.0, -3.0, PART_CALM, 0.98, 10.0, 4.0, 0.90, 1.0, 4.0),
+                BandSpec(6.0, 12.0, PART_DENSE, 0.75, 2.0, 2.0, 1.0, 1.0, -7.0, 5.0),
+                BandSpec(38.0, 10.0, PART_OPEN, 0.50, 3.0, 28.0, 1.0, 1.0, 3.0),
             ),
             views = arrayOf(
                 ViewSpec(
-                    1130.0, 868.0, 82.0, 1500.0, 0.80, -7.0, 1700.0, 1700.0, 0.0, -330.0, 760.0,
-                    104.0, 10.0, 1.2, 1000.0, 900.0,
-                    vary = VarySpec(rngRange(-60.0, 50.0), rngRange(4.0, 46.0), rngRange(-6.0, 6.0), rngRange(0.92, 1.3), rngRange(-0.12, 0.06), rngRange(-4.0, 5.0), mirror = true),
+                    1040.0, 852.0, -90.0, 1820.0, 0.76, -3.5, 1360.0, 1360.0, 0.0, -240.0, 620.0,
+                    76.0, 7.0, 1.20, 720.0, 720.0,
+                    vary = VarySpec(rngRange(-120.0, 120.0), rngRange(0.0, 24.0), rngRange(-4.0, 4.0), rngRange(0.84, 1.22), rngRange(-0.08, 0.08), rngRange(-2.5, 2.5), mirror = true),
                 ),
                 ViewSpec(
-                    960.0, 880.0, 90.0, 1010.0, 0.50, -6.0, 2600.0, 2600.0, 0.55, -520.0, 900.0,
-                    96.0, 8.0, 1.2, 1200.0, 900.0,
-                    vary = VarySpec(rngRange(-30.0, 30.0), rngRange(0.0, 26.0), rngRange(-8.0, 8.0), rngRange(0.98, 1.12), rngRange(-0.02, 0.05), rngRange(-4.0, 5.0), mirror = true),
-                    bands = arrayOf(
-                        BandSpec(168.0, 0.0, PART_MIXED, 0.97, 80.0, 14.0, 0.0, 0.10, 5.0),
-                        BandSpec(52.0, -6.0, PART_GROOVE, 0.90, 10.0, 8.0, 0.40, 0.60, -4.0),
-                        BandSpec(120.0, -4.0, PART_CALM, 0.98, 12.0, 6.0, 0.90, 1.0, 4.0),
-                        BandSpec(8.0, 20.0, PART_DENSE, 0.75, 2.0, 2.0, 1.0, 1.0, -7.0, 7.0),
-                        BandSpec(70.0, 18.0, PART_OPEN, 0.5, 3.0, 44.0, 1.0, 1.0, 3.0),
-                    ),
+                    960.0, 868.0, -90.0, 1460.0, 0.64, 3.0, 1280.0, 1280.0, 0.0, 180.0, 580.0,
+                    72.0, 7.0, 1.20, 660.0, 660.0,
+                    vary = VarySpec(rngRange(-140.0, 140.0), rngRange(0.0, 22.0), rngRange(-4.0, 4.0), rngRange(0.86, 1.20), rngRange(-0.06, 0.08), rngRange(-3.0, 3.0), mirror = true),
                 ),
                 ViewSpec(
-                    960.0, 806.0, -90.0, 1700.0, 0.86, 0.0, 1500.0, 1500.0, 0.0, -260.0, 700.0,
-                    96.0, 8.0, 1.2, 760.0, 760.0,
-                    vary = VarySpec(rngRange(-160.0, 160.0), rngRange(0.0, 36.0), null, rngRange(0.8, 1.25), rngRange(-0.1, 0.1), rngRange(-5.0, 5.0)),
-                    bands = arrayOf(
-                        BandSpec(150.0, 0.0, PART_MIXED, 0.97, 90.0, 14.0, 0.0, 0.10, 5.0),
-                        BandSpec(40.0, -6.0, PART_GROOVE, 0.90, 10.0, 8.0, 0.40, 0.60, -4.0),
-                        BandSpec(84.0, -4.0, PART_CALM, 0.98, 12.0, 4.0, 0.90, 1.0, 4.0),
-                        BandSpec(7.0, 14.0, PART_DENSE, 0.75, 2.0, 2.0, 1.0, 1.0, -7.0, 5.0),
-                        BandSpec(46.0, 12.0, PART_OPEN, 0.5, 3.0, 40.0, 1.0, 1.0, 3.0),
-                    ),
-                    edgeOut = true,
+                    960.0, 848.0, -90.0, 2360.0, 0.84, 0.0, 1440.0, 1440.0, 0.0, -180.0, 660.0,
+                    74.0, 7.0, 1.20, 760.0, 760.0,
+                    vary = VarySpec(rngRange(-160.0, 160.0), rngRange(0.0, 26.0), null, rngRange(0.82, 1.24), rngRange(-0.08, 0.08), rngRange(-2.0, 2.0)),
                 ),
             ),
         ),
         RingsSceneId.SETTINGS to SceneSpec(
-            text = box(600.0, 40.0, 1260.0, 540.0),
+            // Clears rows (y=140..905), values/switches (x=1500..1870), help text (y=880..980), clock, and hints.
+            text = box(596.0, 40.0, 1278.0, 942.0),
+            fall = 16.0,
+            clock = 1.0,
+            foot = 1528.0,
+            railTo = 596.0,
             edgeOut = true,
+            fix = true,
             bands = arrayOf(
-                BandSpec(170.0, 0.0, PART_MIXED, 0.96, 90.0, 14.0, 0.0, 0.10, 5.0),
-                BandSpec(46.0, -6.0, PART_GROOVE, 0.88, 8.0, 6.0, 0.42, 0.6, -4.0),
-                BandSpec(92.0, -3.0, PART_CALM, 0.96, 10.0, 3.0, 0.94, 1.0, 3.0),
-                BandSpec(6.0, 18.0, PART_DENSE, 0.75, 2.0, 2.0, 1.0, 1.0, -7.0, 5.0),
-                BandSpec(44.0, 11.0, PART_OPEN, 0.5, 3.0, 38.0, 1.0, 1.0, 4.0),
+                BandSpec(20.0, 0.0, PART_OPEN, 0.52, 10.0, 3.0, 1.0, 1.0, 4.0),
+                BandSpec(6.0, 4.0, PART_DENSE, 0.76, 2.0, 2.0, 1.0, 1.0, -5.0, 1.8),
+                BandSpec(32.0, 7.0, PART_CALM, 0.97, 5.0, 4.0, 0.92, 1.0, -4.0),
+                BandSpec(14.0, 4.0, PART_GROOVE, 0.90, 3.0, 3.0, 0.44, 0.62, 5.0),
+                BandSpec(58.0, 2.0, PART_MIXED, 1.0, 7.0, 5.0, 0.12, 0.0, 4.0),
             ),
             views = arrayOf(
                 ViewSpec(
-                    1600.0, 760.0, -140.0, 640.0, 1.0, 0.0, 640.0, 760.0, 0.0, 80.0, 440.0,
-                    108.0, 7.0, 1.15, 360.0, 420.0,
-                    vary = VarySpec(rngRange(-20.0, 60.0), rngRange(-50.0, 60.0), rngRange(-8.0, 8.0), rngRange(0.9, 1.2), rngRange(-0.14, 0.0), rngRange(-8.0, 8.0)),
+                    1836.0, 994.0, -98.0, 1180.0, 0.46, -1.5, 420.0, 320.0, 0.0, -30.0, 320.0,
+                    52.0, 4.5, 1.15, 240.0, 220.0,
+                    vary = VarySpec(rngRange(-14.0, 26.0), rngRange(0.0, 7.0), rngRange(-3.0, 3.0), rngRange(0.86, 1.22), rngRange(-0.05, 0.06), rngRange(-1.2, 1.2)),
                 ),
                 ViewSpec(
-                    1790.0, 672.0, -90.0, 340.0, 0.46, 20.0, 900.0, 900.0, 0.5, 60.0, 430.0,
-                    84.0, 5.5, 1.15, 400.0, 400.0,
-                    vary = VarySpec(rngRange(-20.0, 50.0), rngRange(-10.0, 50.0), null, rngRange(0.9, 1.04), rngRange(-0.1, 0.08), rngRange(-10.0, 8.0)),
-                    bands = arrayOf(
-                        BandSpec(102.0, 0.0, PART_MIXED, 0.96, 40.0, 8.0, 0.0, 0.10, 6.0),
-                        BandSpec(28.0, -4.0, PART_GROOVE, 0.88, 8.0, 4.0, 0.42, 0.6, -5.0),
-                        BandSpec(56.0, 2.0, PART_CALM, 0.96, 6.0, 2.0, 0.94, 1.0, 4.0),
-                        BandSpec(5.0, 13.0, PART_DENSE, 0.75, 1.5, 1.5, 1.0, 1.0, -7.0, 4.0),
-                        BandSpec(24.0, 8.0, PART_OPEN, 0.5, 3.0, 22.0, 1.0, 1.0, 4.0),
-                    ),
+                    1870.0, 994.0, -104.0, 920.0, 0.50, -2.0, 420.0, 340.0, 0.0, 20.0, 300.0,
+                    50.0, 4.5, 1.15, 240.0, 240.0,
+                    vary = VarySpec(rngRange(-12.0, 20.0), rngRange(0.0, 7.0), rngRange(-3.0, 3.0), rngRange(0.88, 1.20), rngRange(-0.05, 0.06), rngRange(-1.2, 1.2)),
                 ),
             ),
         ),
         RingsSceneId.PLAYER to SceneSpec(
-            text = box(150.0, 760.0, 1200.0, 320.0),
+            // Clears HudWho, title, clock, timeline, action buttons (y=744..976), and HUD hints (x=632..1460).
+            text = box(170.0, 740.0, 1692.0, 238.0),
+            fall = 16.0,
+            foot = 1484.0,
             edgeOut = true,
+            fix = true,
             bands = arrayOf(
-                BandSpec(46.0, 0.0, PART_OPEN, 0.60, 22.0, 3.0, 0.0, 0.05, 5.0),
-                BandSpec(36.0, 10.0, PART_DENSE, 0.84, 4.0, 3.0, 0.0, 0.10, -5.0),
-                BandSpec(20.0, 12.0, PART_DENSE, 0.9, 2.0, 2.0, 0.9, 1.0, 4.0),
-                BandSpec(4.0, 11.0, PART_DENSE, 0.85, 1.5, 1.5, 1.0, 1.0, -6.0, 3.0),
-                BandSpec(14.0, 8.0, PART_OPEN, 0.4, 2.0, 12.0, 1.0, 1.0, 4.0),
+                BandSpec(18.0, 0.0, PART_OPEN, 0.52, 10.0, 3.0, 1.0, 1.0, 4.0),
+                BandSpec(6.0, 4.0, PART_DENSE, 0.76, 2.0, 2.0, 1.0, 1.0, -5.0, 1.6),
+                BandSpec(30.0, 7.0, PART_CALM, 0.97, 4.0, 4.0, 0.92, 1.0, -4.0),
+                BandSpec(13.0, 4.0, PART_GROOVE, 0.90, 3.0, 3.0, 0.44, 0.62, 5.0),
+                BandSpec(54.0, 2.0, PART_MIXED, 1.0, 7.0, 5.0, 0.12, 0.0, 4.0),
             ),
             views = arrayOf(
                 ViewSpec(
-                    1560.0, 1026.0, -118.0, 1900.0, 0.5, -10.0, 430.0, 900.0, 0.0, 260.0, 420.0,
-                    76.0, 3.0, 1.0, 160.0, 460.0,
-                    vary = VarySpec(rngRange(-30.0, 60.0), rngRange(-4.0, 16.0), null, rngRange(0.75, 1.3), rngRange(-0.08, 0.08), rngRange(-3.0, 3.0)),
+                    1816.0, 992.0, -96.0, 1340.0, 0.46, -1.4, 460.0, 340.0, 0.0, -30.0, 320.0,
+                    48.0, 4.0, 1.10, 240.0, 240.0,
+                    vary = VarySpec(rngRange(-18.0, 28.0), rngRange(0.0, 7.0), rngRange(-3.0, 3.0), rngRange(0.86, 1.22), rngRange(-0.05, 0.06), rngRange(-1.2, 1.2)),
                 ),
                 ViewSpec(
-                    1800.0, 962.0, -150.0, 290.0, 1.0, 0.0, 300.0, 420.0, 0.0, 60.0, 260.0,
-                    60.0, 3.4, 1.0, 200.0, 240.0,
-                    vary = VarySpec(rngRange(0.0, 20.0), rngRange(0.0, 36.0), rngRange(-6.0, 10.0), rngRange(0.9, 1.25), rngRange(-0.2, 0.0), null),
+                    1854.0, 992.0, -104.0, 980.0, 0.50, -1.8, 440.0, 340.0, 0.0, 20.0, 300.0,
+                    48.0, 4.0, 1.10, 240.0, 240.0,
+                    vary = VarySpec(rngRange(-14.0, 22.0), rngRange(0.0, 7.0), rngRange(-3.0, 3.0), rngRange(0.88, 1.20), rngRange(-0.05, 0.06), rngRange(-1.2, 1.2)),
                 ),
             ),
         ),
         RingsSceneId.WHEEL to SceneSpec(
             text = box(0.0, 0.0, 0.0, 0.0),
+            fall = 110.0,
             edgeOut = true,
             bands = arrayOf(
                 BandSpec(176.0, 0.0, PART_MIXED, 0.95, 70.0, 8.0, 0.0, 0.10, 5.0),
@@ -535,6 +512,59 @@ internal object RingsScenes {
             ),
         ),
     )
+
+    /**
+     * Authoritative text and control zones (1920x1080 LTR; RTL mirrors both UI and backdrop identically)
+     * derived from the real page composables. Resting rings must put no visible pigment inside these zones.
+     */
+    private val TEXT_ZONES: Map<LookScreen, List<RingsZone>> = mapOf(
+        LookScreen.HOME to listOf(
+            RingsZone(0, 0, 596, 1080, "nav+column"),
+            RingsZone(596, 40, 1404, 540, "header+hero"),
+            RingsZone(1692, 44, 1880, 108, "clock"),
+            RingsZone(596, 540, 1920, 980, "rows+titles"),
+            RingsZone(624, 988, 1364, 1036, "hints"),
+        ),
+        LookScreen.LIVE to listOf(
+            RingsZone(0, 0, 596, 1080, "nav+column"),
+            RingsZone(596, 40, 1880, 108, "header+clock"),
+            RingsZone(596, 136, 1860, 980, "channels+hearts+preview"),
+            RingsZone(624, 988, 1612, 1036, "hints"),
+        ),
+        LookScreen.LISTS to listOf(
+            RingsZone(0, 0, 148, 1080, "nav"),
+            RingsZone(172, 40, 1880, 108, "header+clock"),
+            RingsZone(148, 110, 1860, 980, "grid+posters+hearts+search+sport"),
+            RingsZone(176, 988, 1644, 1036, "hints"),
+        ),
+        LookScreen.SETTINGS to listOf(
+            RingsZone(0, 0, 596, 1080, "nav+column"),
+            RingsZone(596, 40, 1880, 108, "header+clock"),
+            RingsZone(596, 136, 1872, 980, "rows+values+switches+help"),
+            RingsZone(624, 988, 1500, 1036, "hints"),
+        ),
+        LookScreen.PROGRAMMES to listOf(
+            RingsZone(0, 40, 1860, 980, "days+programmes+watchback"),
+            RingsZone(116, 980, 1804, 1042, "bottom-rows+hints"),
+        ),
+        LookScreen.DETAILS to listOf(
+            RingsZone(608, 40, 1864, 980, "title+meta+buttons+plot+cast"),
+            RingsZone(608, 988, 1264, 1036, "hints"),
+        ),
+        LookScreen.PROFILES to listOf(
+            RingsZone(64, 296, 1856, 798, "title+tiles+names+kids"),
+        ),
+        LookScreen.PLAYER to listOf(
+            RingsZone(172, 744, 572, 1040, "hud-who"),
+            RingsZone(632, 744, 1860, 976, "title+clock+timeline+buttons"),
+            RingsZone(632, 988, 1460, 1036, "hints"),
+        ),
+    )
+
+    fun textZonesFor(screen: LookScreen): List<RingsZone> = TEXT_ZONES.getValue(screen)
+
+    /** Top y of the visible backdrop surface for [screen] (the player HUD covers only the bottom 336 px). */
+    fun viewportTopFor(screen: LookScreen): Int = if (screen == LookScreen.PLAYER) 744 else 0
 
     fun seedOf(seed: Int): Int = if (seed == 0) 0 else 1 + (abs(seed) - 1) % SEEDS
 
@@ -581,7 +611,7 @@ internal object RingsScenes {
         val bands = view.bands ?: base.bands
         val text = view.text ?: base.text
         val edgeOut = view.edgeOut ?: base.edgeOut
-        val fall = view.fall ?: 110.0
+        val fall = view.fall ?: base.fall
         val theme = if (isLight) LIGHT_THEME else DARK_THEME
         val r = RingsRng(sd * 7919 + scene.key.length * 31 + (scene.key[0].code shl 4))
         repeat(8) { r.next() }
@@ -732,7 +762,7 @@ internal object RingsScenes {
             out[RingsIdx.CALM_Y] = text[1]
             out[RingsIdx.CALM_W] = text[2]
             out[RingsIdx.CALM_H] = text[3]
-            out[RingsIdx.CALM] = 0.86
+            out[RingsIdx.CALM] = 1.0
         } else {
             out[RingsIdx.CALM] = 0.0
         }
@@ -740,9 +770,9 @@ internal object RingsScenes {
         out[RingsIdx.CALM_MOST] = main.toDouble()
         out[RingsIdx.CLOCK] = base.clock
         out[RingsIdx.FOOT_X] = if (base.foot > 0.0) base.foot else 600.0
-        out[RingsIdx.FOOT] = if (base.foot > 0.0) 0.9 else 0.0
-        out[RingsIdx.RAIL] = if (scene.hasRail) 0.94 else 0.0
-        out[RingsIdx.RAIL_TO] = 390.0
+        out[RingsIdx.FOOT] = if (base.foot > 0.0) 1.0 else 0.0
+        out[RingsIdx.RAIL] = if (scene.hasRail) 1.0 else 0.0
+        out[RingsIdx.RAIL_TO] = base.railTo
 
         out[RingsIdx.BITE] = theme.bite
         out[RingsIdx.SOFT] = theme.soft
@@ -757,20 +787,20 @@ internal object RingsScenes {
     }
 
     // Tight resting seed-0 bounding boxes (all multiples of 4) for CPU still pictures in RingsStill.
-    private val PIC_HOME = LookPicture("rings-home", "rings-home", left = 1160, top = 228, width = 760, height = 632, column = 0f)
-    private val PIC_LIST = LookPicture("rings-list", "rings-list", left = 1836, top = 156, width = 84, height = 924, column = 0f)
-    private val PIC_LIVE = LookPicture("rings-live", "rings-live", left = 1380, top = 656, width = 540, height = 404, column = 0f)
-    private val PIC_PROGRAMMES = LookPicture("rings-programmes", "rings-programmes", left = 1708, top = 0, width = 212, height = 1080, column = 0f)
-    private val PIC_DETAILS = LookPicture("rings-film", "rings-film", left = 0, top = 0, width = 836, height = 1080, column = 0f)
-    private val PIC_PROFILES = LookPicture("rings-profiles", "rings-profiles", left = 0, top = 0, width = 1920, height = 1080, column = 0f)
-    private val PIC_SETTINGS = LookPicture("rings-settings", "rings-settings", left = 1348, top = 428, width = 572, height = 652, column = 0f)
-    private val PIC_PLAYER = LookPicture("rings-player", "rings-player", left = 1168, top = 732, width = 752, height = 348, column = 0f)
+    private val PIC_HOME = LookPicture("rings-home", "rings-home", left = 1556, top = 188, width = 364, height = 332, column = 0f)
+    private val PIC_LIST = LookPicture("rings-list", "rings-list", left = 1864, top = 352, width = 56, height = 660, column = 0f)
+    private val PIC_LIVE = LookPicture("rings-live", "rings-live", left = 1616, top = 980, width = 304, height = 100, column = 0f)
+    private val PIC_PROGRAMMES = LookPicture("rings-programmes", "rings-programmes", left = 1864, top = 132, width = 56, height = 816, column = 0f)
+    private val PIC_DETAILS = LookPicture("rings-film", "rings-film", left = 0, top = 0, width = 568, height = 952, column = 0f)
+    private val PIC_PROFILES = LookPicture("rings-profiles", "rings-profiles", left = 168, top = 840, width = 1752, height = 240, column = 0f)
+    private val PIC_SETTINGS = LookPicture("rings-settings", "rings-settings", left = 1472, top = 980, width = 448, height = 100, column = 0f)
+    private val PIC_PLAYER = LookPicture("rings-player", "rings-player", left = 1416, top = 976, width = 504, height = 104, column = 0f)
 
     private val SPOT_HOME = LookSpot(PIC_HOME)
     private val SPOT_LIST = LookSpot(PIC_LIST)
     private val SPOT_LIVE = LookSpot(PIC_LIVE)
     private val SPOT_PROGRAMMES = LookSpot(PIC_PROGRAMMES)
-    private val SPOT_DETAILS = LookSpot(PIC_DETAILS)
+    private val SPOT_DETAILS = LookSpot(PIC_DETAILS, column = true)
     private val SPOT_PROFILES = LookSpot(PIC_PROFILES)
     private val SPOT_SETTINGS = LookSpot(PIC_SETTINGS)
     private val SPOT_PLAYER = LookSpot(PIC_PLAYER)
