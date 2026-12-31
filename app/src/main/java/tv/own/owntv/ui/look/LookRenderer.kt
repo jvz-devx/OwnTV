@@ -166,11 +166,15 @@ internal class LookRenderer(
         }
     }
 
-    /** Only what is needed for the picture at [spot] stays; the ways to other screens as well, those are for every screen. */
+    /**
+     * Only what is needed for the picture at [spot] stays; the ways to other screens as well, those are for every screen. And
+     * what is on the surface: that can still be the screen before it, which goes on until the surface has gone.
+     */
     fun trim(spot: LookSpot?) {
         kept.removeAll { it.fit.spot !== spot }
         post {
-            drop { it.spot !== spot }
+            val shown = this.spot.takeIf { show != null }
+            drop { it.spot !== spot && it.spot !== shown }
             chip.trim()
         }
     }
