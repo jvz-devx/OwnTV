@@ -40,8 +40,10 @@ import tv.own.owntv.features.vod.FoundPosterArt
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.ShownTitles
 import tv.own.owntv.ui.components.rememberShownTitles
+import tv.own.owntv.ui.stage.RowsAreComing
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageTool
+import tv.own.owntv.ui.stage.inTurns
 import tv.own.owntv.ui.stage.stageStillBackground
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
@@ -140,10 +142,14 @@ internal fun HistoryPage(
         },
     ) {
         if (entries.isEmpty()) {
-            if (lists.profileId >= 0) LibraryNote(stringResource(R.string.more_history_empty))
+            if (lists.profileId >= 0) LibraryNote(stringResource(R.string.more_history_empty)) else RowsAreComing()
             return@LibraryPageFrame
         }
-        LazyColumn(Modifier.fillMaxSize().focusGroup(), state = list, contentPadding = PaddingValues(bottom = 24.mpx)) {
+        LazyColumn(
+            // Not when the list may have to scroll to the row that had the focus.
+            Modifier.fillMaxSize().focusGroup().inTurns(list, first = HistoryRowHeight * 2, step = HistoryRowHeight, enabled = place.row == null),
+            state = list, contentPadding = PaddingValues(bottom = 24.mpx),
+        ) {
             itemsIndexed(entries, key = { _, e -> rowKey(e) }) { i, e ->
                 LibraryRow(
                     onClick = { play(e) },

@@ -48,12 +48,14 @@ import tv.own.owntv.ui.components.MoveOrderOverlay
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.ShownTitles
 import tv.own.owntv.ui.components.rememberShownTitles
+import tv.own.owntv.ui.stage.RowsAreComing
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeartCell
 import tv.own.owntv.ui.stage.StagePopupIcon
 import tv.own.owntv.ui.stage.StagePopupOption
 import tv.own.owntv.ui.stage.StagePoster
 import tv.own.owntv.ui.stage.StageProgress
+import tv.own.owntv.ui.stage.inTurns
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
@@ -69,6 +71,9 @@ private data class PosterItem(val key: FavouriteKey, val name: String, val art: 
 
 private val FilterTypes = listOf(null, MediaType.LIVE, MediaType.MOVIE, MediaType.SERIES)
 private const val POSTERS_PER_ROW = 5
+
+/** A row of posters fits in this, also with large text. */
+private val PosterRowRoom = 480.mpx
 
 /**
  * Everything the profile marked with a heart: channels as rows with what is on now, films and shows as
@@ -193,10 +198,17 @@ internal fun FavoritesPage(
         },
     ) {
         if (keys.isEmpty()) {
-            if (lists.profileId >= 0) LibraryNote(stringResource(R.string.more_fav_empty_title), stringResource(R.string.more_fav_empty_body))
+            if (lists.profileId >= 0) LibraryNote(stringResource(R.string.more_fav_empty_title), stringResource(R.string.more_fav_empty_body)) else RowsAreComing()
             return@LibraryPageFrame
         }
-        LazyColumn(Modifier.fillMaxSize().focusGroup(), state = list, contentPadding = PaddingValues(bottom = 24.mpx)) {
+        LazyColumn(
+            Modifier.fillMaxSize().focusGroup().inTurns(
+                list, first = if (live.isEmpty()) PosterRowRoom else LibraryFrame.RowHeight * 2, step = LibraryFrame.RowHeight,
+                // The list may have to scroll to the row that had the focus.
+                enabled = place.row == null,
+            ),
+            state = list, contentPadding = PaddingValues(bottom = 24.mpx),
+        ) {
             items(live, key = { "live" + it.id }, contentType = { "live" }) { channel ->
                 val key = MediaType.LIVE to channel.id
                 val favourite = key !in removed
