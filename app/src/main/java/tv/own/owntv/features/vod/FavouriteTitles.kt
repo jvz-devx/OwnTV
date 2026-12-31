@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import tv.own.owntv.core.database.entity.nameKeyOf
@@ -42,23 +43,39 @@ internal class FavouriteTitles<T : Any>(private val id: (T) -> Long, private val
     private val toggled = HashSet<Long>()
     private var shown: List<T> = emptyList()
     private var shownFor: Any? = null
+    private var generation = 0
     private val readAgain = MutableStateFlow(0)
 
     /** The heart of [id] is about to change while the list is open. */
     fun onToggled(id: Long) { toggled += id }
 
     /** The user left the list. The next visit starts from what is a favourite then. */
-    fun leave() { toggled.clear(); shown = emptyList(); refresh() }
+    fun leave() { toggled.clear(); shown = emptyList(); generation++; refresh() }
 
     /** Something changed that [titles] is not told about, such as the order. */
     fun refresh() { readAgain.value++ }
 
+    /** Current shown snapshot (for unit tests verifying leave/owner resets). */
+    internal fun currentShown(): List<T> = shown
+
     /** The list of [owner], a profile with its playlists, for [query]. Read again after each of [changes]. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun titles(owner: Any, query: String, changes: Flow<Any>, read: suspend () -> List<T>): Flow<PagingData<T>> {
-        if (owner != shownFor) { toggled.clear(); shown = emptyList(); shownFor = owner }
+        if (owner != shownFor) {
+            toggled.clear()
+            shown = emptyList()
+            shownFor = owner
+            generation++
+        }
         return combine(changes, readAgain) { _, _ -> }
-            .mapLatest { keepInPlace(shown, read(), toggled, id).also { shown = it } }
+            .mapLatest {
+                val gen = generation
+                val fresh = read()
+                // Drop a DB snapshot whose leave() or profile/playlist change happened while read() suspended.
+                if (gen != generation) null
+                else keepInPlace(shown, fresh, toggled, id).also { shown = it }
+            }
+            .filterNotNull()
             .distinctUntilChanged()
             .map { titles ->
                 val wanted = nameKeyOf(query)

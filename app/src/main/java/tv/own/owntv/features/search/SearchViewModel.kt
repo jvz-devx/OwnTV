@@ -4,42 +4,46 @@ package tv.own.owntv.features.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.launch
+import tv.own.owntv.core.content.SearchIntent
+import tv.own.owntv.core.content.SearchKind
+import tv.own.owntv.core.content.SearchReader
+import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.database.dao.CategoryDao
 import tv.own.owntv.core.database.dao.ProfileDao
+import tv.own.owntv.core.database.dao.SourceDao
 import tv.own.owntv.core.database.entity.MetadataCacheEntity
 import tv.own.owntv.core.database.entity.MovieEntity
 import tv.own.owntv.core.database.entity.SeriesEntity
 import tv.own.owntv.core.metadata.MetadataRepository
-import tv.own.owntv.features.vod.lookUp
-import tv.own.owntv.ui.stage.PlaylistMark
-import tv.own.owntv.core.database.dao.SourceDao
-import tv.own.owntv.core.database.dao.resolveExistingProfileId
-import tv.own.owntv.core.content.SearchIntent
-import tv.own.owntv.core.content.SearchKind
-import tv.own.owntv.core.content.SearchReader
-import tv.own.owntv.core.content.SearchResults
+import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.repository.ActiveProfileSources
 import tv.own.owntv.core.repository.activeProfileSources
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.features.profiles.onProfileSwitch
+import tv.own.owntv.features.vod.lookUp
+import tv.own.owntv.ui.stage.PlaylistMark
 
 /**
  * Cross-section search over a profile's channels, movies and series.
@@ -47,7 +51,8 @@ import tv.own.owntv.features.profiles.onProfileSwitch
  * The searching itself is core's [SearchReader]: the FTS expression, the hidden items and
  * categories, the kids filter and the Customize renames are the same rules on a phone as on a
  * television, so they are not written twice. What stays here is the screen's own behaviour —
- * debouncing and the recents list. A result is never played here: OK goes to it.
+ * debouncing, off-main row building, visibility-scoped invalidation and the recents list. A result
+ * is never played here: OK goes to it.
  */
 class SearchViewModel(
     private val profileDao: ProfileDao,
@@ -56,35 +61,104 @@ class SearchViewModel(
     private val settings: SettingsRepository,
     private val searchReader: SearchReader,
     private val metadata: MetadataRepository,
+    private val customize: CustomizationStore,
 ) : ViewModel() {
 
-    // Observe the active profile's sources reactively so adding/removing a playlist refreshes Search
-    // immediately (was read once at startup, so a new playlist showed nothing until app restart).
-    // Per-section Off flags split the id sets so an Off section never surfaces in results.
-    private val ctx: StateFlow<ActiveProfileSources> = activeProfileSources(settings, sourceDao)
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, ActiveProfileSources(-1L, emptyList()))
+    private data class SourceSelection(
+        val profileId: Long,
+        val liveSourceIds: List<Long>,
+        val movieSourceIds: List<Long>,
+        val seriesSourceIds: List<Long>,
+    )
 
-    private val _query = MutableStateFlow("")
-    val query: StateFlow<String> = _query.asStateFlow()
-    val results: StateFlow<SearchResults> = _query
-        .map { it.trim() }
-        .debounce(300)
-        .distinctUntilChanged()
-        .flatMapLatest { q ->
-            if (q.length < 2) {
-                flowOf(SearchResults())
+    private val envGeneration = AtomicLong(0L)
+
+    // Deduplicate on profile and ordered per-section source ids so background sync timestamps
+    // (markSynced) do not restart an active search.
+    private val scopedSources: StateFlow<Pair<SourceSelection, ActiveProfileSources>> =
+        activeProfileSources(settings, sourceDao)
+            .map { aps ->
+                SourceSelection(aps.profileId, aps.liveSourceIds, aps.movieSourceIds, aps.seriesSourceIds) to aps
+            }
+            .distinctUntilChanged { a, b -> a.first == b.first }
+            .stateIn(
+                viewModelScope,
+                SharingStarted.Eagerly,
+                SourceSelection(-1L, emptyList(), emptyList(), emptyList()) to ActiveProfileSources(-1L, emptyList()),
+            )
+
+    // Eagerly tracks the validated profile, kids mode, ordered playlists and active visibility rules
+    // (including category locks) so context changes invalidate retained results even with 0 subscribers.
+    private val env: StateFlow<SearchSessionEnv<ActiveProfileSources>> = scopedSources
+        .flatMapLatest { (sel, aps) ->
+            if (sel.profileId < 0L) {
+                flowOf(SearchSessionEnv(SearchContext.Invalid, envGeneration.incrementAndGet(), aps))
             } else {
-                flowOf(search(q))
+                flow {
+                    emit(SearchSessionEnv(SearchContext.Invalid, envGeneration.incrementAndGet(), aps))
+                    val validated = combine(
+                        profileDao.observeById(sel.profileId).map { it?.isKids }.distinctUntilChanged(),
+                        customize.observeVisible(sel.profileId, MediaType.LIVE),
+                        customize.observeVisible(sel.profileId, MediaType.MOVIE),
+                        customize.observeVisible(sel.profileId, MediaType.SERIES),
+                    ) { isKids, liveCust, movieCust, seriesCust ->
+                        if (isKids == null) SearchContext.Invalid
+                        else SearchContext(
+                            profileId = sel.profileId,
+                            isKids = isKids,
+                            liveSourceIds = sel.liveSourceIds,
+                            movieSourceIds = sel.movieSourceIds,
+                            seriesSourceIds = sel.seriesSourceIds,
+                            liveCust = liveCust,
+                            movieCust = movieCust,
+                            seriesCust = seriesCust,
+                        )
+                    }.distinctUntilChanged()
+                    emitAll(validated.map { ctx -> SearchSessionEnv(ctx, envGeneration.incrementAndGet(), aps) })
+                }
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchResults())
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            SearchSessionEnv(SearchContext.Invalid, 0L, ActiveProfileSources(-1L, emptyList())),
+        )
 
-    fun setQuery(q: String) {
-        if (q.trim() != _query.value.trim()) lastFocusKey = null
-        _query.value = q
-        if (q.isNotBlank()) _intent.value = null // typing overrides an active launcher intent
-    }
+    /** The focused movie or series, for the TMDB details beside the results (backdrop, genres, cast). */
+    private val _focusedVod = MutableStateFlow<Any?>(null)
+    fun focusVod(item: Any?) { _focusedVod.value = item }
+
+    private val session = SearchSession(
+        scope = viewModelScope,
+        env = env,
+        runSteps = { pid, sources, q -> searchReader.searchSteps(pid, sources, q) },
+        runCurated = { pid, sources, i -> searchReader.curated(pid, sources, i) },
+        onContextChanged = { _focusedVod.value = null },
+    )
+
+    /** Active profile, playlists, visibility context and generation for synchronous UI and click checks. */
+    internal val activeEnv: StateFlow<SearchEnvStamp> = env
+        .map { SearchEnvStamp(it.context, it.generation) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SearchEnvStamp())
+
+    internal fun isCurrentContext(context: SearchContext, generation: Long): Boolean =
+        session.isCurrentContext(context, generation)
+
+    val query: StateFlow<String> get() = session.query
+    val intent: StateFlow<SearchIntent?> get() = session.intent
+    val kinds: StateFlow<Set<SearchKind>> get() = session.kinds
+    internal val layout: StateFlow<SearchLayout> get() = session.layout
+
+    var lastFocusKey: String?
+        get() = session.lastFocusKey
+        set(value) { session.lastFocusKey = value }
+
+    fun setQuery(q: String) = session.setQuery(q)
+    fun setIntent(i: SearchIntent?) = session.setIntent(i)
+    fun toggleKind(k: SearchKind) = session.toggleKind(k)
+    fun showOnly(k: SearchKind) = session.showOnly(k)
+    fun clearKinds() = session.clearKinds()
+    internal fun setColumns(columns: Int) = session.setColumns(columns)
 
     // --- Empty-state launcher (recent search terms + Continue / Unwatched / Channels) ---
 
@@ -95,62 +169,38 @@ class SearchViewModel(
     fun clearRecentSearches() { viewModelScope.launch { settings.clearRecentSearches() } }
 
     /** Save the current query into recents — called when the user actually opens a result. */
-    fun rememberCurrentQuery() { viewModelScope.launch { settings.addRecentSearch(_query.value) } }
-
-    private val _intent = MutableStateFlow<SearchIntent?>(null)
-    val intent: StateFlow<SearchIntent?> = _intent.asStateFlow()
-
-    /** Selecting an intent clears any typed query so the curated list shows; null returns to the launcher. */
-    fun setIntent(i: SearchIntent?) {
-        _intent.value = i
-        if (i != null) _query.value = ""
-    }
-
-    /** Curated results for the active empty-state intent (bounded; reuses favourites/history queries). */
-    val curatedResults: StateFlow<SearchResults> = combine(_intent, ctx) { i, c -> i to c }
-        .flatMapLatest { (i, c) ->
-            if (i == null) flowOf(SearchResults())
-            else flowOf(searchReader.curated(c.profileId, c, i))
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchResults())
-
-    private suspend fun search(q: String): SearchResults {
-        val pid = currentProfileId() ?: return SearchResults()
-        return searchReader.search(pid, ctx.value, q)
-    }
+    fun rememberCurrentQuery() { viewModelScope.launch { settings.addRecentSearch(query.value) } }
 
     // --- Stage page ---
 
-    /** The filter buttons switched on; none = everything. Kept across new search text; Back clears it. */
-    private val _kinds = MutableStateFlow<Set<SearchKind>>(emptySet())
-    val kinds: StateFlow<Set<SearchKind>> = _kinds.asStateFlow()
-    fun toggleKind(k: SearchKind) { _kinds.value = if (k in _kinds.value) _kinds.value - k else _kinds.value + k }
-    fun showOnly(k: SearchKind) { _kinds.value = setOf(k) }
-    fun clearKinds() { _kinds.value = emptySet() }
-
-    /** The row a "Go to" left from ("c12", "m34", "s56"), so Back to Search lands on it again. */
-    var lastFocusKey: String? = null
-
     /** Which playlist a row comes from, as on the browse screens; empty with one playlist. */
-    val playlistMarks: StateFlow<Map<Long, PlaylistMark>> = ctx
+    val playlistMarks: StateFlow<Map<Long, PlaylistMark>> = activeProfileSources(settings, sourceDao)
         .map { aps -> if (aps.sources.size < 2) emptyMap() else PlaylistMark.forSources(aps.sources) }
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    private val categoryCacheLock = Any()
+    private var cachedCategorySources: Pair<List<Long>, List<Long>> = emptyList<Long>() to emptyList()
+    private val categoryNameCache = HashMap<Long, String>()
+
     /** Category names for the movie and series rows ("2005 · ★ 6.2 · Disney+ Movies"). */
-    val categoryNames: StateFlow<Map<Long, String>> = combine(results, curatedResults) { a, b ->
-        (a.movies.mapNotNull { it.categoryId } + a.series.mapNotNull { it.categoryId } +
-            b.movies.mapNotNull { it.categoryId } + b.series.mapNotNull { it.categoryId }).toSet()
-    }
+    val categoryNames: StateFlow<Map<Long, String>> = layout
+        .map { current ->
+            val s = current.shown
+            val movieCatIds = buildSet { s.movies.forEach { it.categoryId?.let(::add) } }
+            val seriesCatIds = buildSet { s.series.forEach { it.categoryId?.let(::add) } }
+            Triple(current.context.movieSourceIds to current.context.seriesSourceIds, movieCatIds, seriesCatIds)
+        }
         .distinctUntilChanged()
-        .mapLatest { ids -> ids.mapNotNull { id -> categoryDao.getById(id)?.let { id to it.name } }.toMap() }
+        .mapLatest { (sources, movieCatIds, seriesCatIds) ->
+            if (movieCatIds.isEmpty() && seriesCatIds.isEmpty()) emptyMap()
+            else loadCategoryNames(sources.first, sources.second, movieCatIds, seriesCatIds)
+        }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val metadataMode: StateFlow<tv.own.owntv.core.metadata.MetadataMode> = settings.metadataMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), tv.own.owntv.core.metadata.MetadataMode.PROVIDER_PLUS_TMDB)
-
-    /** The focused movie or series, for the TMDB details beside the results (backdrop, genres, cast). */
-    private val _focusedVod = MutableStateFlow<Any?>(null)
-    fun focusVod(item: Any?) { _focusedVod.value = item }
 
     /** The focused title's key ("m34" / "s56") and its TMDB details, after the same focus debounce the
      *  browse screens use, so passing over rows looks nothing up. */
@@ -168,16 +218,61 @@ class SearchViewModel(
 
     init {
         viewModelScope.onProfileSwitch(settings.activeProfileId) {
-            _query.value = ""
-            _intent.value = null
-            _kinds.value = emptySet()
+            session.onProfileSwitched()
             _focusedVod.value = null
-            lastFocusKey = null
+            clearCategoryCache()
+        }
+        viewModelScope.launch {
+            activeProfileSources(settings, sourceDao).drop(1).collect { clearCategoryCache() }
         }
     }
 
-    private suspend fun currentProfileId(): Long? {
-        val preferred = settings.activeProfileId.first()
-        return if (preferred >= 0) profileDao.resolveExistingProfileId(preferred) else null
+    private fun clearCategoryCache() {
+        synchronized(categoryCacheLock) {
+            categoryNameCache.clear()
+            cachedCategorySources = emptyList<Long>() to emptyList()
+        }
+    }
+
+    private suspend fun loadCategoryNames(
+        movieSourceIds: List<Long>,
+        seriesSourceIds: List<Long>,
+        movieCatIds: Set<Long>,
+        seriesCatIds: Set<Long>,
+    ): Map<Long, String> {
+        val sourcesKey = movieSourceIds to seriesSourceIds
+        val missingMovie = ArrayList<Long>()
+        val missingSeries = ArrayList<Long>()
+        synchronized(categoryCacheLock) {
+            if (cachedCategorySources != sourcesKey) {
+                categoryNameCache.clear()
+                cachedCategorySources = sourcesKey
+            }
+            for (id in movieCatIds) if (id !in categoryNameCache) missingMovie += id
+            for (id in seriesCatIds) if (id !in categoryNameCache) missingSeries += id
+        }
+        val fetched = HashMap<Long, String>()
+        if (missingMovie.size > CATEGORY_BATCH_THRESHOLD && movieSourceIds.isNotEmpty()) {
+            categoryDao.observe(movieSourceIds, MediaType.MOVIE).first().forEach { fetched[it.id] = it.name }
+        } else {
+            for (id in missingMovie) categoryDao.getById(id)?.let { fetched[it.id] = it.name }
+        }
+        if (missingSeries.size > CATEGORY_BATCH_THRESHOLD && seriesSourceIds.isNotEmpty()) {
+            categoryDao.observe(seriesSourceIds, MediaType.SERIES).first().forEach { fetched[it.id] = it.name }
+        } else {
+            for (id in missingSeries) categoryDao.getById(id)?.let { fetched[it.id] = it.name }
+        }
+        return synchronized(categoryCacheLock) {
+            if (cachedCategorySources == sourcesKey) categoryNameCache.putAll(fetched)
+            val out = HashMap<Long, String>(movieCatIds.size + seriesCatIds.size)
+            for (id in movieCatIds) (categoryNameCache[id] ?: fetched[id])?.let { out[id] = it }
+            for (id in seriesCatIds) (categoryNameCache[id] ?: fetched[id])?.let { out[id] = it }
+            out
+        }
+    }
+
+    private companion object {
+        /** Above this many uncached category ids in one search, read the source's categories in one query. */
+        const val CATEGORY_BATCH_THRESHOLD = 8
     }
 }

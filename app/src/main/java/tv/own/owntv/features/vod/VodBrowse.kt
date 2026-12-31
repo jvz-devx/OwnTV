@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,6 +45,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -53,6 +55,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
@@ -66,6 +69,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.androidx.compose.koinViewModel
@@ -92,6 +96,10 @@ import tv.own.owntv.features.groups.rememberShownKey
 import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.displayLabel
 import tv.own.owntv.features.live.rowOf
+import tv.own.owntv.features.series.SeriesLogoHeight
+import tv.own.owntv.features.series.SeriesLogoWidth
+import tv.own.owntv.features.series.SeriesSceneHeight
+import tv.own.owntv.features.series.SeriesSceneWidth
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.shell.components.RailCategoryMenu
 import tv.own.owntv.features.shell.components.vodRating
@@ -119,6 +127,7 @@ import tv.own.owntv.ui.stage.StagePoster
 import tv.own.owntv.ui.stage.StageSearchField
 import tv.own.owntv.ui.stage.StageTool
 import tv.own.owntv.ui.stage.fetchAhead
+import tv.own.owntv.ui.stage.fetchAheadScene
 import tv.own.owntv.ui.stage.focusTrail
 import tv.own.owntv.ui.stage.glide
 import tv.own.owntv.ui.stage.leaveRoom
@@ -222,7 +231,7 @@ internal fun <T : Any> VodBrowse(
             val size = titles.itemCount
             if (size > 0) {
                 if (place == null) { focus.moveTo(0); return true }
-                val at = titles.itemSnapshotList.rowOf { vm.card(it).id == place.id }
+                val at = titles.itemSnapshotList.rowOf { vm.idOf(it) == place.id }
                 if (at >= 0) { focus.moveTo(at); return true }
                 // The part of the list around it is loaded by scrolling there.
                 val near = place.index.coerceIn(0, size - 1)
@@ -302,7 +311,7 @@ internal fun <T : Any> VodBrowse(
     LaunchedEffect(restoreFocus) {
         if (!restoreFocus) return@LaunchedEffect
         val kept = vm.places[shownKey]
-        val place = vm.selectedTitle.value?.let { vm.card(it).id }?.let { id -> kept?.takeIf { it.id == id } ?: VodPlace(id, 0) } ?: kept
+        val place = vm.selectedTitle.value?.let(vm::idOf)?.let { id -> kept?.takeIf { it.id == id } ?: VodPlace(id, 0) } ?: kept
         landAndStay(place)
         onRestored()
     }
@@ -357,9 +366,32 @@ internal fun <T : Any> VodBrowse(
 
     LaunchedEffect(titles, grid) {
         snapshotFlow {
-            grid.layoutInfo.visibleItemsInfo.mapNotNull { item -> item.index.takeIf { it < titles.itemCount }?.let(titles::peek) }
-                .filter { vm.card(it).posterUrl.isNullOrBlank() }
-        }.distinctUntilChanged().collect(vm::onPosterlessVisible)
+            val visible = grid.layoutInfo.visibleItemsInfo
+            val snapshot = titles.itemSnapshotList
+            val first = visible.firstOrNull()?.index ?: -1
+            val last = visible.lastOrNull()?.index ?: -1
+            VisibleWindow(first, last, snapshot)
+        }
+            .map { window ->
+                val first = window.first
+                val last = window.last
+                val snapshot = window.snapshot
+                if (first < 0 || last < first) emptyList()
+                else {
+                    var missing: ArrayList<T>? = null
+                    val end = minOf(last, snapshot.lastIndex)
+                    for (i in first..end) {
+                        val item = snapshot[i] ?: continue
+                        if (!vm.hasPoster(item)) {
+                            if (missing == null) missing = ArrayList(8)
+                            missing.add(item)
+                        }
+                    }
+                    missing ?: emptyList()
+                }
+            }
+            .distinctUntilChanged()
+            .collect(vm::onPosterlessVisible)
     }
 
     val allLabel = if (kind.series) R.string.content_category_all_series else R.string.content_category_all_movies
@@ -459,7 +491,7 @@ internal fun <T : Any> VodBrowse(
                 columns = columns,
                 asList = asList,
                 inFavourites = shownKey == LiveKey.Favorites,
-                onFocused = { title, index -> vm.onTitleFocused(title); vm.places[shownKey] = VodPlace(vm.card(title).id, index) },
+                onFocused = { title, index -> vm.onTitleFocused(title); vm.places[shownKey] = VodPlace(vm.idOf(title), index) },
                 onLeave = { if (it == GridMove.Up) runCatching { listTool.requestFocus() } else column.focus(); true },
                 onOpen = { title, poster -> onOpen?.invoke(title) ?: run { window = VodWindow.Details(title, poster) } },
                 onMenu = { window = VodWindow.Menu(it) },
@@ -675,7 +707,7 @@ private fun <T : Any> VodSelectedLine(vm: VodBrowseModel<T>, kind: VodKind<T>, m
     val visible = remember { mutableFloatStateOf(0f) }
     val inMs = pageMotionMs(LINE_IN_MS)
     val outMs = pageMotionMs(LINE_OUT_MS)
-    val id = vm.card(title).id
+    val id = vm.idOf(title)
     LaunchedEffect(vm, id, mode.tmdbWins) {
         // Reads the stored genres and cast of TMDB, so only when the line is about to change.
         fun known() = meta.value?.takeIf { it.titleId == id }
@@ -699,11 +731,26 @@ private fun <T : Any> VodSelectedLine(vm: VodBrowseModel<T>, kind: VodKind<T>, m
         change()
     }
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val screen = LocalConfiguration.current
+    val screenW = screen.screenWidthDp.dp
+    val screenH = screen.screenHeightDp.dp
+    val maxSceneW = if (kind.series) (screenW - StageFrame.Nav).coerceAtLeast(1.dp) else screenW
+    val maxLogoW = if (kind.series) (screenW - StageFrame.Nav - StageFrame.Main).coerceAtLeast(1.dp)
+        else (screenW - 612.mpx - StageFrame.End).coerceAtLeast(1.dp)
+    val logoW = (if (kind.series) SeriesLogoWidth else 560.mpx).coerceAtMost(maxLogoW)
+    val logoH = (if (kind.series) SeriesLogoHeight else 176.mpx).coerceAtMost(screenH)
+    val sceneW = (if (kind.series) SeriesSceneWidth else 1640.mpx).coerceAtMost(maxSceneW)
+    val sceneH = (if (kind.series) SeriesSceneHeight else 922.mpx).coerceAtMost(screenH)
+    val logoWidth = with(density) { logoW.roundToPx() }
+    val logoHeight = with(density) { logoH.roundToPx() }
+    val sceneWidth = with(density) { sceneW.roundToPx() }
+    val sceneHeight = with(density) { sceneH.roundToPx() }
     // Who looks at a title for a moment may open its page: what is large there is then no longer far away.
-    LaunchedEffect(shown?.logoUrl, shown?.backdropUrl) {
+    LaunchedEffect(shown?.logoUrl, shown?.backdropUrl, logoWidth, logoHeight, sceneWidth, sceneHeight) {
         delay(REST_MS)
-        fetchAhead(context, shown?.logoUrl)
-        fetchAhead(context, shown?.backdropUrl)
+        fetchAhead(context, shown?.logoUrl, logoWidth, logoHeight)
+        fetchAheadScene(context, shown?.backdropUrl, sceneWidth, sceneHeight)
     }
     shown?.let { VodTitleLine(it, modifier.graphicsLayer { alpha = visible.floatValue; compositingStrategy = CompositingStrategy.ModulateAlpha }) }
 }
@@ -777,11 +824,11 @@ private fun <T : Any> VodTitles(
     onDetails: (T, PosterSpot?) -> Unit,
     modifier: Modifier,
 ) {
-    val favourites by vm.favoriteIds.collectAsStateWithLifecycle()
-    val progress by vm.titleProgress.collectAsStateWithLifecycle()
-    val cachedPosters by vm.cachedPosters.collectAsStateWithLifecycle()
-    val marks by vm.playlistMarks.collectAsStateWithLifecycle()
-    val newEpisodes by vm.newEpisodes.collectAsStateWithLifecycle()
+    val favourites = vm.favoriteIds.collectAsStateWithLifecycle()
+    val progress = vm.titleProgress.collectAsStateWithLifecycle()
+    val cachedPosters = vm.cachedPosters.collectAsStateWithLifecycle()
+    val marks = vm.playlistMarks.collectAsStateWithLifecycle()
+    val newEpisodes = vm.newEpisodes.collectAsStateWithLifecycle()
     val shownTitles = rememberShownTitles()
     val trail = rememberFocusTrail(FocusTrail.SHORT) { grid.isScrollInProgress }
     ScrolledByFocus {
@@ -795,7 +842,7 @@ private fun <T : Any> VodTitles(
             contentPadding = PaddingValues(horizontal = if (asList) 0.mpx else StageFrame.RowInset, vertical = StageFrame.PosterInset),
             modifier = if (asList) modifier.focusTrail(trail) else modifier,
         ) {
-            items(titles.itemCount, key = titles.itemKey { vm.card(it).id }, contentType = titles.itemContentType { "title" }) { index ->
+            items(titles.itemCount, key = titles.itemKey { vm.idOf(it) }, contentType = titles.itemContentType { "title" }) { index ->
                 val title = titles[index]
                 if (title == null) {
                     // It keeps its room, so the list does not jump when it comes in.
@@ -803,12 +850,18 @@ private fun <T : Any> VodTitles(
                     return@items
                 }
                 val card = vm.card(title)
+                val id = card.id
                 val name = remember(card.name, shownTitles) { shownTitles.of(card.name) }
-                val poster = cachedPosters[card.id] ?: card.posterUrl?.takeIf { it.isNotBlank() }
-                val favourite = card.id in favourites
-                val seen = progress[card.id]
-                val label = newEpisodesLabel(newEpisodes[card.id])
-                val spot = if (asList) null else remember(card.id) { PosterSpot() }
+                val poster by remember(id, card.posterUrl) {
+                    derivedStateOf { cachedPosters.value[id] ?: card.posterUrl?.takeIf { it.isNotBlank() } }
+                }
+                val favourite by remember(id) { derivedStateOf { id in favourites.value } }
+                val seen by remember(id) { derivedStateOf { progress.value[id] } }
+                val newCount by remember(id) { derivedStateOf { newEpisodes.value[id] } }
+                val label = newEpisodesLabel(newCount)
+                val mark by remember(card.sourceId) { derivedStateOf { marks.value[card.sourceId] } }
+                val spot = if (asList) null else remember(id) { PosterSpot() }
+                val cardModifier = remember(spot) { if (spot != null) Modifier.posterCard(spot) else Modifier }
                 val item = Modifier
                     .gridItem(
                         focus, index, titles.itemCount,
@@ -819,7 +872,7 @@ private fun <T : Any> VodTitles(
                     )
                 if (asList) {
                     VodListRow(
-                        card = card, name = name, posterUrl = poster, onPosterFailed = { vm.onPosterFailed(title) }, placeholder = kind.icon, progress = seen, mark = marks[card.sourceId],
+                        card = card, name = name, posterUrl = poster, onPosterFailed = { vm.onPosterFailed(title) }, placeholder = kind.icon, progress = seen, mark = mark,
                         heart = favourite.takeIf { favourite || inFavourites },
                         onClick = { onOpen(title, null) }, onLongClick = { onMenu(title) }, modifier = item, label = label,
                     )
@@ -829,7 +882,7 @@ private fun <T : Any> VodTitles(
                         rating = card.rating?.takeIf { it > 0 }?.let(::vodRating),
                         width = posters.width.mpx, height = posters.height.mpx,
                         progress = seen?.fraction, watched = seen?.finished == true, favorite = favourite, label = label,
-                        onClick = { onOpen(title, spot) }, onLongClick = { onMenu(title) }, modifier = if (spot != null) item.posterCard(spot) else item,
+                        onClick = { onOpen(title, spot) }, onLongClick = { onMenu(title) }, modifier = item.then(cardModifier),
                     ) {
                         VodPosterArt(poster, kind.icon, title = name, spot = spot) { vm.onPosterFailed(title) }
                         if (inFavourites && !favourite) RemovedHeart()
