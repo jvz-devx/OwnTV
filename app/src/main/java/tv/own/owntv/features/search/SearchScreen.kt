@@ -194,7 +194,7 @@ fun SearchScreen(
 
         SearchFollowsFocus(vm, liveVm, showingResults, previewOn, active, activeChannel)
         val channelRows = remember(shown) { shown.channels.map { it.channel } }
-        LaunchedEffect(remember(channelRows) { channelRows.map { it.id } }) { liveVm.keepNowPlaying(channelRows) }
+        LaunchedEffect(channelRows) { liveVm.keepNowPlaying(channelRows) }
 
         // A list picked on the first page takes that page's place: land on its first result once it is there.
         var landOnFirst by remember { mutableStateOf(false) }

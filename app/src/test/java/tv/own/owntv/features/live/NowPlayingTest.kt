@@ -42,6 +42,20 @@ class NowPlayingTest {
     }
 
     @Test
+    fun `a channel with another guide id is asked again, also when it had no programme`() {
+        val cache = NowPlaying(100)
+        cache.show(1..3, mapOf(on(1), on(3)))
+        val updated = channels(1..3).map { if (it.id < 3) it.copy(epgChannelId = "new.${it.id}") else it }
+        val (round, asked) = cache.claimMissing(updated, nowMs = 0)
+        assertEquals(listOf(1, 2), ids(asked))
+        // The row keeps what it shows until the answer is there.
+        assertEquals("P1", cache.programmes.value[1L]?.title)
+        cache.answered(asked, mapOf(on(1, "New"), on(2)), round)
+        assertEquals(listOf("New", "P2", "P3"), (1L..3L).map { cache.programmes.value[it]?.title })
+        assertEquals(emptyList<Int>(), ids(cache.claimMissing(updated, nowMs = 0).second))
+    }
+
+    @Test
     fun `the rows hear only of an answer that changes them`() {
         val cache = NowPlaying(100)
         cache.show(1..2, mapOf(on(1)))
