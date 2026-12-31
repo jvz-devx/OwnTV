@@ -7,6 +7,22 @@ import androidx.compose.runtime.staticCompositionLocalOf
 /** The pattern behind the screens. [NONE] is the flat page color and costs nothing. */
 enum class LookPattern { NONE, SILK, GLOW, RIBBED }
 
+/** True for patterns rendered by a live procedural GPU engine ([LookLive]) rather than baked `.look` patterns. */
+internal val LookPattern.usesLive: Boolean get() = this == LookPattern.GLOW
+
+/**
+ * Which screen is open and where it stands in the menu, for live looks that move in the menu step's direction
+ * and vary per page. Callers that only pass a [LookScreen] receive a neutral default.
+ */
+@Immutable
+data class LookPage(
+    val screen: LookScreen,
+    val id: Int = screen.ordinal,
+    val place: Int = screen.ordinal,
+    val originY: Float = 540f,
+    val isGuide: Boolean = false,
+)
+
 /** The hues to choose from. Only a hue: how light a color is stays with the pattern, so text stays readable. */
 enum class LookHue(internal val degrees: Float) {
     RED(25f), ORANGE(50f), YELLOW(85f), LIME(120f), GREEN(150f), TEAL(180f),

@@ -75,6 +75,9 @@ internal abstract class LookThread(name: String, hasMask: Boolean, private val o
     /** The surface is about to go, or there was none. What was made for it can go as well. */
     protected abstract fun left()
 
+    /** Called on the render thread right before the EGL context is destroyed. */
+    protected open fun closed() = Unit
+
     /** Does [work] before everything that waits. Only a surface that is in use has to be waited for. */
     private fun atOnce(quit: Boolean, wait: Boolean, work: () -> Unit) {
         val done = CountDownLatch(1)
@@ -177,6 +180,7 @@ internal abstract class LookThread(name: String, hasMask: Boolean, private val o
         if (isEnded) return
         isEnded = true
         rest()
+        closed()
         egl.close()
     }
 

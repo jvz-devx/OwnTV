@@ -78,7 +78,13 @@ import tv.own.owntv.whenMemoryIsCritical
  */
 
 /** A screen that has a picture behind it which may move. [stays]: it moves all the time, not only on the way to it. */
-internal class LookClaim(val request: LookRequest, val fit: LookFit, val stays: Boolean, val motion: LookMotion) : RememberObserver {
+internal class LookClaim(
+    val request: LookRequest,
+    val fit: LookFit,
+    val stays: Boolean,
+    val motion: LookMotion,
+    val page: LookPage = LookPage(LookScreen.LISTS),
+) : RememberObserver {
     val style = LookStyle(request.choice, request.tokens, fit.columnFrom, fit.columnTo)
 
     /** What the screen draws when the surface is closed, and what it begins with: the picture before it. */
@@ -103,7 +109,7 @@ internal class LookClaim(val request: LookRequest, val fit: LookFit, val stays: 
     }
 
     /** The same picture at the same place. */
-    fun isLike(other: LookClaim) = request == other.request && fit == other.fit
+    fun isLike(other: LookClaim) = request == other.request && fit == other.fit && (!request.choice.pattern.usesLive || page == other.page)
 
     override fun onRemembered() = motion.enter(this)
     override fun onForgotten() = motion.leave(this)
@@ -140,6 +146,18 @@ internal class LookMotion(val preferences: LookPreferences) {
     val panels = ArrayList<() -> Float>(2)
 
     fun panelNow(): Float = Snapshot.withoutReadObservation { panels.maxOfOrNull { it() } ?: 0f }
+
+    /** True while the open live surface draws the side column panel itself (Glow shines over the column). */
+    val drawsColumn: Boolean
+        get() = claim?.let { it.open == 1f && it.style.choice.pattern == LookPattern.GLOW } == true
+
+    private var columnCount = 0
+    val hasColumn: Boolean get() = columnCount > 0
+
+    fun columnChanged(present: Boolean) {
+        columnCount = (columnCount + if (present) 1 else -1).coerceAtLeast(0)
+        renderer?.liveColumn(hasColumn)
+    }
 
     // -- the light of the introduction ----------------------------------------------------------------------------
 
@@ -390,17 +408,18 @@ fun LookMotionSurface() {
 @Composable
 private fun LookMemory(motion: LookMotion) {
     val context = LocalContext.current
-    LaunchedEffect(motion) { whenMemoryIsCritical { motion.glides.trim() } }
+    LaunchedEffect(motion) { whenMemoryIsCritical { motion.glides.trim(critical = true) } }
     DisposableEffect(motion) {
         val app = context.applicationContext
         val callbacks = object : ComponentCallbacks2 {
             override fun onTrimMemory(level: Int) {
                 @Suppress("DEPRECATION")
-                if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) motion.glides.trim()
+                if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) motion.glides.trim(critical = true)
+                else if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) motion.glides.trim()
             }
 
             @Deprecated("Deprecated in Java")
-            override fun onLowMemory() = motion.glides.trim()
+            override fun onLowMemory() = motion.glides.trim(critical = true)
             override fun onConfigurationChanged(newConfig: Configuration) = Unit
         }
         app.registerComponentCallbacks(callbacks)

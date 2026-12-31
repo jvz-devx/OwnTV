@@ -64,6 +64,7 @@ import tv.own.owntv.ui.look.LocalLookOnSurface
 import tv.own.owntv.ui.look.LocalLookScreen
 import tv.own.owntv.ui.look.LookChoice
 import tv.own.owntv.ui.look.LookColumnLeaves
+import tv.own.owntv.ui.look.LookPage
 import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.coversColumn
 import tv.own.owntv.ui.look.lookBackdrop
@@ -111,7 +112,17 @@ enum class LookExample(val screen: LookScreen, @get:StringRes val nameRes: Int) 
  */
 @Composable
 fun Modifier.lookExampleBackdrop(example: LookExample, look: LookChoice = LocalLook.current): Modifier =
-    if (example == LookExample.PLAYER) lookBackdrop(LookScreen.LISTS, LookChoice()) else lookBackdrop(example.screen, look)
+    if (example == LookExample.PLAYER) lookBackdrop(LookScreen.LISTS, LookChoice())
+    else lookBackdrop(
+        example.screen,
+        look,
+        LookPage(
+            screen = example.screen,
+            id = 100 + example.ordinal,
+            place = example.ordinal,
+            originY = (200f + example.ordinal * 110f).coerceIn(180f, 920f),
+        ),
+    )
 
 /**
  * A made-up screen of the app, drawn with the parts of the real ones. It has no page behind it (see

@@ -58,6 +58,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import tv.own.owntv.ui.components.HeldKeys
 import tv.own.owntv.ui.look.LookPanelOnScreen
+import tv.own.owntv.ui.look.LookReportColumn
+import tv.own.owntv.ui.look.lookDrawsColumn
 import tv.own.owntv.ui.theme.LocalAnimationLevel
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
@@ -429,6 +431,7 @@ internal fun rememberPageArrived(): Boolean {
 @Stable
 class PageColumn internal constructor(inPicture: Boolean) {
     private var columns by mutableIntStateOf(0)
+    internal val hasColumn: Boolean get() = columns > 0
     private var inPicture by mutableStateOf(inPicture)
     private var isOpening = true
     private var ms = 0
@@ -508,15 +511,17 @@ fun PagesBesideMenu(page: Any?, place: Int, columnInPicture: Boolean, modifier: 
 @Composable
 private fun ColumnPanel(inPicture: Boolean, content: @Composable () -> Unit) {
     val column = remember { PageColumn(inPicture) }
+    val onSurface = lookDrawsColumn()
     column.update(pageMotionMs(PageMotion.COLUMN_MS), inPicture)
     LaunchedEffect(column) { column.follow() }
-    LookPanelOnScreen { column.open * column.paint }
+    LookPanelOnScreen { if (onSurface) 0f else column.open * column.paint }
+    LookReportColumn(column.hasColumn)
     val toStart = towardsStart()
     // Cut off at the menu, which has no color of its own to slide behind.
     Box(Modifier.width(StageFrame.Column).fillMaxHeight().clipToBounds()) {
         Box(
             Modifier.fillMaxSize().graphicsLayer {
-                alpha = column.open * column.paint
+                alpha = if (onSurface) 0f else column.open * column.paint
                 translationX = (1f - column.open) * PageMotion.ColumnSlide.toPx() * toStart
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             }.background(StageColors.Panel),

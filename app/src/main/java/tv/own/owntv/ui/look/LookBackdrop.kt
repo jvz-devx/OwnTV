@@ -57,7 +57,11 @@ import tv.own.owntv.ui.theme.StageColors
  * lies over the light of the introduction (see [LookLightPanels]) that is behind it and this draws nothing either.
  */
 @Composable
-fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.current): Modifier {
+fun Modifier.lookBackdrop(
+    screen: LookScreen,
+    choice: LookChoice = LocalLook.current,
+    page: LookPage = LookPage(screen),
+): Modifier {
     // The control panel of the player has its own picture, over the video.
     if (screen != LookScreen.PLAYER && lookIsBehind()) return this
     val palette = LocalStagePalette.current
@@ -65,9 +69,11 @@ fun Modifier.lookBackdrop(screen: LookScreen, choice: LookChoice = LocalLook.cur
     val pictures = koinInject<LookPictures>()
     val (request, spot, ground, fit) = still
     val menu = fit.menu
+    val isLive = choice.pattern.usesLive
     // A device with little memory gets no surface for the way to a picture that then stands still.
-    val stays = screen.canMove && choice.moves
-    val claim = if (screen.canGlide && LocalLookOnSurface.current && (stays || !pictures.small)) lookClaim(request, fit, stays) else null
+    // Live looks (Glow, Flow) also stay on the still picture when movement is off or memory is tight.
+    val stays = if (isLive) (screen.canMove || screen == LookScreen.DETAILS) && choice.moves && !pictures.small else screen.canMove && choice.moves
+    val claim = if (screen.canGlide && LocalLookOnSurface.current && (stays || (!isLive && !pictures.small))) lookClaim(request, fit, stays, page) else null
     val first = remember(request) { pictures.ready(request) }
     // Until the surface is there for the way from the last picture, that one stays.
     val shown = remember { ShownLook(claim?.start ?: first?.let { ShownPicture(it, spot, ground) }) }
@@ -315,10 +321,26 @@ internal fun BoxScope.LookColumnLeaves() {
     )
 }
 
+/** True while an open live surface draws the side column panel itself (so Compose yields its opaque fill). */
 @Composable
-private fun lookClaim(request: LookRequest, fit: LookFit, stays: Boolean): LookClaim {
+internal fun lookDrawsColumn(): Boolean = LocalLookOnSurface.current && koinInject<LookMotion>().drawsColumn
+
+/** Tells the live background whether the current screen displays a side column beside the menu. */
+@Composable
+internal fun LookReportColumn(present: Boolean) {
+    if (!present || !LocalLookOnSurface.current) return
     val motion = koinInject<LookMotion>()
-    return remember(motion, request, fit, stays) { LookClaim(request, fit, stays, motion) }
+    DisposableEffect(motion) {
+        motion.columnChanged(true)
+        onDispose { motion.columnChanged(false) }
+    }
+}
+
+@Composable
+private fun lookClaim(request: LookRequest, fit: LookFit, stays: Boolean, page: LookPage): LookClaim {
+    val motion = koinInject<LookMotion>()
+    val livePage = if (request.choice.pattern.usesLive) page else null
+    return remember(motion, request, fit, stays, livePage) { LookClaim(request, fit, stays, motion, page) }
 }
 
 private const val DESIGN_WIDTH = 1920
