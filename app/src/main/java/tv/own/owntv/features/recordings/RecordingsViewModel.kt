@@ -3,10 +3,12 @@ package tv.own.owntv.features.recordings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -55,11 +57,14 @@ class RecordingsViewModel(
     private val playingFiles: PlayingFileCategory,
 ) : ViewModel() {
 
+    /** Zero-row indexed query so Room invalidates recordings when channels move across locked folders. */
+    private val channelTableTicks: Flow<Int> = channelDao.countAll(listOf(-1L))
+
     /** Null until the first list is in, so that the screen can tell an empty list from one that is still coming. */
     val rows: StateFlow<List<RecordingEntity>?> = settings.activeProfileId
         .flatMapLatest { pid ->
             if (pid < 0) flowOf(emptyList())
-            else recordings.observe(pid).withoutSealed(
+            else combine(recordings.observe(pid), channelTableTicks) { list, _ -> list }.withoutSealed(
                 customize.observeVisible(pid, MediaType.LIVE).map { it.sealedCategoryIds }.distinctUntilChanged(),
                 customize.anyLockSealed(pid),
                 ::channelCategory,
@@ -68,13 +73,26 @@ class RecordingsViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
+     * Stable page rows for the Recordings tab: ignores volatile byte-count and timestamp writes on
+     * active recordings so 500 ms Room progress flushes do not recompose the page or other tabs.
+     */
+    val pageRows: StateFlow<List<RecordingEntity>?> = rows
+        .distinctUntilChanged(::sameRecordingPageRows)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Live byte count for one active recording, collected only inside that row. */
+    fun recordingBytes(recordingId: Long): Flow<Long> = rows
+        .map { list -> list?.firstOrNull { it.id == recordingId }?.bytes ?: 0L }
+        .distinctUntilChanged()
+
+    /**
      * The programmes set to record every showing, kept out of view like recordings while their channel is locked.
      * Null until they are known.
      */
     val seriesRules: StateFlow<List<SeriesRecording>?> = settings.activeProfileId
         .flatMapLatest { pid ->
             if (pid < 0) flowOf(emptyList())
-            else recordings.observeSeriesRecordings(pid).withoutSealed(
+            else combine(recordings.observeSeriesRecordings(pid), channelTableTicks) { list, _ -> list }.withoutSealed(
                 customize.observeVisible(pid, MediaType.LIVE).map { it.sealedCategoryIds }.distinctUntilChanged(),
                 customize.anyLockSealed(pid),
                 ::channelCategory,
@@ -163,4 +181,25 @@ class RecordingsViewModel(
     /** The category of a recording's channel; unresolved once a re-sync gave the channel a new id. */
     private suspend fun channelCategory(channelId: Long): ItemCategory =
         channelDao.getById(channelId)?.let { ItemCategory.Found(it.categoryId) } ?: ItemCategory.Unresolved
+}
+
+/**
+ * Equality for the Recordings tab layout: ignores volatile `bytes` and `updatedAt` on actively
+ * recording rows (which collect live bytes inside their own row composable).
+ */
+internal fun sameRecordingPageRows(a: List<RecordingEntity>?, b: List<RecordingEntity>?): Boolean {
+    if (a === b) return true
+    if (a == null || b == null || a.size != b.size) return false
+    for (i in a.indices) {
+        val x = a[i]
+        val y = b[i]
+        if (x === y) continue
+        val same = if (x.status == RecordingStatus.RECORDING && y.status == RecordingStatus.RECORDING) {
+            x.copy(bytes = 0L, updatedAt = 0L) == y.copy(bytes = 0L, updatedAt = 0L)
+        } else {
+            x.copy(updatedAt = 0L) == y.copy(updatedAt = 0L)
+        }
+        if (!same) return false
+    }
+    return true
 }

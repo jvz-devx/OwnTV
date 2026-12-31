@@ -60,6 +60,72 @@ internal fun guideDataChanges(
 }
 
 /**
+ * Tracks guide write and sync generations independently of stored programme counts.
+ * A load that starts while a sync is still active or before a newer write generation never
+ * acknowledges that generation, so equal-count in-place updates and delayed prunes cannot
+ * leave stale cached rows on screen.
+ */
+internal class GuideWriteTracker {
+    internal data class LoadToken(
+        val genAtStart: Long,
+        val busyAtStart: Boolean,
+        val needFullCount: Boolean,
+    )
+
+    private var writeGen: Long = 0L
+    private var acknowledgedGen: Long = -1L
+    private var syncBusy: Boolean = false
+
+    /** Records sync busy/idle transitions. Returns true when an active sync just finished. */
+    @Synchronized
+    fun onSyncActive(active: Boolean): Boolean {
+        if (active) {
+            syncBusy = true
+            writeGen++
+            return false
+        }
+        if (syncBusy) {
+            syncBusy = false
+            writeGen++
+            return true
+        }
+        return false
+    }
+
+    @Synchronized
+    fun markWrite() {
+        writeGen++
+    }
+
+    @Synchronized
+    fun reset() {
+        writeGen++
+        acknowledgedGen = -1L
+    }
+
+    @Synchronized
+    fun beginLoad(forceFullCount: Boolean, windowOrSourceReset: Boolean): LoadToken {
+        val needFull = forceFullCount || syncBusy || writeGen != acknowledgedGen || windowOrSourceReset
+        return LoadToken(genAtStart = writeGen, busyAtStart = syncBusy, needFullCount = needFull)
+    }
+
+    /**
+     * Completes a load started with [token]. Returns true when a write or sync occurred since the
+     * last acknowledged load, forcing cached rows to clear even when stored counts and MAX(id) did
+     * not move. Acknowledges [token.genAtStart] only when no sync was active and no newer write
+     * landed while the load ran.
+     */
+    @Synchronized
+    fun finishLoad(token: LoadToken, fullCountChecked: Boolean): Boolean {
+        val changed = token.genAtStart != acknowledgedGen || writeGen != token.genAtStart
+        if (fullCountChecked && !token.busyAtStart && !syncBusy && writeGen == token.genAtStart) {
+            acknowledgedGen = token.genAtStart
+        }
+        return changed
+    }
+}
+
+/**
  * Has [letGo] called [afterMs] after the user left the guide, or after a list was read for a guide that then was not
  * opened. In the guide it never is, also not when a list is still being read for it as it opens.
  */

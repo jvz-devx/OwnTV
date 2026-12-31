@@ -76,7 +76,6 @@ import tv.own.owntv.features.live.okAction
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.shell.components.RailCategoryMenu
 import tv.own.owntv.player.shownChannelName
-import tv.own.owntv.ui.components.HeldKeys
 import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.MoveOrderOverlay
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -256,12 +255,13 @@ fun EpgScreen(
         scope.launch { for (attempt in 0 until 3) { withFrameNanos { }; if (focusOn(target)) break } }
     }
 
-    // Keep the row cache aware of the channels on screen so eviction never drops visible rows.
+    // Keep the row cache aware of visible rows plus a small bidirectional buffer so neither forward
+    // prefetch nor quick scroll reversals evict rows right next to the viewport.
     LaunchedEffect(vm, grid) {
         snapshotFlow {
             val list = grid.channels
-            val start = grid.firstRow.coerceIn(0, list.size)
-            val end = (start + grid.visibleRows).coerceAtMost(list.size)
+            val start = (grid.firstRow - ROW_CACHE_BUFFER).coerceIn(0, list.size)
+            val end = (grid.firstRow + grid.visibleRows + ROW_CACHE_BUFFER).coerceAtMost(list.size)
             LongArray(end - start) { i -> list[start + i].id }
         }
             .distinctUntilChanged { a, b -> a.contentEquals(b) }
@@ -499,23 +499,56 @@ fun EpgScreen(
         }
     }
 
+    // Resolve an unloaded row before dispatching a programme-dependent action (OK / Menu / Details),
+    // so pressing OK on a past cursor right after scrolling back never falls through to live TV.
+    var pendingRowAction by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun withLoadedProgramme(ch: ChannelEntity, run: (EpgProgrammeEntity?) -> Unit) {
+        pendingRowAction?.cancel()
+        val existing = grid.programmesOfChannel(ch.id)
+        if (existing != null) {
+            run(programmeAt(existing, grid.cursor))
+            return
+        }
+        val targetChannelId = ch.id
+        val targetCursor = grid.cursor
+        val targetRow = grid.row
+        pendingRowAction = scope.launch {
+            val rows = vm.programmesFor(ch, targetRow)
+            grid.loaded(ch.id, rows)
+            if (grid.channel?.id == targetChannelId && grid.cursor == targetCursor) {
+                run(programmeAt(rows, targetCursor))
+            }
+        }
+    }
+
     val actions = GuideGridActions(
         onOk = {
             val ch = grid.channel
-            when {
-                ch == null -> nothing?.run?.invoke()
-                fromArchive(ch, grid.programme) -> grid.programme?.let { playFromStart(ch, it) }
-                okPreviews(ch) -> liveVm.onChannelFocused(ch)
-                else -> watch(ch)
+            if (ch == null) {
+                nothing?.run?.invoke()
+            } else {
+                withLoadedProgramme(ch) { prog ->
+                    when {
+                        fromArchive(ch, prog) -> prog?.let { playFromStart(ch, it) }
+                        okPreviews(ch) -> liveVm.onChannelFocused(ch)
+                        else -> watch(ch)
+                    }
+                }
             }
         },
         onMenu = {
             returnTo = null
-            grid.channel?.let { ch -> grid.programme?.let { menuFor = ch to it } ?: run { channelMenuFor = ch } }
+            grid.channel?.let { ch ->
+                withLoadedProgramme(ch) { prog ->
+                    prog?.let { menuFor = ch to it } ?: run { channelMenuFor = ch }
+                }
+            }
         },
         onDetails = {
             returnTo = null
-            grid.channel?.let { ch -> grid.programme?.let { detailsFor = ch to it } }
+            grid.channel?.let { ch ->
+                withLoadedProgramme(ch) { prog -> prog?.let { detailsFor = ch to it } }
+            }
         },
         onGroups = ::openGroups,
         onTop = { focusOn { tools.day.requestFocus() } },
@@ -844,15 +877,11 @@ private fun GuideCursorBand(
 ) {
     val channel = grid.channel
     val programme = grid.programme
-    // Of the programme before for a moment, which [shown] does not take. While a key is held,
-    // wait for it to settle so rapid stepping does not fire a DB lookup per cell.
-    val full by produceState<EpgProgrammeEntity?>(null, programme?.id) {
+    val cacheRevision by vm.cacheRevision.collectAsStateWithLifecycle()
+    // Read full details immediately on selection (produceState cancels prior lookups) and re-read
+    // whenever cacheRevision bumps so in-place EPG updates with reused IDs refresh.
+    val full by produceState<EpgProgrammeEntity?>(null, programme?.id, cacheRevision) {
         val id = programme?.id?.takeIf { it > 0 } ?: run { value = null; return@produceState }
-        if (HeldKeys.isHeld) {
-            while (HeldKeys.isHeld && HeldKeys.quietMs < DESCRIPTION_WAIT_MS) {
-                delay((DESCRIPTION_WAIT_MS - HeldKeys.quietMs).coerceAtLeast(1L))
-            }
-        }
         value = vm.programmeFull(id)
     }
     fun channelLine(ch: ChannelEntity) = listOfNotNull(ch.number?.takeIf { showChannelNumbers }?.toString(), providerName(ch.name).name).joinToString(" ")
@@ -942,11 +971,11 @@ private const val TIMES_GAP = 13f
 /** How far two lines about Auto-match reach over and under the hint line. */
 private const val MATCH_OUT = 8f
 
-/** How long a held key must go quiet before the cursor band reads the full programme description. */
-private const val DESCRIPTION_WAIT_MS = 120L
-
 /** How wide those lines can be. */
 private const val MATCH_WIDTH = 620f
+
+/** Rows protected above and below the viewport so reversing scroll does not immediately blank rows. */
+private const val ROW_CACHE_BUFFER = 4
 
 /** The keys of the group panel. Apart from the screen, because they change with every row. */
 @Composable

@@ -64,4 +64,35 @@ class NowPlayingTest {
         assertEquals(emptyMap<Long, XtEpgEntry>(), cache.programmes.value)
         assertEquals(listOf(1, 2), ids(cache.missing(channels(1..2), nowMs = 0)))
     }
+
+    @Test
+    fun `late answer from before clear is discarded and cannot refill the cache`() {
+        val cache = NowPlaying(10)
+        val (oldGen, toRead) = cache.claimMissing(channels(1..2), nowMs = 0)
+        assertEquals(listOf(1, 2), ids(toRead))
+        // Profile switch or EPG offset change clears the cache while the lookup is in flight.
+        cache.clear()
+        // Old lookup returns after clear: must be discarded.
+        cache.answered(toRead, mapOf(on(1, "Old Profile Show")), expectedGen = oldGen)
+        assertEquals(emptyMap<Long, XtEpgEntry>(), cache.programmes.value)
+        // New generation can still claim and populate normally.
+        val (newGen, fresh) = cache.claimMissing(channels(1..2), nowMs = 0)
+        assertEquals(listOf(1, 2), ids(fresh))
+        cache.answered(fresh, mapOf(on(1, "New Profile Show")), expectedGen = newGen)
+        assertEquals("New Profile Show", cache.programmes.value[1L]?.title)
+    }
+
+    @Test
+    fun `overlapping requests coalesce in-flight channels and release on cancellation`() {
+        val cache = NowPlaying(10)
+        val (gen, first) = cache.claimMissing(channels(1..3), nowMs = 0)
+        assertEquals(listOf(1, 2, 3), ids(first))
+        // Overlapping request for channels 2..4 only claims 4 while 1..3 are still in flight.
+        val (_, overlap) = cache.claimMissing(channels(2..4), nowMs = 0)
+        assertEquals(listOf(4), ids(overlap))
+        // Cancelling the first request releases 1..3 so a later caller can claim them.
+        cache.release(first, expectedGen = gen)
+        val (_, retry) = cache.claimMissing(channels(1..3), nowMs = 0)
+        assertEquals(listOf(1, 2, 3), ids(retry))
+    }
 }

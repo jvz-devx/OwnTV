@@ -34,6 +34,17 @@ class GuideLoadingTest {
     }
 
     @Test
+    fun `directional prefetch leads with travel direction and keeps a small buffer behind`() {
+        // Scrolling down from row 10 (id 11): 5 below (12..16), then 2 above (10, 9).
+        assertEquals(listOf(12L, 13L, 14L, 15L, 16L, 10L, 9L), ids(channelsInDirection(list, 11, 10, movingUp = false, ahead = 5, behind = 2)))
+        // Scrolling up from row 10 (id 11): 5 above (10..6), then 2 below (12, 13).
+        assertEquals(listOf(10L, 9L, 8L, 7L, 6L, 12L, 13L), ids(channelsInDirection(list, 11, 10, movingUp = true, ahead = 5, behind = 2)))
+        // Clamped cleanly at the top and bottom edges.
+        assertEquals(listOf(1L, 3L, 4L), ids(channelsInDirection(list, 2, 1, movingUp = true, ahead = 5, behind = 2)))
+        assertEquals(listOf(30L, 28L, 27L), ids(channelsInDirection(list, 29, 28, movingUp = false, ahead = 5, behind = 2)))
+    }
+
+    @Test
     fun `a row of the list before finds its channel in the new one`() {
         assertEquals(listOf(6L, 7L), ids(channelsAfter(list.drop(2), 5, 4, 2)))
         assertEquals(listOf(6L, 7L), ids(channelsAfter(list, 5, 99, 2)))
@@ -277,18 +288,93 @@ class GuideLoadingTest {
     fun `guide row cache never evicts rows currently on screen`() {
         val cache = GuideRowCache(maxRows = 10, maxProgrammes = 500)
         cache.setVisibleChannels(longArrayOf(1L, 2L))
-        cache.put("1|0|g1", 1L, programmes(200))
-        cache.put("2|0|g2", 2L, programmes(200))
-        // Add off-screen rows that push well past the programme limit.
+        // Two visible rows alone exceed the 500-programme cap; neither may be evicted while on screen.
+        cache.put("1|0|g1", 1L, programmes(300))
+        cache.put("2|0|g2", 2L, programmes(300))
+        // Add off-screen rows that push further past the limit; off-screen rows are evicted first.
         cache.put("3|0|g3", 3L, programmes(200))
         cache.put("4|0|g4", 4L, programmes(200))
-        assertEquals(200, cache.get("1|0|g1")?.size)
-        assertEquals(200, cache.get("2|0|g2")?.size)
+        assertEquals(300, cache.get("1|0|g1")?.size)
+        assertEquals(300, cache.get("2|0|g2")?.size)
         assertNull(cache.get("3|0|g3"))
+        assertNull(cache.get("4|0|g4"))
         // Once row 1 scrolls off screen, trimming evicts it to return under the limit.
         cache.setVisibleChannels(longArrayOf(2L))
         assertNull(cache.get("1|0|g1"))
-        assertEquals(200, cache.get("2|0|g2")?.size)
+        assertEquals(300, cache.get("2|0|g2")?.size)
         assertTrue(cache.programmeCount() <= 500)
+    }
+
+    @Test
+    fun `write tracker forces cache clear on equal-count sync and catches delayed prunes after busy loads`() = runBlocking {
+        val tracker = GuideWriteTracker()
+        var storedCount = 1_000
+        var newestId: Long? = 5_000L
+        var lastStored = -1
+        var lastNewest: Long? = null
+        var lastHas = false
+        var fullCountQueries = 0
+
+        suspend fun simulateLoad(forceFull: Boolean = false, reset: Boolean = false): Pair<Boolean, Boolean> {
+            val token = tracker.beginLoad(forceFullCount = forceFull, windowOrSourceReset = reset)
+            val stamp = checkGuideDataStamp(
+                needFullCount = token.needFullCount,
+                lastStored = lastStored,
+                lastNewestId = lastNewest,
+                lastHasProgrammes = lastHas,
+                countForSources = { fullCountQueries++; storedCount },
+                newestProgrammeId = { newestId },
+                hasProgrammes = { storedCount > 0 },
+            )
+            val writeChanged = tracker.finishLoad(token, fullCountChecked = stamp.fullCount != null)
+            val invalidated = stamp.changed || writeChanged
+            lastNewest = stamp.newestId
+            lastHas = stamp.hasProgrammes
+            if (stamp.fullCount != null) lastStored = stamp.fullCount
+            return token.needFullCount to invalidated
+        }
+
+        // 1. Initial load runs full count and acknowledges gen 0.
+        val (firstFull, firstInvalidated) = simulateLoad(reset = true)
+        assertTrue(firstFull)
+        assertTrue(firstInvalidated)
+        assertEquals(1, fullCountQueries)
+
+        // 2. Idle filter load skips full count and reuses cache.
+        val (idleFull, idleInvalidated) = simulateLoad()
+        assertFalse(idleFull)
+        assertFalse(idleInvalidated)
+        assertEquals(1, fullCountQueries)
+
+        // 3. In-place sync updates descriptions reusing IDs: count AND MAX(id) stay equal.
+        assertFalse(tracker.onSyncActive(true))
+        assertTrue(tracker.onSyncActive(false))
+        val (afterEqualSyncFull, afterEqualSyncInvalidated) = simulateLoad()
+        assertTrue(afterEqualSyncFull)
+        assertTrue(afterEqualSyncInvalidated)
+        assertEquals(2, fullCountQueries)
+
+        // 4. Busy sync + overlapping filter load before final prune (count drops, MAX(id) unchanged).
+        assertFalse(tracker.onSyncActive(true))
+        // Filter load runs while sync is still active (before final prune): must NOT acknowledge sync completion.
+        val (duringBusyFull, duringBusyInvalidated) = simulateLoad()
+        assertTrue(duringBusyFull)
+        assertTrue(duringBusyInvalidated)
+        assertEquals(3, fullCountQueries)
+        // Final prune deletes older rows without moving MAX(id), then sync finishes.
+        storedCount = 800
+        assertTrue(tracker.onSyncActive(false))
+        // Subsequent filter load still runs full count, detects the prune and invalidates rows.
+        val (afterPruneFull, afterPruneInvalidated) = simulateLoad()
+        assertTrue(afterPruneFull)
+        assertTrue(afterPruneInvalidated)
+        assertEquals(4, fullCountQueries)
+        assertEquals(800, lastStored)
+
+        // 5. Once idle and acknowledged, filter loads skip full count again.
+        val (settledFull, settledInvalidated) = simulateLoad()
+        assertFalse(settledFull)
+        assertFalse(settledInvalidated)
+        assertEquals(4, fullCountQueries)
     }
 }
