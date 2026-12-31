@@ -82,7 +82,7 @@ internal fun VodPosterArt(url: String?, placeholder: OwnTVIcon, title: String? =
             if (hadCover && !isLoaded && !title.isNullOrBlank()) TitleCover(title)
             AsyncImage(
                 model = url, contentDescription = null, contentScale = ContentScale.Crop,
-                onLoading = { spot?.lost() }, onSuccess = { spot?.loaded(url, it); isLoaded = true }, onError = { spot?.lost(); failed = true },
+                onLoading = { spot?.lost() }, onSuccess = { spot?.loaded(url, it); if (hadCover) isLoaded = true }, onError = { spot?.lost(); failed = true },
                 modifier = Modifier.fillMaxSize(),
             )
         } else if (!title.isNullOrBlank()) {
