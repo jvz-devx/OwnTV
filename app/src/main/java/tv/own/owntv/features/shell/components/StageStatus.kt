@@ -1,5 +1,6 @@
 package tv.own.owntv.features.shell.components
 
+import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -9,7 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,13 +36,14 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import tv.own.owntv.ui.theme.parseAccentHex
 import tv.own.owntv.ui.theme.stageAccent
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.format.formatSystemTime
 import tv.own.owntv.ui.stage.LocalHeadLineTaken
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StagePill
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageText
-import java.util.Date
+import java.util.Locale
 
 /**
  * The top-right cluster, on the header line of every screen: the clock, and before it the audio bar while
@@ -116,12 +118,10 @@ fun StageClock(weatherInfo: WeatherInfo?, fahrenheit: Boolean, colors: ClockColo
     val weatherColor = clockColor(colors.weather, StageColors.Muted)
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
-    val time = remember(now) { DateFormat.getTimeFormat(context).format(Date(now)) }
-    val day = remember(now, locale) {
-        android.text.format.DateFormat.format(DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), now).toString()
-    }
+    // Written again every 15 seconds, for another time zone or hour cycle too. The same text draws nothing again.
+    var written by remember(context, locale, date) { mutableStateOf(clockText(context, locale, date)) }
+    LaunchedEffect(context, locale, date) { while (true) { delay(15_000); written = clockText(context, locale, date) } }
+    val (time, day) = written
     val quiet: TextStyle = stageText(24, 500)
     Row(
         Modifier.height(StageFrame.HeadHeight),
@@ -136,7 +136,7 @@ fun StageClock(weatherInfo: WeatherInfo?, fahrenheit: Boolean, colors: ClockColo
                 style = quiet, color = weatherColor, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        if (date) {
+        if (day != null) {
             if (weatherInfo != null) Text("·", style = quiet, color = StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(day, style = quiet, color = dateColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -145,4 +145,11 @@ fun StageClock(weatherInfo: WeatherInfo?, fahrenheit: Boolean, colors: ClockColo
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = timeModifier.padding(start = if (date) 12.mpx else 0.mpx),
         )
     }
+}
+
+/** The time now, and the day where [date] is on. */
+private fun clockText(context: Context, locale: Locale, date: Boolean): Pair<String, String?> {
+    val now = System.currentTimeMillis()
+    val day = if (date) DateFormat.format(DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), now).toString() else null
+    return formatSystemTime(context, now) to day
 }
