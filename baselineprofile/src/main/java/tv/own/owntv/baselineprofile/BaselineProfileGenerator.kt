@@ -223,11 +223,11 @@ class BaselineProfileGenerator {
         }
     }
 
-    /** Favorites, history and downloads. Nothing is pressed there: OK would take a favorite away. */
+    /** Favorites, history, downloads and My files. Nothing is pressed there: OK would take a favorite away. */
     private fun MacrobenchmarkScope.library() {
         if (!page("nav_library")) return
         enter()
-        repeat(3) {
+        repeat(4) {
             rest(1_500)
             right()
             repeat(3) { down() }

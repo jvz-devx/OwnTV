@@ -20,7 +20,8 @@ LISTS = Path(__file__).resolve().parents[2] / "app/src/main/generated/baselinePr
 GENERATOR = "tv.own.owntv.baselineprofile"
 LINE = re.compile(r"^([HSP]*)(L[^;\s]+;)(->\S+)?$")
 
-# A recording that does not have these pages was made with an app that was not set up, or a walk that got stuck.
+# A recording that does not have these pages was made with an app that was not set up, or a walk that got stuck. Each name is
+# a file that only runs when that page is drawn, so no view model: some of those already work while the app starts.
 PAGES = {
     "Home": "features/home/HomeScreen",
     "Live TV": "features/live/LiveScreen",
@@ -33,9 +34,10 @@ PAGES = {
     "the page of a series": "features/series/SeriesPage",
     "search": "features/search/SearchRows",
     "sports": "features/sports/SportsHubScreen",
-    "the library": "features/more/",
-    "settings": "features/settings/",
-    "the controls of the player": "player/PlayerHudChrome",
+    "the library": "features/more/LibraryScreen",
+    "My files": "features/files/FilesScreen",
+    "settings": "features/shell/components/SettingsScreen",
+    "the controls of the player": "player/PlayerHudButtons",
     "the channel list over the player": "features/shell/components/ChannelListOverlay",
     "Multiview": "features/multiview/MultiviewScreen",
 }
@@ -80,18 +82,33 @@ def count(rules):
     return f"{len(rules) - len(methods)} classes, {len(methods)} methods ({is_hot(methods)} compiled), of OwnTV {len(own)} ({is_hot(own)} compiled)"
 
 
+def missing_pages(start, everything):
+    """The pages the walk never drew. What already ran in the start is no proof of that, except for Home."""
+    def drawn(page, name):
+        rules = everything if page == "Home" else everything.keys() - start.keys()
+        return any(rule.startswith("Ltv/own/owntv/" + name) and "->" in rule for rule in rules)
+    return [page for page, name in PAGES.items() if not drawn(page, name)]
+
+
 def record(args):
+    folder = Path(args.folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    # Else `make` could take a recording of an earlier time for the one that failed.
+    for old in folder.glob("BaselineProfileGenerator_*-prof.txt"):
+        old.unlink()
+    subprocess.run(["adb", "logcat", "-c"], check=True)
     run = ["adb", "shell", "am", "instrument", "-w", "-e", "targetAppId", args.app, f"{GENERATOR}/androidx.test.runner.AndroidJUnitRunner"]
     out = subprocess.run(run, capture_output=True, text=True).stdout
     log = subprocess.run(["adb", "logcat", "-d", "-s", "BaselineProfile"], capture_output=True, text=True).stdout
     print("\n".join(line for line in log.splitlines() if "BaselineProfile" in line))
     if "OK (2 tests)" not in out:
         die("the recording failed:\n" + out)
-    folder = Path(args.folder)
-    folder.mkdir(parents=True, exist_ok=True)
     for name in ("start-startup-prof.txt", "firstMinute-baseline-prof.txt"):
         name = "BaselineProfileGenerator_" + name
         subprocess.run(["adb", "pull", f"/storage/emulated/0/Android/media/{GENERATOR}/{name}", str(folder / name)], check=True)
+    skipped = [line.split("not on the screen: ", 1)[1] for line in log.splitlines() if "not on the screen: " in line]
+    if skipped:
+        die("the walk went on without these, so the recording is not complete:\n  " + "\n  ".join(skipped))
 
 
 def make(args):
@@ -105,7 +122,7 @@ def make(args):
                 target[name] = target.get(name, set()) | flags
     if not start:
         die(f"no recording of the start in {args.folder}")
-    missing = [page for page, name in PAGES.items() if not any(rule.startswith("Ltv/own/owntv/" + name) and "->" in rule for rule in everything)]
+    missing = missing_pages(start, everything)
     if missing:
         die("the recording has nothing of: " + ", ".join(missing))
     LISTS.mkdir(parents=True, exist_ok=True)
