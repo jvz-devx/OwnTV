@@ -908,14 +908,7 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
     }
 
     private fun fillPlaces() {
-        for (i in slots.indices) {
-            val place = places[slots[i]]
-            pictures[i * 4] = place.spot.picture.left.toFloat()
-            pictures[i * 4 + 1] = place.spot.top.toFloat()
-            pictures[i * 4 + 2] = place.spot.picture.width.toFloat()
-            pictures[i * 4 + 3] = place.spot.picture.height.toFloat()
-            place.toPattern.copyInto(toPatterns, i * 4)
-        }
+        for (i in slots.indices) places[slots[i]].put(i, pictures, toPatterns)
     }
 
     private fun meshOf(set: Int): Mesh {

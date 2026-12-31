@@ -22,7 +22,12 @@ internal data class LookStyle(
     /** The column beside the menu, in 1920ths of the screen. It begins where the menu ends. */
     val columnFrom: Int,
     val columnTo: Int,
-)
+) {
+    val cut = LookCut(choice.pattern, tokens.isLight)
+}
+
+/** A pattern in one of the themes. Its shapes are the same in every color. */
+internal data class LookCut(val pattern: LookPattern, val isLight: Boolean)
 
 /** The colors of a style and the noise of its grain, for the still scenes and for the way between them. */
 internal class LookPaint(
@@ -90,7 +95,16 @@ internal class LookPlace(
     val corners: FloatArray,
     /** Per cell of the net whether there is anything in it here. */
     val isFilled: BooleanArray,
-)
+) {
+    /** Writes where its picture is and how it is read as number [i] of what a shader gets, four numbers each. */
+    fun put(i: Int, pictures: FloatArray, toPatterns: FloatArray) {
+        pictures[i * 4] = spot.picture.left.toFloat()
+        pictures[i * 4 + 1] = spot.top.toFloat()
+        pictures[i * 4 + 2] = spot.picture.width.toFloat()
+        pictures[i * 4 + 3] = spot.picture.height.toFloat()
+        toPattern.copyInto(toPatterns, i * 4)
+    }
+}
 
 /** How many entries the nets of a look have across and down; none for ribbed glass, which stays where it is. */
 internal class LookNet(val columns: Int, val rows: Int) {
