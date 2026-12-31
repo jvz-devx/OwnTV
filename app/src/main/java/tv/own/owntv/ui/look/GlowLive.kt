@@ -352,6 +352,7 @@ internal class GlowLive(
         if (this.style == style) return
         this.style = style
         uploadLut()
+        softDue = true
     }
 
     override fun setColumn(hasColumn: Boolean) {
@@ -363,6 +364,7 @@ internal class GlowLive(
         tintHue = hue
         uploadLut()
         state.setTint(hue != null)
+        softDue = true
     }
 
     override fun stand(page: LookPage, hasColumn: Boolean) {

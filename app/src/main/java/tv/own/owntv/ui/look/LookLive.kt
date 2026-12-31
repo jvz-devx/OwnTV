@@ -21,6 +21,9 @@ internal interface LookLive {
     val wantsHalfRate: Boolean
     val drawsColumn: Boolean
 
+    /** Minimum delay between frames at rest (0 = every vsync; e.g. 50 ms = 20 Hz for slow resting light drift). */
+    val restIntervalMs: Long get() = 0L
+
     /** Number of small incremental warm-up steps before [finishWarm]. */
     val warmSteps: Int
 
@@ -170,8 +173,8 @@ internal object GlLive {
         tfVaryings: Array<String>? = null,
     ): Int {
         val program = GLES30.glCreateProgram()
-        val canBinary = supportsProgramBinary()
-        val cacheFile = if (canBinary) binaryCacheFile(context, vertexRes, fragmentRes, tfVaryings != null) else null
+        val canBinary = tfVaryings == null && supportsProgramBinary()
+        val cacheFile = if (canBinary) binaryCacheFile(context, vertexRes, fragmentRes) else null
 
         if (cacheFile != null && tryLoadBinary(program, cacheFile)) {
             return program
@@ -230,9 +233,10 @@ internal object GlLive {
         return count[0] > 0 && GLES30.glGetError() == GLES30.GL_NO_ERROR
     }
 
-    private fun binaryCacheFile(context: Context, vRes: Int, fRes: Int, hasTf: Boolean): File? {
+    private fun binaryCacheFile(context: Context, vRes: Int, fRes: Int): File? {
         val renderer = GLES30.glGetString(GLES30.GL_RENDERER).orEmpty()
-        val key = "${renderer}_${BuildConfig.VERSION_CODE}_${vRes}_${fRes}_${if (hasTf) 1 else 0}".hashCode()
+        val version = GLES30.glGetString(GLES30.GL_VERSION).orEmpty()
+        val key = "${renderer}_${version}_${BuildConfig.VERSION_CODE}_${vRes}_${fRes}".hashCode()
         val dir = File(context.cacheDir, "look-bin")
         if (!dir.exists() && !dir.mkdirs()) return null
         return File(dir, "p_${Integer.toHexString(key)}.bin")
