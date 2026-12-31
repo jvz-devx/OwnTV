@@ -44,11 +44,11 @@ void main() {
     turnU = (turn.x - u - at.x * 0.07) * turn.y + turn.z;
     vec2 q = max(max(calm.xy - p, p - calm.xy - calm.zw), 0.0);
     float still = 1.0 - calmBy.x * (1.0 - smoothstep(0.0, calmBy.y, length(q)));
-    q = max(max(vec2(1692.0, 48.0) - p, p - vec2(1880.0, 106.0)), 0.0);
-    still *= 1.0 - view.w * (1.0 - smoothstep(0.0, 170.0, length(q)));
-    q = max(max(vec2(600.0, 990.0) - p, p - vec2(foot.x, 1030.0)), 0.0);
-    still *= 1.0 - foot.y * (1.0 - smoothstep(0.0, 130.0, length(q)));
-    still *= 1.0 - foot.z * (1.0 - smoothstep(calmBy.w * 0.385, calmBy.w, p.x));
+    q = max(max(vec2(1672.0, 26.0) - p, p - vec2(1900.0, 126.0)), 0.0);
+    still *= 1.0 - view.w * (1.0 - smoothstep(0.0, 64.0, length(q)));
+    q = max(max(vec2(600.0, 976.0) - p, p - vec2(foot.x, 1080.0)), 0.0);
+    still *= 1.0 - foot.y * (1.0 - smoothstep(0.0, calmBy.y, length(q)));
+    still *= 1.0 - foot.z * (1.0 - smoothstep(calmBy.w, calmBy.w + calmBy.y, p.x));
     still *= 1.0 - turn.w * (1.0 - smoothstep(0.0, 0.22, u));
     float lag = 1.0 + 0.16 * (fract(at.x * 0.4 + 0.2) * 2.0 - 1.0) + 0.05 * at.y;
     float s = (late < 0.0 ? -late * reach.x : late * reach.y) * lag;

@@ -457,11 +457,12 @@ internal class RingsDisc {
         val src = if (o > 0.0) a else t
         for (i in RingsIdx.CALM_X..RingsIdx.CALM_FALL) x[i] = src[i]
         x[RingsIdx.FOOT_X] = src[RingsIdx.FOOT_X]
+        x[RingsIdx.RAIL_TO] = src[RingsIdx.RAIL_TO]
         x[RingsIdx.CALM] = o * a[RingsIdx.CALM] + n * t[RingsIdx.CALM]
         x[RingsIdx.CLOCK] = o * a[RingsIdx.CLOCK] + (if (took) sm(0.12, 0.25, qVal) else sm(0.50, 0.95, qVal)) * t[RingsIdx.CLOCK]
         x[RingsIdx.FOOT] = o * a[RingsIdx.FOOT] + n * t[RingsIdx.FOOT]
         x[RingsIdx.RAIL] = o * a[RingsIdx.RAIL] + t[RingsIdx.RAIL] * sm(0.12, 0.23, qVal)
-        x[RingsIdx.CALM_FALL] = mix(230.0, 110.0, sm(0.45, 1.1, qVal))
+        x[RingsIdx.CALM_FALL] = mix(230.0, src[RingsIdx.CALM_FALL], sm(0.45, 1.1, qVal))
         x[RingsIdx.CALM_MOST] = (if (qVal < 0.12 && took) a else t)[RingsIdx.CALM_MOST]
     }
 
@@ -1180,7 +1181,7 @@ internal class RingsState {
         )
         val z = RingsDisc.sm(0.07, 0.16, q) * (1.0 - RingsDisc.sm(0.40, 0.70, q))
         d.x[RingsIdx.RAIL] = max(d.x[RingsIdx.RAIL], 0.92 * z)
-        d.x[RingsIdx.RAIL_TO] = RingsDisc.mix(390.0, 900.0, z)
+        if (z > 0.0) d.x[RingsIdx.RAIL_TO] = max(d.x[RingsIdx.RAIL_TO], RingsDisc.mix(150.0, 596.0, z))
         if (d.fromSlot != d.toSlot) {
             d.front = if (q > 0.0) RingsDisc.sm(-0.012, 0.235, q + 0.012 * RingsDisc.sm(0.0, 0.05, q)) else 0.0
             d.ember = 0.74 * RingsDisc.sm(0.0, 0.078, q) * (1.0 - RingsDisc.sm(0.24, 0.40, q))
