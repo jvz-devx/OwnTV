@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
+import android.os.Process
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -76,8 +77,10 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
             .setWorkerFactory(tv.own.owntv.core.sync.work.KoinWorkerFactory())
             // Where the workers run anyway. Named here, WorkManager makes no pool of its own beside it.
             .setWorkerCoroutineContext(kotlinx.coroutines.Dispatchers.Default)
-            // Its bookkeeping: as many threads as by default, but they give way to the screen and stop when it is done.
-            .setTaskExecutor(quietThreads("work-tasks", (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 4), seconds = 30))
+            // Its bookkeeping: as many threads as by default and as important, because a recording starts through it. They stop when it is done.
+            .setTaskExecutor(
+                quietThreads("work-tasks", (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 4), seconds = 30, Process.THREAD_PRIORITY_DEFAULT),
+            )
             .build()
 
     /**

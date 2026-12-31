@@ -64,7 +64,7 @@ private const val PICTURE_PRIORITY = Process.THREAD_PRIORITY_BACKGROUND + Proces
 internal fun pictureThreads(name: String, threads: Int, priority: Int = PICTURE_PRIORITY): CoroutineDispatcher =
     quietThreads(name, threads, seconds = 5, priority).asCoroutineDispatcher()
 
-/** The same as an executor. They stop after [seconds] without work. */
+/** The same as an executor, at any [priority]. They stop after [seconds] without work. */
 internal fun quietThreads(name: String, threads: Int, seconds: Long, priority: Int = PICTURE_PRIORITY): ThreadPoolExecutor =
     ThreadPoolExecutor(threads, threads, seconds, TimeUnit.SECONDS, LinkedBlockingQueue(), quiet(name, priority))
         .apply { allowCoreThreadTimeOut(true) }
