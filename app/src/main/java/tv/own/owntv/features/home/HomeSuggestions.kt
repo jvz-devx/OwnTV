@@ -40,7 +40,7 @@ class HomeSuggestions(
         return withContext(Dispatchers.IO) {
             val languages = WatchedLanguages(groupPreferences.current(profileId).languages, Locale.getDefault().language)
             // Most of the time everything fits, and then this is all there is to it.
-            val groups = items.mapNotNull { it.categoryId }.distinct().associateWith { categoryDao.getById(it)?.name }
+            val groups = categoryDao.getByIds(items.mapNotNull { it.categoryId }.distinct()).associate { it.id to it.name }
             val wrong = items.filter { languages.rank(WatchedLanguages.of(it.name, it.categoryId?.let(groups::get))) == null }
                 .filterNot { isTheirs(profileId, it) }
             if (wrong.isEmpty()) return@withContext rows
