@@ -394,10 +394,9 @@ dependencies {
     // Compat splash screen — branded cold start instead of a blank window.
     implementation(libs.androidx.core.splashscreen)
 
-    // The recorded startup journey. Regenerate with
-    // `./gradlew :app:generateBaselineProfile` whenever the startup path changes. `mergeIntoMain`
-    // collapses the per-variant tasks into that single one; it records against :app's x86_64 flavor
-    // (see baselineprofile/build.gradle.kts) because collection needs an API 33+ device.
+    // The recorded start and first minutes. Record again when pages or movements change, as described in
+    // BaselineProfileGenerator. A recording goes through tools/release/compile_list.py, never straight into
+    // src/main/generated: `./gradlew :app:generateBaselineProfile` writes a list that Android 9 to 14 hardly use.
     baselineProfile(project(":baselineprofile"))
 
     // Database (Room, via KSP) + Paging

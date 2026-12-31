@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The compile list: what Android compiles of OwnTV while it installs the app.
 
-  compile_list.py make RECORDED...       writes the list in app/src/main/generated/baselineProfiles from recordings
-                                         (files of BaselineProfileGenerator, the start and the first minute together)
+  compile_list.py record FOLDER APP      runs BaselineProfileGenerator on the connected device and puts the recordings of
+                                         APP (the id of the copy that is recorded) in FOLDER. ANDROID_SERIAL picks the device
+  compile_list.py make FOLDER            writes the list in app/src/main/generated/baselineProfiles from those recordings
   compile_list.py show LIST...           counts what is in a list
   compile_list.py files BUILD APK...     puts the list a build made beside each APK, as <apk>.android9.dm and
                                          <apk>.android12.dm, after checking that Android can read it.
@@ -12,10 +13,11 @@ Why a recording is not shipped as it is: a line can have the flags H (hot), S (r
 "speed-profile" Android 9 to 14 compile the lines with H and nothing else; the rest runs interpreted until it has been
 used a lot. A recording of a few minutes gives almost no line of OwnTV itself an H. So every method that ran gets one.
 """
-import argparse, collections, re, shutil, sys, zipfile
+import argparse, collections, re, shutil, subprocess, sys, zipfile
 from pathlib import Path
 
 LISTS = Path(__file__).resolve().parents[2] / "app/src/main/generated/baselineProfiles"
+GENERATOR = "tv.own.owntv.baselineprofile"
 LINE = re.compile(r"^([HSP]*)(L[^;\s]+;)(->\S+)?$")
 
 # A recording that does not have these pages was made with an app that was not set up, or a walk that got stuck.
@@ -67,6 +69,7 @@ def write(path, rules):
 
 
 def hot(rules):
+    """A class has no flags: it is loaded ahead, not compiled."""
     return {name: flags | {"H"} if "->" in name else set() for name, flags in rules.items()}
 
 
@@ -77,16 +80,31 @@ def count(rules):
     return f"{len(rules) - len(methods)} classes, {len(methods)} methods ({is_hot(methods)} compiled), of OwnTV {len(own)} ({is_hot(own)} compiled)"
 
 
+def record(args):
+    run = ["adb", "shell", "am", "instrument", "-w", "-e", "targetAppId", args.app, f"{GENERATOR}/androidx.test.runner.AndroidJUnitRunner"]
+    out = subprocess.run(run, capture_output=True, text=True).stdout
+    log = subprocess.run(["adb", "logcat", "-d", "-s", "BaselineProfile"], capture_output=True, text=True).stdout
+    print("\n".join(line for line in log.splitlines() if "BaselineProfile" in line))
+    if "OK (2 tests)" not in out:
+        die("the recording failed:\n" + out)
+    folder = Path(args.folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in ("start-startup-prof.txt", "firstMinute-baseline-prof.txt"):
+        name = "BaselineProfileGenerator_" + name
+        subprocess.run(["adb", "pull", f"/storage/emulated/0/Android/media/{GENERATOR}/{name}", str(folder / name)], check=True)
+
+
 def make(args):
     start, everything = {}, {}
-    for path in args.recorded:
+    recorded = sorted(Path(args.folder).glob("BaselineProfileGenerator_*-prof.txt"))
+    for path in recorded:
         rules = read(path)
         print(f"{path}: {count(rules)}")
-        for target in [everything] + ([start] if "startup-prof" in Path(path).name else []):
+        for target in [everything] + ([start] if "startup-prof" in path.name else []):
             for name, flags in rules.items():
                 target[name] = target.get(name, set()) | flags
     if not start:
-        die("no recording of the start (*-startup-prof*.txt)")
+        die(f"no recording of the start in {args.folder}")
     missing = [page for page, name in PAGES.items() if not any(rule.startswith("Ltv/own/owntv/" + name) and "->" in rule for rule in everything)]
     if missing:
         die("the recording has nothing of: " + ", ".join(missing))
@@ -127,8 +145,9 @@ def files(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    commands = parser.add_subparsers(required=True, metavar="make | show | files")
-    one = commands.add_parser("make"); one.add_argument("recorded", nargs="+"); one.set_defaults(run=make)
+    commands = parser.add_subparsers(required=True, metavar="record | make | show | files")
+    one = commands.add_parser("record"); one.add_argument("folder"); one.add_argument("app"); one.set_defaults(run=record)
+    one = commands.add_parser("make"); one.add_argument("folder"); one.set_defaults(run=make)
     one = commands.add_parser("show"); one.add_argument("lists", nargs="+"); one.set_defaults(run=show)
     one = commands.add_parser("files"); one.add_argument("build"); one.add_argument("apks", nargs="+"); one.set_defaults(run=files)
     args = parser.parse_args()
