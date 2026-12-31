@@ -114,8 +114,12 @@ internal fun openingIndex(list: List<EpgProgrammeEntity>, wantedStartMs: Long?, 
     return 0
 }
 
-/** What was read for the day that starts at [dayStart]. */
-internal class DayList(val dayStart: Long, val programmes: List<EpgProgrammeEntity>)
+/** What was read for the day that starts at [dayStart], when [EpgViewModel.guideWrites] was [guideWrites]. */
+internal class DayList(val dayStart: Long, val programmes: List<EpgProgrammeEntity>, private val guideWrites: Int) {
+    /** Whether a page can open with it: the day is right, no guide was written since, and not all of it is over by [now]. */
+    fun opensPage(dayStart: Long, guideWrites: Int, now: Long): Boolean =
+        this.dayStart == dayStart && this.guideWrites == guideWrites && programmes.any { it.stopMs > now }
+}
 
 internal enum class PageAction { WATCH, WATCH_FROM_START, RECORD, RECORD_SERIES, RECORD_FROM_CATCHUP, REMIND }
 
@@ -149,7 +153,8 @@ internal fun rememberDayAhead(vm: EpgViewModel, channel: ChannelEntity, startMs:
         val today = localMidnight(System.currentTimeMillis())
         val day = openingDay(today, startMs)
         val dayStart = dayStartAt(today, day)
-        value = vm.storedDay(channel, dayStart, dayStartAt(today, day + 1))?.let { DayList(dayStart, it) }
+        val writes = vm.guideWrites // before the read: a sync can write during it
+        value = vm.storedDay(channel, dayStart, dayStartAt(today, day + 1))?.let { DayList(dayStart, it, writes) }
     }
 
 /**
@@ -303,8 +308,9 @@ internal fun ProgrammeDayPage(
     val later = stringResource(R.string.content_programmes_later)
     // The list and the row of the cursor change together, so a key can never act on a row of the list before.
     val read by produceState<DayList?>(null, channel.id, dayStart) {
-        // What the menu has read is for the first list only, and not when all of it is over by now.
-        val there = ahead?.takeIf { value == null && it.dayStart == dayStart }?.programmes?.takeIf { list -> list.any { it.stopMs > System.currentTimeMillis() } }
+        // What the menu has read is for the first list only.
+        val writes = vm.guideWrites
+        val there = ahead?.takeIf { value == null && it.opensPage(dayStart, writes, System.currentTimeMillis()) }?.programmes
         var at = 0L
         val programmes = try {
             val raw = there ?: vm.dayProgrammes(channel, dayStart, dayEnd)
@@ -325,7 +331,7 @@ internal fun ProgrammeDayPage(
         if (value == null) openingLine(programmes, buildPageLines(programmes, day, at, earlier, onNow, later), index)?.let { listState.requestScrollToItem(it) }
         wantedSlot[0] = null
         inActionsState.value = false
-        value = DayList(dayStart, programmes)
+        value = DayList(dayStart, programmes, writes)
     }
     // Another day has nothing to show until it is read. The same day keeps its list until the new one is there.
     val loaded = read?.takeIf { it.dayStart == dayStart }?.programmes

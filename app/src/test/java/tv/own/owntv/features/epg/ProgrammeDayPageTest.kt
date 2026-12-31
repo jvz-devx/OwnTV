@@ -21,6 +21,15 @@ class ProgrammeDayPageTest {
     }
 
     @Test
+    fun `the page does not open with what the menu read before the guide was written`() {
+        val read = DayList(dayStart = 0, programmes = day, guideWrites = 3)
+        assertEquals(true, read.opensPage(dayStart = 0, guideWrites = 3, now = 150))
+        assertEquals(false, read.opensPage(dayStart = 0, guideWrites = 4, now = 150))
+        assertEquals("another day", false, read.opensPage(dayStart = 1_000, guideWrites = 3, now = 150))
+        assertEquals("all of it is over", false, read.opensPage(dayStart = 0, guideWrites = 3, now = 400))
+    }
+
+    @Test
     fun `past, on now and later against the clock`() {
         assertEquals(ProgrammeTime.PAST, programmeTime(prog(0, 100), now = 100))
         assertEquals(ProgrammeTime.NOW, programmeTime(prog(100, 200), now = 100))

@@ -516,7 +516,8 @@ class EpgViewModel(
     private var lastNewest: Long? = null // the newest of them
     private var lastWrites = 0 // [guideWrites] then
     /** Goes up with everything a guide sync reports, its end included. A sync can change programmes without their number changing. */
-    private var guideWrites = 0
+    var guideWrites = 0
+        private set
     /** The programmes are to be counted by the next load. That walks all of them, so another group, order or search does not. */
     private var countDue = true
     // Bumped when cached rows are dropped, so visible rows know to ask again.
