@@ -147,9 +147,9 @@ internal class LookMotion(val preferences: LookPreferences) {
 
     fun panelNow(): Float = Snapshot.withoutReadObservation { panels.maxOfOrNull { it() } ?: 0f }
 
-    /** True while the open live surface draws the side column panel itself (Glow shines over the column). */
+    /** True while the open live surface draws the side column panel itself (live looks sweep over the column). */
     val drawsColumn: Boolean
-        get() = claim?.let { it.open == 1f && it.style.choice.pattern == LookPattern.GLOW } == true
+        get() = claim?.let { it.open == 1f && (it.style.choice.pattern == LookPattern.GLOW || it.style.choice.pattern == LookPattern.RINGS) } == true
 
     private var columnCount = 0
     val hasColumn: Boolean get() = columnCount > 0

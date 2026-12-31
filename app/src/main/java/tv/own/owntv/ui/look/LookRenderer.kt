@@ -183,6 +183,7 @@ internal class LookRenderer(
 
     private fun createLive(style: LookStyle): LookLive? = when (style.choice.pattern) {
         LookPattern.GLOW -> GlowLive(app, chip, preferences, style)
+        LookPattern.RINGS -> RingsLive(app, chip, preferences, style)
         else -> null
     }
 

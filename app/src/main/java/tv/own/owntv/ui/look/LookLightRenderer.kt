@@ -117,7 +117,7 @@ internal class LookLightRenderer(
     private fun makeNext() {
         val wanted = wanted ?: return
         if (isRunning || pace == null || making.isNotEmpty()) return
-        val style = wanted.firstOrNull { !drawing.has(it) }
+        val style = wanted.firstOrNull { it.choice.pattern.openSpot != null && !drawing.has(it) }
         if (style != null) make(style) else drawing.keep(wanted + light.used)
     }
 

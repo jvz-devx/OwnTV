@@ -30,6 +30,7 @@
     <string name="settings_look_silk">Silk</string>
     <string name="settings_look_glow">Glow</string>
     <string name="settings_look_ribbed">Ribbed glass</string>
+    <string name="settings_look_rings">Rings</string>
     <!-- The two choices for "Motion": the background moves, or it is a still picture. -->
     <string name="settings_look_moving">Moving</string>
     <string name="settings_look_still">Still</string>

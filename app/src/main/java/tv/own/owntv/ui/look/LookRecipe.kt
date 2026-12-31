@@ -127,6 +127,7 @@ internal fun LookPattern.spotOn(screen: LookScreen): LookSpot? = when (this) {
         LookScreen.PROGRAMMES -> null
         else -> RIBBED_PAGE
     }
+    LookPattern.RINGS -> RingsScenes.spotOn(screen)
 }
 
 /** Large, over the whole screen: the light of the introduction has it for a moment, and no screen has it. */
@@ -136,6 +137,7 @@ internal val LookPattern.openSpot: LookSpot?
         LookPattern.SILK -> SILK_OPEN
         LookPattern.GLOW -> GLOW_OPEN
         LookPattern.RIBBED -> RIBBED_OPEN
+        LookPattern.RINGS -> null
     }
 
 /** True when the column of this screen is in the picture: it then draws no panel color of its own. */
@@ -143,6 +145,6 @@ fun LookPattern.coversColumn(screen: LookScreen): Boolean = spotOn(screen)?.colu
 
 internal fun LookPattern.list(isLight: Boolean): LookList = when (this) {
     LookPattern.NONE, LookPattern.SILK -> if (isLight) LookRecipes.silkLight else LookRecipes.silkDark
-    LookPattern.GLOW -> if (isLight) LookRecipes.grainLight else LookRecipes.grainDark
+    LookPattern.GLOW, LookPattern.RINGS -> if (isLight) LookRecipes.grainLight else LookRecipes.grainDark
     LookPattern.RIBBED -> if (isLight) LookRecipes.ribbedLight else LookRecipes.ribbedDark
 }
