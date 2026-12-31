@@ -7,11 +7,15 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import tv.own.owntv.R
 import tv.own.owntv.features.autostart.AutoStart
 import tv.own.owntv.features.autostart.AutoStartOptions
@@ -36,9 +40,10 @@ internal class AutoStartSettingsState(private val context: Context) {
     fun toggleWake() = change(options.copy(onWake = !options.onWake))
 
     /** Back from Android's permission screen: a new grant starts the wake listener, a revoked one stops it. */
-    fun refresh() {
-        canStartFromBackground = AutoStart.canStartFromBackground(context)
-        AutoStart.syncWakeListener(context, options, canStartFromBackground)
+    suspend fun refresh() {
+        // Each of these asks the system, and Settings does this every time it opens: not on the main thread.
+        canStartFromBackground = withContext(Dispatchers.IO) { AutoStart.canStartFromBackground(context) }
+        withContext(Dispatchers.IO) { AutoStart.syncWakeListener(context, options, canStartFromBackground) }
     }
 
     private fun change(after: AutoStartOptions) {
@@ -53,7 +58,8 @@ internal class AutoStartSettingsState(private val context: Context) {
 internal fun rememberAutoStartSettingsState(): AutoStartSettingsState {
     val context = LocalContext.current
     val state = remember(context) { AutoStartSettingsState(context) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { state.refresh() }
+    val scope = rememberCoroutineScope()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { state.refresh() } }
     return state
 }
 
