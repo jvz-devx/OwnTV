@@ -173,7 +173,7 @@ class EpgViewModel(
 
     // --- Recording, from the guide ---------------------------------------------------------------
 
-    /** Recordings and their marks stay for a guide that opens again, but not past a profile switch. */
+    /** Recordings, reminders and favorites stay for a guide that opens again, but not past a profile switch. */
     private val keptHere = keptForProfile(settings.activeProfileId)
 
     /**
@@ -771,7 +771,7 @@ class EpgViewModel(
     val favoriteChannelIds: StateFlow<Set<Long>> = settings.activeProfileId
         .flatMapLatest { pid -> if (pid < 0) flowOf(emptyList()) else favoriteDao.observeFavoriteIds(pid, MediaType.LIVE) }
         .map { it.toSet() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+        .stateIn(viewModelScope, keptHere, emptySet())
 
     /** Add/remove a channel from Favourites directly from the Guide. The list does not change: see [GuideVisit]. */
     fun toggleFavoriteChannel(channel: ChannelEntity) {
@@ -791,7 +791,7 @@ class EpgViewModel(
     val reminderRows: StateFlow<List<tv.own.owntv.core.database.entity.ReminderEntity>> =
         settings.activeProfileId
             .flatMapLatest { pid -> if (pid < 0) flowOf(emptyList()) else reminderManager.observe(pid) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+            .stateIn(viewModelScope, keptHere, emptyList())
 
     /** How early a reminder comes (Settings › Sources & guide › Reminder time) — the menu's "5 min before". */
     val reminderLeadMinutes: StateFlow<Int> = settings.reminderLeadMinutes
