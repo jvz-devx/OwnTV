@@ -359,68 +359,70 @@ private fun layoutRows(vm: SettingsViewModel, ui: SettingsUi, filter: RowFilter)
 }
 
 @Composable
-private fun contentRows(ui: SettingsUi, filter: RowFilter): List<RootRow> {
-    val settings = koinInject<SettingsRepository>()
-    val scope = rememberCoroutineScope()
-    return buildList {
-        row(SettingsTab.CUSTOMIZE.rowKey, filter) { key ->
-            RootRow(
-                key, OwnTVIcon.SORT,
-                title = stringResource(R.string.settings_customize), desc = stringResource(R.string.settings_customize_nav_description),
-                onClick = { ui.open(SettingsTab.CUSTOMIZE) },
-            )
-        }
-        row(SettingsTab.METADATA.rowKey, filter) { key ->
-            RootRow(
-                key, OwnTVIcon.IMAGE,
-                title = stringResource(R.string.settings_tmdb), desc = stringResource(R.string.settings_metadata_root_description),
-                onClick = { ui.open(SettingsTab.METADATA) },
-                // Two services feed the library's details: TMDB (posters, plots, cast) and TheIntroDB (skip
-                // times). Each has its own screen under one heading.
-                heading = stringResource(R.string.settings_heading_metadata),
-            )
-        }
-        row(SettingsTab.THEINTRODB.rowKey, filter) { key ->
-            RootRow(
-                key, OwnTVIcon.SKIP_NEXT,
-                title = stringResource(R.string.settings_theintrodb), desc = stringResource(R.string.settings_theintrodb_root_description),
-                onClick = { ui.open(SettingsTab.THEINTRODB) },
-            )
-        }
-        row("online_lyrics", filter) { key ->
-            val onlineLyrics by settings.onlineLyrics.collectAsStateWithLifecycle(true)
-            RootRow(
-                key, OwnTVIcon.AUDIO,
-                title = stringResource(R.string.audio_online_lyrics), value = SettingValue.Switch(onlineLyrics),
-                onClick = { scope.launch { settings.setOnlineLyrics(!onlineLyrics) } },
-            )
-        }
-        row("online_covers", filter) { key ->
-            val onlineCovers by settings.onlineCovers.collectAsStateWithLifecycle(true)
-            RootRow(
-                key, OwnTVIcon.IMAGE,
-                title = stringResource(R.string.audio_online_covers), value = SettingValue.Switch(onlineCovers),
-                onClick = { scope.launch { settings.setOnlineCovers(!onlineCovers) } },
-            )
-        }
-        row("audio_back_keeps_playing", filter) { key ->
-            val audioBackKeepsPlaying by settings.audioBackKeepsPlaying.collectAsStateWithLifecycle(true)
-            RootRow(
-                key, OwnTVIcon.AUDIO,
-                title = stringResource(R.string.audio_back_keeps_playing),
-                desc = stringResource(R.string.audio_back_keeps_playing_description),
-                value = SettingValue.Switch(audioBackKeepsPlaying),
-                onClick = { scope.launch { settings.setAudioBackKeepsPlaying(!audioBackKeepsPlaying) } },
-            )
-        }
-        row(SettingsTab.OPEN_SUBTITLES.rowKey, filter) { key ->
-            RootRow(
-                key, OwnTVIcon.SUBTITLE,
-                title = stringResource(R.string.online_subtitles_title), desc = stringResource(R.string.online_subtitles_description),
-                heading = stringResource(R.string.player_subtitles),
-                onClick = { ui.open(SettingsTab.OPEN_SUBTITLES) },
-            )
-        }
+private fun contentRows(ui: SettingsUi, filter: RowFilter): List<RootRow> = buildList {
+    row(SettingsTab.CUSTOMIZE.rowKey, filter) { key ->
+        RootRow(
+            key, OwnTVIcon.SORT,
+            title = stringResource(R.string.settings_customize), desc = stringResource(R.string.settings_customize_nav_description),
+            onClick = { ui.open(SettingsTab.CUSTOMIZE) },
+        )
+    }
+    row(SettingsTab.METADATA.rowKey, filter) { key ->
+        RootRow(
+            key, OwnTVIcon.IMAGE,
+            title = stringResource(R.string.settings_tmdb), desc = stringResource(R.string.settings_metadata_root_description),
+            onClick = { ui.open(SettingsTab.METADATA) },
+            // Two services feed the library's details: TMDB (posters, plots, cast) and TheIntroDB (skip
+            // times). Each has its own screen under one heading.
+            heading = stringResource(R.string.settings_heading_metadata),
+        )
+    }
+    row(SettingsTab.THEINTRODB.rowKey, filter) { key ->
+        RootRow(
+            key, OwnTVIcon.SKIP_NEXT,
+            title = stringResource(R.string.settings_theintrodb), desc = stringResource(R.string.settings_theintrodb_root_description),
+            onClick = { ui.open(SettingsTab.THEINTRODB) },
+        )
+    }
+    row("online_lyrics", filter) { key ->
+        val settings = koinInject<SettingsRepository>()
+        val scope = rememberCoroutineScope()
+        val onlineLyrics by settings.onlineLyrics.collectAsStateWithLifecycle(true)
+        RootRow(
+            key, OwnTVIcon.AUDIO,
+            title = stringResource(R.string.audio_online_lyrics), value = SettingValue.Switch(onlineLyrics),
+            onClick = { scope.launch { settings.setOnlineLyrics(!onlineLyrics) } },
+        )
+    }
+    row("online_covers", filter) { key ->
+        val settings = koinInject<SettingsRepository>()
+        val scope = rememberCoroutineScope()
+        val onlineCovers by settings.onlineCovers.collectAsStateWithLifecycle(true)
+        RootRow(
+            key, OwnTVIcon.IMAGE,
+            title = stringResource(R.string.audio_online_covers), value = SettingValue.Switch(onlineCovers),
+            onClick = { scope.launch { settings.setOnlineCovers(!onlineCovers) } },
+        )
+    }
+    row("audio_back_keeps_playing", filter) { key ->
+        val settings = koinInject<SettingsRepository>()
+        val scope = rememberCoroutineScope()
+        val audioBackKeepsPlaying by settings.audioBackKeepsPlaying.collectAsStateWithLifecycle(true)
+        RootRow(
+            key, OwnTVIcon.AUDIO,
+            title = stringResource(R.string.audio_back_keeps_playing),
+            desc = stringResource(R.string.audio_back_keeps_playing_description),
+            value = SettingValue.Switch(audioBackKeepsPlaying),
+            onClick = { scope.launch { settings.setAudioBackKeepsPlaying(!audioBackKeepsPlaying) } },
+        )
+    }
+    row(SettingsTab.OPEN_SUBTITLES.rowKey, filter) { key ->
+        RootRow(
+            key, OwnTVIcon.SUBTITLE,
+            title = stringResource(R.string.online_subtitles_title), desc = stringResource(R.string.online_subtitles_description),
+            heading = stringResource(R.string.player_subtitles),
+            onClick = { ui.open(SettingsTab.OPEN_SUBTITLES) },
+        )
     }
 }
 

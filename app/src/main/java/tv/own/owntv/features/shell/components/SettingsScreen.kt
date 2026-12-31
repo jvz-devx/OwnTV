@@ -185,7 +185,7 @@ internal fun SettingsScreen(
             ) {
                 if (root) {
                     SettingsBackHandler { ui.backFromRows() }
-                    SettingsGroupPage(vm, ui, look, app, panel, firstVisit)
+                    SettingsGroupPage(vm, ui, look, app, panel)
                 } else {
                     SettingsTabPage(ui, look, onOpenSportsTeam, addEpg = addEpg, addSource = addSource) {
                         addEpg = false
@@ -378,18 +378,16 @@ internal fun languagesValue(chosen: List<String>, locale: java.util.Locale): Str
 
 /** The rows of the group in the column, or what the search found. */
 @Composable
-private fun SettingsGroupPage(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState, panel: SettingsPanelState, firstVisit: Boolean) {
+private fun SettingsGroupPage(vm: SettingsViewModel, ui: SettingsUi, look: SettingsLook, app: SettingsAppState, panel: SettingsPanelState) {
     val group = ui.group
     val pins by vm.quickPinnedKeys.collectAsStateWithLifecycle()
     val pinned = pins.orEmpty()
     // While the field is open the search gets ready for the first letter.
     val results = if (ui.searching || ui.typing) settingsSearchResults(vm, ui, look, app) else emptyList()
-    val rows = when {
-        ui.searching -> emptyList()
-        group == SettingsGroup.QUICK -> quickRows(pinned, vm, ui, look, app)
-        else -> settingsRows(group, vm, ui, look, app)
-    }
-    val extras = if (ui.searching) emptyMap() else rowExtras(vm, look, rows.mapTo(HashSet()) { it.key })
+    val isQuick = !ui.searching && group == SettingsGroup.QUICK
+    val rows = if (ui.searching || isQuick) emptyList() else settingsRows(group, vm, ui, look, app)
+    val extras = if (ui.searching || isQuick) emptyMap() else rowExtras(vm, look, rows.mapTo(HashSet()) { it.key })
+    var quickCount by remember(pins) { mutableIntStateOf(pinned.size) }
     var menuRow by remember { mutableStateOf<RootRow?>(null) }
     CompositionLocalProvider(
         // Subtitle appearance is a page of its own, opened from a row of Sound & subtitles.
@@ -398,7 +396,12 @@ private fun SettingsGroupPage(vm: SettingsViewModel, ui: SettingsUi, look: Setti
     ) {
         StageSettingsPage(
             title = stringResource(if (ui.searching) R.string.common_search else group.titleRes),
-            count = if (ui.searching) pluralStringResource(R.plurals.settings_match_count, results.size, results.size) else if (group == SettingsGroup.QUICK && pins == null) "" else groupCount(group, rows.size, vm),
+            count = when {
+                ui.searching -> pluralStringResource(R.plurals.settings_match_count, results.size, results.size)
+                group == SettingsGroup.QUICK && pins == null -> ""
+                group == SettingsGroup.QUICK -> groupCount(group, quickCount, vm)
+                else -> groupCount(group, rows.size, vm)
+            },
             scroll = ui.scroll,
             rowsFocus = ui.rows,
             panel = panel,
@@ -407,7 +410,10 @@ private fun SettingsGroupPage(vm: SettingsViewModel, ui: SettingsUi, look: Setti
             // Keyed, so the focus and scroll memory of one group's rows never ends up on another's.
             // The pins come a moment after the page: until then Quick is not empty, it is not known.
             else if (group == SettingsGroup.QUICK && pins == null) RowsAreComing()
-            else androidx.compose.runtime.key(group) { GroupRows(group, rows, pinned, extras, ui, firstVisit) { menuRow = it } }
+            else if (group == SettingsGroup.QUICK) androidx.compose.runtime.key(group) {
+                QuickGroupRows(pinned, vm, ui, look, app, onCount = { if (quickCount != it) quickCount = it }) { menuRow = it }
+            }
+            else androidx.compose.runtime.key(group) { GroupRows(group, rows, pinned, extras, ui) { menuRow = it } }
         }
     }
     menuRow?.let { row -> PinMenu(row, group, pinned, vm, ui) { menuRow = null } }
@@ -447,6 +453,42 @@ private fun SearchResults(ui: SettingsUi, results: List<SettingsSearchEntry>) {
 private const val FIRST_RESULTS = 10
 private const val RESULTS_PER_FRAME = 2
 
+/** Quick's rows and extras are built inside their own turn so frame 0 does not walk every group's settings. */
+@Composable
+private fun QuickGroupRows(
+    pinned: List<String>,
+    vm: SettingsViewModel,
+    ui: SettingsUi,
+    look: SettingsLook,
+    app: SettingsAppState,
+    onCount: (Int) -> Unit,
+    onMenu: (RootRow) -> Unit,
+) {
+    // Active on later visits too: building the column and all Quick rows in one frame pushes frame 0 past 12 ms.
+    val inTurn = remember { ui.quickInTurns }
+    InTurn(enabled = inTurn) {
+        val rows = quickRows(pinned, vm, ui, look, app)
+        val extras = rowExtras(vm, look, rows.mapTo(HashSet()) { it.key })
+        androidx.compose.runtime.SideEffect { onCount(rows.size) }
+        Column(verticalArrangement = Arrangement.spacedBy(4.mpx)) {
+            if (rows.isEmpty()) StageSettingsNote(stringResource(R.string.settings_quick_empty_title), stringResource(R.string.settings_quick_empty_hint))
+            rows.forEach { row ->
+                androidx.compose.runtime.key(row.key) {
+                    RootRowStage(
+                        row,
+                        // Inside Quick every row is pinned: the dot would say nothing.
+                        pinned = false,
+                        inQuick = true,
+                        extra = extras[row.key],
+                        onLongClick = { onMenu(row) },
+                        focus = ui.rowFocus(row.key),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ColumnScope.GroupRows(
     group: SettingsGroup,
@@ -454,7 +496,6 @@ private fun ColumnScope.GroupRows(
     pinned: List<String>,
     extras: Map<String, RowExtra>,
     ui: SettingsUi,
-    firstVisit: Boolean,
     onMenu: (RootRow) -> Unit,
 ) {
     if (group.video != null) {
@@ -467,30 +508,21 @@ private fun ColumnScope.GroupRows(
         return
     }
     if (group == SettingsGroup.PROFILE) return ProfileSettingsRows()
-    val inQuick = group == SettingsGroup.QUICK
-    // Only Quick can be empty, and only because the user emptied it.
-    if (rows.isEmpty()) StageSettingsNote(stringResource(R.string.settings_quick_empty_title), stringResource(R.string.settings_quick_empty_hint))
-    val list = @Composable { rows.forEachIndexed { i, row ->
-        // On Quick a row stands among rows of other groups, so the heading of its own group says nothing.
-        row.heading?.takeIf { !inQuick }?.let { heading ->
+    rows.forEachIndexed { i, row ->
+        row.heading?.let { heading ->
             StageSettingsHeading(heading, 1 + rows.drop(i + 1).takeWhile { it.heading == null }.size, first = i == 0)
         }
         androidx.compose.runtime.key(row.key) {
             RootRowStage(
                 row,
-                // Inside Quick every row is pinned: the dot would say nothing.
-                pinned = !inQuick && row.key in pinned,
-                inQuick = inQuick,
+                pinned = row.key in pinned,
+                inQuick = false,
                 extra = extras[row.key],
                 onLongClick = { onMenu(row) },
                 focus = ui.rowFocus(row.key),
             )
         }
-    } }
-    if (inQuick) {
-        val inTurn = remember { firstVisit && ui.quickInTurns }
-        InTurn(enabled = inTurn) { Column(verticalArrangement = Arrangement.spacedBy(4.mpx)) { list() } }
-    } else list()
+    }
     if (group == SettingsGroup.APP) VideoPlayerGroupRows(VideoGroup.DIAGNOSTICS, ui.scroll, firstHeading = false)
 }
 
