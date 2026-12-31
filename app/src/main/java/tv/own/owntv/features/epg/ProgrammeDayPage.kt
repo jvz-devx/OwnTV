@@ -25,6 +25,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filterNotNull
@@ -65,7 +67,6 @@ import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.core.parser.EpgDetails
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.features.live.LiveViewModel
-import tv.own.owntv.features.live.rememberMinuteClockState
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.player.shownChannelName
 import tv.own.owntv.ui.components.OwnScope
@@ -199,6 +200,26 @@ internal fun buildPageLines(
     }
 }
 
+internal fun filterDayProgrammes(raw: List<EpgProgrammeEntity>, clockMs: Long): List<EpgProgrammeEntity> =
+    raw.filter { it.stopMs > clockMs }
+
+/**
+ * Packed `(index, line)` key for scrolling to programme [index] inside [lines], or `-1L` when absent.
+ * Stationary ticks leave both `index` and `line` unchanged so no scroll runs; a cursor move or a heading
+ * shift that moves the selected programme's line produces a new key and restores the two-line offset.
+ */
+internal fun programmeScrollKey(lines: List<PageLine>, index: Int): Long {
+    val line = lines.indexOfFirst { it is PageLine.Programme && it.index == index }
+    if (line < 0) return -1L
+    return (index.toLong() shl 32) or (line.toLong() and 0xFFFFFFFFL)
+}
+
+internal fun programmeScrollTargetFromKey(key: Long): Int? {
+    if (key < 0L) return null
+    val line = (key and 0xFFFFFFFFL).toInt()
+    return (line - 2).coerceAtLeast(0)
+}
+
 /** Non-snapshot holder for the open programme's button handler, read only inside key events. */
 private class ProgrammeActionsSlot {
     var count: Int = 0
@@ -227,9 +248,15 @@ internal fun ProgrammeDayPage(
     onPlayFromStart: (EpgProgrammeEntity) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // Ticks once per minute at the minute boundary and pauses when stopped; kept as State so the page
-    // itself does not recompose every minute.
-    val clock = rememberMinuteClockState()
+    // Keep the page's 30-second cadence so off-minute programme boundaries and live progress updates
+    // keep their timing, while storing it as State so stationary ticks do not recompose the page.
+    val clock = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            clock.longValue = System.currentTimeMillis()
+        }
+    }
     val today = remember { localMidnight(System.currentTimeMillis()) }
     var day by remember {
         mutableIntStateOf(
@@ -248,17 +275,21 @@ internal fun ProgrammeDayPage(
     val pagingJump = remember { booleanArrayOf(false) }
     // The list and the row of the cursor change together, so a key can never act on a row of the list before.
     val read by produceState<DayList?>(null, channel.id, dayStart) {
-        val readNow = System.currentTimeMillis()
+        var at = 0L
         val programmes = try {
-            vm.dayProgrammes(channel, dayStart, dayEnd).filter { it.stopMs > readNow }
+            val raw = vm.dayProgrammes(channel, dayStart, dayEnd)
+            // Read the same page clock once after the query returns so filtering, selection, headings and buttons agree.
+            at = Snapshot.withoutReadObservation { clock.longValue }
+            filterDayProgrammes(raw, at)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             android.util.Log.w("ProgrammeDayPage", "Day read failed channelId=${channel.id}", e)
+            at = Snapshot.withoutReadObservation { clock.longValue }
             value?.takeIf { it.dayStart == dayStart }?.programmes.orEmpty()
         }
         pagingJump[0] = false
-        indexState.intValue = openingIndex(programmes, wantedSlot[0], readNow)
+        indexState.intValue = openingIndex(programmes, wantedSlot[0], at)
         wantedSlot[0] = null
         inActionsState.value = false
         value = DayList(dayStart, programmes)
@@ -290,15 +321,14 @@ internal fun ProgrammeDayPage(
     // One for all the rows: cached per locale, time zone and 12/24 h setting in TimeFormat.
     val formatTime = rememberSystemTimeFormatter()
     val listState = rememberLazyListState()
-    val latestLines by rememberUpdatedState(lines)
-    LaunchedEffect(read) {
+    val linesState = rememberUpdatedState(lines)
+    LaunchedEffect(read, dayStart) {
         val current = read ?: return@LaunchedEffect
         if (current.dayStart != dayStart || current.programmes.isEmpty()) return@LaunchedEffect
-        // Scrolls only when the cursor index changes (or a newly loaded day arrives), never on a minute tick.
-        snapshotFlow { indexState.intValue }.collectLatest { target ->
-            val line = latestLines.indexOfFirst { it is PageLine.Programme && it.index == target }
-            if (line < 0) return@collectLatest
-            val to = (line - 2).coerceAtLeast(0)
+        // Observes both index and the selected programme's line position: stationary ticks emit nothing,
+        // while a cursor move or a heading change restores the two-line offset.
+        snapshotFlow { programmeScrollKey(linesState.value, indexState.intValue) }.collectLatest { key ->
+            val to = programmeScrollTargetFromKey(key) ?: return@collectLatest
             val jump = pagingJump[0]
             pagingJump[0] = false
             runCatching { if (jump) listState.scrollToItem(to) else listState.animateScrollToItem(to) }

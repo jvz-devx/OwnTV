@@ -302,9 +302,13 @@ internal fun GuideRow(
     recordingStarts: Set<Long>,
     reminderStarts: Set<Long>,
 ) {
-    // The cache first, so a row that comes back is drawn at once. A miss reads this one channel.
+    // The cache first, so a row that comes back is drawn at once. Remembered on the same keys as the
+    // producer so vertical focus steps and minute ticks do not recompute the shift and cache key.
+    val initialProgrammes = remember(vm, channel.id, channel.epgChannelId, windowStart, cacheRevision) {
+        vm.cachedProgrammes(channel)
+    }
     // The guide id is a key too: a match that is made or cleared gives the same channel other programmes.
-    val programmes by produceState(initialValue = vm.cachedProgrammes(channel), channel.id, channel.epgChannelId, windowStart, cacheRevision) {
+    val programmes by produceState(initialValue = initialProgrammes, channel.id, channel.epgChannelId, windowStart, cacheRevision) {
         value = vm.cachedProgrammes(channel) ?: vm.programmesFor(channel, index)
         // Still empty: ask again a little later, twice, before the row settles on "No program".
         repeat(2) {

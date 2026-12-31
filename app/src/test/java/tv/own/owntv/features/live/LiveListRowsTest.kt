@@ -112,6 +112,38 @@ class LiveListRowsTest {
     }
 
     @Test
+    fun `hinted window respects the 250000 row cutoff identically to an unhinted scan`() = runBlocking {
+        // Exact hint at the last row before MAX_ROWS (249,999 in a 251,000-row list).
+        val unhintedAtEdge = Stored(251_000).windowAround(2_000) { it.id == 249_999L }
+        val hintedEdgeSource = Stored(251_000)
+        val hintedAtEdge = hintedEdgeSource.windowAround(2_000, hint = 249_999) { it.id == 249_999L }
+        assertEquals((248_999L..249_999L).toList(), ids(unhintedAtEdge))
+        assertEquals(ids(unhintedAtEdge), ids(hintedAtEdge))
+        assertEquals(1, hintedEdgeSource.loads)
+        assertEquals(1_001, hintedEdgeSource.rowsRead)
+
+        // Shifted target just beyond MAX_ROWS (250,005 with stale hint 249,999): neither path crosses the cutoff.
+        val unhintedPastEdge = Stored(251_000).windowAround(2_000) { it.id == 250_005L }
+        val hintedPastEdge = Stored(251_000).windowAround(2_000, hint = 249_999) { it.id == 250_005L }
+        assertEquals((0L until 2_000L).toList(), ids(unhintedPastEdge))
+        assertEquals(ids(unhintedPastEdge), ids(hintedPastEdge))
+    }
+
+    @Test
+    fun `positionOfOrHint verifies a known place in one row before falling back`() = runBlocking {
+        val exact = Stored(20_000)
+        assertEquals(18_000, exact.positionOfOrHint(18_000L, hint = 18_000, idOf = { it.id }))
+        assertEquals(1, exact.loads)
+        assertEquals(1, exact.rowsRead)
+
+        val shifted = Stored(5_000)
+        assertEquals(2_500, shifted.positionOfOrHint(2_500L, hint = 2_495, idOf = { it.id }))
+
+        val beyondCutoff = Stored(3_000)
+        assertNull(beyondCutoff.positionOfOrHint(2_500L, hint = 2_500, idOf = { it.id }, maxRows = 2_000))
+    }
+
+    @Test
     fun `near an end the window holds what there is`() = runBlocking {
         assertEquals((0L until 100L).toList(), ids(Stored(1_000).windowAround(100) { it.id == 0L }))
         assertEquals((949L until 1_000L).toList(), ids(Stored(1_000).windowAround(100) { it.id == 999L }))
