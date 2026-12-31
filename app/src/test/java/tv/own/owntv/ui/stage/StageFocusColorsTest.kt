@@ -129,6 +129,22 @@ class StageFocusColorsTest {
     }
 
     @Test
+    fun `bar and playlist mark of a list row read on the focus fill in both themes`() {
+        val dark = StagePalette.Dark
+        val light = StagePalette.Light
+        assertEquals(StageProgressColors(dark.ink.copy(alpha = 0.16f), dark.muted), flatProgressColors(dark))
+        assertEquals(StageProgressColors(dark.focusInk.copy(alpha = 0.2f), dark.focusInk), flatProgressColors(dark.onFocus))
+        assertEquals(StageProgressColors(light.focusInk.copy(alpha = 0.2f), light.focusInk), flatProgressColors(light.onFocus))
+
+        // The focus fill is light in the dark theme and dark in the light one, so the mark is darkened the other way round.
+        val mark = PlaylistMark("GOLD", 0xFFFFFFFF)
+        assertEquals(Color.White, mark.shownOn(dark))
+        assertEquals(Color(0.72f, 0.72f, 0.72f), mark.shownOn(dark.onFocus))
+        assertEquals(Color(0.72f, 0.72f, 0.72f), mark.shownOn(light))
+        assertEquals(Color.White, mark.shownOn(light.onFocus))
+    }
+
+    @Test
     fun `opted-out loaded artwork skips recomposition on focus moves while fallback leaf updates its tint`() {
         val focused = mutableStateOf(false)
         val loaded = ExecCounter()

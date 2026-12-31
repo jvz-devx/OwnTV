@@ -27,7 +27,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -48,18 +47,19 @@ import tv.own.owntv.core.live.ProviderName
 import tv.own.owntv.core.parser.XtEpgEntry
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.drawStageGlyph
+import tv.own.owntv.ui.stage.LocalPictureFocus
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.StageHeartCell
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.drawPlaylistMarkRing
 import tv.own.owntv.ui.stage.drawStageProgress
+import tv.own.owntv.ui.stage.flatProgressColors
 import tv.own.owntv.ui.stage.fromStart
 import tv.own.owntv.ui.stage.line
 import tv.own.owntv.ui.stage.middle
 import tv.own.owntv.ui.stage.rememberKeptMeasurer
-import tv.own.owntv.ui.stage.shownColor
+import tv.own.owntv.ui.stage.shownOn
 import tv.own.owntv.ui.stage.spokenAs
-import tv.own.owntv.ui.stage.stageProgressColors
 import tv.own.owntv.ui.stage.stageSelectedBar
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
@@ -148,6 +148,8 @@ internal fun LiveChannelRow(
                     onChannel = it.hasFocus
                     if (it.hasFocus) onFocus(RowPart.CHANNEL)
                 },
+            // The words and the logo look at the focus themselves, so a step through the list does not compose them again.
+            providePalette = false,
         ) {
             val number = if (showNumber) channel.number?.toString().orEmpty() else null
             val atMs = if (trailing == null && now != null) (clock?.value ?: nowMs) else 0L
@@ -160,7 +162,7 @@ internal fun LiveChannelRow(
                 end = trailing ?: now?.let { timeLeftInRowText(minutesLeft(it, atMs)) },
                 progress = if (trailing == null && now != null) progressOf(now, atMs) else null,
                 marked = onHeart || playing,
-                endColor = if (trailing != null && playing) stageAccent.accent else StageColors.Muted,
+                endMarked = trailing != null && playing,
             )
             Box(Modifier.padding(start = numberRoom(number).mpx)) { LivePlate(channel.displayLogoUrl, PLATE_WIDTH.mpx, PLATE_HEIGHT.mpx, StageRadii.Plate, channel.name) }
         }
@@ -191,7 +193,8 @@ private fun numberRoom(number: String?): Int = when {
 
 /**
  * What a row says: the number in the middle of its place, then around the logo the name with its tags and marks, the
- * programme below it, and at the end [end] with the bar of [progress] below that.
+ * programme below it, and at the end [end] with the bar of [progress] below that. What is marked is in the accent. The
+ * colors are chosen while drawing: the focus only draws a row again.
  */
 @Composable
 private fun ChannelWords(
@@ -204,7 +207,7 @@ private fun ChannelWords(
     /** Null: no bar, and [end] is as wide as it needs. */
     progress: Float?,
     marked: Boolean,
-    endColor: Color,
+    endMarked: Boolean,
 ) {
     val measurer = rememberKeptMeasurer()
     val numberStyle = stageText(if (number.orEmpty().length > 3) 22 else 24, 500).copy(fontFeatureSettings = "tnum")
@@ -213,10 +216,9 @@ private fun ChannelWords(
     val markStyle = stageText(20, 700)
     val nowStyle = stageText(24, 500).copy(lineHeight = 30.mpxSp)
     val endStyle = if (progress == null) stageText(24, 500) else stageText(24, 500).copy(lineHeight = 28.mpxSp)
-    val palette = LocalStagePalette.current
-    val accent = stageAccent.accent
-    val markColor = mark?.shownColor
-    val barColors = stageProgressColors(flat = true)
+    val pagePalette = LocalStagePalette.current
+    val pageAccent = stageAccent.accent
+    val focused = LocalPictureFocus.current
     Spacer(
         Modifier
             .fillMaxSize()
@@ -254,6 +256,8 @@ private fun ChannelWords(
                 val endTop = rowTop + middle(rowHeight, endHeight)
                 fun inLine(from: Int, width: Int, height: Int) = fromStart(from, lineTop + middle(lineHeight, height), width)
                 onDrawBehind {
+                    val palette = if (focused.value) pagePalette.onFocus else pagePalette
+                    val accent = if (focused.value) palette.focusInk else pageAccent
                     if (numberText != null) {
                         val at = fromStart(middle(numberPlace, numberText.size.width), rowTop + middle(rowHeight, numberText.size.height), numberText.size.width)
                         drawText(numberText, if (marked) accent else palette.dim, at)
@@ -268,7 +272,8 @@ private fun ChannelWords(
                         drawStageGlyph(OwnTVIcon.REWIND, palette.dim, inLine(next, catchupSize, catchupSize), catchupSize.toFloat())
                         next += catchupSize + gap
                     }
-                    if (markText != null && markColor != null) {
+                    if (markText != null && mark != null) {
+                        val markColor = mark.shownOn(palette)
                         val at = inLine(next, markWidth, markHeight)
                         inset(at.x, at.y, size.width - at.x - markWidth, size.height - at.y - markHeight) {
                             drawPlaylistMarkRing(markColor)
@@ -277,10 +282,10 @@ private fun ChannelWords(
                         }
                     }
                     if (nowText != null) drawText(nowText, palette.muted, fromStart(start, lineTop + lineHeight, nowText.size.width))
-                    if (endText != null) drawText(endText, endColor, fromStart(endStart, endTop, endText.size.width))
+                    if (endText != null) drawText(endText, if (endMarked) accent else palette.muted, fromStart(endStart, endTop, endText.size.width))
                     if (progress != null) {
                         val at = fromStart(endStart, endTop + barTop, endWidth)
-                        inset(at.x, at.y, size.width - at.x - endWidth, size.height - at.y - barHeight) { drawStageProgress(barColors, progress) }
+                        inset(at.x, at.y, size.width - at.x - endWidth, size.height - at.y - barHeight) { drawStageProgress(flatProgressColors(palette), progress) }
                     }
                 }
             },

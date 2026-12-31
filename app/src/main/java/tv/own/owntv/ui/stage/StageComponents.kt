@@ -496,7 +496,10 @@ internal fun DrawScope.drawPlaylistMarkRing(color: Color) = drawInnerRing(color,
 val PlaylistMark.shownColor: Color
     @Composable
     @androidx.compose.runtime.ReadOnlyComposable
-    get() = if (LocalStagePalette.current.isLight) Color(color.red * 0.72f, color.green * 0.72f, color.blue * 0.72f, color.alpha) else color
+    get() = shownOn(LocalStagePalette.current)
+
+internal fun PlaylistMark.shownOn(palette: StagePalette): Color =
+    if (palette.isLight) Color(color.red * 0.72f, color.green * 0.72f, color.blue * 0.72f, color.alpha) else color
 
 // ---------------------------------------------------------------------------------------------
 // Rows, menus, sheets

@@ -72,6 +72,7 @@ import tv.own.owntv.ui.look.LookPattern
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.LocalStagePalette
+import tv.own.owntv.ui.theme.StagePalette
 import androidx.compose.foundation.border
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageAccent
@@ -336,12 +337,15 @@ internal data class StageProgressColors(val track: Color, val fill: Color)
 
 @Composable
 internal fun stageProgressColors(flat: Boolean): StageProgressColors {
-    val palette = LocalStagePalette.current
-    return StageProgressColors(
-        track = palette.ink.copy(alpha = if (palette.focused) 0.2f else 0.16f),
-        fill = if (!flat) stageAccent.accent else if (palette.focused) palette.text else palette.muted,
-    )
+    val colors = flatProgressColors(LocalStagePalette.current)
+    return if (flat) colors else colors.copy(fill = stageAccent.accent)
 }
+
+/** The thin bar of a list row, also for a row that asks for its colors while it draws. */
+internal fun flatProgressColors(palette: StagePalette) = StageProgressColors(
+    track = palette.ink.copy(alpha = if (palette.focused) 0.2f else 0.16f),
+    fill = if (palette.focused) palette.text else palette.muted,
+)
 
 /** The bar of [StageProgress], as large as what it is drawn in. */
 internal fun DrawScope.drawStageProgress(colors: StageProgressColors, fraction: Float) {
