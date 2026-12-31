@@ -34,6 +34,17 @@ class GuideLoadingTest {
     }
 
     @Test
+    fun `directional prefetch leads with travel direction and keeps a small buffer behind`() {
+        // Scrolling down from row 10 (id 11): 5 below (12..16), then 2 above (10, 9).
+        assertEquals(listOf(12L, 13L, 14L, 15L, 16L, 10L, 9L), ids(channelsInDirection(list, 11, 10, movingUp = false, ahead = 5, behind = 2)))
+        // Scrolling up from row 10 (id 11): 5 above (10..6), then 2 below (12, 13).
+        assertEquals(listOf(10L, 9L, 8L, 7L, 6L, 12L, 13L), ids(channelsInDirection(list, 11, 10, movingUp = true, ahead = 5, behind = 2)))
+        // Clamped cleanly at the top and bottom edges.
+        assertEquals(listOf(1L, 3L, 4L), ids(channelsInDirection(list, 2, 1, movingUp = true, ahead = 5, behind = 2)))
+        assertEquals(listOf(30L, 28L, 27L), ids(channelsInDirection(list, 29, 28, movingUp = false, ahead = 5, behind = 2)))
+    }
+
+    @Test
     fun `a row of the list before finds its channel in the new one`() {
         assertEquals(listOf(6L, 7L), ids(channelsAfter(list.drop(2), 5, 4, 2)))
         assertEquals(listOf(6L, 7L), ids(channelsAfter(list, 5, 99, 2)))

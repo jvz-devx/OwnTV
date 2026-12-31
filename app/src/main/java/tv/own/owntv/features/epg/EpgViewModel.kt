@@ -423,6 +423,7 @@ class EpgViewModel(
 
     /** Lower the programme ceiling on low-memory devices; trims cached off-screen rows at once. */
     fun setLowMemory(lowMemory: Boolean) {
+        lowMemoryMode = lowMemory
         rowCache.setMaxProgrammes(if (lowMemory) LOW_MEM_CACHED_PROGRAMMES else MAX_CACHED_PROGRAMMES)
     }
 
@@ -461,8 +462,10 @@ class EpgViewModel(
         archiveGuide.forgetPending()
     }
 
-    /** The row prefetch in flight. One at a time — see [prefetchAfter]. */
+    /** The row prefetch in flight. One at a time — see [prefetchAround]. */
     private var prefetchJob: kotlinx.coroutines.Job? = null
+    @Volatile private var lastRequestedRow: Int = 0
+    @Volatile private var lowMemoryMode: Boolean = false
 
     /** The load in flight, so the next one can cancel it instead of racing it. */
     private var loadJob: kotlinx.coroutines.Job? = null
@@ -508,6 +511,8 @@ class EpgViewModel(
      * what the deleted batch did, and what ran the television out of memory. [index] is the row it is drawn in.
      */
     suspend fun programmesFor(channel: ChannelEntity, index: Int): List<EpgProgrammeEntity> {
+        val movingUp = index < lastRequestedRow
+        lastRequestedRow = index
         val s = _state.value
         val shift = shiftFor(channel)
         val key = cacheKey(channel, shift)
@@ -517,30 +522,26 @@ class EpgViewModel(
         // An empty answer is not kept: while many rows load at once the provider fallback can still be
         // on its way, and a cached empty row stayed blank until something else re-read it.
         if (list.isNotEmpty()) putRow(key, channel.id, list)
-        prefetchAfter(channel, index)
+        prefetchAround(channel, index, movingUp)
         return list
     }
 
     /**
-     * Warm the rows just below the one that was asked for, so flinging the grid does not draw blanks.
-     *
-     * One job at a time, and the newest wins: rows come into view one after another, so each request
-     * cancels the previous run rather than adding to it. That is what keeps this a prefetch and not
-     * the N+1 query storm the deleted batch load was originally written to prevent — at most
-     * [PREFETCH_AHEAD] small indexed reads are ever in flight, sequentially, and the LRU bounds what
-     * they cost to keep.
+     * Warm nearby rows in the direction of travel (plus a small buffer behind) so flinging or
+     * reversing the grid does not draw blanks. One job at a time; the newest wins.
      */
-    private fun prefetchAfter(channel: ChannelEntity, index: Int) {
-        val next = channelsAfter(_state.value.channels, channel.id, index, PREFETCH_AHEAD)
+    private fun prefetchAround(channel: ChannelEntity, index: Int, movingUp: Boolean) {
+        val ahead = if (lowMemoryMode) LOW_MEM_PREFETCH_AHEAD else PREFETCH_AHEAD
+        val next = channelsInDirection(_state.value.channels, channel.id, index, movingUp, ahead, PREFETCH_BEHIND)
         if (next.isEmpty()) return
         prefetchJob?.cancel()
         prefetchJob = viewModelScope.launch {
             val s = _state.value
-            for (ahead in next) {
-                val key = cacheKey(ahead, shiftFor(ahead))
+            for (neighbour in next) {
+                val key = cacheKey(neighbour, shiftFor(neighbour))
                 if (cachedRow(key) != null) continue
-                guideReader.row(ahead, custom.value, epgOffset.value, s.windowStart, s.windowEnd)
-                    .takeIf { it.isNotEmpty() }?.let { putRow(key, ahead.id, it) }
+                guideReader.row(neighbour, custom.value, epgOffset.value, s.windowStart, s.windowEnd)
+                    .takeIf { it.isNotEmpty() }?.let { putRow(key, neighbour.id, it) }
             }
         }
     }
@@ -1346,9 +1347,10 @@ class EpgViewModel(
         private const val MAX_CACHED_PROGRAMMES = 25_000
         private const val LOW_MEM_CACHED_PROGRAMMES = 12_000
         private const val MAX_FULL_PROGRAMMES = 64
-        // Rows read ahead of the one that came into view. Roughly a screen's worth on a television,
-        // measure before making it two screens; do not raise it on a hunch.
-        private const val PREFETCH_AHEAD = 10
+        // Rows read ahead in the direction of travel, plus a small buffer behind for quick reversals.
+        private const val PREFETCH_AHEAD = 8
+        private const val LOW_MEM_PREFETCH_AHEAD = 5
+        private const val PREFETCH_BEHIND = 2
         private const val DAY_MS = 24L * 60 * 60 * 1000
         // Generous safety bound only (rows load lazily, so this is about the channel list itself).
         private const val MAX_CHANNELS = 20_000
@@ -1371,6 +1373,35 @@ internal fun channelsAfter(channels: List<ChannelEntity>, id: Long, index: Int, 
     val at = if (channels.getOrNull(index)?.id == id) index else channels.indexOfFirst { it.id == id }
     if (at < 0) return emptyList()
     return channels.subList(at + 1, (at + 1 + count).coerceAtMost(channels.size))
+}
+
+/**
+ * Neighbours of channel [id] around [index], leading with [ahead] rows in the direction of travel
+ * ([movingUp]) followed by [behind] rows on the opposite side so quick scroll reversals hit cache.
+ */
+internal fun channelsInDirection(
+    channels: List<ChannelEntity>,
+    id: Long,
+    index: Int,
+    movingUp: Boolean,
+    ahead: Int,
+    behind: Int,
+): List<ChannelEntity> {
+    val at = if (channels.getOrNull(index)?.id == id) index else channels.indexOfFirst { it.id == id }
+    if (at < 0) return emptyList()
+    val out = ArrayList<ChannelEntity>(ahead + behind)
+    if (movingUp) {
+        val upStart = (at - ahead).coerceAtLeast(0)
+        for (i in at - 1 downTo upStart) out.add(channels[i])
+        val downEnd = (at + 1 + behind).coerceAtMost(channels.size)
+        for (i in at + 1 until downEnd) out.add(channels[i])
+    } else {
+        val downEnd = (at + 1 + ahead).coerceAtMost(channels.size)
+        for (i in at + 1 until downEnd) out.add(channels[i])
+        val upStart = (at - behind).coerceAtLeast(0)
+        for (i in at - 1 downTo upStart) out.add(channels[i])
+    }
+    return out
 }
 
 /** The [channels] whose own guide id is among those [stored] says have programmes. It is asked in parts, see [GUIDE_ID_CHUNK]. */

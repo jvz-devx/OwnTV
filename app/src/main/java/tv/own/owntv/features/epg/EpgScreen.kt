@@ -255,12 +255,13 @@ fun EpgScreen(
         scope.launch { for (attempt in 0 until 3) { withFrameNanos { }; if (focusOn(target)) break } }
     }
 
-    // Keep the row cache aware of the channels on screen so eviction never drops visible rows.
+    // Keep the row cache aware of visible rows plus a small bidirectional buffer so neither forward
+    // prefetch nor quick scroll reversals evict rows right next to the viewport.
     LaunchedEffect(vm, grid) {
         snapshotFlow {
             val list = grid.channels
-            val start = grid.firstRow.coerceIn(0, list.size)
-            val end = (start + grid.visibleRows).coerceAtMost(list.size)
+            val start = (grid.firstRow - ROW_CACHE_BUFFER).coerceIn(0, list.size)
+            val end = (grid.firstRow + grid.visibleRows + ROW_CACHE_BUFFER).coerceAtMost(list.size)
             LongArray(end - start) { i -> list[start + i].id }
         }
             .distinctUntilChanged { a, b -> a.contentEquals(b) }
@@ -498,23 +499,56 @@ fun EpgScreen(
         }
     }
 
+    // Resolve an unloaded row before dispatching a programme-dependent action (OK / Menu / Details),
+    // so pressing OK on a past cursor right after scrolling back never falls through to live TV.
+    var pendingRowAction by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun withLoadedProgramme(ch: ChannelEntity, run: (EpgProgrammeEntity?) -> Unit) {
+        pendingRowAction?.cancel()
+        val existing = grid.programmesOfChannel(ch.id)
+        if (existing != null) {
+            run(programmeAt(existing, grid.cursor))
+            return
+        }
+        val targetChannelId = ch.id
+        val targetCursor = grid.cursor
+        val targetRow = grid.row
+        pendingRowAction = scope.launch {
+            val rows = vm.programmesFor(ch, targetRow)
+            grid.loaded(ch.id, rows)
+            if (grid.channel?.id == targetChannelId && grid.cursor == targetCursor) {
+                run(programmeAt(rows, targetCursor))
+            }
+        }
+    }
+
     val actions = GuideGridActions(
         onOk = {
             val ch = grid.channel
-            when {
-                ch == null -> nothing?.run?.invoke()
-                fromArchive(ch, grid.programme) -> grid.programme?.let { playFromStart(ch, it) }
-                okPreviews(ch) -> liveVm.onChannelFocused(ch)
-                else -> watch(ch)
+            if (ch == null) {
+                nothing?.run?.invoke()
+            } else {
+                withLoadedProgramme(ch) { prog ->
+                    when {
+                        fromArchive(ch, prog) -> prog?.let { playFromStart(ch, it) }
+                        okPreviews(ch) -> liveVm.onChannelFocused(ch)
+                        else -> watch(ch)
+                    }
+                }
             }
         },
         onMenu = {
             returnTo = null
-            grid.channel?.let { ch -> grid.programme?.let { menuFor = ch to it } ?: run { channelMenuFor = ch } }
+            grid.channel?.let { ch ->
+                withLoadedProgramme(ch) { prog ->
+                    prog?.let { menuFor = ch to it } ?: run { channelMenuFor = ch }
+                }
+            }
         },
         onDetails = {
             returnTo = null
-            grid.channel?.let { ch -> grid.programme?.let { detailsFor = ch to it } }
+            grid.channel?.let { ch ->
+                withLoadedProgramme(ch) { prog -> prog?.let { detailsFor = ch to it } }
+            }
         },
         onGroups = ::openGroups,
         onTop = { focusOn { tools.day.requestFocus() } },
@@ -939,6 +973,9 @@ private const val MATCH_OUT = 8f
 
 /** How wide those lines can be. */
 private const val MATCH_WIDTH = 620f
+
+/** Rows protected above and below the viewport so reversing scroll does not immediately blank rows. */
+private const val ROW_CACHE_BUFFER = 4
 
 /** The keys of the group panel. Apart from the screen, because they change with every row. */
 @Composable
