@@ -1462,7 +1462,7 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	flow level 0 measured: $ms0 ms
 1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	flow level 1 benchmark failed
 1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	flow level 1 measured: $ms1 ms
-1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	flow level chosen: $chosen
+1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	flow level chosen: $chosen (measured=$measured)
 1	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	flow quality lowered: $level -> $next
 3	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	page
 5	technical	app/src/main/java/tv/own/owntv/ui/look/FlowLive.kt	px
@@ -1502,7 +1502,6 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	glow level 0 measured: $ms0 ms
 1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	glow level 1 benchmark failed
 1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	glow level 1 measured: $ms1 ms
-1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	glow level chosen: $chosen
 1	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	glow quality lowered: $level -> $next
 2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	halo
 2	technical	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	hr
@@ -1637,7 +1636,6 @@
 2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	#define FRONT
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	$front
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	${GLES30.glGetString(GLES30.GL_RENDERER)} ${BuildConfig.VERSION_CODE} ${width}x$height
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	across
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	area
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	coats
@@ -1716,7 +1714,6 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	ribbed level 0 measured: $ms0 ms
 1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	ribbed level 1 benchmark failed
 1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	ribbed level 1 measured: $ms1 ms
-1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	ribbed level chosen: $chosen
 1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	ribbed quality lowered: $level -> $next
 1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	sd[0]
 1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	sh
@@ -1756,7 +1753,6 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	rings level 0 measured: $ms0 ms
 1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	rings level 1 benchmark failed
 1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	rings level 1 measured: $ms1 ms
-1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	rings level chosen: $chosen
 1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	rings quality lowered: $level -> $next
 2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	rows
 2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	side
@@ -1820,7 +1816,6 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	silk level 0 measured: $ms0 ms
 1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	silk level 1 benchmark failed
 1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	silk level 1 measured: $ms1 ms
-1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	silk level chosen: $chosen
 1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	silk quality lowered: $level -> $next
 2	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	sp[0]
 1	technical	app/src/main/java/tv/own/owntv/ui/stage/DrawnLine.kt	,
