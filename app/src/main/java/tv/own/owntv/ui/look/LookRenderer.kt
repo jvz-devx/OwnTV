@@ -7,7 +7,6 @@ import android.view.Choreographer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
-import tv.own.owntv.BuildConfig
 import tv.own.owntv.R
 
 /**
@@ -432,8 +431,8 @@ internal class LookChip(private val context: Context) {
         GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, values.size * 2, strip, GLES30.GL_STATIC_DRAW)
     }
 
-    /** The chip, this version and a size: with these three together a picture always takes as long. */
-    fun deviceOf(width: Int, height: Int) = "${GLES30.glGetString(GLES30.GL_RENDERER)} ${BuildConfig.VERSION_CODE} ${width}x$height"
+    /** The chip, OS build/app version stamp, and size: any update re-measures both GL and GL-free keys. */
+    fun deviceOf(width: Int, height: Int) = "${GLES30.glGetString(GLES30.GL_RENDERER)} ${lookStampProvider()} ${width}x$height"
 
     /** How long [draw] takes on a surface of this size, in ms: the best of a few, because a chip has to get going. */
     inline fun time(width: Int, height: Int, times: Int, hasMask: Boolean = false, draw: () -> Unit): Float = unseen(width, height, hasMask) {

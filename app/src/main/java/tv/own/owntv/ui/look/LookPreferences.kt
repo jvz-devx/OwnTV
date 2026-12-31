@@ -1,10 +1,25 @@
 package tv.own.owntv.ui.look
 
 import android.content.Context
+import android.os.Build
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import tv.own.owntv.BuildConfig
+
+/** Version number shared by GL-keyed level entries and GL-free STILL verdicts; bump to re-measure all devices. */
+internal const val LOOK_VERDICT_VERSION = 1
+
+/** GL-free stamp combining verdict schema version, app version code, and OS build fingerprint. */
+internal fun lookDeviceStamp(
+    fingerprint: String? = Build.FINGERPRINT,
+    versionCode: Int = BuildConfig.VERSION_CODE,
+    verdictVersion: Int = LOOK_VERDICT_VERSION,
+): String = "$verdictVersion $versionCode ${fingerprint.orEmpty()}"
+
+internal var lookStampProvider: () -> String = ::lookDeviceStamp
 
 /**
  * Where the [LookChoice] is kept: once for the whole app, like the accent and the theme. In the app rather than in
@@ -14,7 +29,8 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 class LookPreferences(context: Context) {
 
-    private val prefs = context.applicationContext.getSharedPreferences("owntv_look", Context.MODE_PRIVATE)
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences("owntv_look", Context.MODE_PRIVATE)
     private val held = MutableStateFlow(LookChoice.of { runCatching { prefs.getString(it, null) }.getOrNull() })
 
     val choice: StateFlow<LookChoice> = held.asStateFlow()
@@ -24,6 +40,30 @@ class LookPreferences(context: Context) {
 
     /** It has been answered for the pattern of now. Looking at other patterns and coming back does not change that. */
     val isAnswered: Boolean get() = answered == held.value.pattern.name
+
+    /** Cached once lazily for low-RAM detection; never queried for NONE or STILL movement. */
+    internal val isSmall: Boolean by lazy { runCatching { isSmallDevice(app) }.getOrDefault(false) }
+
+    /** Stamp of this OS build + app version + verdict version, read once with the other preferences. */
+    private val stamp: String = lookStampProvider()
+
+    private val stillHeld = MutableStateFlow(loadStillPatterns(stamp))
+
+    /** Patterns whose measured or tracker-lowered verdict on this device is STILL, readable without EGL or disk I/O. */
+    internal val stillPatterns: StateFlow<Set<LookPattern>> = stillHeld.asStateFlow()
+
+    /** True when [pattern] has a valid GL-free STILL verdict for this OS build and app version. */
+    internal fun isStill(pattern: LookPattern): Boolean = pattern in stillHeld.value
+
+    private fun loadStillPatterns(stamp: String): Set<LookPattern> {
+        val out = LinkedHashSet<LookPattern>()
+        for (pattern in LookPattern.entries) {
+            if (!pattern.usesLive) continue
+            val saved = runCatching { prefs.getString(STILL + pattern.name, null) }.getOrNull()
+            if (saved == stamp) out += pattern
+        }
+        return out
+    }
 
     fun set(choice: LookChoice) {
         held.value = choice
@@ -68,9 +108,27 @@ class LookPreferences(context: Context) {
         if (level == null) remove(LEVEL + what) else putString(LEVEL + what, "${level.name} $device")
     }
 
+    /**
+     * Stores [level] under the GL-keyed [what]/[device] slot and updates the GL-free STILL verdict for [pattern].
+     * Call only after a real GPU measurement or [LookQualityTracker] downgrade — never on transient EGL/OOM failures.
+     */
+    internal fun keepLevel(pattern: LookPattern, what: String, device: String, level: LookLevel?) {
+        val isStill = level == LookLevel.STILL && pattern.usesLive
+        prefs.edit {
+            if (level == null) remove(LEVEL + what) else putString(LEVEL + what, "${level.name} $device")
+            if (pattern.usesLive) {
+                if (isStill) putString(STILL + pattern.name, stamp) else remove(STILL + pattern.name)
+            }
+        }
+        if (pattern.usesLive) {
+            stillHeld.update { current -> if (isStill) current + pattern else current - pattern }
+        }
+    }
+
     private companion object {
         const val SPEED = "speed_"
         const val LEVEL = "level_"
+        const val STILL = "still_"
         const val ANSWERED = "answered_for"
         const val INTRODUCTION = "introduction_seen"
     }
