@@ -862,7 +862,7 @@ private fun <T : Any> VodTitles(
                 val label = newEpisodesLabel(newCount)
                 val mark by remember(card.sourceId) { derivedStateOf { marks.value[card.sourceId] } }
                 val spot = if (asList) null else remember(id) { PosterSpot() }
-                val cardModifier = remember(spot) { if (spot != null) Modifier.posterCard(spot) else Modifier }
+                val cardModifier = if (spot != null) Modifier.posterCard(spot) else Modifier
                 val item = Modifier
                     .gridItem(
                         focus, index, titles.itemCount,
