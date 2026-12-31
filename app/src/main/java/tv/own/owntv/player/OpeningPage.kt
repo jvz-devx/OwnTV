@@ -3,8 +3,10 @@ package tv.own.owntv.player
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.PixelCopy
 import android.view.Surface
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +56,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.epg.displayLogoUrl
 import tv.own.owntv.features.live.LivePlate
+import tv.own.owntv.ui.stage.PageMotion
 import tv.own.owntv.ui.stage.ScenePicture
 import tv.own.owntv.ui.stage.StageTitleArt
 import tv.own.owntv.ui.stage.forgetScenes
@@ -85,7 +88,8 @@ internal fun OpeningPage(opens: MutableState<Boolean>, sign: Flow<PictureSign>, 
             strength = 1f
         } else if (strength > 0f) {
             val from = strength
-            glide(ms) { strength = from * (1f - it) }
+            // Evenly: with a fast start most of it would be gone in the first frame, and that is a cut.
+            glide(ms, LinearEasing) { strength = from * (1f - it) }
         }
     }
     if (!isThere) return
@@ -141,7 +145,7 @@ internal fun BoxScope.OpeningTitle(title: String, line: String?, about: Any?, ar
         },
         fadeMs = PICTURE_MS,
     )
-    OverTheRing {
+    OverTheRing(isNamed) {
         val shownLogo = logo
         when {
             !isNamed -> Unit
@@ -169,12 +173,34 @@ private fun OpeningLine(text: String) {
 
 /** The loading ring of the player is in the middle of the screen. This stands on it. */
 @Composable
-private fun BoxScope.OverTheRing(content: @Composable ColumnScope.() -> Unit) {
+private fun BoxScope.OverTheRing(isKnown: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    val ms = pageMotionMs(COMES_MS)
+    val openedAt = remember { SystemClock.uptimeMillis() }
+    val come = remember { mutableFloatStateOf(if (ms > 0) 0f else 1f) }
+    LaunchedEffect(isKnown, ms) {
+        if (ms <= 0) {
+            come.floatValue = 1f
+        } else if (isKnown && come.floatValue < 1f) {
+            // It comes from under the page that goes, once the words of that are gone.
+            val wait = openingWaitMs(SystemClock.uptimeMillis() - openedAt)
+            val whole = wait + ms
+            glide(whole, LinearEasing, SLOW_COMES) { come.floatValue = PageMotion.Ease.transform(((it * whole - wait) / ms).coerceIn(0f, 1f)) }
+        }
+    }
     Column(
-        Modifier.align(Alignment.TopCenter).fillMaxWidth().height(452.mpx).padding(horizontal = 240.mpx),
+        Modifier.align(Alignment.TopCenter).fillMaxWidth().height(452.mpx)
+            .graphicsLayer {
+                alpha = come.floatValue
+                translationY = (1f - come.floatValue) * COMES_FROM.toPx()
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            }
+            .padding(horizontal = 240.mpx),
         verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally, content = content,
     )
 }
+
+/** How much of [COMES_AFTER_MS] is still left once the title is known after [elapsedMs]. */
+internal fun openingWaitMs(elapsedMs: Long): Int = (COMES_AFTER_MS - elapsedMs.coerceAtLeast(0L)).coerceAtLeast(0L).toInt()
 
 /** What a player says about its picture. */
 internal enum class PictureSign {
@@ -355,8 +381,14 @@ private const val LOOK_AGAIN_MS = 80L
 private const val OLD_MS = 2_500L
 private const val LATE_MS = 6_000L
 private const val FAILED_MS = 600L
-private const val GOES_MS = 180
+private const val GOES_MS = 200
 private const val PICTURE_MS = 240
+
+/** The name of what opens comes up a little, after the words of the page before it. */
+private const val COMES_MS = 280
+private const val COMES_AFTER_MS = 120
+private const val SLOW_COMES = 3f
+private val COMES_FROM = 40.mpx
 private const val NAME_WAITS_MS = 400L
 
 /** The picture is only behind the name and the loading ring here. */

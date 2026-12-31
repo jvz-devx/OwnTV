@@ -163,4 +163,12 @@ class OpeningPageTest {
         assertTrue(slot.isCurrent(gen2))
         assertEquals(second, slot.snapshot()?.surface)
     }
+
+    @Test
+    fun `opening title wait shrinks with time already spent looking up artwork`() {
+        assertEquals(120, openingWaitMs(0L))
+        assertEquals(70, openingWaitMs(50L))
+        assertEquals(0, openingWaitMs(120L))
+        assertEquals(0, openingWaitMs(300L))
+    }
 }

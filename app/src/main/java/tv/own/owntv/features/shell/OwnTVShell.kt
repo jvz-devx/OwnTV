@@ -746,7 +746,18 @@ fun OwnTVShell(
     }
     /** The channel that was just asked for is already in the pane, and goes on from there. */
     fun previewGoesOn() = liveVm.liveOnExo.value && liveVideoPlace.isWanted && liveVm.previewEngine.hasPicture
-    fun openFullscreen(source: MainSection = selectedSection, fromPage: Boolean = false) {
+    val shellView = androidx.compose.ui.platform.LocalView.current
+    val pageLayer = tv.own.owntv.ui.components.LocalPageLayer.current
+    /** The page on screen makes way for the player: around the picture in its pane when that [goesOn], else under what was pressed. */
+    fun leavePage(goesOn: Boolean) {
+        if (pageGoesMs == 0 || playerMode != PlayerMode.NONE || multiview != null || openedLookChooser != null || pageLayer?.isOpen == true) return
+        val pane = liveVideoPlace.rect.takeIf { liveVideoPlace.isWanted }
+        if (goesOn) pageFade.leave(hole = pane) else pageFade.leave(hole = null, from = pressedPlace(shellView), pane = pane)
+    }
+    /** [leaves] is false when no page makes way: another one comes at the same time, or something lies over it that fades by itself. */
+    fun openFullscreen(source: MainSection = selectedSection, fromPage: Boolean = false, leaves: Boolean = true) {
+        val goesOn = source == MainSection.LIVE_TV && previewGoesOn()
+        if (leaves) leavePage(goesOn)
         // A link or shortcut can open something while the grid is up, which draws over the player.
         closeMultiview()
         restoreFocus = false
@@ -764,16 +775,14 @@ fun OwnTVShell(
         // `vid=no` and the new item would play with no picture.
         player.exitAudioOnly(); runCatching { liveVm.previewEngine.exitAudioOnly() }
         pagesStay = fromPage && playerMode == PlayerMode.NONE
-        if (playerMode == PlayerMode.NONE) {
-            // Anything but the channel in the pane has to open first.
-            val goesOn = source == MainSection.LIVE_TV && previewGoesOn()
-            playerOpens.value = !goesOn
-            // Over the films there was the page of the film, and that fades by itself.
-            if (pagesStay && pageGoesMs > 0 && selectedSection != MainSection.MOVIES) pageFade.start(goes = true, hole = liveVideoPlace.rect.takeIf { goesOn })
-        }
+        // Anything but the channel in the pane has to open first.
+        if (playerMode == PlayerMode.NONE) playerOpens.value = !goesOn
         if (playerMode != PlayerMode.MINI) playerMode = PlayerMode.FULLSCREEN
     }
-    OnSection(section, multiview != null) { pagesStay = false }
+    OnSection(section, multiview != null) {
+        pagesStay = false
+        pageFade.stop()
+    }
     // Every way to a channel by its id. A channel that goes to an external player has no player to open here.
     // The key is the list of Live TV its neighbours come from, if they do.
     fun playChannel(id: Long, zap: List<ChannelEntity>, key: LiveKey?, fromPage: Boolean) {
@@ -869,7 +878,7 @@ fun OwnTVShell(
         val liveWasFull = playerMode == PlayerMode.FULLSCREEN && zapSource == MainSection.LIVE_TV
         // The channel goes on in the pane of the page, so that comes back over the video.
         val staysInPane = liveWasFull && pagesStay && liveOnExo && selectedSection == MainSection.LIVE_TV && liveVm.previewEngine.hasPicture
-        if (staysInPane && pageComesMs > 0) liveVideoPlace.rect?.let { pageFade.start(goes = false, hole = it) }
+        if (playerMode == PlayerMode.FULLSCREEN && pageComesMs > 0) pageFade.comeBack(hole = liveVideoPlace.rect.takeIf { staysInPane })
         val closesFilm = (playerMode == PlayerMode.FULLSCREEN || playerMode == PlayerMode.MINI) && !liveOnExo && !player.isLiveContent
         playerMode = PlayerMode.NONE
         showChannelList = false
@@ -1245,13 +1254,13 @@ fun OwnTVShell(
                 is LauncherLaunch.Movie -> {
                     onSelectSection(MainSection.MOVIES)
                     movieVm.play(launch.movie, launch.startPositionMs)
-                    openFullscreen(MainSection.MOVIES)
+                    openFullscreen(MainSection.MOVIES, leaves = false)
                     onDeepLinkConsumed()
                 }
                 is LauncherLaunch.Episode -> {
                     onSelectSection(MainSection.SERIES)
                     seriesVm.playEpisodeQueue(launch.show, launch.queue, launch.episode, launch.startPositionMs)
-                    openFullscreen(MainSection.SERIES)
+                    openFullscreen(MainSection.SERIES, leaves = false)
                     onDeepLinkConsumed()
                 }
                 is LauncherLaunch.Live -> {
@@ -1259,7 +1268,7 @@ fun OwnTVShell(
                     // A launcher tile has no browse rail, so arm the channel's provider context before
                     // opening the player. A bare ensurePlaying() leaves CH+/CH- with no list to step through.
                     liveVm.watchFullscreen(launch.channel, emptyList())
-                    if (liveVm.playsInApp(launch.channel)) openFullscreen(MainSection.LIVE_TV)
+                    if (liveVm.playsInApp(launch.channel)) openFullscreen(MainSection.LIVE_TV, leaves = false)
                     onDeepLinkConsumed()
                 }
                 is LauncherLaunch.Series -> {
@@ -1338,8 +1347,11 @@ fun OwnTVShell(
     }
     val playerFillsScreen = playerMode == PlayerMode.FULLSCREEN || playerMode == PlayerMode.AUDIO_HUD
     val lookChooser = openedLookChooser.takeIf { inSettings && !playerFillsScreen }
-    val pageGoes = pageFade.goes == true && playerMode == PlayerMode.FULLSCREEN && pagesStay && !inPip
-    val pageComes = pageFade.goes == false && playerMode == PlayerMode.NONE && !inPip
+    // On its way out a page is still there, also one that does not stay under the player.
+    val pageGoes = pageFade.goes == true && playerMode == PlayerMode.FULLSCREEN && !inPip
+    val pageReturns = pageFade.goes == false && playerMode == PlayerMode.NONE && !inPip
+    // Over the video, which goes on in its pane.
+    val pageComes = pageReturns && pageFade.hole != null
 
     // Nothing but the flat page under a video or the music player that fills the screen, and under the example of one.
     val look = LocalLook.current
@@ -1506,7 +1518,7 @@ fun OwnTVShell(
 
       // Browse UI — hidden while the player is fullscreen (stays visible behind the docked mini-player).
       val pagesShown = !playerFillsScreen && lookChooser == null
-      if (pagesShown || (playerFillsScreen && pagesStay)) PagesUnderPlayer(isCovered = !pagesShown, pageFade, isFading = pageGoes || pageComes, onMemoryShort = { pagesStay = false }, onCurrent = { pagesCurrent = it }) {
+      if (pagesShown || (playerFillsScreen && (pagesStay || pageGoes))) PagesUnderPlayer(isCovered = !pagesShown, pageFade, isFading = pageGoes || pageReturns, onMemoryShort = { pagesStay = false }, onCurrent = { pagesCurrent = it }) {
         Column(
             modifier = Modifier.fillMaxSize()
                 // One group with a restorer: leaving for the mini player and coming back lands on the
@@ -1580,7 +1592,9 @@ fun OwnTVShell(
                     // Live TV set to play externally → the channel went to another app;
                     // don't mount the fullscreen player over it.
                     if (playerMode != PlayerMode.MINI && liveVm.playsInApp(ch)) {
-                        playerOpens.value = playerMode == PlayerMode.NONE && !previewGoesOn()
+                        val goesOn = previewGoesOn()
+                        leavePage(goesOn)
+                        playerOpens.value = playerMode == PlayerMode.NONE && !goesOn
                         playerMode = PlayerMode.FULLSCREEN
                     }
                 }
@@ -1858,7 +1872,8 @@ fun OwnTVShell(
                         )
 
                         selectedSection == MainSection.LIVE_TV -> LiveScreen(
-                            onFullscreen = { openFullscreen() },
+                            // The programme page lies over this one, and fades by itself.
+                            onFullscreen = { openFullscreen(leaves = false) },
                             onFullscreenFromList = { openFullscreen(fromPage = true) },
                             onPlayCatchup = playCatchup,
                             onWatchback = { ch -> openWatchback(ch) },
@@ -1873,7 +1888,8 @@ fun OwnTVShell(
                         )
 
                         selectedSection == MainSection.MOVIES -> MoviesScreen(
-                            onFullscreen = { openFullscreen(fromPage = true) },
+                            // The page of the film lies over this one, and fades by itself.
+                            onFullscreen = { openFullscreen(fromPage = true, leaves = false) },
                             // As in Live TV: a film opened from Search goes back there.
                             backToGroups = searchReturn != MainSection.MOVIES,
                             onChildFocused = { focusedLayer = ShellLayer.CONTENT },

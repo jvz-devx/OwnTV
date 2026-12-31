@@ -82,7 +82,7 @@ import androidx.compose.ui.graphics.layer.CompositingStrategy as LayerCompositin
  * A page over the app comes in the same way and also goes softly, because the page under it is there all the time.
  */
 object PageMotion {
-    const val PAGE_MS = 280
+    const val PAGE_MS = 320
     const val COLUMN_MS = 260
 
     /** Another list in the same place. */
@@ -134,8 +134,8 @@ object PageMotion {
 @ReadOnlyComposable
 internal fun pageMotionMs(ms: Int): Int = if (ValueAnimator.areAnimatorsEnabled()) LocalAnimationLevel.current.scale(ms) else 0
 
-/** Calls [step] on every frame with how far the movement is, from 0 to 1. */
-internal suspend fun glide(ms: Int, ease: Easing = PageMotion.Ease, step: (Float) -> Unit) {
+/** Calls [step] on every frame with how far the movement is, from 0 to 1. For [latest], see [PageMotion.LATEST]. */
+internal suspend fun glide(ms: Int, ease: Easing = PageMotion.Ease, latest: Float = PageMotion.LATEST, step: (Float) -> Unit) {
     val total = ms * 1_000_000f * (currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f)
     if (total <= 0f) return step(1f)
     var start = 0L
@@ -148,7 +148,7 @@ internal suspend fun glide(ms: Int, ease: Easing = PageMotion.Ease, step: (Float
                     start = frame
                     PageMotion.FIRST_FRAME_NANOS.toFloat()
                 }
-                frame - start > total * PageMotion.LATEST -> total / 2
+                frame - start > total * latest -> total / 2
                 else -> (frame - last).coerceIn(0L, PageMotion.LONGEST_FRAME_NANOS).toFloat()
             }
             last = frame
@@ -239,8 +239,8 @@ class PageArrival internal constructor(private val parent: PageArrival?) {
         val fromOldAlpha = oldAlpha
         val fromOldShift = oldShift
         val toOldShift = fromOldShift - direction * PageMotion.AWAY
-        // The words of the new page only come when those of the old one are mostly gone, or they lie through each other.
-        val late = if (fromOldAlpha > 0f) out * 0.6f else 0f
+        // The words of the new page only come when those of the old one are gone, or they lie through each other.
+        val late = if (fromOldAlpha > 0f) out * 0.9f else 0f
         glide(ms, LinearEasing) { time ->
             alpha = lerp(fromAlpha, 1f, PageMotion.Ease.transform(((time - late) / (1f - late)).coerceIn(0f, 1f)))
             shift = lerp(fromShift, 0f, PageMotion.Ease.transform(time))

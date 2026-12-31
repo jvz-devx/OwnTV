@@ -135,6 +135,7 @@ import tv.own.owntv.ui.stage.InTurn
 import tv.own.owntv.ui.stage.LocalPageTurns
 import tv.own.owntv.ui.stage.LocalPictureFocus
 import tv.own.owntv.ui.stage.POSTER_ROW_GLIDE_MS
+import tv.own.owntv.ui.stage.PosterGlide
 import tv.own.owntv.ui.stage.ROW_GLIDE_MS
 import tv.own.owntv.ui.stage.ScenePicture
 import tv.own.owntv.ui.stage.StageButton
@@ -226,6 +227,8 @@ internal fun SeriesPage(
     restoreFocus: Boolean,
     onRestored: () -> Unit,
     onEntryHook: (((() -> Boolean)?) -> Unit)?,
+    /** The poster that flies here from the list. */
+    poster: PosterGlide,
     modifier: Modifier = Modifier,
 ) {
     val episodes by vm.episodes.collectAsStateWithLifecycle()
@@ -434,10 +437,13 @@ internal fun SeriesPage(
                 modifier = if (hasPoster) Modifier.height(free) else Modifier,
             )
             if (hasPoster) {
+                DisposableEffect(poster) { onDispose { poster.shown() } }
                 AsyncImage(
                     model = info.posterUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                    onSuccess = { poster.shown() },
+                    onError = { poster.shown() },
                     modifier = Modifier.align(Alignment.BottomStart).padding(start = 28.mpx, bottom = StageFrame.HintBottom)
-                        .size(248.mpx, ShowPosterHeight).clip(RoundedCornerShape(StageRadii.Poster)).background(StageColors.Raised),
+                        .size(248.mpx, ShowPosterHeight).then(poster.asTarget()).clip(RoundedCornerShape(StageRadii.Poster)).background(StageColors.Raised),
                 )
             }
         }

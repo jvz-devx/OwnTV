@@ -83,7 +83,8 @@ class PageMotionTest {
         val frames = Frames(16)
         val play = launch(frames) { page.play(PageMotion.PAGE_MS) }
         while (page.oldAlpha > 0f) yield()
-        assertTrue(page.alpha > 0.5f && page.alpha < 1f)
+        // Hardly there yet: two titles in one place cannot be read.
+        assertTrue(page.alpha < 0.5f)
         assertEquals(-PageMotion.AWAY, page.oldShift, 0.001f)
         play.join()
         assertEquals(1f, page.alpha, 0f)

@@ -149,8 +149,8 @@ internal fun <T : Any> VodBrowse(
     toast: InAppToastState,
     /** Every group keeps the title it was left on. Off: a group always opens at the top. */
     rememberPlaces: Boolean,
-    /** OK on a title. Null opens its details page. */
-    onOpen: ((T) -> Unit)?,
+    /** OK on a title, with the poster that was pressed. Null opens its details page. */
+    onOpen: ((T, PosterSpot?) -> Unit)?,
     /** The screen has a window of its own up. The focus returns to the title when it closes. */
     screenWindow: Boolean,
     onChildFocused: () -> Unit,
@@ -503,7 +503,7 @@ internal fun <T : Any> VodBrowse(
                 inTurns = inTurns,
                 onFocused = { title, index -> vm.onTitleFocused(title); vm.places[shownKey] = VodPlace(vm.idOf(title), index) },
                 onLeave = { if (it == GridMove.Up) runCatching { listTool.requestFocus() } else column.focus(); true },
-                onOpen = { title, poster -> onOpen?.invoke(title) ?: run { window = VodWindow.Details(title, poster) } },
+                onOpen = { title, poster -> onOpen?.invoke(title, poster) ?: run { window = VodWindow.Details(title, poster) } },
                 onMenu = { window = VodWindow.Menu(it) },
                 onDetails = { title, poster -> window = VodWindow.Details(title, poster) },
                 // The room for the poster in focus comes out of that around the grid, so everything stays where it was.

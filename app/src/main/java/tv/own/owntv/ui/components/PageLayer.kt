@@ -46,6 +46,9 @@ class PageLayer(private val activity: ComponentActivity) {
             update()
         }
 
+    /** A page over the app is visible or still fading out over it. */
+    internal val isOpen: Boolean get() = pages.isNotEmpty() || leaving.isNotEmpty()
+
     /** What came of [event]: null when no page is open and it is for the app. */
     fun take(event: KeyEvent): Boolean? {
         pages.lastOrNull()?.let { return it.take(event) }

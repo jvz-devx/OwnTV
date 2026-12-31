@@ -1,5 +1,6 @@
 package tv.own.owntv.features.series
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +40,9 @@ import tv.own.owntv.ui.components.MenuAction
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberInAppToast
 import tv.own.owntv.ui.stage.ArrivingPage
+import tv.own.owntv.ui.stage.PageMotion
+import tv.own.owntv.ui.stage.PosterGlide
+import tv.own.owntv.ui.stage.pageMotionMs
 
 /** Series: the posters of the open group, or the page of the show the user opened. */
 @Composable
@@ -63,36 +67,42 @@ fun SeriesScreen(
     LaunchedEffect(opened) { if (opened != null) fromShow = true }
 
     val show = opened
-    ArrivingPage(page = show?.id, place = if (show == null) 0 else 1, modifier = modifier) {
-        if (show != null) {
-            SeriesPage(
-                series = show,
-                vm = vm,
-                downloadAsked = ask != null,
-                onFullscreen = onFullscreen,
-                onChildFocused = onChildFocused,
-                restoreFocus = restoreFocus,
-                onRestored = onRestored,
-                onEntryHook = onEntryHook,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            VodBrowse(
-                vm = vm,
-                kind = seriesKind(vm) { series, close ->
-                    listOf(DetailsAction(stringResource(R.string.home_trending_open_episodes), OwnTVIcon.LIST, tinted = true) { close(); vm.openSeries(series) })
-                },
-                toast = rememberInAppToast(),
-                rememberPlaces = rememberPlaces,
-                onOpen = vm::openSeries,
-                screenWindow = ask != null,
-                onChildFocused = onChildFocused,
-                restoreFocus = restoreFocus || fromShow,
-                onRestored = { fromShow = false; if (restoreFocus) onRestored() },
-                onEntryHook = onEntryHook,
-                modifier = Modifier.fillMaxSize(),
-            )
+    val moves = pageMotionMs(PageMotion.PAGE_MS) > 0
+    val glide = remember { PosterGlide() }
+    Box(modifier) {
+        ArrivingPage(page = show?.id, place = if (show == null) 0 else 1, modifier = Modifier.fillMaxSize()) {
+            if (show != null) {
+                SeriesPage(
+                    series = show,
+                    vm = vm,
+                    downloadAsked = ask != null,
+                    onFullscreen = onFullscreen,
+                    onChildFocused = onChildFocused,
+                    restoreFocus = restoreFocus,
+                    onRestored = onRestored,
+                    onEntryHook = onEntryHook,
+                    poster = glide,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                VodBrowse(
+                    vm = vm,
+                    kind = seriesKind(vm) { series, close ->
+                        listOf(DetailsAction(stringResource(R.string.home_trending_open_episodes), OwnTVIcon.LIST, tinted = true) { close(); vm.openSeries(series) })
+                    },
+                    toast = rememberInAppToast(),
+                    rememberPlaces = rememberPlaces,
+                    onOpen = { series, spot -> if (moves) glide.take(spot); vm.openSeries(series) },
+                    screenWindow = ask != null,
+                    onChildFocused = onChildFocused,
+                    restoreFocus = restoreFocus || fromShow,
+                    onRestored = { fromShow = false; if (restoreFocus) onRestored() },
+                    onEntryHook = onEntryHook,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
+        glide.Over(show?.id, moves = moves, Modifier.fillMaxSize())
     }
 
     ask?.let {
