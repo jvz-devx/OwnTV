@@ -169,8 +169,9 @@ fun HomeScreen(
     val groupKey = group?.key
     // A category of the user's own keeps its key when a lock closes or opens, while its channels do not stay the same.
     val sealedFolders by liveVm.sealedFolders.collectAsStateWithLifecycle()
-    LaunchedEffect(groupKey, state.isLoading, sealedFolders) {
-        if (state.isLoading || (groupKey != null && sealedFolders == null)) return@LaunchedEffect
+    // Not after the other rows but beside them, so this one does not push them down later.
+    LaunchedEffect(groupKey, sealedFolders) {
+        if (groupKey != null && sealedFolders == null) return@LaunchedEffect
         val contextKey = (groupKey as? LiveKey.Folder)?.let { liveVm.folderKey(it.id) }.orEmpty()
         vm.loadGroupChannels(groupKey, contextKey, own = liveVm::ownCategoryChannels) { liveVm.nowPlayingFor(it).keys }
     }
