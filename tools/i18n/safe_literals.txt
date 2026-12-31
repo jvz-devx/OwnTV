@@ -1549,9 +1549,11 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	nothing to draw
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	the light: ${pace ?: "not here"} (${if (isSmall) "" else "$whole and "}$half ms a picture)
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightStage.kt	the light takes too long
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	${renderer}_${version}_${BuildConfig.VERSION_CODE}_${vRes}_${fRes}
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	${context.applicationInfo.sourceDir}_${BuildConfig.VERSION_CODE}
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	${renderer}_${version}_${vRes}_${fRes}
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	EXT_color_buffer_float
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	EXT_color_buffer_half_float
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	i_
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	link $info
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	look-bin
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLive.kt	p_${Integer.toHexString(key)}.bin
