@@ -23,8 +23,9 @@ class SilkStateTest {
         assertEquals(cx[0], line.gx, 1f)
         assertEquals(cy[0], line.gy, 1f)
         line.at(line.length)
-        assertEquals(cx[4], line.gx, 2f)
-        assertEquals(cy[4], line.gy, 2f)
+        // The points stand one step apart, so the last one is at most a step before the end.
+        assertEquals(cx[4], line.gx, SilkLine.QS)
+        assertEquals(cy[4], line.gy, SilkLine.QS)
 
         for (i in 0..20) {
             line.at(line.length * i / 20f)

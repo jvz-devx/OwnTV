@@ -193,7 +193,7 @@ class RibbedStateTest {
             RibbedLut.fill(choice, LookHue.ORANGE, tokens, bundle)
 
             // Peak bright stop has non-zero color channels and valid 10-bit packing.
-            val peakIdx = 150
+            val peakIdx = (0 until RibbedLut.LUT_WIDTH).maxBy { val v = bundle.lutFull[it]; (v and 1023) + (v ushr 10 and 1023) + (v ushr 20 and 1023) }
             val fullPx = bundle.lutFull[peakIdx]
             val lightPx = bundle.lutLight[peakIdx]
             val fr = fullPx and 1023

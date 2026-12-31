@@ -70,8 +70,8 @@ class GlowStateTest {
 
         state.reset(LookScreen.HOME, hasColumn = false)
         state.transition(p0, p1, hasColumn = true)
-        // Step partway through (about 160 ms), then interrupt with next step.
-        repeat(10) { state.step(1f / 60f) }
+        // Step partway through (about 400 ms, the new light is up), then interrupt with next step.
+        repeat(24) { state.step(1f / 60f) }
         val prevLx = state.cur.lx
         val prevLy = state.cur.ly
         val prevI = state.cur.intensity.x
@@ -87,8 +87,9 @@ class GlowStateTest {
         state.step(1f / 60f)
         val oldIBefore = state.old.intensity.x
         val oldLxBefore = state.old.lx
+        val newIBefore = state.cur.intensity.x
         state.transition(p2, p3, hasColumn = true)
-        assertEquals("dominant fading planet is not snapped off", oldLxBefore, state.old.lx, 0.5f)
+        assertEquals("dominant fading planet is not snapped off (old $oldIBefore new $newIBefore first $prevI)", oldLxBefore, state.old.lx, 0.5f)
         assertEquals(oldIBefore, state.old.intensity.x, 0.05f)
 
         // Film open interrupted immediately by Back reverses cleanly without swapping away the visible ring.

@@ -21,7 +21,7 @@ import tv.own.owntv.R
  *   - Direct 1920x1080 25-slat instanced glass mesh with per-vertex wide soft room light (`room`).
  *   - Breathing fine menu ribs (`148x270` baked from LookRecipes.ribbedStrip) + 4x14 cell-by-cell column panel.
  *
- * Level 1 (LIGHT / LIGHT_30, Mali-G31 / G52 TV boxes):
+ * Level 1 (LIGHT / LIGHT_HALF, Mali-G31 / G52 TV boxes):
  *   - 240x135 RGB10_A2 light field, 1920x270 RGB10_A2 glass target (`GT`) with folded single-read LUT,
  *     copied tightly over the lit area onto the 1920x1080 surface.
  *   - Zero float render targets required on either level (RGB10_A2 + RG8 + core ES 3.0 RGBA32F NEAREST grid).
@@ -44,7 +44,7 @@ internal class RibbedLive(
     override val isChanging: Boolean
         get() = state.isChanging
     override val wantsHalfRate: Boolean
-        get() = level == LookLevel.LIGHT_30 && !state.isChanging
+        get() = level == LookLevel.LIGHT_HALF && !state.isChanging
     override val drawsColumn: Boolean = true
     override val warmSteps: Int = WARM_STEPS
 

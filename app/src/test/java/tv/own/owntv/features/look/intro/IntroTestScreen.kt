@@ -3,6 +3,7 @@ package tv.own.owntv.features.look.intro
 import tv.own.owntv.features.look.LookKey
 import tv.own.owntv.features.look.LookTrial
 import tv.own.owntv.ui.look.LookChoice
+import tv.own.owntv.ui.look.LookPattern
 import tv.own.owntv.ui.look.LookScreen
 
 /** Keeps what the light was asked, in the order that was. */

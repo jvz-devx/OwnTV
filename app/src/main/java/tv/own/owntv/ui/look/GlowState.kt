@@ -468,7 +468,7 @@ internal class GlowState {
     private fun swap(oldSpeed: Float = 44f) {
         // On ultra-rapid double taps before the newly born planet grows bright, keep the visible old planet
         // fading smoothly in place instead of snapping it off mid-fade.
-        if (old.intensity.x > cur.intensity.x * 2f && old.intensity.x > 0.02f) {
+        if (old.intensity.x > cur.intensity.x && old.intensity.x > 0.02f) {
             old.intensity.o = oldSpeed
             old.intensity.to = 0f
             fresh()
