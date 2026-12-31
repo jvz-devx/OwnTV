@@ -45,8 +45,8 @@ import kotlinx.coroutines.flow.collectLatest
 /** What the rows that come in later may take of a frame, so that a movement on screen goes on smoothly. */
 private const val TURN_NANOS = 5_000_000L
 
-/** The same while the page before this one still stands there: nothing of the page moves then. */
-private const val UNSEEN_NANOS = 12_000_000L
+/** The same while the page before this one still stands there: measure alone, while compose and draw share the frame. */
+private const val UNSEEN_NANOS = 5_000_000L
 
 /** A list is there after so many frames, whatever happens. */
 private const val MOST_STEPS = 60
