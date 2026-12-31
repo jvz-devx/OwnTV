@@ -45,29 +45,5 @@
 1	app/src/main/java/tv/own/owntv/ui/components/TvImeMetrics.kt	owntv_ime_calibration
 1	app/src/main/java/tv/own/owntv/ui/components/TvImeMetrics.kt	poll
 1	app/src/main/java/tv/own/owntv/ui/components/TvImeMetrics.kt	requested
-1	app/src/main/java/tv/own/owntv/ui/look/GlowLive.kt	glow level chosen: $chosen (measured=$measured)
-1	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	$verdictVersion $versionCode ${fingerprint.orEmpty()}
-1	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	${level.name} $device
-1	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	still_
-1	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	${GLES30.glGetString(GLES30.GL_RENDERER)} ${lookStampProvider()} ${width}x$height
-1	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	ribbed level chosen: $chosen (measured=$measured)
-1	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	rings level chosen: $chosen (measured=$measured)
-1	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	bottom-rows+hints
-1	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	channels+hearts+preview
-1	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	clock
-1	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	days+programmes+watchback
-1	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	grid+posters+hearts+search+sport
-3	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	header+clock
-1	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	header+hero
-6	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	hints
-1	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	hud-who
-1	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	nav
-3	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	nav+column
-1	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	rows+titles
-1	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	rows+values+switches+help
-1	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	title+clock+timeline+buttons
-1	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	title+meta+buttons+plot+cast
-1	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	title+tiles+names+kids
-1	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	silk level chosen: $chosen (measured=$measured)
 1	app/src/main/java/tv/own/owntv/ui/stage/PosterFlight.kt	RtlHardcoded
 1	app/src/main/java/tv/own/owntv/ui/stage/ScenePicture.kt	scene-picture
