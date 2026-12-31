@@ -1691,6 +1691,152 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookThread.kt	no moving picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookThread.kt	the moving picture did not stop in time
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookThread.kt	the surface was gone: ${e.message}
+1	empty	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	\0
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	E
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	F
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	RIBBED_LIVE
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	T
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	U
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	a
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	bx
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	c
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	colFrom
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	colX
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	d0
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	d1
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	dp
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	ds
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	fa
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	fb
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	fc
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	fire
+4	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	flipX
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	grain
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	grid
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	jit
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	kind
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	kk
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	le[0]
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	left_
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	lens
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	line
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	noise
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	pa[0]
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	paleF
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	paleT
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	rb[0]
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	reg
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	ribbed level 0 benchmark failed
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	ribbed level 0 measured: $ms0 ms
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	ribbed level 1 benchmark failed
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	ribbed level 1 measured: $ms1 ms
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	ribbed level chosen: $chosen
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	ribbed quality lowered: $level -> $next
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	sd[0]
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	sh
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	sk
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	span[0]
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RibbedLive.kt	time
+1	empty	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	\0
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	G
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	RINGS_LIVE
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	T
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	at
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	b0[0]
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	b1[0]
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	b2[0]
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	bx
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	calm
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	calmBy
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	col
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	colX
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	colors
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	core
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	cover
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	cut
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	disc
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	film
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	fine
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	foot
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	glint
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	hot
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	ink
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	lag
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	lamp
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	paper
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	pose
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	reach
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	rings level 0 benchmark failed
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	rings level 0 measured: $ms0 ms
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	rings level 1 benchmark failed
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	rings level 1 measured: $ms1 ms
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	rings level chosen: $chosen
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	rings quality lowered: $level -> $next
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	rows
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	side
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	stand
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	turn
+2	technical	app/src/main/java/tv/own/owntv/ui/look/RingsLive.kt	view
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	film
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	home
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	list
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	live
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	player
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	profiles
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	programmes
+3	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	rings-film
+3	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	rings-home
+3	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	rings-list
+3	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	rings-live
+3	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	rings-player
+3	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	rings-profiles
+3	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	rings-programmes
+3	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	rings-settings
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	rows
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	series
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	settings
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsScenes.kt	wheel
+1	technical	app/src/main/java/tv/own/owntv/ui/look/RingsStill.kt	no graphics memory
+1	empty	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	\0
+4	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	CM
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	EXT_color_buffer_float
+3	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	G
+3	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	LUT
+5	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	R
+6	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	S
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	SILK_LIVE
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	T
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	bx
+4	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	col
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	colX
+2	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	coreCol
+4	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	cw
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	den
+3	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	flashCol
+10	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	flipX
+3	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	g
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	gain
+2	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	glintCol
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	go
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	hal
+2	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	hw
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	invHw2
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	k
+3	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	lum
+3	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	padScale
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	pool
+2	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	px
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	roll
+5	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	row
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	seed
+5	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	side
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	silk level 0 benchmark failed
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	silk level 0 measured: $ms0 ms
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	silk level 1 benchmark failed
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	silk level 1 measured: $ms1 ms
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	silk level chosen: $chosen
+1	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	silk quality lowered: $level -> $next
+2	technical	app/src/main/java/tv/own/owntv/ui/look/SilkLive.kt	sp[0]
 1	technical	app/src/main/java/tv/own/owntv/ui/stage/DrawnLine.kt	,
 1	technical	app/src/main/java/tv/own/owntv/ui/stage/StageComponents.kt	+
 1	technical	app/src/main/java/tv/own/owntv/ui/stage/StageComponents.kt	UNUSED_PARAMETER
