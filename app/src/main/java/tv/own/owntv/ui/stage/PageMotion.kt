@@ -44,8 +44,10 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -274,8 +276,8 @@ private class PageDrawings(private val context: GraphicsContext) {
     var leaving by mutableStateOf<PageDrawing?>(null)
         private set
 
-    /** Where the page is on the screen. */
-    var at = Offset.Zero
+    /** Where the page is on the screen, asked for only when a video hole has to be placed in it. */
+    var place: LayoutCoordinates? = null
 
     // Each part fades by itself, as with the page.
     private fun new() = PageDrawing(context.createGraphicsLayer().apply { compositingStrategy = LayerCompositing.ModulateAlpha })
@@ -287,7 +289,10 @@ private class PageDrawings(private val context: GraphicsContext) {
         leaving = current.also {
             it.hasColumn = page.hasColumn
             it.columnShift = page.shift
-            it.hole = page.hole?.translate(-at)
+            it.hole = page.hole?.let { hole ->
+                val at = place?.takeIf { p -> p.isAttached }?.positionInRoot() ?: Offset.Zero
+                hole.translate(-at)
+            }
         }
         current = new()
         return true
@@ -314,7 +319,8 @@ private fun DrawScope.drawLeaving(page: PageDrawing, arrival: PageArrival, plate
     val column = StageFrame.Column.toPx()
     val isRtl = layoutDirection == LayoutDirection.Rtl
     clipRect(left = if (isRtl) size.width - column else 0f, right = if (isRtl) size.width else column) {
-        translate(top = page.columnShift * travel) { drawLayer(page.layer) }
+        if (page.columnShift == 0f) drawLayer(page.layer)
+        else translate(top = page.columnShift * travel) { drawLayer(page.layer) }
     }
     clipRect(left = if (isRtl) 0f else column, right = if (isRtl) size.width - column else size.width) {
         translate(top = arrival.oldShift * travel) { drawLeavingPage(page, alpha, plate) }
@@ -382,11 +388,13 @@ private fun TurningPage(page: Any?, place: Int, fullMs: Int, out: Float, modifie
     val plate = StageColors.Raised
     Box(
         modifier
-            .onGloballyPositioned { drawings.at = it.positionInRoot() }
+            .onPlaced { drawings.place = it }
             .graphicsLayer { }
             .drawWithContent {
-                drawings.leaving?.let { drawLeaving(it, arrival, plate) }
-                translate(top = arrival.shift * PageMotion.Travel.toPx()) { this@drawWithContent.drawContent() }
+                if (arrival.oldAlpha > 0f) drawings.leaving?.let { drawLeaving(it, arrival, plate) }
+                val shift = arrival.shift
+                if (shift == 0f) drawContent()
+                else translate(top = shift * PageMotion.Travel.toPx()) { this@drawWithContent.drawContent() }
             }
             .graphicsLayer {
                 alpha = arrival.alpha
@@ -553,7 +561,10 @@ internal fun Modifier.movesWithPanel(on: PageColumn?, inPicture: Boolean): Modif
             )
         }
         .graphicsLayer {
-            if (on != null) alpha = columnFade(on.open, arrival?.wholeAlpha ?: 1f)
+            if (on != null) {
+                val open = on.open
+                alpha = if (open >= 1f) 1f else columnFade(open, arrival?.wholeAlpha ?: 1f)
+            }
             compositingStrategy = CompositingStrategy.ModulateAlpha
         }
 }
@@ -565,7 +576,7 @@ internal fun Modifier.movesWithPanel(on: PageColumn?, inPicture: Boolean): Modif
  */
 internal fun Modifier.drawnAt(by: Density.() -> Offset): Modifier = graphicsLayer { }.drawWithContent {
     val at = by()
-    translate(at.x, at.y) { this@drawWithContent.drawContent() }
+    if (at.x == 0f && at.y == 0f) drawContent() else translate(at.x, at.y) { this@drawWithContent.drawContent() }
 }
 
 @Composable
