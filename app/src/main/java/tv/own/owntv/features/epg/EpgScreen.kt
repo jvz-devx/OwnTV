@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -85,6 +86,7 @@ import tv.own.owntv.ui.components.rememberInAppToast
 import tv.own.owntv.ui.format.providerName
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.look.clearOfRibs
+import tv.own.owntv.ui.stage.ChangingList
 import tv.own.owntv.ui.stage.LocalPageColumn
 import tv.own.owntv.ui.stage.RowsAreComing
 import tv.own.owntv.ui.stage.StageFrame
@@ -574,27 +576,29 @@ fun EpgScreen(
                     longPressEnabled = { categoryKey != null },
                 ),
         ) {
-            if (nothing != null) {
-                Box(Modifier.fillMaxSize().padding(end = StageFrame.End, bottom = 80.mpx), contentAlignment = Alignment.Center) {
-                    GuideNothingView(nothing, focused = gridFocused)
-                }
-            } else if (state.channels.isEmpty()) {
-                RowsAreComing()
-                // Mostly they are there before the page is, and a sign that comes and goes with it only flickers.
-                if (rememberPageArrived()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OwnTVSpinner(sizeDp = 44) }
-            } else {
-                val cacheRevision by vm.cacheRevision.collectAsStateWithLifecycle()
-                GuideRows(grid, inTurns = !restoreFocus) { index, ch, selected, look ->
-                    GuideRow(
-                        vm = vm, state = grid, look = look, index = index, channel = ch,
-                        name = remember(ch.name, groupName, ownName) { guideChannelName(ch.name, groupName.takeIf { ownName }) },
-                        dot = playlistMarks[ch.sourceId]?.shownColor,
-                        favorite = ch.id in favoriteIds,
-                        selected = selected, focused = gridFocused,
-                        windowStart = state.windowStart, now = liveNow, cacheRevision = cacheRevision,
-                        recordingStarts = recordingsByChannel[ch.id].orEmpty(),
-                        reminderStarts = remindersByChannel[ch.id].orEmpty(),
-                    )
+            ChangingList(state.category, Modifier.fillMaxSize()) {
+                if (nothing != null) {
+                    Box(Modifier.fillMaxSize().padding(end = StageFrame.End, bottom = 80.mpx), contentAlignment = Alignment.Center) {
+                        GuideNothingView(nothing, focused = gridFocused)
+                    }
+                } else if (state.channels.isEmpty()) {
+                    RowsAreComing()
+                    // Mostly they are there before the page is, and a sign that comes and goes with it only flickers.
+                    if (rememberPageArrived()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OwnTVSpinner(sizeDp = 44) }
+                } else {
+                    val cacheRevision by vm.cacheRevision.collectAsStateWithLifecycle()
+                    GuideRows(grid, inTurns = !restoreFocus) { index, ch, selected, look ->
+                        GuideRow(
+                            vm = vm, state = grid, look = look, index = index, channel = ch,
+                            name = remember(ch.name, groupName, ownName) { guideChannelName(ch.name, groupName.takeIf { ownName }) },
+                            dot = playlistMarks[ch.sourceId]?.shownColor,
+                            favorite = ch.id in favoriteIds,
+                            selected = selected, focused = gridFocused,
+                            windowStart = state.windowStart, now = liveNow, cacheRevision = cacheRevision,
+                            recordingStarts = recordingsByChannel[ch.id].orEmpty(),
+                            reminderStarts = remindersByChannel[ch.id].orEmpty(),
+                        )
+                    }
                 }
             }
         }
@@ -609,31 +613,33 @@ fun EpgScreen(
             )
         }
 
-        if (groupsOpen) {
-            val railCounts by liveVm.railCounts.collectAsStateWithLifecycle()
-            val groupQuery by vm.categoryQuery.collectAsStateWithLifecycle()
-            Box(
-                Modifier.fillMaxHeight().onFocusChanged {
-                    groupsFocused = it.hasFocus
-                    if (it.hasFocus) groupsEntered = true
-                },
-            ) {
-                // It lies over the guide for a moment, so it needs a panel of its own.
-                CompositionLocalProvider(LocalPageColumn provides null) {
-                    GroupColumn(
-                        title = stringResource(if (liveMode) R.string.common_nav_live_tv else R.string.content_epg_title),
-                        groups = railItems,
-                        openKey = categoryKey ?: LiveKey.All,
-                        counts = railCounts,
-                        state = column,
-                        onOpen = { enterJob?.cancel(); showGroup(it.key) },
-                        onEnter = ::enterGroup,
-                        onMenu = { groupMenu = it },
-                        marks = playlistMarks,
-                        query = groupQuery,
-                        onQueryChange = vm::setCategoryQuery,
-                        modifier = Modifier.groupColumnPaging(column, chNavEnabled, chNavUpSkip, chNavDownSkip),
-                    )
+        ChangingList(groupsOpen, Modifier.width(StageFrame.Column).fillMaxHeight()) {
+            if (groupsOpen) {
+                val railCounts by liveVm.railCounts.collectAsStateWithLifecycle()
+                val groupQuery by vm.categoryQuery.collectAsStateWithLifecycle()
+                Box(
+                    Modifier.fillMaxHeight().onFocusChanged {
+                        groupsFocused = it.hasFocus
+                        if (it.hasFocus) groupsEntered = true
+                    },
+                ) {
+                    // It lies over the guide for a moment, so it needs a panel of its own.
+                    CompositionLocalProvider(LocalPageColumn provides null) {
+                        GroupColumn(
+                            title = stringResource(if (liveMode) R.string.common_nav_live_tv else R.string.content_epg_title),
+                            groups = railItems,
+                            openKey = categoryKey ?: LiveKey.All,
+                            counts = railCounts,
+                            state = column,
+                            onOpen = { enterJob?.cancel(); showGroup(it.key) },
+                            onEnter = ::enterGroup,
+                            onMenu = { groupMenu = it },
+                            marks = playlistMarks,
+                            query = groupQuery,
+                            onQueryChange = vm::setCategoryQuery,
+                            modifier = Modifier.groupColumnPaging(column, chNavEnabled, chNavUpSkip, chNavDownSkip),
+                        )
+                    }
                 }
             }
         }

@@ -224,7 +224,11 @@ fun SportsMatchScreen(
             ) {
                 // --- Left: the match ------------------------------------------------------------------
                 // The score box starts level with the video on the right.
-                LazyColumn(Modifier.width(915.mpx).fillMaxHeight().padding(bottom = StageFrame.BodyBottom).focusRequester(detailsFocus).focusGroup(), contentPadding = PaddingValues(bottom = 24.mpx)) {
+                LazyColumn(
+                    Modifier.width(915.mpx).fillMaxHeight().padding(bottom = StageFrame.BodyBottom)
+                        .focusRequester(detailsFocus).focusGroup().sportsTabFade(tab),
+                    contentPadding = PaddingValues(bottom = 24.mpx),
+                ) {
                     item {
                         ScoreHeader(
                             m, state.summary, hidden = state.config.spoilerFree && !revealed, onReveal = { revealed = true },

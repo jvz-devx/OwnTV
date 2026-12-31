@@ -70,6 +70,7 @@ import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVPopup
 import tv.own.owntv.ui.components.longPressMenuGuard
 import tv.own.owntv.ui.components.trapAllFocusExit
+import tv.own.owntv.ui.stage.ArrivingPage
 import tv.own.owntv.ui.stage.StageFocus
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageMenu
@@ -180,10 +181,14 @@ internal fun SportsLeaguesScreen(
         subtitle = { LeaguesSubtitle(filter, league) },
         onBack = backToCards,
     ) {
-        if (league == null) {
-            LeagueCardsPane(vm, filter, locale, frame, onOpen = { focusPane = true })
-        } else {
-            LeaguePage(vm, league, view, panes, pane, filter, locale, frame, onOpenMatch, onOpenTeam, restoreKey, focusPane, onPaneFocused = { focusPane = false })
+        ArrivingPage(league?.key, if (league == null) 0 else 1, Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.fillMaxSize()) {
+                if (league == null) {
+                    LeagueCardsPane(vm, filter, locale, frame, onOpen = { focusPane = true })
+                } else {
+                    LeaguePage(vm, league, view, panes, pane, filter, locale, frame, onOpenMatch, onOpenTeam, restoreKey, focusPane, onPaneFocused = { focusPane = false })
+                }
+            }
         }
     }
 }
@@ -404,7 +409,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.LeaguePage(
     }
 
     Row(
-        Modifier.weight(1f).fillMaxWidth().padding(start = frame.contentStart, end = StageFrame.End, top = 14.mpx, bottom = StageFrame.BodyBottom),
+        Modifier.weight(1f).fillMaxWidth().padding(start = frame.contentStart, end = StageFrame.End, top = 14.mpx, bottom = StageFrame.BodyBottom)
+            .sportsTabFade(pane),
         horizontalArrangement = Arrangement.spacedBy(32.mpx),
     ) {
         if (view == null) return@Row

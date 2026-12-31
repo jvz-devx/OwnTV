@@ -598,12 +598,16 @@ private fun DetailView(
                 state, focused, body.padding(start = StageFrame.Main - StageFrame.RowInset).width(daysWidth),
                 onPoint = { runCatching { focus.requestFocus() }; if (state.point(WatchbackColumn.DAYS, it)) press() },
             )
-            Programs(
-                state, focused, epgVm,
+            ChangingList(
+                channel.channel.id to state.wantedDay,
                 body.padding(start = StageFrame.Main - StageFrame.RowInset + daysWidth + ColumnGap).width(maxWidth - StageFrame.Main - daysWidth - ColumnGap - StageFrame.End + StageFrame.RowInset),
-                onPoint = { runCatching { focus.requestFocus() }; if (state.point(WatchbackColumn.PROGRAMS, it)) press() },
-                onHold = { state.point(WatchbackColumn.PROGRAMS, it); hold() },
-            )
+            ) {
+                Programs(
+                    state, focused, epgVm, Modifier.fillMaxSize(),
+                    onPoint = { runCatching { focus.requestFocus() }; if (state.point(WatchbackColumn.PROGRAMS, it)) press() },
+                    onHold = { state.point(WatchbackColumn.PROGRAMS, it); hold() },
+                )
+            }
         } else if (state.isRead) {
             Text(
                 stringResource(R.string.watchback_empty), style = stageText(28, 500), color = StageColors.Muted, textAlign = TextAlign.Center,
