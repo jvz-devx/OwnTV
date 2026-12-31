@@ -59,7 +59,7 @@ enum class LookScreen {
     /** Every other page with a list or a grid: the guide, films, series, search, sports, the library. */
     LISTS,
 
-    /** The programmes of one channel: a list over the whole width in a window of its own, so without the menu. */
+    /** The programmes of one channel: a list over the whole width, in a page over the whole app, so without the menu. */
     PROGRAMMES,
 
     DETAILS, SETTINGS,
@@ -67,7 +67,10 @@ enum class LookScreen {
     /** The control panel of the player, never the video itself. */
     PLAYER;
 
-    /** Details and programmes are a window on top of the app and the panel lies over a video: they have the still picture. */
+    /**
+     * Details and programmes are a page over the whole app and the panel lies over a video: they have the still picture,
+     * and what moves under such a page rests.
+     */
     val canMove: Boolean get() = this != DETAILS && this != PROGRAMMES && this != PLAYER
 
     /** The page of a film can be an example in the main window. Its picture comes from that of the last one, and then stays. */

@@ -83,4 +83,20 @@ class GuideRulesTest {
         assertEquals(marksA, marksB)
         assertEquals(mapOf(10L to setOf(1_000L), 20L to setOf(3_000L)), recordingStartsByChannel(marksA))
     }
+
+    @Test
+    fun `the series rule of a programme is that of this profile, channel and title`() {
+        fun rule(profile: Long, channel: Long, title: String) = tv.own.owntv.core.database.entity.RecordingRuleEntity(
+            id = profile * 100 + channel, profileId = profile, sourceId = 1L, channelId = channel, channelName = "BBC One",
+            title = title, titleKey = tv.own.owntv.core.recording.RecordingRuleMatcher.fold(title),
+        )
+        val ofOne = rule(1, 10, "Evening News")
+        assertEquals(ofOne, seriesRuleIn(listOf(rule(1, 10, "Weather"), ofOne), 1L, 10L, "  evening   news "))
+        assertEquals(null, seriesRuleIn(listOf(ofOne), 1L, 20L, "Evening News"))
+        // After a switch these can still be the rules of the profile before. They are not this one's to stop.
+        assertEquals(null, seriesRuleIn(listOf(ofOne), 2L, 10L, "Evening News"))
+        assertEquals(null, seriesRuleIn(listOf(ofOne), null, 10L, "Evening News"))
+        val ofTwo = rule(2, 10, "Evening News")
+        assertEquals(ofTwo, seriesRuleIn(listOf(ofOne, ofTwo), 2L, 10L, "Evening News"))
+    }
 }

@@ -86,14 +86,14 @@ val LocalLibraryColumnFocused = compositionLocalOf { false }
 @Composable
 fun LibraryPageFrame(
     title: String,
-    hints: List<Pair<String, String>>,
+    hints: List<Pair<String, String>> = emptyList(),
     modifier: Modifier = Modifier,
     contentStart: Dp = StageFrame.Main,
     count: String? = null,
     headerTools: (@Composable RowScope.() -> Unit)? = null,
     tools: (@Composable RowScope.() -> Unit)? = null,
     panel: (@Composable ColumnScope.() -> Unit)? = null,
-    /** Overrides [hints] so state read only for key hints (like focus) invalidates only the hint line. */
+    /** Instead of [hints], for ones that follow the focus: only the hint line is drawn again for them. */
     hintsOf: (@Composable () -> List<Pair<String, String>>)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -123,7 +123,7 @@ fun LibraryPageFrame(
             Box(Modifier.weight(1f).fillMaxHeight(), content = content)
             if (panel != null) Column(Modifier.width(LibraryFrame.PanelWidth).fillMaxHeight(), content = panel)
         }
-        LibraryHintLine(hints, Modifier.padding(start = contentStart), hintsOf = hintsOf)
+        LibraryHintLine(hints, Modifier.padding(start = contentStart), hintsOf)
     }
 }
 
@@ -191,7 +191,7 @@ fun LibraryRow(
     /** On the row itself, not on the cell. */
     rowModifier: Modifier = Modifier,
     cell: (@Composable RowScope.(rowFocused: Boolean) -> Unit)? = null,
-    /** Leading artwork kept outside the focus palette provider so focus steps do not recompose it. */
+    /** What stands before [content]. It keeps the colours of the page, so moving the focus does not draw it again. */
     picture: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable RowScope.(focused: Boolean) -> Unit,
 ) {
@@ -203,19 +203,15 @@ fun LibraryRow(
         StageSurface(
             onClick = onClick, radius = StageRadii.Row, onLongClick = onLongClick,
             modifier = rowModifier.weight(1f).fillMaxHeight(),
-            providePalette = picture == null,
+            providePalette = false,
         ) { focused ->
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = StageFrame.RowInset),
                 horizontalArrangement = Arrangement.spacedBy(20.mpx),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (picture == null) {
-                    content(focused)
-                } else {
-                    picture()
-                    StageFocusPalette(focused) { content(focused) }
-                }
+                picture?.invoke(this)
+                StageFocusPalette(focused) { content(focused) }
             }
         }
         cell?.invoke(this, hasFocus)

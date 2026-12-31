@@ -13,6 +13,9 @@ import tv.own.owntv.core.parser.XtEpgEntry
  * behalf. An earlier version had each caller drop everything outside its own list, which made the
  * Live list and the channel-list overlay evict each other's work every time one opened.
  *
+ * What is being asked is not asked a second time meanwhile. When the guide itself moves, a new [round] begins:
+ * everything is asked again, and answers to questions of the round before no longer count.
+ *
  * May be used from any thread.
  */
 internal class NowPlaying(private val limit: Int) {
@@ -25,6 +28,12 @@ internal class NowPlaying(private val limit: Int) {
         }
     }
 
+    /** Channels that are being asked about now. */
+    private val inFlight = HashSet<Long>()
+
+    /** Channels whose programme was read before the guide moved. It stays on their row until there is another answer. */
+    private val outdated = HashSet<Long>()
+
     /** What the rows show is no longer what [programmes] says. */
     private var changed = false
 
@@ -33,27 +42,55 @@ internal class NowPlaying(private val limit: Int) {
     /** Channel id → the programme airing now. A channel without one has no entry, and its row no second line. */
     val programmes: StateFlow<Map<Long, XtEpgEntry>> = _programmes.asStateFlow()
 
+    private val _round = MutableStateFlow(0)
+
+    /** A list that is on screen asks again for its rows when this changes. */
+    val round: StateFlow<Int> = _round.asStateFlow()
+
     /**
-     * Those of [channels] that have to be asked. A programme that has ended counts as missing: otherwise a list
-     * kept open (the in-player channel list) shows it for good.
+     * Those of [channels] that have to be asked, with the round to give to [answered], or to [release] when no answer
+     * came. A programme that has ended counts as missing: otherwise a list kept open (the in-player channel list) shows
+     * it for good.
      */
-    fun missing(channels: List<ChannelEntity>, nowMs: Long): List<ChannelEntity> = synchronized(known) {
-        channels.filter { ch -> !known.containsKey(ch.id) || known[ch.id]?.let { it.stopMs <= nowMs } == true }
+    fun claimMissing(channels: List<ChannelEntity>, nowMs: Long): Pair<Int, List<ChannelEntity>> = synchronized(known) {
+        _round.value to channels.filter { ch ->
+            val ended = known[ch.id]?.let { it.stopMs <= nowMs } == true
+            (ended || ch.id in outdated || !known.containsKey(ch.id)) && inFlight.add(ch.id)
+        }
+    }
+
+    /** No answer came for [asked]: they may be asked again. */
+    fun release(asked: List<ChannelEntity>, askedIn: Int): Unit = synchronized(known) {
+        if (askedIn == _round.value) asked.forEach { inFlight.remove(it.id) }
     }
 
     /** Keeps the answer for [asked]. The rows hear of it only when it is another one than they show. */
-    fun answered(asked: List<ChannelEntity>, found: Map<Long, XtEpgEntry>): Unit = synchronized(known) {
+    fun answered(asked: List<ChannelEntity>, found: Map<Long, XtEpgEntry>, askedIn: Int): Unit = synchronized(known) {
+        if (askedIn != _round.value) return
         changed = false
         asked.forEach { ch ->
+            inFlight.remove(ch.id)
+            outdated.remove(ch.id)
             val now = found[ch.id]
             if (known.put(ch.id, now) != now) changed = true
         }
         if (changed) _programmes.value = buildMap { known.forEach { (id, p) -> if (p != null) put(id, p) } }
     }
 
-    /** Forget everything: the guide data or the offset moved underneath it. */
+    /** The guide moved (a match, a shift): everything is asked again, and the rows keep what they show until then. */
+    fun askAgain(): Unit = synchronized(known) {
+        outdated.clear()
+        outdated.addAll(known.keys)
+        inFlight.clear()
+        _round.value++
+    }
+
+    /** Forget everything: this is another profile. */
     fun clear(): Unit = synchronized(known) {
         known.clear()
+        outdated.clear()
+        inFlight.clear()
         _programmes.value = emptyMap()
+        _round.value++
     }
 }

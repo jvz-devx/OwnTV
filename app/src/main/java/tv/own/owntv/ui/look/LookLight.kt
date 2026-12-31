@@ -57,33 +57,43 @@ internal data class LookLightColors(
     }
 }
 
-/** One look in one picture: everything the graphics chip has to know. Places are pixels of a 1920 x 1080 screen. */
+/**
+ * One look in one picture: everything the graphics chip has to know. Places are pixels of a 1920 x 1080 screen. A look has
+ * one for as long as it is there, and every [LookLight.step] writes the next picture over the last.
+ */
 internal class LookPass(
-    /** Null for the page without a pattern. */
-    val style: LookStyle?,
     val page: Int,
-    /** How much there is of each of [lightSpots], and which of them it is or goes to. */
-    val shares: FloatArray,
-    val target: Int,
-    /** How much of it is the large one. */
-    val open: Float,
-    /** How much of the panel the picture itself has over the column, and how much lies over it, from [panelFrom] on. */
-    val column: Float,
-    val panel: Float,
     val panelColor: Int,
-    val panelFrom: Float,
     val panelTo: Int,
+) {
+    /** Null for the page without a pattern. */
+    var style: LookStyle? = null
+
+    /** How much there is of each of [lightSpots]. */
+    val shares = FloatArray(LookShares.MOST + 1)
+
+    /** How much of it is the large one. */
+    var open = 0f
+
+    /** How much of the panel the picture itself has over the column, and how much lies over it, from [panelFrom] on. */
+    var column = 0f
+    var panel = 0f
+    var panelFrom = 0f
+
     /** Colors over that of [style]. */
-    val coats: List<LookStyle>,
+    val coats = ArrayList<LookStyle>(LookLight.MOST_COATS)
+
     /** Per front its middle, how far it has come and how soft it is: that of the look first, then one per coat. */
-    val fronts: FloatArray,
+    val fronts = FloatArray(4 * (LookLight.MOST_COATS + 1))
+
     /** Per front how much brighter its edge is, and how far what is bright runs ahead. */
-    val crests: FloatArray,
-    val much: Float,
-    val edge: Int,
+    val crests = FloatArray(2 * (LookLight.MOST_COATS + 1))
+    var much = 1f
+    var edge = 0
+
     /** It is everywhere: nothing under it can be seen. */
-    val isWhole: Boolean,
-)
+    var isWhole = false
+}
 
 /** The places a look can have in the light: those of the screens, and the large one last. */
 internal val LookPattern.lightSpots: List<LookSpot> get() = glideSpots + listOfNotNull(openSpot)
@@ -174,7 +184,7 @@ private class LookCoat(val style: LookStyle, val front: LookFront)
 
 /** A look in the light, with its place and what lets it in. */
 private class LookLayer(
-    var style: LookStyle?, val page: Int, val panelColor: Int, private val columnFrom: Int, private val columnTo: Int,
+    var style: LookStyle?, val page: Int, panelColor: Int, private val columnFrom: Int, columnTo: Int,
     var front: LookFront, private val edge: Int = 0, much: Float = 1f,
 ) {
     val spots = style?.choice?.pattern?.lightSpots.orEmpty()
@@ -199,7 +209,10 @@ private class LookLayer(
     private var target = 0
 
     val isMoving: Boolean
-        get() = way.isMoving || front.isMoving || much.isMoving || panel.isMoving || panelFrom.isMoving || coats.any { it.front.isMoving }
+        get() {
+            for (i in coats.indices) if (coats[i].front.isMoving) return true
+            return way.isMoving || front.isMoving || much.isMoving || panel.isMoving || panelFrom.isMoving
+        }
     val isWhole: Boolean get() = !isLeaving && front.isWhole && !much.isMoving && much.now == 1f
 
     /** The color it has when everything has arrived. */
@@ -248,13 +261,15 @@ private class LookLayer(
             mix()
         }
         front.step(ms)
-        for (value in listOf(much, panel, panelFrom)) value.step(ms)
-        coats.forEach { it.front.step(ms) }
+        much.step(ms)
+        panel.step(ms)
+        panelFrom.step(ms)
+        for (i in coats.indices) coats[i].front.step(ms)
         // What the last color covers is not drawn any more.
-        val covers = coats.indexOfLast { it.front.isWhole }
-        if (covers >= 0) {
-            style = coats[covers].style
-            coats.subList(0, covers + 1).clear()
+        for (i in coats.indices.reversed()) if (coats[i].front.isWhole) {
+            style = coats[i].style
+            coats.subList(0, i + 1).clear()
+            break
         }
     }
 
@@ -299,17 +314,37 @@ private class LookLayer(
     /** The page of a film has no menu, so there it begins at the side of the screen. */
     private fun panelFromOn(screen: LookScreen): Float = if (screen == LookScreen.DETAILS) 0f else columnFrom.toFloat()
 
+    private val pass = LookPass(page, panelColor, columnTo)
+
+    /** What there is of it now, written over the last one. */
     fun pass(): LookPass {
-        val all = listOf(front) + coats.map { it.front }
-        return LookPass(
-            style, page, now.copyOf(), target, open = now.getOrElse(spots.lastIndex) { 0f },
-            column = spots.indices.sumOf { (now[it] * spots[it].columnShare).toDouble() }.toFloat(),
-            panel = panel.now, panelColor = panelColor, panelFrom = panelFrom.now, panelTo = columnTo,
-            coats = coats.map { it.style },
-            fronts = all.flatMap { listOf(it.x, it.y, it.radius.now, it.soft) }.toFloatArray(),
-            crests = all.flatMap { listOf(it.crest.now, it.early) }.toFloatArray(),
-            much = much.now, edge = if (isWhole) 0 else edge, isWhole = isWhole,
-        )
+        pass.style = style
+        now.copyInto(pass.shares)
+        pass.open = if (spots.isEmpty()) 0f else now[spots.lastIndex]
+        var column = 0.0
+        for (i in spots.indices) column += now[i] * spots[i].columnShare
+        pass.column = column.toFloat()
+        pass.panel = panel.now
+        pass.panelFrom = panelFrom.now
+        pass.coats.clear()
+        write(front, 0)
+        for (i in coats.indices) {
+            pass.coats += coats[i].style
+            write(coats[i].front, i + 1)
+        }
+        pass.much = much.now
+        pass.edge = if (isWhole) 0 else edge
+        pass.isWhole = isWhole
+        return pass
+    }
+
+    private fun write(front: LookFront, at: Int) {
+        pass.fronts[at * 4] = front.x
+        pass.fronts[at * 4 + 1] = front.y
+        pass.fronts[at * 4 + 2] = front.radius.now
+        pass.fronts[at * 4 + 3] = front.soft
+        pass.crests[at * 2] = front.crest.now
+        pass.crests[at * 2 + 1] = front.early
     }
 
     companion object {
@@ -457,23 +492,37 @@ class LookLight internal constructor(private val colors: LookLightColors, choice
 
     /**
      * The thread that draws: [ms] later, and what to draw then, from back to front. A picture that comes late counts for
-     * less than its time: a slow moment takes longer and does not jump.
+     * less than its time: a slow moment takes longer and does not jump. What comes back is written over by the next step.
      */
     internal fun step(ms: Float): List<LookPass> = synchronized(this) {
         val passed = ms.coerceIn(0f, LookShares.LONGEST_STEP_MS)
-        layers.forEach { it.step(passed) }
-        layers.removeAll { it.isLeaving && !it.front.isMoving }
-        val covers = layers.indexOfLast { it.isWhole }
-        if (covers > 0) layers.subList(0, covers).clear()
+        for (i in layers.indices.reversed()) {
+            val layer = layers[i]
+            layer.step(passed)
+            if (layer.isLeaving && !layer.front.isMoving) layers.removeAt(i)
+        }
+        for (i in layers.indices.reversed()) if (layers[i].isWhole) {
+            if (i > 0) layers.subList(0, i).clear()
+            break
+        }
         begin()
-        layers.map { it.pass() }
+        passes.clear()
+        for (i in layers.indices) passes += layers[i].pass()
+        passes
     }
+
+    /** What [step] gives, kept: a picture of the light makes nothing. */
+    private val passes = ArrayList<LookPass>()
 
     /** The look that comes next, when it cannot begin yet. */
     internal val wished: LookStyle? get() = synchronized(this) { wish?.let { colors.styleOf(it.choice) } }
 
     /** There is something on its way, so every picture is another one. */
-    internal val isMoving: Boolean get() = synchronized(this) { layers.any { it.isMoving } }
+    internal val isMoving: Boolean
+        get() = synchronized(this) {
+            for (i in layers.indices) if (layers[i].isMoving) return@synchronized true
+            false
+        }
 
     /** The looks that are on the screen or wanted there. */
     internal val used: Set<LookStyle>

@@ -1,6 +1,7 @@
 package tv.own.owntv.features.epg
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.parser.EpgDetails
@@ -61,5 +62,101 @@ class ProgrammeDayPageTest {
         assertEquals(true, presses.accepts(down = true, repeatCount = 0))
         assertEquals(true, presses.accepts(down = true, repeatCount = 1))
         assertEquals(true, presses.accepts(down = false, repeatCount = 0))
+    }
+
+    @Test
+    fun `phase key stays equal within a programme and changes at programme boundaries and gaps`() {
+        val withGap = listOf(prog(0, 100), prog(100, 200), prog(300, 400))
+        assertEquals(programmePhaseKey(withGap, 110), programmePhaseKey(withGap, 199))
+        assertNotEquals(programmePhaseKey(withGap, 199), programmePhaseKey(withGap, 200))
+        assertEquals(programmePhaseKey(withGap, 200), programmePhaseKey(withGap, 299))
+        assertNotEquals(programmePhaseKey(withGap, 299), programmePhaseKey(withGap, 300))
+        assertEquals(programmePhaseKey(withGap, 300), programmePhaseKey(withGap, 399))
+        assertNotEquals(programmePhaseKey(withGap, 399), programmePhaseKey(withGap, 400))
+    }
+
+    @Test
+    fun `lines group today by phase and omit headings for tomorrow`() {
+        val today = buildPageLines(day, day = 0, now = 150, earlierHeading = "EARLIER", onNowHeading = "ON NOW", laterHeading = "LATER")
+        assertEquals(
+            listOf(
+                PageLine.Heading("EARLIER"),
+                PageLine.Programme(0),
+                PageLine.Heading("ON NOW"),
+                PageLine.Programme(1),
+                PageLine.Heading("LATER"),
+                PageLine.Programme(2),
+                PageLine.Programme(3),
+            ),
+            today,
+        )
+        val tomorrow = buildPageLines(day, day = 1, now = 150, earlierHeading = "EARLIER", onNowHeading = "ON NOW", laterHeading = "LATER")
+        assertEquals(
+            listOf(PageLine.Programme(0), PageLine.Programme(1), PageLine.Programme(2), PageLine.Programme(3)),
+            tomorrow,
+        )
+    }
+
+    @Test
+    fun `off-minute programme transition updates phase and actions on 30-second tick`() {
+        val t1200 = 12L * 3_600_000L
+        val a = prog(t1200 - 1_800_000L, t1200 + 15_000L, id = 1)
+        val b = prog(t1200 + 15_000L, t1200 + 1_800_000L, id = 2)
+        val schedule = listOf(a, b)
+
+        val openAt = t1200 + 2_000L
+        assertEquals(ProgrammeTime.NOW, programmeTime(a, openAt))
+        assertEquals(ProgrammeTime.LATER, programmeTime(b, openAt))
+        assertEquals(PageAction.REMIND, pageActions(programmeTime(b, openAt)).first())
+
+        val nextTick = openAt + 30_000L
+        assertNotEquals(programmePhaseKey(schedule, openAt), programmePhaseKey(schedule, nextTick))
+        assertEquals(ProgrammeTime.PAST, programmeTime(a, nextTick))
+        assertEquals(ProgrammeTime.NOW, programmeTime(b, nextTick))
+        assertEquals(PageAction.WATCH, pageActions(programmeTime(b, nextTick)).first())
+    }
+
+    @Test
+    fun `day switch between ticks uses the same clock for filter, selection and headings`() {
+        val t1200 = 12L * 3_600_000L
+        val a = prog(t1200 - 1_800_000L, t1200 + 15_000L, id = 1)
+        val b = prog(t1200 + 15_000L, t1200 + 1_800_000L, id = 2)
+        val raw = listOf(a, b)
+
+        // Page clock is still at 12:00:02 when the user returns to Today at 12:00:20.
+        val pageClock = t1200 + 2_000L
+        val filtered = filterDayProgrammes(raw, pageClock)
+        assertEquals(listOf(a, b), filtered)
+        val selected = openingIndex(filtered, wantedStartMs = null, now = pageClock)
+        assertEquals(0, selected)
+        val lines = buildPageLines(filtered, day = 0, now = pageClock, earlierHeading = "EARLIER", onNowHeading = "ON NOW", laterHeading = "LATER")
+        assertEquals(
+            listOf(
+                PageLine.Heading("ON NOW"),
+                PageLine.Programme(0),
+                PageLine.Heading("LATER"),
+                PageLine.Programme(1),
+            ),
+            lines,
+        )
+    }
+
+    @Test
+    fun `scroll key stays stationary on idle ticks and adjusts when heading changes shift the selected row`() {
+        val schedule = listOf(prog(0, 100, 1), prog(100, 200, 2), prog(200, 300, 3), prog(300, 400, 4), prog(400, 500, 5))
+        val selectedIndex = 3 // D
+
+        // While A is running: [ON NOW, A(0), LATER, B(1), C(2), D(3), E(4)] -> D is at line 5, scroll target = 3.
+        val before = buildPageLines(schedule, day = 0, now = 50, earlierHeading = "EARLIER", onNowHeading = "ON NOW", laterHeading = "LATER")
+        val sameTick = buildPageLines(schedule, day = 0, now = 80, earlierHeading = "EARLIER", onNowHeading = "ON NOW", laterHeading = "LATER")
+        val keyBefore = programmeScrollKey(before, selectedIndex)
+        assertEquals(keyBefore, programmeScrollKey(sameTick, selectedIndex))
+        assertEquals(3, programmeScrollTargetFromKey(keyBefore))
+
+        // After A ends and B starts: [EARLIER, A(0), ON NOW, B(1), LATER, C(2), D(3), E(4)] -> D moves to line 6, target = 4.
+        val after = buildPageLines(schedule, day = 0, now = 150, earlierHeading = "EARLIER", onNowHeading = "ON NOW", laterHeading = "LATER")
+        val keyAfter = programmeScrollKey(after, selectedIndex)
+        assertNotEquals(keyBefore, keyAfter)
+        assertEquals(4, programmeScrollTargetFromKey(keyAfter))
     }
 }

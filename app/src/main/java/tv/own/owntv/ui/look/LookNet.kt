@@ -22,7 +22,12 @@ internal data class LookStyle(
     /** The column beside the menu, in 1920ths of the screen. It begins where the menu ends. */
     val columnFrom: Int,
     val columnTo: Int,
-)
+) {
+    val cut = LookCut(choice.pattern, tokens.isLight)
+}
+
+/** A pattern in one of the themes. Its shapes are the same in every color. */
+internal data class LookCut(val pattern: LookPattern, val isLight: Boolean)
 
 /** The colors of a style and the noise of its grain, for the still scenes and for the way between them. */
 internal class LookPaint(
@@ -90,20 +95,47 @@ internal class LookPlace(
     val corners: FloatArray,
     /** Per cell of the net whether there is anything in it here. */
     val isFilled: BooleanArray,
-)
+) {
+    /** Writes where its picture is and how it is read as number [i] of what a shader gets, four numbers each. */
+    fun put(i: Int, pictures: FloatArray, toPatterns: FloatArray) {
+        pictures[i * 4] = spot.picture.left.toFloat()
+        pictures[i * 4 + 1] = spot.top.toFloat()
+        pictures[i * 4 + 2] = spot.picture.width.toFloat()
+        pictures[i * 4 + 3] = spot.picture.height.toFloat()
+        toPattern.copyInto(toPatterns, i * 4)
+    }
+}
 
 /** How many entries the nets of a look have across and down; none for ribbed glass, which stays where it is. */
 internal class LookNet(val columns: Int, val rows: Int) {
     /** The cells that have something in them in one of [places], as triangles. */
     fun triangles(places: List<LookPlace>): ShortArray {
-        val out = ArrayList<Short>()
-        for (row in 0 until rows - 1) for (column in 0 until columns - 1) {
-            if (places.none { it.isFilled[row * (columns - 1) + column] }) continue
-            val at = row * columns + column
-            for (corner in intArrayOf(at, at + columns, at + 1, at + 1, at + columns, at + columns + 1)) out += corner.toShort()
+        val cells = (rows - 1) * (columns - 1)
+        var filled = 0
+        for (cell in 0 until cells) if (isFilled(places, cell)) filled++
+        val out = ShortArray(filled * 6)
+        var next = 0
+        for (cell in 0 until cells) if (isFilled(places, cell)) {
+            next = out.cell(next, cell / (columns - 1) * columns + cell % (columns - 1), columns)
         }
-        return out.toShortArray()
+        return out
     }
+
+    private fun isFilled(places: List<LookPlace>, cell: Int): Boolean {
+        for (i in places.indices) if (places[i].isFilled[cell]) return true
+        return false
+    }
+}
+
+/** The two triangles of the cell with its first corner at [corner], with [row] corners in a row. Where the next one goes. */
+internal fun ShortArray.cell(at: Int, corner: Int, row: Int): Int {
+    this[at] = corner.toShort()
+    this[at + 1] = (corner + row).toShort()
+    this[at + 2] = (corner + 1).toShort()
+    this[at + 3] = (corner + 1).toShort()
+    this[at + 4] = (corner + row).toShort()
+    this[at + 5] = (corner + row + 1).toShort()
+    return at + 6
 }
 
 /** Everything the renderer needs to go from any screen of a look to any other, without waiting for a file. */
@@ -185,11 +217,13 @@ internal class LookKit(
                 sums[y * (texture.width + 1) + x + 1] = sums[y * (texture.width + 1) + x] + if (isEmpty) 0 else 1
             }
             return BooleanArray((columns - 1) * (rows - 1)) { cell ->
-                val at = cell / (columns - 1) * columns + cell % (columns - 1)
-                val four = intArrayOf(at, at + 1, at + columns, at + columns + 1)
+                val at = (cell / (columns - 1) * columns + cell % (columns - 1)) * 4
                 fun place(axis: Int, most: Boolean, reach: Float, size: Int): Int {
-                    val values = four.map { corners[it * 4 + axis] }
-                    val screen = if (most) values.max() + reach + FAR_STEP else values.min() - reach - FAR_STEP
+                    val one = corners[at + axis]
+                    val two = corners[at + 4 + axis]
+                    val three = corners[at + columns * 4 + axis]
+                    val four = corners[at + columns * 4 + 4 + axis]
+                    val screen = if (most) maxOf(maxOf(one, two), maxOf(three, four)) + reach + FAR_STEP else minOf(minOf(one, two), minOf(three, four)) - reach - FAR_STEP
                     return floor((screen * toPattern[axis] + toPattern[axis + 2]) * size).toInt().coerceIn(0, size - 1)
                 }
                 val left = place(0, false, pattern.reachX, texture.width)

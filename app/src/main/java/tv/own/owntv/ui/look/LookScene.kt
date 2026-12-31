@@ -150,18 +150,12 @@ internal class LookScene(
             val (values, columns, rows) = pattern.texture.run { Triple(values, width, height) }
             check()
 
-            val isEmpty: (Int) -> Boolean = if (grain != null) { value -> value and 1023 == 0 } else {
-                val page = LookTable.pageAt(isLight) * 4
-                ({ value -> abs((value and 1023) - page) <= 1 })
-            }
+            // Something is there when it is further from the page than this.
+            val page = if (grain != null) 0 else LookTable.pageAt(isLight) * 4
             val mesh = LookMesh.around(
-                picture.width, picture.height, look.reachX, look.reachY,
-                request.columnFrom, request.columnTo, line = pattern.pixelsDown,
-            ) { mark ->
-                for (y in 0 until rows) for (x in 0 until columns) {
-                    if (!isEmpty(values[y * columns + x])) mark(x * pattern.pixelsAcross, y * pattern.pixelsDown)
-                }
-            } ?: return null
+                picture.width, picture.height, look.reachX, look.reachY, request.columnFrom, request.columnTo,
+                pattern, page, room = if (grain != null) 0 else 1,
+            ) ?: return null
             check()
 
             val (stepX, stepY) = look.steps(isSmall)
@@ -307,23 +301,35 @@ internal class LookMesh private constructor(
         private const val CELL = LookScene.CELL
 
         /**
-         * [marks] calls back with every place that has something in it. [reachX] and [reachY]: how far that can move.
-         * [line]: how far the line that is drawn between a value and the one under it goes.
+         * There is something where the first value of [pattern] is more than [room] away from [page]. [reachX] and [reachY]:
+         * how far that can move. Between a value and the one under it a line is drawn, so that counts as well.
          */
         fun around(
-            width: Int, height: Int, reachX: Float, reachY: Float, columnFrom: Int, columnTo: Int, line: Int,
-            marks: (mark: (x: Int, y: Int) -> Unit) -> Unit,
+            width: Int, height: Int, reachX: Float, reachY: Float, columnFrom: Int, columnTo: Int,
+            pattern: LookScene.Companion.Pattern, page: Int, room: Int,
         ): LookMesh? {
             val across = (width + CELL - 1) / CELL
             val down = (height + CELL - 1) / CELL
             val used = BooleanArray(across * down)
             val aroundX = ceil(reachX).toInt() + 4
-            val aroundY = ceil(reachY).toInt() + line
-            marks { x, y ->
-                val firstX = ((x - aroundX) / CELL).coerceAtLeast(0)
-                val lastX = ((x + aroundX) / CELL).coerceAtMost(across - 1)
-                for (row in ((y - aroundY) / CELL).coerceAtLeast(0)..((y + aroundY) / CELL).coerceAtMost(down - 1)) {
-                    for (column in firstX..lastX) used[row * across + column] = true
+            val aroundY = ceil(reachY).toInt() + pattern.pixelsDown
+            val values = pattern.texture.values
+            val size = pattern.texture.width
+            // A value for every pixel or two, half a million of them: so no lists here, and a row of cells is only marked once.
+            val inRow = BooleanArray(across)
+            for (row in 0 until pattern.texture.height) {
+                inRow.fill(false)
+                var isEmpty = true
+                for (x in 0 until size) {
+                    if (abs((values[row * size + x] and 1023) - page) <= room) continue
+                    isEmpty = false
+                    val at = x * pattern.pixelsAcross
+                    for (column in ((at - aroundX) / CELL).coerceAtLeast(0)..((at + aroundX) / CELL).coerceAtMost(across - 1)) inRow[column] = true
+                }
+                if (isEmpty) continue
+                val at = row * pattern.pixelsDown
+                for (to in ((at - aroundY) / CELL).coerceAtLeast(0)..((at + aroundY) / CELL).coerceAtMost(down - 1)) {
+                    for (column in 0 until across) if (inRow[column]) used[to * across + column] = true
                 }
             }
             val columns = (0 until across).filter { c -> (0 until down).any { used[it * across + c] } }
@@ -338,19 +344,23 @@ internal class LookMesh private constructor(
                 points[(r * linesX.size + c) * 2] = x.toFloat()
                 points[(r * linesX.size + c) * 2 + 1] = y.toFloat()
             }
-            fun triangles(inColumn: Boolean) = buildList {
+            fun isUsed(row: Int, line: Int) = used[row * across + linesX[line] / CELL]
+            var cells = 0
+            for (r in 0 until down) for (c in 0 until linesX.size - 1) if (isUsed(r, c)) cells++
+            val triangles = ShortArray(cells * 6)
+            var next = 0
+            var plain = 0
+            for (inColumn in 0..1) {
                 for (r in 0 until down) for (c in 0 until linesX.size - 1) {
-                    if ((linesX[c] in columnFrom until columnTo) != inColumn || !used[r * across + linesX[c] / CELL]) continue
-                    val at = r * linesX.size + c
-                    val below = at + linesX.size
-                    for (corner in intArrayOf(at, below, at + 1, at + 1, below, below + 1)) add(corner.toShort())
+                    if ((linesX[c] in columnFrom until columnTo) != (inColumn == 1) || !isUsed(r, c)) continue
+                    next = triangles.cell(next, r * linesX.size + c, linesX.size)
                 }
+                if (inColumn == 0) plain = next
             }
-            val plain = triangles(inColumn = false)
             return LookMesh(
                 columns.first() * CELL, rows.first() * CELL,
                 minOf((columns.last() + 1) * CELL, width), minOf((rows.last() + 1) * CELL, height),
-                points, (plain + triangles(inColumn = true)).toShortArray(), plain.size,
+                points, triangles, plain,
             )
         }
     }

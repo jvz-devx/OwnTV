@@ -228,19 +228,19 @@ internal fun guideProgrammeActions(
     onFavorite: () -> Unit = { vm.toggleFavoriteChannel(ch) },
 ): GuideProgrammeActions {
     val recordingMarks by vm.recordingMarks.collectAsStateWithLifecycle()
+    val recordingRules by vm.recordingRules.collectAsStateWithLifecycle()
     val reminderRows by vm.reminderRows.collectAsStateWithLifecycle()
     val favoriteIds by vm.favoriteChannelIds.collectAsStateWithLifecycle()
     val catchupPlayer by vm.catchupPlayer.collectAsStateWithLifecycle()
     val channelMarks = remember(recordingMarks, ch.id) { recordingMarks.filter { it.channelId == ch.id } }
     val recording = remember(channelMarks, ch.id, p.startMs) { vm.recordingFor(ch, p) }
-    val seriesRule by androidx.compose.runtime.produceState<tv.own.owntv.core.database.entity.RecordingRuleEntity?>(null, ch.id, p.title, channelMarks) {
-        value = vm.seriesRuleFor(ch, p)
-    }
+    val seriesRule = remember(recordingRules, ch.id, p.title) { vm.seriesRuleFor(recordingRules, ch, p) }
+    val reminderSet = remember(reminderRows, ch.id, p.startMs) { vm.reminderFor(ch, p) != null }
     val canCatchup = vm.canCatchup(ch, p, now)
     val upcoming = p.stopMs > now
     val status = recording?.status
     return GuideProgrammeActions(
-        reminderSet = reminderRows.any { it.channelId == ch.id && it.startMs == p.startMs },
+        reminderSet = reminderSet,
         onReminder = if (p.startMs > now) ({ vm.toggleReminder(ch, p) }) else null,
         onWatchChannel = onWatch,
         onWatchFromStart = if (canCatchup) onPlayFromStart else null,

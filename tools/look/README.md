@@ -61,10 +61,26 @@ never changes its size when a page changes. Only cells of 40 pixels with somethi
 | Ribbed, menu and corner | 1920 x 270 | 0.09 million |
 | Ribbed, profiles | 1920 x 270 | 0.52 million |
 
-Film details are a window on top of the app and the panel of the player lies over a video, so those two always have the
-still picture.
+Film details and the programmes of a channel are a page over the whole app and the panel of the player lies over a video, so
+those always have the still picture.
 
-Every pixel takes three texture reads and twenty to twenty-five simple operations. Glow has a surface as fine as the screen,
+Every pixel takes three texture reads. What it costs besides that is counted with the offline compiler of Arm, in cycles of a
+core for one pixel; the reads take 1.5 at rest and 2 in a change, half of that on a G57, and on the larger chips that is what counts:
+
+| Picture | Mali-G31 | Mali-G51 | Mali-G52 | Mali-G57 |
+| --- | --- | --- | --- | --- |
+| Silk and ribbed glass at rest | 2.3 | 1.5 | 0.8 | 0.6 |
+| Glow at rest | 1.8 | 1.2 | 0.6 | 0.4 |
+| Silk in a change | 4.8 | 3.2 | 1.6 | 1.2 |
+| Glow in a change | 2.8 | 1.8 | 0.9 | 0.6 |
+| Ribbed glass in a change | 4.9 | 3.3 | 1.6 | 1.3 |
+
+Three things keep that low. Lightness and color are worked out in half precision, but never a place in a texture. The
+dither goes on by the same amount per pixel, so the corners of a cell have it and the chip draws the line between them. And
+a third and a fourth picture are only read when somebody turned back halfway. A dither from a texture was slower where the
+reads count, and so was one shader for the whole width that looks per pixel whether it is in the column.
+
+Glow has a surface as fine as the screen,
 because its grain is; a rib is only fine across, so ribbed glass has a quarter of the lines.
 
 For the same reason the graphics chip gets only every other row of the ribbed files. Each of its patterns is as large as the
@@ -93,10 +109,14 @@ The column beside the menu is part of some pictures. On other screens it has a f
 rest the surface shows the panel color only where the picture has it. When a screen with a fill goes, the surface takes over
 its color and lets it fade; when one comes, its fill comes up in a quarter of a second.
 
-A pixel takes four reads instead of three, and five or six when somebody goes to a third page halfway. In the column beside
+Nothing is made for a picture, at rest or on the way: no list, no buffer and no text. What does not change is told to the chip
+once, and the cells of every way there is are on the chip before the first change.
+
+A pixel takes four reads instead of three, and six when somebody goes to a third page halfway. In the column beside
 the menu it is one more for glow and two more for silk while the panel comes or goes. Glow draws 0.4 to 0.9 million pixels
 on the way, silk 0.1 to 0.3 and ribbed glass 0.52. It draws every picture of the screen, or every second one when the
-graphics chip needs more than 11 ms.
+graphics chip needs more than 11 ms. That is measured where nobody sees it, before the first change, and never changes
+during a change (`LookStride.kt`). Only a good result is kept for the next start: a poor one may be of a busy moment.
 
 At its start and its end the change is the picture that stands there. `LookNetTest` checks that. After a change to a recipe,
 look at the way as well: a net is laid along the crest of the glow and the upper fold of the silk.
@@ -104,8 +124,8 @@ look at the way as well: a net is laid along the crest of the glow and the upper
 ## The hue of a title
 
 On the page of a film or a show the picture takes the hue of that title and gets its own back after it (`LookTint.kt`). That is
-not another look: the surface and every picture stay as they are. The moving picture mixes the table with its colors
-some fourteen times in 0.9 s, off the main thread, and is then drawn as before. The still picture is drawn through a
+not another look: the surface and every picture stay as they are. For the moving picture the graphics chip mixes the table
+with its colors some fourteen times in 0.9 s (`look_mix.frag`), and the picture is then drawn as before. The still picture is drawn through a
 color filter that comes closest to the same change. Only the twelve hues of the settings are used, so what
 `LookColorsTest` says about text counts here too.
 

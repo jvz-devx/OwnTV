@@ -1,14 +1,14 @@
 package tv.own.owntv.features.more
 
-import kotlin.coroutines.EmptyCoroutineContext
-import kotlinx.coroutines.CoroutineScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.own.owntv.core.database.entity.ChannelEntity
+import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.database.entity.EpisodeEntity
+import tv.own.owntv.core.live.GuideSlot
 import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.features.shell.MainSection
 
@@ -44,7 +44,7 @@ class LibraryRulesTest {
 
     @Test
     fun `only a show without a watched episode opens instead of playing`() {
-        fun entry(type: MediaType, episode: EpisodeEntity? = null) = HistoryEntry(type, 1, "A", null, null, null, episode, 0, 0, 0)
+        fun entry(type: MediaType, episode: EpisodeEntity? = null) = HistoryEntry(type, 1, "A", null, null, null, episode, 0, 0, 0, null)
         assertTrue(entry(MediaType.LIVE).plays)
         assertTrue(entry(MediaType.MOVIE).plays)
         assertFalse(entry(MediaType.SERIES).plays)
@@ -87,6 +87,29 @@ class LibraryRulesTest {
         assertEquals(listOf(1L, 2L), keep(before = listOf(1, 2, 3), now = listOf(1), kept = setOf(2)))
     }
 
+    private fun channel(id: Long) = ChannelEntity(id = id, sourceId = 1, name = "Channel $id", streamUrl = "https://example.invalid/live/$id")
+    private fun on(title: String) = GuideSlot(EpgProgrammeEntity(sourceId = 1, epgChannelId = "a", startMs = 0, stopMs = 100, title = title), null)
+    private fun FavouriteLists.titles() = live.associate { it.id to onNow[it.id]?.now?.title }
+
+    @Test
+    fun `a channel whose heart was taken away keeps its programme`() {
+        val before = FavouriteLists(live = listOf(channel(1), channel(2)), onNow = mapOf(1L to on("News"), 2L to on("Match")))
+        val stored = FavouriteLists(live = listOf(channel(1)), onNow = mapOf(1L to on("Weather")))
+        assertEquals(mapOf(1L to "Weather", 2L to "Match"), stored.keeping(before, setOf(MediaType.LIVE to 2L)).titles())
+    }
+
+    @Test
+    fun `an ended programme goes, also when the heart was taken away and put back`() {
+        val both = listOf(channel(1), channel(2))
+        val touched = setOf(MediaType.LIVE to 2L)
+        val opened = FavouriteLists(live = both, onNow = mapOf(1L to on("News"), 2L to on("Match")))
+        val heartOff = FavouriteLists(live = listOf(channel(1)), onNow = mapOf(1L to on("News"))).keeping(opened, touched)
+        val heartBack = opened.keeping(heartOff, touched)
+        assertEquals(mapOf(1L to "News", 2L to "Match"), heartBack.titles())
+        val ended = FavouriteLists(live = both).keeping(heartBack, touched)
+        assertEquals(mapOf(1L to null, 2L to null), ended.titles())
+    }
+
     @Test
     fun `the neighbor of a removed row`() {
         assertEquals("c", neighbourOf(listOf("a", "b", "c"), 1))
@@ -104,19 +127,12 @@ class LibraryRulesTest {
 
     @Test
     fun `history mixes the types by time`() {
-        fun entry(type: MediaType, id: Long, at: Long) = HistoryEntry(type, id, "", null, null, null, null, at, 0L, 0L)
+        fun entry(type: MediaType, id: Long, at: Long) = HistoryEntry(type, id, "", null, null, null, null, at, 0L, 0L, null)
         val lists = HistoryLists(
             live = listOf(entry(MediaType.LIVE, 1, 50), entry(MediaType.LIVE, 2, 10)),
             movies = listOf(entry(MediaType.MOVIE, 3, 40)),
             series = listOf(entry(MediaType.SERIES, 4, 60)),
         )
         assertEquals(listOf(4L, 1L, 3L, 2L), lists.newestFirst().map { it.id })
-    }
-
-    @Test
-    fun `row and cell focus modifiers are kept per key`() {
-        val rows = RowFocus(ListPlace<String>(), list = null, scope = CoroutineScope(EmptyCoroutineContext))
-        assertSame(rows.modifier("a"), rows.modifier("a"))
-        assertSame(rows.cellModifier("a"), rows.cellModifier("a"))
     }
 }

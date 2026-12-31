@@ -8,6 +8,7 @@ import android.view.Choreographer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
+import tv.own.owntv.BuildConfig
 import tv.own.owntv.R
 
 /**
@@ -17,14 +18,15 @@ import tv.own.owntv.R
  * The textures outlive the surface, so with a still background everything is ready and only the surface has to come.
  *
  * What a pixel costs at rest: two reads in the pattern and the colors plus one more (the color without chroma, or the
- * grain), and twenty to twenty-five simple operations. On the way there is one more read, of the other pattern. Where the
+ * grain), and a little arithmetic in half precision. On the way there is one more read, of the other pattern. Where the
  * pattern reads is worked out per corner of a cell, not per pixel, and only cells with something in them are drawn: see
- * README.md in tools/look for the numbers per picture.
+ * README.md in tools/look for the numbers. A picture makes nothing in memory: what it needs is kept.
  *
  * After a failure the still picture stays. All functions are for the main thread.
  */
 internal class LookRenderer(
     context: Context,
+    private val preferences: LookPreferences,
     private val onShown: (LookShow) -> Unit,
     private val onGlided: (LookSpot) -> Unit,
     onFailed: () -> Unit,
@@ -39,13 +41,22 @@ internal class LookRenderer(
     /** Between which pictures it can go: only once everything for that is on the graphics chip, so no change waits for it. */
     private var glides: Pair<LookStyle, List<LookSpot>>? = null
 
+    /** What there is a scene for on the graphics chip, or on its way there. */
+    private val kept = ArrayList<Kept>()
+
+    private class Kept(val request: LookRequest, val fit: LookFit) {
+        val style = styleOf(request, fit)
+    }
+
     // From here on only used by the thread.
     private val chip by lazy { LookChip(app) }
     private var kit: DrawnKit? = null
-    private var scene: DrawnScene? = null
+
+    /** The one that is on its way to the chip. */
+    private var coming: DrawnKit? = null
+    private val scenes = ArrayList<DrawnScene>()
     private var show: LookShow? = null
     private val shares = LookShares()
-    private val tint = LookTintMix()
     private var spot: LookSpot? = null
     private var style: LookStyle? = null
     private var isRtl = false
@@ -53,16 +64,18 @@ internal class LookRenderer(
     private var tempo = LookTempo()
     private var go = false
     private var lastMs = 0L
-    private var glideMs = 0f
-    private val next = Runnable { guarded { move(SystemClock.uptimeMillis()) } }
 
-    // A change goes with the pictures of the screen itself, or it would stutter.
-    private val screen by lazy { Choreographer.getInstance() }
+    /** The last one, kept: at rest and in a change nothing is made for a picture. */
+    private var frame: LookFrame? = null
+    private var stride = LookStride()
+
+    /** What [stride] is about, for [LookPreferences.speedOf]. */
+    private var device = ""
+    private val next = Choreographer.FrameCallback { nanos -> guarded { move(nanos / 1_000_000) } }
     private var isSkipped = false
     private val nextOfScreen = object : Choreographer.FrameCallback {
         override fun doFrame(nanos: Long) {
-            // A chip that cannot keep up gets half as many, evenly, and leaves the rest of its time to the page that opens.
-            isSkipped = glideMs > SLOW_MS && !isSkipped
+            isSkipped = stride.isHalf && !isSkipped
             if (isSkipped) screen.postFrameCallback(this) else guarded { move(nanos / 1_000_000) }
         }
     }
@@ -77,31 +90,97 @@ internal class LookRenderer(
             egl.open()
             this.kit?.release()
             this.kit = null
-            val drawn = try {
-                DrawnKit(chip, kit)
-            } catch (e: Exception) {
-                refused(e)
-            } catch (e: OutOfMemoryError) {
-                refused(e)
-            }
-            this.kit = drawn
-            // What is on the screen stays; from now on it can go somewhere.
-            if (kit.style == style) drawn?.indexOf(spot)?.takeIf { it >= 0 }?.let { shares.stand(it, kit.places[it].spot.columnShare) }
-            val ways = drawn?.let { kit.style to kit.places.map(LookPlace::spot) }
-            main.post {
-                glides = ways
-                onLoaded(ways != null)
-            }
+            coming?.release()
+            val new = DrawnKit(chip, kit)
+            coming = new
+            // One part at a time: what the screen needs in between, such as letting go of a surface, does not wait for all of it.
+            repeat(new.parts) { part -> post { if (coming === new) put(new, kit, part, onLoaded) } }
         }
     }
 
-    private fun refused(e: Throwable): DrawnKit? {
-        Log.w(LOOK_TAG, "no change with the screen", e)
+    private fun put(new: DrawnKit, kit: LookKit, part: Int, onLoaded: (Boolean) -> Unit) {
+        try {
+            new.put(kit, part)
+        } catch (e: Exception) {
+            refused(e)
+        } catch (e: OutOfMemoryError) {
+            refused(e)
+        }
+        if (coming != null && part < new.parts - 1) return
+        val drawn = coming
+        coming = null
+        this.kit = drawn
+        stride = drawn?.let(::measure) ?: LookStride()
+        // What is on the screen stays; from now on it can go somewhere.
+        if (kit.style == style) drawn?.indexOf(spot)?.takeIf { it >= 0 }?.let { shares.stand(it, kit.places[it].spot.columnShare) }
+        val ways = drawn?.let { kit.style to kit.places.map(LookPlace::spot) }
+        main.post {
+            glides = ways
+            onLoaded(ways != null)
+        }
+    }
+
+    /** How fast this device is with it has to be known before the first change, not halfway. Only a good result is kept. */
+    private fun measure(kit: DrawnKit): LookStride? = try {
+        val pattern = kit.style.choice.pattern
+        val isSmall = isSmallDevice(app)
+        val width = pattern.bufferWidth(isSmall)
+        val height = pattern.bufferHeight(isSmall)
+        device = chip.deviceOf(width, height)
+        val known = preferences.speedOf(pattern.name, device)
+        // Also when it is known: a driver does some of its work only when it draws a thing for the first time.
+        val ms = if (known > 0f) known.also { kit.time(width / 8, height / 8, times = 1) } else kit.time(width, height, times = 4)
+        Log.i(LOOK_TAG, "a change: $ms ms a picture")
+        LookStride(ms).also { if (known == 0f && !it.isHalf) preferences.keepSpeed(pattern.name, device, ms) }
+    } catch (e: LookGraphicsException) {
+        Log.w(LOOK_TAG, "no measurement", e)
         chip.forgetErrors()
-        return null
+        null
+    }
+
+    private fun refused(e: Throwable) {
+        Log.w(LOOK_TAG, "no change with the screen", e)
+        coming?.release()
+        coming = null
+        chip.forgetErrors()
     }
 
     fun canGlide(style: LookStyle, from: LookSpot, to: LookSpot) = glides?.let { it.first == style && from in it.second && to in it.second } == true
+
+    fun hasScene(claim: LookClaim): Boolean = kept.any { it.request == claim.request && it.fit == claim.fit }
+
+    /**
+     * Puts [scene] on the graphics chip. It stays there as long as this look does, so who comes back to a screen has it at
+     * once. There is one for each picture of a look, four at most. It needs no surface.
+     */
+    fun keep(scene: LookScene, fit: LookFit) {
+        val new = Kept(scene.request, fit)
+        kept.removeAll { it.style != new.style || it.fit.spot === fit.spot }
+        kept += new
+        post {
+            egl.open()
+            drop { it.style != new.style || it.spot === fit.spot }
+            scenes += DrawnScene(chip, scene, fit)
+            LookChip.check("scene")
+        }
+    }
+
+    /**
+     * Only what is needed for the picture at [spot] stays; the ways to other screens as well, those are for every screen. And
+     * what is on the surface: that can still be the screen before it, which goes on until the surface has gone.
+     */
+    fun trim(spot: LookSpot?) {
+        kept.removeAll { it.fit.spot !== spot }
+        post {
+            val shown = this.spot.takeIf { show != null }
+            drop { it.spot !== spot && it.spot !== shown }
+            chip.trim()
+        }
+    }
+
+    private inline fun drop(which: (DrawnScene) -> Boolean) {
+        for (i in scenes.indices.reversed()) if (which(scenes[i])) scenes.removeAt(i).release()
+    }
 
     /**
      * Shows [show]. A new picture begins at its start, which is the still one, and [onShown] hears when it is on the
@@ -110,11 +189,6 @@ internal class LookRenderer(
     fun show(show: LookShow, isRtl: Boolean, goesOn: Boolean) {
         onSurface {
             egl.open()
-            if (show.scene != null) {
-                scene?.release()
-                scene = DrawnScene(chip, show.scene, show.claim.fit)
-                chip.check("scene")
-            }
             this.isRtl = isRtl
             if (goesOn && isShown) {
                 // It may be on its way somewhere else by now. Then the scene waits until that is its place.
@@ -124,7 +198,9 @@ internal class LookRenderer(
             this.show = show
             style = show.claim.style
             spot = show.from ?: show.claim.fit.spot
-            kit?.takeIf { it.style == style }?.indexOf(spot)?.takeIf { it >= 0 }?.let { shares.stand(it, panelOver(show.panel, spot!!.columnShare)) }
+            val at = kit?.takeIf { it.style == style }?.indexOf(spot) ?: -1
+            // What was on its way to something else ends here, also when that was in another look.
+            if (at >= 0) shares.stand(at, panelOver(show.panel, spot!!.columnShare)) else shares.stand(shares.target, shares.column)
             begin()
         }
     }
@@ -149,9 +225,9 @@ internal class LookRenderer(
         kit?.choose(shares)
         // Already on its way to something else: the next picture of the screen goes the new way.
         if (wasGliding) return@post
-        handler.removeCallbacks(next)
+        screen.removeFrameCallback(next)
         lastMs = SystemClock.uptimeMillis()
-        glideMs = 0f
+        isSkipped = false
         screen.postFrameCallback(nextOfScreen)
     }
 
@@ -163,13 +239,16 @@ internal class LookRenderer(
     }
 
     /**
-     * Goes slowly to [colors], which are those of [style] in another hue, or back to its [own]. This needs no movement and
-     * waits for no key: a table is mixed a few times, and after that everything costs what it did.
+     * Goes slowly to [colors], which are those of [style] in another hue, or back to the ones in its [paint]. This needs no
+     * movement and waits for no key: a table is mixed a few times, and after that everything costs what it did.
      */
-    fun tint(style: LookStyle, own: IntArray, colors: IntArray?) = post {
-        tint.go(style, own, colors)
+    fun tint(style: LookStyle, paint: LookPaint, colors: IntArray?) = post {
+        egl.open()
+        // The surface still has the look before this one, and goes on with the colors of that until it goes.
+        if (isShown && style != this.style) return@post chip.tintLater(style, colors)
+        chip.tint(style, paint, colors)
         // A new surface begins in the hue the still picture has by then.
-        if (!isShown) tint.stand() else if (!shares.isGliding) plan()
+        if (!isShown) chip.tint.stand() else if (!shares.isGliding) plan()
     }
 
     override fun begin() {
@@ -181,17 +260,18 @@ internal class LookRenderer(
         tempo = LookTempo()
         go = false
         pictureMs = 0f
-        if (tint.isMoving) tint.stand()
+        chip.tint.stand()
         first { draw() }
+        LookChip.check("first")
         isShown = true
         handler.postDelayed({ if (!isEnded && isShown && this.show === show) main.post { onShown(show) } }, SHOWN_MS)
     }
 
     private fun plan() {
-        handler.removeCallbacks(next)
-        if (!isShown || !tempo.isMoving(go) && !tint.isMoving) return
+        screen.removeFrameCallback(next)
+        if (!isShown || !tempo.isMoving(go) && !chip.tint.isMoving) return
         lastMs = SystemClock.uptimeMillis()
-        handler.postDelayed(next, PICTURE_MS)
+        slowly(next, lastMs)
     }
 
     private fun move(now: Long) {
@@ -201,45 +281,58 @@ internal class LookRenderer(
         // The waves run on during a change: they are the same for every picture of a look.
         if (tempo.isMoving(go)) tempo.step(passed.coerceAtMost(2 * PICTURE_MS) / 1000f, go)
         val wasGliding = shares.isGliding
-        // Mixing a table is too much for a picture of a change: the hue comes after it.
-        if (!wasGliding) tint.step(passed.coerceAtMost(2 * PICTURE_MS).toFloat())
+        // A change comes first, and the hue after it.
+        if (!wasGliding) chip.tint.step(passed.coerceAtMost(2 * PICTURE_MS).toFloat())
         shares.step(passed.toFloat())
         draw()
         if (shares.isGliding) {
             screen.postFrameCallback(nextOfScreen)
             return
         }
-        if (wasGliding) spot?.let { main.post { onGlided(it) } }
-        if (tempo.isMoving(go) || tint.isMoving) handler.postAtTime(next, maxOf(now + PICTURE_MS, SystemClock.uptimeMillis() + REST_MS))
+        if (wasGliding) {
+            LookChip.check("change")
+            spot?.let { main.post { onGlided(it) } }
+            // A poor one is not kept: then it is measured again at the next start.
+            if (stride.decide()) kit?.let { preferences.keepSpeed(it.style.choice.pattern.name, device, if (stride.isHalf) 0f else stride.ms) }
+        }
+        if (tempo.isMoving(go) || chip.tint.isMoving) slowly(next, now)
     }
 
     private fun draw() {
         val glides = shares.isGliding
         val kit = kit?.takeIf { it.style == style }
-        val still = scene?.takeIf { !glides && it.style == style && it.spot === spot }
-        chip.wear(tint.takeIf { it.style == style })
-        val frame = LookFrame(show!!.claim.style, tempo, if (isRtl) -1f else 1f, width, height)
-        val ms = present(isFast = glides) {
+        val still = if (glides) null else stillAt(spot)
+        chip.wear(style)
+        val frame = frameOf(show!!.claim.style)
+        val ms = present {
             when {
-                still != null -> still.draw(frame, spot!!.columnShare)
+                still != null -> still.draw(frame)
                 kit != null && kit.indexOf(spot) >= 0 -> kit.draw(frame, shares)
                 else -> throw LookGraphicsException("nothing to draw", 0)
             }
-        } ?: return
-        if (glides) glideMs = if (glideMs == 0f) ms else glideMs + (ms - glideMs) * 0.3f
-        else pictureMs = if (pictureMs == 0f) ms else pictureMs + (ms - pictureMs) * 0.1f
+        }
+        if (ms.isNaN()) return
+        if (glides) stride.took(ms) else pictureMs = if (pictureMs == 0f) ms else pictureMs + (ms - pictureMs) * 0.1f
+    }
+
+    private fun stillAt(spot: LookSpot?): DrawnScene? {
+        for (i in scenes.indices) scenes[i].let { if (it.spot === spot && it.style == style) return it }
+        return null
+    }
+
+    private fun frameOf(style: LookStyle): LookFrame {
+        val side = if (isRtl) -1f else 1f
+        frame?.let { if (it.style === style && it.tempo === tempo && it.side == side && it.width == width && it.height == height) return it }
+        return LookFrame(style, tempo, side, width, height).also { frame = it }
     }
 
     override fun left() {
         show = null
         shares.stand(shares.target, shares.column)
-        // A scene is made for one screen, the kit is for all.
-        scene?.release()
-        scene = null
     }
 
     override fun rest() {
-        handler.removeCallbacks(next)
+        screen.removeFrameCallback(next)
         screen.removeFrameCallback(nextOfScreen)
         isShown = false
     }
@@ -255,92 +348,214 @@ internal fun LookPattern.bufferHeight(isSmall: Boolean) = SCREEN_HEIGHT / steps(
 internal const val SCREEN_WIDTH = 1920
 internal const val SCREEN_HEIGHT = 1080
 
-/** One picture to draw: in which look, how far the waves are, and on what. */
+/** What the pictures on one surface have in common: in which look, how far the waves are, and on what. It is kept. */
 internal class LookFrame(val style: LookStyle, val tempo: LookTempo, val side: Float, val width: Int, val height: Int) {
     val pattern = style.choice.pattern
     val skip = if (pattern == LookPattern.GLOW) (SCREEN_WIDTH / width - 1) / 2f else 0f
 
+    /** The column on the surface. */
+    val columnFrom = style.columnFrom * width / SCREEN_WIDTH
+    val columnTo = style.columnTo * width / SCREEN_WIDTH
+
+    /** Three numbers per wave, and two: see look_place.vert. What a wave is stays the same, where it is does not. */
+    val waveValues = FloatArray(LookChip.WAVES * 3)
+    val reachValues = FloatArray(LookChip.WAVES * 2)
+    private val waves = pattern.waves
+
+    init {
+        for (i in waves.indices) {
+            waveValues[i * 3] = angle(waves[i].across, SCREEN_WIDTH)
+            waveValues[i * 3 + 1] = angle(waves[i].down, SCREEN_HEIGHT)
+        }
+    }
+
+    /** The waves where they are at this moment. */
+    fun step() {
+        for (i in waves.indices) {
+            waveValues[i * 3 + 2] = tempo.angle(waves[i])
+            reachValues[i * 2] = waves[i].reachX * tempo.share
+            reachValues[i * 2 + 1] = waves[i].reachY * tempo.share
+        }
+    }
+
     /** Calls [draw] for the column and for what lies beside it, each time with only that part open. */
     inline fun parts(share: Float, draw: (share: Float) -> Unit) {
-        if (share <= 0f) return draw(0f)
-        GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
-        val from = style.columnFrom * width / SCREEN_WIDTH
-        val to = style.columnTo * width / SCREEN_WIDTH
-        for ((left, right, much) in listOf(Triple(0, from, 0f), Triple(from, to, share), Triple(to, width, 0f))) {
-            if (right <= left) continue
-            GLES30.glScissor(if (side > 0) left else width - right, 0, right - left, height)
-            draw(much)
+        if (share > 0f) GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
+        for (part in 0..if (share > 0f) 2 else 0) {
+            if (share > 0f && !open(if (part == 0) 0 else if (part == 1) columnFrom else columnTo, if (part == 0) columnFrom else if (part == 1) columnTo else width)) continue
+            draw(if (part == 1) share else 0f)
         }
-        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        if (share > 0f) GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+    }
+
+    /** Only what lies between these two can be drawn on. False when that is nothing. */
+    fun open(left: Int, right: Int): Boolean {
+        if (right <= left) return false
+        GLES30.glScissor(if (side > 0) left else width - right, 0, right - left, height)
+        return true
     }
 }
+
+/** So many waves on the whole screen, as an angle per pixel. */
+private fun angle(waves: Float, pixels: Int) = (waves * 2 * PI / pixels).toFloat()
+
+private val GLEAM_ACROSS = angle(GLEAM.across, SCREEN_WIDTH)
+private val GLEAM_DOWN = angle(GLEAM.down, SCREEN_HEIGHT)
 
 /** What the scene and the kit share on the graphics chip: programs, the colors, the noise and the waves. */
 internal class LookChip(private val context: Context) {
     private val programs = HashMap<List<Any>, LookProgram>()
-    private var paint: LookPaint? = null
-    private var tint: LookTintMix? = null
-    private var worn = 0
-    private val shared = IntArray(2)
-    private val waveValues = FloatArray(WAVES * 3)
-    private val reachValues = FloatArray(WAVES * 2)
+    private var mixer: LookProgram? = null
+
+    /** Whose colors there are now. */
+    private var style: LookStyle? = null
+    private var rows = 0
+
+    /** The colors of [style], and the tables of [tint] for as many as it needed so far. */
+    private val tables = IntArray(LookTintMix.TABLES)
+    private val noise = IntArray(1)
+    private val frame = IntArray(1)
+    val tint = LookTintMix()
+
+    /** The hue that was asked for last, and for which look. Kept beside the tables, because another look can have those for a while. */
+    private var hueStyle: LookStyle? = null
+    private var hue: IntArray? = null
 
     /** [hasFront]: one for a look that comes in or goes, see look_front.frag. */
     fun program(vertex: Int, fragment: Int, hasFront: Boolean = false) =
         programs.getOrPut(listOf(vertex, fragment, hasFront)) { LookProgram(context, vertex, fragment, hasFront) }
 
-    /** From now on the colors come from [tint], as long as it has any. */
-    fun wear(tint: LookTintMix?) {
-        this.tint = tint?.takeIf { it.now != null }
+    /** From now on [style] is drawn, in the hue it has at this moment. */
+    fun wear(style: LookStyle?) {
+        if (tint.hasToMix && tint.style == style) mix()
     }
 
-    /** The colors of [paint] at unit [unit] and the noise at the next. */
-    fun colors(program: LookProgram, paint: LookPaint, unit: Int) {
-        val isOther = this.paint !== paint
-        val version = tint?.version ?: 0
-        if (isOther || worn != version) {
-            if (shared[0] == 0) GLES30.glGenTextures(2, shared, 0)
-            this.paint = paint
-            worn = version
-            select(shared[0], unit, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
-            tenBits(tint?.now?.takeIf { it.size == paint.colors.size } ?: paint.colors, LookScene.COLOR_WIDTH, 256 * paint.tables)
-            if (isOther) paint.noise?.let {
-                noise(shared[1], unit + 1, it)
-            }
+    /** See [LookRenderer.tint]. */
+    fun tint(style: LookStyle, paint: LookPaint, colors: IntArray?) {
+        own(style, paint)
+        tintLater(style, colors)
+        dye(style, paint)
+    }
+
+    /** The same for a look that is not drawn yet: it has the hue from its first picture on. */
+    fun tintLater(style: LookStyle, colors: IntArray?) {
+        hueStyle = style
+        hue = colors
+    }
+
+    /** Hands [hue] over, when that is not there yet. */
+    private fun dye(style: LookStyle, paint: LookPaint) {
+        val colors = hue?.takeIf { it.size == paint.colors.size }
+        if (!tint.go(style, colors)) return
+        table(tint.to)
+        fill(colors!!, LookScene.COLOR_WIDTH, rows)
+        LookChip.check("hue")
+    }
+
+    /** One step to the other hue, all of it on the graphics chip. It comes before the picture, so that is still drawn in one go. */
+    private fun mix() {
+        table(tint.mix)
+        if (frame[0] == 0) GLES30.glGenFramebuffers(1, frame, 0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, frame[0])
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, tables[tint.mix], 0)
+        if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            val program = mixer ?: program(R.raw.look_flat_whole, R.raw.look_mix).also { mixer = it }
+            program.use()
+            select(tables[tint.from], 0)
+            select(tables[tint.to], 1)
+            GLES30.glUniform1f(program.share, tint.share)
+            GLES30.glUniform1f(program.side, 1f)
+            GLES30.glViewport(0, 0, LookScene.COLOR_WIDTH, rows)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+            tint.mixed()
+        } else {
+            // The hue is there at once then.
+            tint.stand()
         }
-        select(shared[0], unit)
-        GLES30.glUniform1i(program["colors"], unit)
-        if (paint.noise == null) return
-        select(shared[1], unit + 1)
-        GLES30.glUniform1i(program["noise"], unit + 1)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+    }
+
+    /**
+     * Selects table [i] of [tint], and makes room for it the first time. Asks at once whether there was room: a picture is not
+     * checked, and without a table it would be black.
+     */
+    private fun table(i: Int) {
+        if (tables[i] != 0) return select(tables[i], 0)
+        GLES30.glGenTextures(1, tables, i)
+        select(tables[i], 0, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
+        tenBits(LookScene.COLOR_WIDTH, rows)
+        LookChip.check("colors")
+    }
+
+    /** Lets go of the tables that are not drawn with. They are made again for the next hue. */
+    fun trim() {
+        if (tint.isMoving) return
+        for (i in 1 until tables.size) if (i != tint.now) {
+            GLES30.glDeleteTextures(1, tables, i)
+            tables[i] = 0
+        }
+    }
+
+    private fun own(style: LookStyle, paint: LookPaint) {
+        if (this.style == style) return
+        // Nobody's until all of it is there: what fails halfway is made again.
+        this.style = null
+        rows = 256 * paint.tables
+        // Those of another look can have another size.
+        GLES30.glDeleteTextures(tables.size, tables, 0)
+        tables.fill(0)
+        tint.forget()
+        table(0)
+        fill(paint.colors, LookScene.COLOR_WIDTH, rows)
+        if (hueStyle == style) {
+            dye(style, paint)
+            tint.stand()
+        }
+        // The grain is the same in every color.
+        if (paint.noise != null && noise[0] == 0) {
+            GLES30.glGenTextures(1, noise, 0)
+            noise(noise[0], 0, paint.noise)
+        }
+        this.style = style
+    }
+
+    /** Selects the colors of [style], which are those of [paint], and the noise. */
+    fun colors(style: LookStyle, paint: LookPaint) {
+        own(style, paint)
+        select(tables[if (tint.style == style) tint.now else 0], COLORS)
+        if (paint.noise != null) select(noise[0], NOISE)
     }
 
     fun waves(program: LookProgram, frame: LookFrame) {
-        waveValues.fill(0f)
-        reachValues.fill(0f)
-        frame.pattern.waves.forEachIndexed { i, wave ->
-            waveValues[i * 3] = (wave.across * 2 * PI / SCREEN_WIDTH).toFloat()
-            waveValues[i * 3 + 1] = (wave.down * 2 * PI / SCREEN_HEIGHT).toFloat()
-            waveValues[i * 3 + 2] = frame.tempo.angle(wave)
-            reachValues[i * 2] = wave.reachX * frame.tempo.share
-            reachValues[i * 2 + 1] = wave.reachY * frame.tempo.share
-        }
-        GLES30.glUniform3fv(program["waves"], WAVES, waveValues, 0)
-        GLES30.glUniform2fv(program["reaches"], WAVES, reachValues, 0)
-        GLES30.glUniform4f(
-            program["gleam"], (GLEAM.across * 2 * PI / SCREEN_WIDTH).toFloat(), (GLEAM.down * 2 * PI / SCREEN_HEIGHT).toFloat(),
-            frame.tempo.angle(GLEAM), DIM * frame.tempo.share,
-        )
-        GLES30.glUniform1f(program["skip"], frame.skip)
-        GLES30.glUniform1f(program["side"], frame.side)
+        frame.step()
+        GLES30.glUniform3fv(program.waves, WAVES, frame.waveValues, 0)
+        GLES30.glUniform2fv(program.reaches, WAVES, frame.reachValues, 0)
+        GLES30.glUniform4f(program.gleam, GLEAM_ACROSS, GLEAM_DOWN, frame.tempo.angle(GLEAM), DIM * frame.tempo.share)
     }
 
+    /** What a program has to know of [frame] once. */
+    fun surface(program: LookProgram, frame: LookFrame) {
+        GLES30.glUniform1f(program.skip, frame.skip)
+        GLES30.glUniform1f(program.side, frame.side)
+        dither(program, frame.width, frame.height)
+    }
+
+    /**
+     * The dither goes on by so much per pixel of the surface. The vertex shader works it out for the corners and the chip
+     * draws the line between them, so that part of it costs a pixel nothing: see README.md in tools/look.
+     */
+    fun dither(program: LookProgram, width: Int, height: Int) =
+        GLES30.glUniform2f(program.dither, width * 0.06711056f, height * 0.00583715f)
+
     /** The empty page, and the column in as much of its color as it has. */
-    fun ground(frame: LookFrame, paint: LookPaint, column: Float) {
+    fun ground(frame: LookFrame, columnPage: Int, column: Float) {
         GLES30.glViewport(0, 0, frame.width, frame.height)
         val page = frame.style.tokens.page
         clear(page)
-        if (column > 0f) frame.parts(column) { if (it > 0f) clear(between(page, paint.columnPage, it)) }
+        if (column <= 0f || !frame.open(frame.columnFrom, frame.columnTo)) return
+        GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
+        clear(between(page, columnPage, column))
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
     }
 
     private fun clear(argb: Int) {
@@ -348,19 +563,111 @@ internal class LookChip(private val context: Context) {
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
     }
 
-    fun forgetErrors() {
-        repeat(8) { if (GLES30.glGetError() == GLES30.GL_NO_ERROR) return }
+    // Everything goes to the graphics chip through this one buffer, for as long as there is a chip. GL has taken what is in it
+    // when a call comes back, so nobody reads it any more when the next strip is written over it.
+    private val strip = ByteBuffer.allocateDirect(STRIP).order(ByteOrder.nativeOrder())
+    private val ints = strip.asIntBuffer()
+    private val floats = strip.asFloatBuffer()
+    private val shorts = strip.asShortBuffer()
+
+    /** Room for [height] rows of three numbers of ten bits, in the texture that is selected. */
+    fun tenBits(width: Int, height: Int) = GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGB10_A2, width, height)
+
+    /** Puts [values] in that room. */
+    fun fill(values: IntArray, width: Int, height: Int) {
+        val most = STRIP / 4 / width
+        var row = 0
+        while (row < height) {
+            val rows = minOf(most, height - row)
+            ints.clear()
+            ints.put(values, row * width, rows * width)
+            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, row, width, rows, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_INT_2_10_10_10_REV, strip)
+            row += rows
+        }
     }
 
-    fun check(what: String) {
-        val error = GLES30.glGetError()
-        if (error != GLES30.GL_NO_ERROR) throw LookGraphicsException(what, error)
+    fun noise(texture: Int, unit: Int, values: ByteArray) {
+        select(texture, unit, GLES30.GL_NEAREST, GLES30.GL_REPEAT)
+        strip.clear()
+        strip.put(values)
+        strip.clear()
+        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RG8, 256, 256)
+        GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 256, 256, GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, strip)
+    }
+
+    fun corners(buffer: Int, values: FloatArray) {
+        floats.clear()
+        floats.put(values)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, buffer)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, values.size * 4, strip, GLES30.GL_STATIC_DRAW)
+    }
+
+    fun triangles(buffer: Int, values: ShortArray) {
+        shorts.clear()
+        shorts.put(values)
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, buffer)
+        GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, values.size * 2, strip, GLES30.GL_STATIC_DRAW)
+    }
+
+    /** The chip, this version and a size: with these three together a picture always takes as long. */
+    fun deviceOf(width: Int, height: Int) = "${GLES30.glGetString(GLES30.GL_RENDERER)} ${BuildConfig.VERSION_CODE} ${width}x$height"
+
+    /** How long [draw] takes on a surface of this size, in ms: the best of a few, because a chip has to get going. */
+    inline fun time(width: Int, height: Int, times: Int, hasMask: Boolean = false, draw: () -> Unit): Float = unseen(width, height, hasMask) {
+        GLES30.glFinish()
+        var best = Float.MAX_VALUE
+        repeat(times) {
+            val start = System.nanoTime()
+            draw()
+            GLES30.glFinish()
+            best = minOf(best, (System.nanoTime() - start) / 1_000_000f)
+        }
+        best
+    }
+
+    /** Does [work] where nobody sees what it draws. */
+    inline fun <T> unseen(width: Int, height: Int, hasMask: Boolean, work: () -> T): T {
+        val frame = IntArray(1)
+        val parts = IntArray(2)
+        GLES30.glGenFramebuffers(1, frame, 0)
+        GLES30.glGenRenderbuffers(2, parts, 0)
+        try {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, frame[0])
+            for (i in 0..if (hasMask) 1 else 0) {
+                GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, parts[i])
+                GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, if (i == 0) GLES30.GL_RGBA8 else GLES30.GL_DEPTH24_STENCIL8, width, height)
+                val part = if (i == 0) GLES30.GL_COLOR_ATTACHMENT0 else GLES30.GL_DEPTH_STENCIL_ATTACHMENT
+                GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER, part, GLES30.GL_RENDERBUFFER, parts[i])
+            }
+            if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) throw LookGraphicsException("frame", 0)
+            return work()
+        } finally {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glDeleteFramebuffers(1, frame, 0)
+            GLES30.glDeleteRenderbuffers(2, parts, 0)
+            check("time")
+        }
+    }
+
+    fun forgetErrors() {
+        repeat(8) { if (GLES30.glGetError() == GLES30.GL_NO_ERROR) return }
     }
 
     companion object {
         const val WAVES = 3
 
-        fun room(bytes: Int): ByteBuffer = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+        // Every texture has a place of its own. The patterns have the first four.
+        const val COLORS = LookShares.MOST
+        const val NOISE = COLORS + 1 + LookLight.MOST_COATS
+
+        /** What has gone wrong since the last time. */
+        fun check(what: String) {
+            val error = GLES30.glGetError()
+            if (error != GLES30.GL_NO_ERROR) throw LookGraphicsException(what, error)
+        }
+
+        /** So many bytes go to the graphics chip at a time. The longest row of a pattern is 16 KB. */
+        const val STRIP = 256 * 1024
 
         fun select(texture: Int, unit: Int) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
@@ -375,37 +682,14 @@ internal class LookChip(private val context: Context) {
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, edge)
         }
 
-        fun tenBits(values: IntArray, width: Int, height: Int) {
-            val bytes = room(values.size * 4).also { it.asIntBuffer().put(values) }
-            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGB10_A2, width, height, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_INT_2_10_10_10_REV, bytes)
-        }
-
-        fun noise(texture: Int, unit: Int, values: ByteArray) {
-            select(texture, unit, GLES30.GL_NEAREST, GLES30.GL_REPEAT)
-            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RG8, 256, 256, 0, GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, room(values.size).put(values).rewind())
-        }
-
-        fun corners(buffer: Int, values: FloatArray) {
-            val bytes = room(values.size * 4).also { it.asFloatBuffer().put(values) }
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, buffer)
-            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, bytes.capacity(), bytes, GLES30.GL_STATIC_DRAW)
-        }
-
-        fun triangles(buffer: Int, values: ShortArray) {
-            val bytes = room(values.size * 2).also { it.asShortBuffer().put(values) }
-            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, buffer)
-            GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, bytes.capacity(), bytes, GLES30.GL_STATIC_DRAW)
-        }
-
-        /** In a table of 256 or 512 rows the first color is in the middle of the first row: times, then plus. */
-        fun rows(tables: Int, isGlow: Boolean, table: Int) =
-            (if (isGlow) 255f else 255.75f) / (256 * tables) to (0.5f + 256 * table) / (256 * tables)
+        // In a table of 256 or 512 rows the first color is in the middle of the first row: a place times the one, plus the other.
+        fun timesOf(tables: Int, isGlow: Boolean) = (if (isGlow) 255f else 255.75f) / (256 * tables)
+        fun plusOf(tables: Int, table: Int) = (0.5f + 256 * table) / (256 * tables)
     }
 }
 
 internal class LookProgram(context: Context, vertex: Int, fragment: Int, hasFront: Boolean) {
     private val id = GLES30.glCreateProgram()
-    private val places = HashMap<String, Int>()
 
     init {
         fun textOf(file: Int) = context.resources.openRawResource(file).use { it.readBytes().decodeToString() }
@@ -429,17 +713,79 @@ internal class LookProgram(context: Context, vertex: Int, fragment: Int, hasFron
         }
     }
 
-    /** Where a uniform is; a program that does not have it ignores what it gets. */
-    operator fun get(name: String): Int = places.getOrPut(name) { GLES30.glGetUniformLocation(id, name) }
+    // Where every number goes, asked once. A program that does not have it ignores what it gets.
+    val side = at("side")
+    val skip = at("skip")
+    val area = at("area")
+    val page = at("page")
+    val rows = at("rows")
+    val waves = at("waves")
+    val reaches = at("reaches")
+    val gleam = at("gleam")
+    val dither = at("dither")
+    val column = at("column")
+    val panel = at("panel")
+
+    /** Of a scene. */
+    val picture = at("picture")
+    val origin = at("origin")
+    val toPattern = at("toPattern")
+
+    /** Of a change. */
+    val shares = at("shares")
+    val share = at("share")
+    val pictures = at("pictures")
+    val toPatterns = at("toPatterns")
+    val edge = at("edge")
+    val across = at("across")
+
+    /** Of the introduction. */
+    val lift = at("lift")
+    val fronts = at("fronts")
+    val crests = at("crests")
+    val coats = at("coats")
+    val much = at("much")
+    val dawn = at("dawn")
+
+    init {
+        use()
+        for (i in 0 until LookShares.MOST) unit("pattern$i", i)
+        unit("colors", LookChip.COLORS)
+        for (i in 1..LookLight.MOST_COATS) unit("colors$i", LookChip.COLORS + i)
+        unit("noise", LookChip.NOISE)
+        unit("from", 0)
+        unit("to", 1)
+    }
+
+    private fun at(name: String) = GLES30.glGetUniformLocation(id, name)
+    private fun unit(name: String, unit: Int) = GLES30.glUniform1i(at(name), unit)
+
+    private var owner: Any? = null
+    private var frame: LookFrame? = null
+
+    /** Whether the numbers that do not change from picture to picture are still those of [owner] on [frame]. From now on they are. */
+    fun isFor(owner: Any, frame: LookFrame): Boolean {
+        if (this.owner === owner && this.frame === frame) return true
+        this.owner = owner
+        this.frame = frame
+        return false
+    }
 
     fun use() = GLES30.glUseProgram(id)
 }
 
-/** A scene on the graphics chip: its pattern and its cells. */
-private class DrawnScene(private val chip: LookChip, private val scene: LookScene, fit: LookFit) {
+internal fun styleOf(request: LookRequest, fit: LookFit) = LookStyle(request.choice, request.tokens, fit.columnFrom, fit.columnTo)
+
+/** A scene on the graphics chip: its pattern and its cells. The scene itself is not kept, that is one to four megabytes. */
+private class DrawnScene(private val chip: LookChip, scene: LookScene, fit: LookFit) {
     val spot = fit.spot
-    val style = LookStyle(scene.request.choice, scene.request.tokens, fit.columnFrom, fit.columnTo)
-    private val program = chip.program(R.raw.look_place, if (scene.isGlow) R.raw.look_glow else R.raw.look_shaded)
+    val style = styleOf(scene.request, fit)
+    private val paint = scene.paint
+    private val isGlow = scene.isGlow
+    private val toPattern = scene.toPattern
+    private val corners = scene.triangles.size
+    private val plainCorners = scene.plainCorners
+    private val program = chip.program(R.raw.look_place, if (isGlow) R.raw.look_glow else R.raw.look_shaded)
     private val texture = IntArray(1)
     private val buffers = IntArray(2)
     private val list = IntArray(1)
@@ -447,38 +793,45 @@ private class DrawnScene(private val chip: LookChip, private val scene: LookScen
     init {
         GLES30.glGenTextures(1, texture, 0)
         LookChip.select(texture[0], 0, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
-        LookChip.tenBits(scene.pattern, scene.patternWidth, scene.patternHeight)
+        chip.tenBits(scene.patternWidth, scene.patternHeight)
+        chip.fill(scene.pattern, scene.patternWidth, scene.patternHeight)
         GLES30.glGenVertexArrays(1, list, 0)
         GLES30.glBindVertexArray(list[0])
         GLES30.glGenBuffers(buffers.size, buffers, 0)
-        LookChip.corners(buffers[0], scene.points)
+        chip.corners(buffers[0], scene.points)
         GLES30.glEnableVertexAttribArray(0)
         GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, 0)
-        LookChip.triangles(buffers[1], scene.triangles)
+        chip.triangles(buffers[1], scene.triangles)
+        GLES30.glBindVertexArray(0)
     }
 
-    fun draw(frame: LookFrame, column: Float) {
-        val picture = spot.picture
-        chip.ground(frame, scene.paint, column)
+    private val picture = spot.picture
+    private val times = LookChip.timesOf(paint.tables, isGlow)
+
+    fun draw(frame: LookFrame) {
+        chip.ground(frame, paint.columnPage, spot.columnShare)
         program.use()
+        if (!program.isFor(this, frame)) {
+            chip.surface(program, frame)
+            GLES30.glUniform4f(program.area, -picture.left.toFloat(), -spot.top.toFloat(), SCREEN_WIDTH.toFloat(), SCREEN_HEIGHT.toFloat())
+            GLES30.glUniform2f(program.picture, picture.width.toFloat(), picture.height.toFloat())
+            GLES30.glUniform2f(program.origin, picture.left.toFloat(), spot.top.toFloat())
+            GLES30.glUniform1f(program.page, LookTable.pageAt(style.tokens.isLight) * 4 / 1023f)
+            GLES30.glUniform4fv(program.toPattern, 1, toPattern, 0)
+        }
+        // The colors first: when they have to be made, that uses the place of the pattern.
+        chip.colors(style, paint)
         LookChip.select(texture[0], 0)
-        GLES30.glUniform1i(program["pattern"], 0)
-        chip.colors(program, scene.paint, unit = 1)
         chip.waves(program, frame)
-        GLES30.glUniform4f(program["area"], -picture.left.toFloat(), -spot.top.toFloat(), SCREEN_WIDTH.toFloat(), SCREEN_HEIGHT.toFloat())
-        GLES30.glUniform2f(program["picture"], picture.width.toFloat(), picture.height.toFloat())
-        GLES30.glUniform2f(program["origin"], picture.left.toFloat(), spot.top.toFloat())
-        GLES30.glUniform1f(program["page"], LookTable.pageAt(style.tokens.isLight) * 4 / 1023f)
-        GLES30.glUniform4fv(program["toPattern"], 1, scene.toPattern, 0)
         GLES30.glBindVertexArray(list[0])
-        cells(table = 0, from = 0, count = scene.plainCorners)
-        cells(table = 1, from = scene.plainCorners, count = scene.triangles.size - scene.plainCorners)
+        cells(table = 0, from = 0, count = plainCorners)
+        cells(table = 1, from = plainCorners, count = corners - plainCorners)
+        GLES30.glBindVertexArray(0)
     }
 
     private fun cells(table: Int, from: Int, count: Int) {
         if (count == 0) return
-        val (times, plus) = LookChip.rows(scene.paint.tables, scene.isGlow, table)
-        GLES30.glUniform2f(program["rows"], times, plus)
+        GLES30.glUniform2f(program.rows, times, LookChip.plusOf(paint.tables, table))
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, count, GLES30.GL_UNSIGNED_SHORT, from * 2)
     }
 
@@ -499,134 +852,203 @@ private class DrawnKit(private val chip: LookChip, kit: LookKit) {
     private val pattern = style.choice.pattern
     private val isRibbed = pattern == LookPattern.RIBBED
     private val isGlow = pattern == LookPattern.GLOW
-    private val program = when {
-        isRibbed -> chip.program(R.raw.look_glide_ribs, R.raw.look_glide_ribbed)
-        else -> chip.program(R.raw.look_glide, if (isGlow) R.raw.look_glide_glow else R.raw.look_glide_silk)
-    }
+    private lateinit var program: LookProgram
     private val textures = IntArray(kit.textures.size)
-    private val list = IntArray(1)
 
-    /** The corners of every place, and the triangles that are drawn now. */
-    private val buffers = IntArray(maxOf(places.size, 1) + 1)
-    private var count = 0
+    /** The corners of every place. */
+    private val corners = IntArray(maxOf(places.size, 1))
+
+    /** What is drawn for some of the places: one bit of the index for each. Made once, so a change begins without any work. */
+    private val meshes = arrayOfNulls<Mesh>(1 shl places.size)
+    private var mesh: Mesh? = null
+    private var chosen = 0
 
     /** Which place each of the four parts of the shader is, the ones that are not needed last. */
-    private var slots = IntArray(LookShares.MOST)
+    private val slots = IntArray(LookShares.MOST)
+
+    /** Four numbers for each of those: where its picture is, and how a pixel becomes a place in its pattern. */
+    private val pictures = FloatArray(LookShares.MOST * 4)
+    private val toPatterns = FloatArray(LookShares.MOST * 4)
+
+    private class Mesh(val list: Int, val triangles: Int, val count: Int)
 
     /** The place with ribs in the menu and in the corner; the other one has them everywhere. */
     private val ribbedPage = places.indexOfFirst { it.spot.picture.pieces.size > 1 }
+    private val panelRed = (paint.columnPage shr 16 and 255) / 255f
+    private val panelGreen = (paint.columnPage shr 8 and 255) / 255f
+    private val panelBlue = (paint.columnPage and 255) / 255f
     private val page = (if (isGlow) 0 else LookTable.pageAt(style.tokens.isLight) * 4) / 1023f
 
-    init {
-        try {
-            upload(kit)
-            chip.check("kit")
-        } catch (e: Throwable) {
-            release()
-            throw e
+    /** So many times [put]: once for the program, once for each pattern and once for the rest. */
+    val parts = textures.size + 2
+
+    fun put(kit: LookKit, part: Int) {
+        when (part) {
+            0 -> program = when {
+                isRibbed -> chip.program(R.raw.look_glide_ribs, R.raw.look_glide_ribbed)
+                else -> chip.program(R.raw.look_glide, if (isGlow) R.raw.look_glide_glow else R.raw.look_glide_silk)
+            }
+            parts - 1 -> meshes()
+            else -> texture(part - 1, kit.textures[part - 1])
         }
+        LookChip.check("kit")
     }
 
-    private fun upload(kit: LookKit) {
-        GLES30.glGenTextures(textures.size, textures, 0)
-        kit.textures.forEachIndexed { i, texture ->
-            LookChip.select(textures[i], 0, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
-            LookChip.tenBits(texture.values, texture.width, texture.height)
-        }
-        GLES30.glGenVertexArrays(1, list, 0)
-        GLES30.glBindVertexArray(list[0])
-        GLES30.glGenBuffers(buffers.size, buffers, 0)
+    private fun texture(i: Int, texture: LookTexture) {
+        GLES30.glGenTextures(1, textures, i)
+        LookChip.select(textures[i], 0, GLES30.GL_LINEAR, GLES30.GL_CLAMP_TO_EDGE)
+        chip.tenBits(texture.width, texture.height)
+        chip.fill(texture.values, texture.width, texture.height)
+    }
+
+    private fun meshes() {
+        GLES30.glGenBuffers(corners.size, corners, 0)
         if (isRibbed) {
             val (points, triangles) = wholeScreen(style.columnFrom, places[ribbedPage].spot.picture)
-            LookChip.corners(buffers[0], points)
-            GLES30.glEnableVertexAttribArray(0)
-            GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, 0)
-            LookChip.triangles(buffers.last(), triangles)
-            count = triangles.size
+            chip.corners(corners[0], points)
+            slots[0] = ribbedPage
+            slots[1] = places.indices.first { it != ribbedPage }
+            fillPlaces()
+            mesh = meshOf(0, triangles) { GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, 0) }
         } else {
-            places.forEachIndexed { i, place -> LookChip.corners(buffers[i], place.corners) }
+            places.forEachIndexed { i, place -> chip.corners(corners[i], place.corners) }
+            // Every screen, and every way from one to another. Three at once is for whoever turns back halfway.
+            for (set in 1 until meshes.size) if (set.countOneBits() <= 2) meshOf(set)
         }
         // Uploads the colors now, not in the first picture of a change.
-        program.use()
-        chip.colors(program, paint, unit = LookShares.MOST)
+        chip.colors(style, paint)
     }
 
-    fun indexOf(spot: LookSpot?) = places.indexOfFirst { it.spot === spot }
+    fun indexOf(spot: LookSpot?): Int {
+        for (i in places.indices) if (places[i].spot === spot) return i
+        return -1
+    }
 
     /** Which pictures take part from now on. Called when a change begins; [draw] does it for a picture at rest. */
     fun choose(shares: LookShares) {
         if (isRibbed) return
-        val used = places.indices.filter { shares.now[it] > 0f || it == shares.target }
-        slots = IntArray(LookShares.MOST) { used.getOrElse(it) { used[0] } }
-        GLES30.glBindVertexArray(list[0])
-        slots.forEachIndexed { i, place ->
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, buffers[place])
-            GLES30.glEnableVertexAttribArray(i)
-            GLES30.glVertexAttribPointer(i, 4, GLES30.GL_FLOAT, false, 0, 0)
-        }
-        val triangles = net.triangles(used.map(places::get))
-        LookChip.triangles(buffers.last(), triangles)
-        count = triangles.size
-        chosen = used.size
+        var set = 1 shl shares.target
+        for (i in places.indices) if (shares.now[i] > 0f) set = set or (1 shl i)
+        if (set == chosen) return
+        chosen = set
+        mesh = meshes[set] ?: meshOf(set)
+        place(set)
     }
 
-    private var chosen = 0
+    /** Gives the places of [set] their part of the shader. */
+    private fun place(set: Int) {
+        slots.fill(set.countTrailingZeroBits())
+        var slot = 0
+        for (i in places.indices) if (set and (1 shl i) != 0) slots[slot++] = i
+        fillPlaces()
+    }
+
+    private fun fillPlaces() {
+        for (i in slots.indices) places[slots[i]].put(i, pictures, toPatterns)
+    }
+
+    private fun meshOf(set: Int): Mesh {
+        place(set)
+        return meshOf(set, net.triangles(places.filterIndexed { i, _ -> set and (1 shl i) != 0 })) {
+            for (i in slots.indices) {
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, corners[slots[i]])
+                GLES30.glEnableVertexAttribArray(i)
+                GLES30.glVertexAttribPointer(i, 4, GLES30.GL_FLOAT, false, 0, 0)
+            }
+        }
+    }
+
+    private inline fun meshOf(set: Int, triangles: ShortArray, corners: () -> Unit): Mesh {
+        val names = IntArray(2)
+        GLES30.glGenVertexArrays(1, names, 0)
+        GLES30.glGenBuffers(1, names, 1)
+        GLES30.glBindVertexArray(names[0])
+        if (isRibbed) {
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, this.corners[0])
+            GLES30.glEnableVertexAttribArray(0)
+        }
+        corners()
+        chip.triangles(names[1], triangles)
+        GLES30.glBindVertexArray(0)
+        return Mesh(names[0], names[1], triangles.size).also { meshes[set] = it }
+    }
 
     fun draw(frame: LookFrame, shares: LookShares) {
-        if (!isRibbed && (chosen == 0 || !shares.isGliding && (chosen > 1 || slots[0] != shares.target))) choose(shares)
-        chip.ground(frame, paint, shares.column)
+        if (chosen == 0 || !shares.isGliding) choose(shares)
+        val mesh = mesh ?: return
+        chip.ground(frame, paint.columnPage, shares.column)
         program.use()
-        chip.colors(program, paint, unit = LookShares.MOST)
+        if (!program.isFor(mesh, frame)) still(frame)
+        chip.colors(style, paint)
+        for (i in slots.indices) if (i < 2 || !isRibbed) LookChip.select(textures[places[slots[i]].texture], i)
         chip.waves(program, frame)
-        GLES30.glUniform4f(program["area"], 0f, 0f, SCREEN_WIDTH.toFloat(), SCREEN_HEIGHT.toFloat())
-        GLES30.glUniform1f(program["page"], page)
-        val (times, plus) = LookChip.rows(paint.tables, isGlow, 0)
-        val (columnTimes, columnPlus) = LookChip.rows(paint.tables, isGlow, paint.tables - 1)
-        GLES30.glUniform4f(program["rows"], times, plus, columnTimes, columnPlus)
-        if (isRibbed) ribbed(shares) else glides(shares)
-        GLES30.glBindVertexArray(list[0])
+        if (isRibbed) {
+            GLES30.glUniform1f(program.share, shares.now[slots[1]])
+        } else {
+            val used = chosen.countOneBits()
+            GLES30.glUniform4f(
+                program.shares, shares.now[slots[0]], if (used > 1) shares.now[slots[1]] else 0f,
+                if (used > 2) shares.now[slots[2]] else 0f, if (used > 3) shares.now[slots[3]] else 0f,
+            )
+        }
+        GLES30.glBindVertexArray(mesh.list)
         frame.parts(shares.column) { column ->
-            GLES30.glUniform1f(program["column"], column)
-            val panel = paint.columnPage
-            GLES30.glUniform4f(program["panel"], (panel shr 16 and 255) / 255f, (panel shr 8 and 255) / 255f, (panel and 255) / 255f, column)
-            GLES30.glDrawElements(GLES30.GL_TRIANGLES, count, GLES30.GL_UNSIGNED_SHORT, 0)
+            if (isRibbed) GLES30.glUniform4f(program.panel, panelRed, panelGreen, panelBlue, column) else GLES30.glUniform1f(program.column, column)
+            GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.count, GLES30.GL_UNSIGNED_SHORT, 0)
         }
+        GLES30.glBindVertexArray(0)
     }
 
-    private fun glides(shares: LookShares) {
-        slots.forEachIndexed { i, at ->
-            LookChip.select(textures[places[at].texture], i)
-            GLES30.glUniform1i(program["pattern$i"], i)
-        }
-        fun share(i: Int) = if (i < chosen) shares.now[slots[i]] else 0f
-        GLES30.glUniform4f(program["shares"], share(0), share(1), share(2), share(3))
-        places(slots.map(places::get))
-        // Silk hangs in from the side of the screen; the glow goes all the way across.
-        if (isGlow) GLES30.glUniform2f(program["edge"], -9000f, -8000f) else GLES30.glUniform2f(program["edge"], 750f, 1450f)
-    }
-
-    private fun ribbed(shares: LookShares) {
-        val whole = places.indices.first { it != ribbedPage }
-        for ((i, at) in listOf(ribbedPage, whole).withIndex()) {
-            LookChip.select(textures[places[at].texture], i)
-            GLES30.glUniform1i(program["pattern$i"], i)
-        }
-        GLES30.glUniform1f(program["share"], shares.now[whole])
+    /** What stays the same for as long as these places take part. */
+    private fun still(frame: LookFrame) {
+        chip.surface(program, frame)
+        GLES30.glUniform4f(program.area, 0f, 0f, SCREEN_WIDTH.toFloat(), SCREEN_HEIGHT.toFloat())
+        GLES30.glUniform1f(program.page, page)
+        val times = LookChip.timesOf(paint.tables, isGlow)
+        GLES30.glUniform4f(program.rows, times, LookChip.plusOf(paint.tables, 0), times, LookChip.plusOf(paint.tables, paint.tables - 1))
+        val count = if (isRibbed) 2 else LookShares.MOST
+        GLES30.glUniform4fv(program.pictures, count, pictures, 0)
+        GLES30.glUniform4fv(program.toPatterns, count, toPatterns, 0)
         // The ribs of the menu are as wide in the pattern as they are on the screen.
-        GLES30.glUniform1f(program["across"], 1f)
-        places(listOf(places[ribbedPage], places[whole]))
+        GLES30.glUniform1f(program.across, 1f)
+        // Silk hangs in from the side of the screen; the glow goes all the way across.
+        if (isGlow) GLES30.glUniform2f(program.edge, -9000f, -8000f) else GLES30.glUniform2f(program.edge, 750f, 1450f)
     }
 
-    private fun places(of: List<LookPlace>) {
-        val pictures = of.flatMap { it.spot.run { listOf(picture.left, top, picture.width, picture.height) } }.map { it.toFloat() }.toFloatArray()
-        GLES30.glUniform4fv(program["pictures"], of.size, pictures, 0)
-        GLES30.glUniform4fv(program["toPatterns"], of.size, of.flatMap { it.toPattern.asList() }.toFloatArray(), 0)
+    /**
+     * How long the heaviest picture of a change takes, see [LookChip.time]: halfway between the two that fill the most, with
+     * a column in it.
+     */
+    fun time(width: Int, height: Int, times: Int): Float {
+        val shares = LookShares()
+        var from = 0
+        var to = places.lastIndex
+        if (!isRibbed) {
+            var most = 0
+            for (one in places.indices) for (two in one + 1 until places.size) {
+                val count = meshes[(1 shl one) or (1 shl two)]?.count ?: 0
+                if (count <= most) continue
+                most = count
+                from = one
+                to = two
+            }
+        }
+        shares.stand(from, 0f)
+        shares.go(to, 1f)
+        repeat(3) { shares.step(LookShares.LONGEST_STEP_MS) }
+        choose(shares)
+        val frame = LookFrame(style, LookTempo(), 1f, width, height)
+        chip.wear(style)
+        return chip.time(width, height, times) { draw(frame, shares) }
     }
 
     fun release() {
         GLES30.glDeleteTextures(textures.size, textures, 0)
-        GLES30.glDeleteBuffers(buffers.size, buffers, 0)
-        GLES30.glDeleteVertexArrays(1, list, 0)
+        GLES30.glDeleteBuffers(corners.size, corners, 0)
+        for (mesh in meshes) {
+            GLES30.glDeleteVertexArrays(1, intArrayOf(mesh?.list ?: continue), 0)
+            GLES30.glDeleteBuffers(1, intArrayOf(mesh.triangles), 0)
+        }
     }
 }
 

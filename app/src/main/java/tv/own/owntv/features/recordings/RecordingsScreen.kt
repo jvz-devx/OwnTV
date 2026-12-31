@@ -13,10 +13,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import tv.own.owntv.R
 import tv.own.owntv.core.database.entity.RecordingEntity
 import tv.own.owntv.core.database.entity.RecordingRuleEntity
 import tv.own.owntv.core.model.RecordingStatus
+import tv.own.owntv.core.recording.RecordingProgress
 import tv.own.owntv.core.recording.RecordingRules
 import tv.own.owntv.core.recording.SeriesRecording
 import tv.own.owntv.features.downloads.StageAction
@@ -73,6 +76,8 @@ internal fun LazyListScope.recordingItems(
     onStopSeries: (RecordingRuleEntity) -> Unit,
     /** Paths of finished recordings whose file is gone: those offer only Delete. */
     missing: Set<String> = emptySet(),
+    /** What runs now, for the size of a recording that still grows. */
+    running: StateFlow<Map<Long, RecordingProgress>>,
 ) {
     if (seriesRules.isNotEmpty()) {
         item(key = "rhdr_series") { StageListLabel(stringResource(R.string.recording_group_series), first = true) }
@@ -103,9 +108,12 @@ internal fun LazyListScope.recordingItems(
         items(rows, key = { "r_${it.id}" }) { r ->
             val delete = StageAction(stringResource(R.string.common_delete), OwnTVIcon.TRASH) { onDelete(r) }
             val gone = r.status == RecordingStatus.COMPLETED && r.filePath in missing
+            // Read here, so that only the row that records is drawn again for it.
+            val bytes = if (r.status != RecordingStatus.RECORDING) r.bytes
+                else running.collectAsStateWithLifecycle().value[r.id]?.bytes ?: r.bytes
             StageDownloadRow(
                 title = r.shownTitle(),
-                line = recordingLine(r),
+                line = recordingLine(r, bytes),
                 path = r.filePath?.takeUnless { tv.own.owntv.core.download.isServerDownload(it) || tv.own.owntv.core.download.RemoteFileRelay.isRemote(it) },
                 onFocused = { onFocused(r.id) },
                 focus = focusOf(r.id),
@@ -143,13 +151,13 @@ internal fun RecordingEntity.shownTitle(): String = if (title == channelName) sh
 
 /** "Sky Cinema · 95 minutes · 840.2 MB" — the channel, and for a finished one how long it ran and what it cost. */
 @Composable
-private fun recordingLine(r: RecordingEntity): String = buildList {
+private fun recordingLine(r: RecordingEntity, bytes: Long): String = buildList {
     add(shownChannelName(r.channelName))
     if (r.status == RecordingStatus.COMPLETED) {
         val minutes = recordedMinutes(r)
         add(pluralStringResource(R.plurals.recording_minutes, minutes, minutes))
     }
-    if (r.bytes > 0) add(fileSize(r.bytes))
+    if (bytes > 0) add(fileSize(bytes))
 }.joinToString(stringResource(R.string.content_epg_bits_separator))
 
 /** Where the recording got to, or why it never did — the reason in words, not a code. */

@@ -16,19 +16,20 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.customize.seals
 import tv.own.owntv.core.customize.sealsItemIn
 import tv.own.owntv.core.database.entity.ChannelEntity
-import tv.own.owntv.core.database.entity.EpgProgrammeEntity
 import tv.own.owntv.core.live.LiveKey
 import java.util.IdentityHashMap
 
 /**
  * The stored programmes changed under the open guide and the writing has stopped for [settleMs]: a feed was added,
  * read again or deleted. What was there when the guide opened is no change, unless a feed was being read then.
+ * A feed that was read again is a change also when there are as many programmes as before: they can be other ones.
  *
  * A count walks every programme of a feed and Room repeats it after each batch that is written, so nothing is
  * counted while a feed is being read, nor while the guide is not on screen: it reads its list when it opens.
@@ -43,20 +44,21 @@ internal fun guideDataChanges(
     settleMs: Long,
 ): Flow<Int> = onScreen.distinctUntilChanged().flatMapLatest { shown ->
     if (!shown) return@flatMapLatest emptyFlow()
-    var wasReading = false
+    var timesRead = 0
     var first = true
     combine(feeds.distinctUntilChanged(), reading.distinctUntilChanged(), ::Pair)
         .flatMapLatest { (ids, busy) ->
             when {
-                busy -> { wasReading = true; emptyFlow() }
+                busy -> { timesRead++; emptyFlow() }
                 ids.isEmpty() -> flowOf(0)
                 else -> combine(ids.map(count)) { it.sum() }.onStart { delay(startMs) }
-            }
+            }.map { timesRead to it }
         }
         .distinctUntilChanged()
         // Before the pause and not after it: a change soon after the opening would be taken for the first count.
-        .filter { (!first || wasReading).also { first = false } }
+        .filter { (!first || timesRead > 0).also { first = false } }
         .debounce(settleMs)
+        .map { it.second }
 }
 
 /**
@@ -160,75 +162,5 @@ internal fun EpgUiState.withoutLocked(cust: SectionCustomizations): EpgUiState {
         left.size == channels.size -> this
         left.isEmpty() -> copy(channels = left, loading = true, message = null)
         else -> copy(channels = left)
-    }
-}
-
-/**
- * Access-ordered LRU cache for guide rows bounded by BOTH row count and total programme count.
- * Rows currently on screen ([setVisibleChannels]) are never evicted, even while prefetching ahead
- * on a low-memory box.
- */
-internal class GuideRowCache(
-    private val maxRows: Int,
-    maxProgrammes: Int,
-) {
-    private class Entry(val channelId: Long, val rows: List<EpgProgrammeEntity>)
-
-    private var programmeLimit: Int = maxProgrammes
-    private var totalProgrammes: Int = 0
-    private var visibleIds: LongArray = LongArray(0)
-    private val map = LinkedHashMap<String, Entry>(64, 0.75f, true)
-
-    fun get(key: String): List<EpgProgrammeEntity>? = synchronized(this) { map[key]?.rows }
-
-    fun put(key: String, channelId: Long, rows: List<EpgProgrammeEntity>) {
-        synchronized(this) {
-            val prev = map.put(key, Entry(channelId, rows))
-            if (prev != null) totalProgrammes -= prev.rows.size
-            totalProgrammes += rows.size
-            evictLocked()
-        }
-    }
-
-    fun setMaxProgrammes(limit: Int) {
-        synchronized(this) {
-            if (programmeLimit == limit) return
-            programmeLimit = limit
-            evictLocked()
-        }
-    }
-
-    fun setVisibleChannels(ids: LongArray) {
-        synchronized(this) {
-            visibleIds = ids
-            evictLocked()
-        }
-    }
-
-    fun clear() {
-        synchronized(this) {
-            map.clear()
-            totalProgrammes = 0
-        }
-    }
-
-    fun rowCount(): Int = synchronized(this) { map.size }
-
-    fun programmeCount(): Int = synchronized(this) { totalProgrammes }
-
-    private fun evictLocked() {
-        if (map.size <= maxRows && totalProgrammes <= programmeLimit) return
-        val it = map.entries.iterator()
-        while (it.hasNext() && (map.size > maxRows || totalProgrammes > programmeLimit)) {
-            val entry = it.next().value
-            if (isVisibleLocked(entry.channelId)) continue
-            totalProgrammes -= entry.rows.size
-            it.remove()
-        }
-    }
-
-    private fun isVisibleLocked(channelId: Long): Boolean {
-        for (id in visibleIds) if (id == channelId) return true
-        return false
     }
 }

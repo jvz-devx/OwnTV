@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.Text
@@ -67,10 +69,13 @@ internal fun FilesCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val bitmap = key(file, folderCover, onlineCovers) {
-        produceState<Bitmap?>(null) {
-            value = if (file.kind == LocalFileKind.AUDIO) {
-                val tags = AudioDetails.tags(context, file, coverPx = ROW_COVER_PX)
+    val density = LocalDensity.current
+    val coverPx = if (grid) AudioDetails.COVER_PX else coverPxFor(with(density) { 96.mpx.roundToPx() })
+    val bitmap = key(file, folderCover, onlineCovers, coverPx) {
+        // A folder read again brings a new [media]: only what is still missing is tried again.
+        produceState<Bitmap?>(null, media) {
+            if (value == null) value = if (file.kind == LocalFileKind.AUDIO) {
+                val tags = AudioDetails.tags(context, file, coverPx = coverPx)
                 media.audioArtwork(context, tags, folderCover, onlineCovers)
                     ?: media.thumbnail(file)
             } else {
@@ -129,19 +134,25 @@ internal fun FilesDetails(
     fileFocus: FocusRequester,
 ) = key(file) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val directory = file.kind == LocalFileKind.FOLDER
     val audio = file.kind == LocalFileKind.AUDIO
-    val details by produceState<FilesMediaDetails?>(null, file) {
+    val panelDrawnPx = with(density) { 140.mpx.roundToPx() }
+    val panelCoverPx = coverPxFor(panelDrawnPx)
+    val latestAudioArtwork by rememberUpdatedState(audioArtwork)
+    val details by produceState<FilesMediaDetails?>(null, file, media) {
         if (!directory && !audio) {
             delay(150)
             value = media.details(file)
         }
     }
-    val tags by produceState<AudioTags?>(null, file) {
+    val tags by produceState<AudioTags?>(null, file, panelCoverPx) {
         if (audio) {
             delay(150)
-            // The details panel receives artwork from the selected card and only reads text tags here.
-            value = AudioDetails.tags(context, file, coverPx = 0)
+            // Decode a panel-sized cover when the row bitmap is smaller than the 140 mpx panel box.
+            val currentArt = latestAudioArtwork
+            val needsLargerArt = currentArt == null || maxOf(currentArt.width, currentArt.height) < panelDrawnPx
+            value = AudioDetails.tags(context, file, coverPx = if (needsLargerArt) panelCoverPx else 0)
         }
     }
     val resolution = details?.let {
@@ -168,7 +179,7 @@ internal fun FilesDetails(
     val title = tags?.title ?: file.name
     val artistAlbum = listOfNotNull(tags?.artist, tags?.album).joinToString(separator)
     Column(verticalArrangement = Arrangement.spacedBy(12.mpx)) {
-        if (directory || audio) FilesArtwork(file, audioArtwork, Modifier.size(140.mpx))
+        if (directory || audio) FilesArtwork(file, tags?.artwork ?: audioArtwork, Modifier.size(140.mpx))
         else FilesArtwork(file, media, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
         Text(title, color = StageColors.Text, style = stageText(32, 700), maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (artistAlbum.isNotEmpty()) {
@@ -211,7 +222,7 @@ private fun FilesArtwork(
     compact: Boolean = false,
     showFormat: Boolean = false,
 ) = key(file) {
-    val bitmap by produceState<Bitmap?>(null, file) { value = media.thumbnail(file) }
+    val bitmap by produceState<Bitmap?>(null, file, media) { if (value == null) value = media.thumbnail(file) }
     FilesArtwork(file, bitmap, modifier, compact, showFormat)
 }
 
@@ -248,5 +259,8 @@ private fun FilesArtwork(
     }
 }
 
-/** Row/tile cover bound: sharp at row (96x60) and panel (140x140) sizes without keeping 720 px bitmaps. */
-private const val ROW_COVER_PX = 200
+/**
+ * Ceiling passed to [AudioDetails.tags] so power-of-two halving never produces fewer than [drawnPx]
+ * pixels (capped at [AudioDetails.COVER_PX], the previous full ceiling).
+ */
+internal fun coverPxFor(drawnPx: Int): Int = (drawnPx.coerceAtLeast(1) * 2).coerceAtMost(AudioDetails.COVER_PX)

@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.rememberLifecycleOwner
 import tv.own.owntv.ui.stage.glide
 import tv.own.owntv.ui.theme.StageColors
+import tv.own.owntv.whenMemoryIsCritical
 
 /**
  * The menu and the page beside it. [isCovered] while a player fills the screen: they stay composed, so that going back
@@ -161,6 +162,7 @@ internal class PageFade {
 private fun WhenMemoryIsShort(onShort: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val latest by rememberUpdatedState(onShort)
+    LaunchedEffect(Unit) { whenMemoryIsCritical { latest() } }
     DisposableEffect(context) {
         val callbacks = object : ComponentCallbacks2 {
             // UI_HIDDEN (every Home press) is not memory pressure; keep the page under the player until real pressure arrives.

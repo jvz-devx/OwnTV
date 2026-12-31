@@ -196,8 +196,53 @@ internal class HomeStage(val engine: HeroPreviewEngine) {
     var hasVideo by mutableStateOf(false)
     var video by mutableFloatStateOf(0f)
 
-    /** The title art that was loaded before: it is there at once the next time. */
-    val logos = HashSet<String>()
+    /** The title art that was loaded recently: bounded so long sessions cannot grow it without limit. */
+    val logos = BoundedLogoUrls()
+}
+
+/** Bounded LRU set of title-art URLs already decoded into Coil's cache. */
+internal class BoundedLogoUrls(private val limit: Int = MAX_LOGOS) {
+    private val entries = LinkedHashSet<String>()
+
+    operator fun contains(url: String): Boolean {
+        if (url !in entries) return false
+        entries.remove(url)
+        entries.add(url)
+        return true
+    }
+
+    fun add(url: String) {
+        entries.remove(url)
+        entries.add(url)
+        while (entries.size > limit) {
+            val it = entries.iterator()
+            if (!it.hasNext()) break
+            it.next()
+            it.remove()
+        }
+    }
+
+    val size: Int get() = entries.size
+}
+
+private const val MAX_LOGOS = 100
+
+/**
+ * Returns [logoUrl] immediately without waiting for the 350 ms picture delay when the logo is in
+ * [logos], recorded on the bounded metadata cache, or present in the image cache.
+ */
+internal fun immediateStageLogo(
+    logoUrl: String?,
+    logos: BoundedLogoUrls,
+    knownInMetadata: Boolean,
+    inImageCache: () -> Boolean,
+): String? {
+    if (logoUrl.isNullOrBlank()) return null
+    if (logoUrl in logos || knownInMetadata || inImageCache()) {
+        logos.add(logoUrl)
+        return logoUrl
+    }
+    return null
 }
 
 /**
@@ -223,7 +268,7 @@ internal fun rememberHomeStage(vm: HomeViewModel, enabled: Boolean, plays: () ->
         /** True once the art at [url] can be drawn without waiting. */
         suspend fun load(url: String): Boolean = url in stage.logos ||
             (SingletonImageLoader.get(context).execute(ImageRequest.Builder(context).data(url).size(art.first, art.second).build()) is SuccessResult)
-                .also { if (it) stage.logos += url }
+                .also { if (it) stage.logos.add(url) }
 
         // False while the picture and the rest of an item are still on their way.
         var isSettled = false
@@ -236,11 +281,20 @@ internal fun rememberHomeStage(vm: HomeViewModel, enabled: Boolean, plays: () ->
                 if (isSettled) return@collectLatest
             }
             isSettled = false
-            val known = (next as? StageItem.Title)?.let(vm::knownInfo)
+            val title = next as? StageItem.Title
+            val known = title?.let(vm::knownInfo)
             val isOther = stage.item?.key != next.key
             stage.item = next
             stage.info = known
-            stage.logo = known?.logoUrl?.takeIf { it in stage.logos }
+            val knownLogo = known?.logoUrl
+            stage.logo = immediateStageLogo(
+                logoUrl = knownLogo,
+                logos = stage.logos,
+                knownInMetadata = title != null && knownLogo != null && vm.hasLoadedLogo(title.about, knownLogo),
+                inImageCache = {
+                    knownLogo != null && SingletonImageLoader.get(context).memoryCache?.keys?.any { it.key == knownLogo } == true
+                },
+            )
             if (isOther && !isFirst && textMs > 0) stage.text = 0f
             coroutineScope {
                 launch { glide(textMs) { if (it > stage.text) stage.text = it } }
@@ -262,7 +316,12 @@ internal fun rememberHomeStage(vm: HomeViewModel, enabled: Boolean, plays: () ->
                 if (info == null) return@coroutineScope
                 stage.info = info
                 stage.picture = info.backdropUrl
-                info.logoUrl?.let { if (load(it)) stage.logo = it }
+                info.logoUrl?.let { url ->
+                    if (load(url)) {
+                        vm.markLogoLoaded(next.about, url)
+                        stage.logo = url
+                    }
+                }
             }
         }
     }

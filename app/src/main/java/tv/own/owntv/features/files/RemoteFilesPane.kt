@@ -252,7 +252,7 @@ internal fun RemoteFilesPane(
     val progress by progressFlow.collectAsStateWithLifecycle(emptyMap())
     val http = koinInject<okhttp3.OkHttpClient>()
     val jellyfinClient = koinInject<tv.own.owntv.core.jellyfin.JellyfinClient>()
-    val media = remember(http, jellyfinClient) { FilesMediaPreview(http) { jellyfinClient.albumArt(it) } }
+    val previews = remember { KeptPreviews() }
 
     // Where the tab is: a starting point and the folders opened inside it (id, name), or the list of starting points.
     var rootKey by spot::rootKey
@@ -274,6 +274,7 @@ internal fun RemoteFilesPane(
         }
         RemoteLoaded(root?.key, trail, result)
     }
+    val media = remember(http, jellyfinClient, contents) { FilesMediaPreview(http, previews) { jellyfinClient.albumArt(it) } }
     // What is on screen: the last folder that finished loading, so the title, path and list change together.
     val shownRoot = if (contentsFresh || contents == null) root else roots.firstOrNull { it.key == contents.rootKey }
     val shownTrail = if (contentsFresh || contents == null) trail else contents.trail
@@ -289,14 +290,7 @@ internal fun RemoteFilesPane(
         }
     }
     // Leaving a folder focuses it in its parent; a remote folder is known there by its id, not its address.
-    val indexByKey = remember(entries) {
-        HashMap<String, Int>(entries.size * 2).apply {
-            entries.forEachIndexed { index, entry ->
-                putIfAbsent(entry.location, index)
-                putIfAbsent(UP + (RemoteFiles.jellyfinId(entry) ?: entry.name), index)
-            }
-        }
-    }
+    val indexByKey = remember(entries) { remoteEntryIndex(entries) }
     var pendingFocus by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf<LocalFile?>(null) }
     var info by remember { mutableStateOf<LocalFile?>(null) }
@@ -422,7 +416,8 @@ internal fun RemoteFilesPane(
                 val file = entries.getOrNull(focusedIndexState.value)
                 if (file != null) {
                     FilesDetails(
-                        file, media, sidecarSubtitles = listing?.first?.subtitlesFor(file).orEmpty().isNotEmpty(),
+                        file, media,
+                        sidecarSubtitles = rememberHasSubtitles(listing?.first, file),
                         audioArtwork = selectedArtwork.value?.takeIf { it.first == file }?.second,
                         onOpen = { open(file) },
                         onActions = { menu = file },
@@ -492,3 +487,22 @@ internal fun RemoteFilesPane(
         }
     }
 }
+
+/**
+ * Whether [file] has subtitles beside it in [listing], known in the frame it gets the focus. The same lookup
+ * playback uses, once per focused file: it only passes over the folder's names, most of them by their kind.
+ */
+@Composable
+internal fun rememberHasSubtitles(listing: FileListing?, file: LocalFile): Boolean =
+    remember(listing, file) { listing?.subtitlesFor(file).orEmpty().isNotEmpty() }
+
+/** Maps remote entry locations and folder up-navigation keys to their first list index. */
+internal fun remoteEntryIndex(entries: List<LocalFile>): Map<String, Int> =
+    HashMap<String, Int>(entries.size).apply {
+        entries.forEachIndexed { index, entry ->
+            putIfAbsent(entry.location, index)
+            if (entry.kind == LocalFileKind.FOLDER) {
+                putIfAbsent(UP + (RemoteFiles.jellyfinId(entry) ?: entry.name), index)
+            }
+        }
+    }

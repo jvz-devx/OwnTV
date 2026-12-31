@@ -1,13 +1,13 @@
 package tv.own.owntv.features.files
 
-import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.core.download.DownloadServerProfile
+import tv.own.owntv.core.files.AudioDetails
 import tv.own.owntv.core.files.FilePlaceKind
 import tv.own.owntv.core.files.LocalFile
 import tv.own.owntv.core.files.LocalFileKind
@@ -67,28 +67,45 @@ class FilesSpotsTest {
     }
 
     @Test
-    fun `preview store survives screen recreation and clears on trim`() = runBlocking {
-        forgetFilesMediaPreviews()
-        val http = OkHttpClient()
-        val file = LocalFile(
-            location = "jellyfin://item/42",
-            name = "Clip.mkv",
-            kind = LocalFileKind.VIDEO,
-            artworkUrl = "http://jf.example/Items/42/Images/Primary?tag=1",
-        )
-        var calls = 0
-        val first = FilesMediaPreview(http) { calls++; null }
-        first.thumbnail(file)
-        assertEquals(1, calls)
+    fun `coverPxFor accounts for power-of-two halving at 1x and 2x densities`() {
+        fun decodedSize(originalPx: Int, maxPx: Int): Int {
+            var sample = 1
+            while (originalPx / sample > maxPx) sample *= 2
+            return originalPx / sample
+        }
 
-        // New preview instance (as after returning from playback) reuses the shared app store.
-        val second = FilesMediaPreview(http) { calls++; null }
-        second.thumbnail(file)
-        assertEquals(1, calls)
+        // Row (96 px at 1x, 192 px at 2x) and panel (140 px at 1x, 280 px at 2x) never decode softer than drawnPx.
+        val targets = listOf(60, 96, 120, 140, 192, 280)
+        val sources = listOf(281, 500, 720, 1000, 1400, 2000)
+        for (drawn in targets) {
+            val requested = coverPxFor(drawn)
+            assertTrue(requested in 1..AudioDetails.COVER_PX)
+            for (src in sources) {
+                assertTrue(
+                    "drawn=$drawn src=$src req=$requested decoded=${decodedSize(src, requested)}",
+                    decodedSize(src, requested) >= drawn,
+                )
+            }
+        }
+        // Very large targets cap cleanly at the previous full ceiling (AudioDetails.COVER_PX).
+        assertEquals(AudioDetails.COVER_PX, coverPxFor(500))
+    }
 
-        // Trim clears the store so the next visit reads fresh.
-        forgetFilesMediaPreviews()
-        second.thumbnail(file)
-        assertEquals(2, calls)
+    @Test
+    fun `remoteEntryIndex only creates up-navigation keys for folders and keeps the first match`() {
+        val fileSameName = LocalFile("https://dav.example/Matrix", "Matrix", LocalFileKind.VIDEO)
+        val folderFirst = LocalFile("https://dav.example/Matrix/", "Matrix", LocalFileKind.FOLDER)
+        val folderDup = LocalFile("https://dav.example/Matrix2/", "Matrix", LocalFileKind.FOLDER)
+        val regularFile = LocalFile("https://dav.example/Clip.mkv", "Clip.mkv", LocalFileKind.VIDEO)
+
+        val index = remoteEntryIndex(listOf(fileSameName, folderFirst, folderDup, regularFile))
+        assertEquals(0, index[fileSameName.location])
+        assertEquals(1, index[folderFirst.location])
+        assertEquals(2, index[folderDup.location])
+        assertEquals(3, index[regularFile.location])
+        // Up-navigation key points to the first folder named Matrix (index 1), never the file (index 0).
+        assertEquals(1, index["up:Matrix"])
+        // Regular files do not get up-navigation entries.
+        assertNull(index["up:Clip.mkv"])
     }
 }

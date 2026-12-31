@@ -27,11 +27,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -151,10 +153,19 @@ fun StageSurface(
                 LocalStagePalette provides if (focused && focusStyle != StageFocus.POSTER) palette.onFocus else palette,
             ) { content(focused) }
         } else {
-            content(focused)
+            val pictureFocus = rememberUpdatedState(focused && focusStyle != StageFocus.POSTER)
+            CompositionLocalProvider(LocalPictureFocus provides pictureFocus) { content(focused) }
         }
     }
 }
+
+/**
+ * Live focus flag for artwork placed outside [StageFocusPalette].
+ *
+ * Providing a stable [State] holder via `staticCompositionLocalOf` avoids recomposing images or drawn
+ * covers on focus steps; only untitled fallback icons and `drawBehind` backgrounds read `.value`.
+ */
+internal val LocalPictureFocus = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(false) }
 
 /** Provides the focus palette around texts inside a [StageSurface] whose picture sits outside it. */
 @Composable
@@ -164,6 +175,21 @@ fun StageFocusPalette(focused: Boolean, content: @Composable () -> Unit) {
         LocalStagePalette provides if (focused) palette.onFocus else palette,
         content = content,
     )
+}
+
+/** Wraps card artwork in either [StageFocusPalette] (arbitrary artwork) or [LocalPictureFocus] (skip-safe artwork). */
+@Composable
+internal fun PictureFocusScope(
+    focused: Boolean,
+    usesFocusPalette: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (usesFocusPalette) {
+        StageFocusPalette(focused, content)
+    } else {
+        val pictureFocus = rememberUpdatedState(focused)
+        CompositionLocalProvider(LocalPictureFocus provides pictureFocus, content = content)
+    }
 }
 
 private fun Modifier.stageClickable(
@@ -765,6 +791,7 @@ private fun PictureCard(
     height: Dp,
     modifier: Modifier,
     side: Dp = CardSide,
+    pictureUsesFocusPalette: Boolean = true,
     picture: @Composable BoxScope.() -> Unit,
     overlay: (@Composable BoxScope.(focused: Boolean, lift: PictureLift) -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -803,7 +830,7 @@ private fun PictureCard(
             .stageClickable(true, onClick, onLongClick),
     ) {
         Box(Modifier.size(width, height).then(frame)) {
-            picture()
+            PictureFocusScope(focused, pictureUsesFocusPalette) { picture() }
             overlay?.invoke(this, focused, lift)
         }
         CompositionLocalProvider(LocalStagePalette provides if (focused) palette.onFocus else palette) { content() }
@@ -864,11 +891,15 @@ fun StagePoster(
     favorite: Boolean = false,
     /** Something new about the title ("3 new"), in the corner across from the heart. */
     label: PosterLabel? = null,
+    /** Set false when [artwork] handles its own focus tinting (e.g. VodPosterArt) so focus steps do not recompose it. */
+    artworkUsesFocusPalette: Boolean = true,
     artwork: @Composable BoxScope.() -> Unit,
 ) {
     val accent = stageAccent.accent
     PictureCard(
-        onClick, onLongClick, width, height, modifier, side = if (compact) SmallCardSide else CardSide,
+        onClick, onLongClick, width, height, modifier,
+        side = if (compact) SmallCardSide else CardSide,
+        pictureUsesFocusPalette = artworkUsesFocusPalette,
         picture = artwork,
         overlay = { focused, lift ->
             // A title that gets its heart in the menu it was opened from, not one that comes in with it.
@@ -877,8 +908,15 @@ fun StagePoster(
             if (rating != null) StageRatingChip(rating, Modifier.padding(8.mpx), small = compact, focused = focused)
             if (watched) PictureWatched(accent, Modifier.align(Alignment.TopEnd).padding(8.mpx))
             if (favorite) PictureHeart(Modifier.align(Alignment.BottomEnd).padding(start = 8.mpx, top = 8.mpx, end = 8.mpx, bottom = 14.mpx).then(heart))
-            // It leaves the heart its corner, also with large text.
-            if (label != null) StagePosterLabel(label, Modifier.align(Alignment.BottomStart).padding(start = 8.mpx, end = if (favorite) 60.mpx else 8.mpx, bottom = 14.mpx))
+            // It leaves the heart its corner, also with large text, and flips to focus ink/fill on focus.
+            if (label != null) {
+                StageFocusPalette(focused) {
+                    StagePosterLabel(
+                        label,
+                        Modifier.align(Alignment.BottomStart).padding(start = 8.mpx, end = if (favorite) 60.mpx else 8.mpx, bottom = 14.mpx),
+                    )
+                }
+            }
             if (!watched) PictureProgress(progress, accent)
         },
     ) {
@@ -921,11 +959,13 @@ fun StageEpisode(
     height: Dp,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    artworkUsesFocusPalette: Boolean = true,
     artwork: @Composable BoxScope.(ColorFilter?) -> Unit,
 ) {
     val accent = stageAccent.accent
     PictureCard(
         onClick, onLongClick, width, height, modifier,
+        pictureUsesFocusPalette = artworkUsesFocusPalette,
         picture = {
             artwork(if (watched) WatchedFilter else null)
             Text(
@@ -1068,7 +1108,24 @@ fun StageSwitch(on: Boolean) {
 val stageStillBack: Color
     @Composable
     @androidx.compose.runtime.ReadOnlyComposable
-    get() = if (LocalStagePalette.current.isLight) StageColors.Ink.copy(alpha = 0.06f) else Color(0xFF0F1518)
+    get() = stageStillBackOf(LocalStagePalette.current, focused = false)
+
+internal fun stageStillBackOf(palette: StagePalette, focused: Boolean): Color {
+    val p = if (focused) palette.onFocus else palette
+    return if (p.isLight) p.ink.copy(alpha = 0.06f) else Color(0xFF0F1518)
+}
+
+/** Draws [stageStillBackOf] in the draw phase so focus moves tint the still fill without recomposing artwork. */
+@Composable
+internal fun Modifier.stageStillBackground(): Modifier {
+    val palette = LocalStagePalette.current
+    val focused = LocalPictureFocus.current
+    return drawBehind { drawRect(stageStillBackOf(palette, focused.value)) }
+}
+
+/** Muted placeholder glyph ink for untitled missing artwork, matching [StagePalette.onFocus] on focus. */
+internal fun placeholderIconColor(palette: StagePalette, focused: Boolean): Color =
+    (if (focused) palette.onFocus else palette).dim
 
 /** Measures at most so wide that [room] is left for what comes after it in the row. */
 internal fun Modifier.leaveRoom(room: Dp) = layout { measurable, constraints ->

@@ -1,6 +1,5 @@
 package tv.own.owntv.features.more
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -43,7 +42,7 @@ import tv.own.owntv.ui.components.ShownTitles
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageTool
-import tv.own.owntv.ui.stage.stageStillBack
+import tv.own.owntv.ui.stage.stageStillBackground
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
 
@@ -64,8 +63,10 @@ internal fun HistoryPage(
     onPlayEpisode: (Long, Long, Long) -> Unit,
     onOpenSeries: (Long) -> Unit,
 ) {
-    val counts by vm.history.collectAsStateWithLifecycle()
-    val lists by vm.historyLists.collectAsStateWithLifecycle()
+    val view by vm.view.collectAsStateWithLifecycle()
+    val counts = vm.history.collectAsStateWithLifecycle().value.visibleIn(view)
+    val stored by vm.historyLists.collectAsStateWithLifecycle()
+    val lists = remember(stored, view) { stored.visibleIn(view) }
     val place = vm.place.history
     val tab = place.tab
     val entries = remember(lists, tab) {
@@ -81,13 +82,11 @@ internal fun HistoryPage(
     val scope = rememberCoroutineScope()
     val list = rememberListState(place)
     val rows = rememberRowFocus(place, list)
+    val keys = remember(entries) { entries.map(::rowKey) }
     val byKey = remember(entries) { entries.associateBy(::rowKey) }
-    val keys = remember(byKey) { byKey.keys.toList() }
-    // Read only inside the hint line so stepping between rows or to the remove cell never recomposes the page.
+    // Derived, so a step to the next row of the same kind draws nothing again. Read in the hint line only.
     val spot = remember(rows, byKey) {
-        derivedStateOf {
-            rows.focused?.let(byKey::get)?.let { HistorySpot(it.plays, rows.onCell) }
-        }
+        derivedStateOf { rows.focused?.let(byKey::get)?.let { HistorySpot(it.plays, rows.onCell) } }
     }
 
     val play: (HistoryEntry) -> Unit = { e ->
@@ -106,24 +105,21 @@ internal fun HistoryPage(
     LibraryPageFrame(
         title = stringResource(R.string.content_category_history),
         count = counts.total.toString(),
-        hints = emptyList(),
-        hintsOf = {
-            buildList {
-                val on = spot.value
-                add(
-                    stringResource(R.string.common_ok) to stringResource(
-                        when {
-                            on == null -> R.string.content_key_select
-                            on.onCell -> R.string.content_remove_history
-                            on.plays -> R.string.content_key_watch
-                            else -> R.string.settings_key_open
-                        },
-                    ),
-                )
-                if (on != null && !on.onCell) add(HorizontalDirection.END.arrow(LocalLayoutDirection.current) to remove)
-                add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
-            }
-        },
+        hintsOf = { buildList {
+            val on = spot.value
+            add(
+                stringResource(R.string.common_ok) to stringResource(
+                    when {
+                        on == null -> R.string.content_key_select
+                        on.onCell -> R.string.content_remove_history
+                        on.plays -> R.string.content_key_watch
+                        else -> R.string.settings_key_open
+                    },
+                ),
+            )
+            if (on != null && !on.onCell) add(HorizontalDirection.END.arrow(LocalLayoutDirection.current) to remove)
+            add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
+        } },
         tools = {
             LibraryTabs(
                 tabs = listOf(
@@ -144,7 +140,7 @@ internal fun HistoryPage(
         },
     ) {
         if (entries.isEmpty()) {
-            LibraryNote(stringResource(R.string.more_history_empty))
+            if (lists.profileId >= 0) LibraryNote(stringResource(R.string.more_history_empty))
             return@LibraryPageFrame
         }
         LazyColumn(Modifier.fillMaxSize().focusGroup(), state = list, contentPadding = PaddingValues(bottom = 24.mpx)) {
@@ -186,7 +182,7 @@ private fun rowKey(e: HistoryEntry): String = e.type.name + e.id
 @Composable
 private fun HistoryArt(e: HistoryEntry, titles: ShownTitles) {
     Box(
-        Modifier.size(142.mpx, 80.mpx).clip(RoundedCornerShape(StageRadii.Plate)).background(stageStillBack),
+        Modifier.size(142.mpx, 80.mpx).clip(RoundedCornerShape(StageRadii.Plate)).stageStillBackground(),
         contentAlignment = Alignment.Center,
     ) {
         when {

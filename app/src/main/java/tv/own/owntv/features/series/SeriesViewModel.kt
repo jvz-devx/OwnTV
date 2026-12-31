@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filter
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
+import tv.own.owntv.core.content.AdultCategoryClassifier
 import tv.own.owntv.core.content.allItemKeys
 import tv.own.owntv.core.content.findSeries
 import tv.own.owntv.core.content.listSeries
@@ -50,7 +52,6 @@ import tv.own.owntv.core.content.seriesCountFlow
 import tv.own.owntv.core.categorylock.clearWhenSealed
 import tv.own.owntv.core.categorylock.lockAwareCountsByContexts
 import tv.own.owntv.core.customize.seals
-import tv.own.owntv.core.customize.sealsItemIn
 import tv.own.owntv.core.customize.CategoryMove
 import tv.own.owntv.features.episodes.EpisodeNewsKeeper
 import tv.own.owntv.features.episodes.NewEpisodes
@@ -94,9 +95,9 @@ import tv.own.owntv.core.customize.restoreCategoryToDefault
 import tv.own.owntv.core.database.entity.nameKeyOf
 import tv.own.owntv.features.live.ListRules
 import tv.own.owntv.features.live.LiveRailItem
-import tv.own.owntv.features.live.listRules
 import tv.own.owntv.features.live.visibleOffMain
 import tv.own.owntv.features.vod.FavouriteTitles
+import tv.own.owntv.features.vod.RailRules
 import tv.own.owntv.features.vod.StandInPosters
 import tv.own.owntv.features.vod.TitleMeta
 import tv.own.owntv.features.vod.TmdbNamePrefill
@@ -105,6 +106,9 @@ import tv.own.owntv.features.vod.VodCard
 import tv.own.owntv.features.vod.VodMoveState
 import tv.own.owntv.features.vod.VodPlace
 import tv.own.owntv.features.vod.VodProgress
+import tv.own.owntv.features.vod.VodRail
+import tv.own.owntv.features.vod.isVodItemVisible
+import tv.own.owntv.features.vod.vodRail
 import tv.own.owntv.core.repository.activeProfileSources
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.features.vod.lookUp
@@ -115,6 +119,7 @@ import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.live.parseLiveKey
 import tv.own.owntv.core.live.serialize
+import tv.own.owntv.features.profiles.keptForProfile
 import tv.own.owntv.features.profiles.onProfileSwitch
 
 // Shared code calls it a title. Here the names say which kind it is.
@@ -183,27 +188,33 @@ class SeriesViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, Ctx(-1L, emptyList(), emptyMap()))
 
+    /** Groups and numbers stay for a page that opens again, but not past a profile switch. */
+    private val keptHere = keptForProfile(ctx.map { it.profileId })
+
+    private data class GroupsSnapshot(
+        val sourceIds: List<Long>,
+        val categories: List<CategoryEntity>,
+        val contextKeys: Map<Long, String>,
+    )
+
     /** The groups of these playlists, shared by folderContextKeys, rulesRead and railBuild so Room runs one query. */
-    private val groupsRead: StateFlow<Pair<List<Long>, List<CategoryEntity>>?> = ctx
+    private val groupsRead: StateFlow<GroupsSnapshot?> = ctx
         .map { if (it.profileId < 0) null else it.sourceIds }
         .distinctUntilChanged()
         .flatMapLatest { ids ->
             if (ids == null) flowOf(null)
-            else categoryDao.observe(ids, MediaType.SERIES).distinctUntilChanged().map { ids to it }
+            else categoryDao.observe(ids, MediaType.SERIES).distinctUntilChanged().map { cats ->
+                GroupsSnapshot(ids, cats, cats.associateBy({ it.id }, { CustomizeKeys.category(it) }))
+            }
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** The groups of [sourceIds] from the shared query, never those of the playlists before a switch. */
     private fun observeGroups(sourceIds: List<Long>): Flow<List<CategoryEntity>> =
-        groupsRead.mapNotNull { read -> read?.takeIf { it.first == sourceIds }?.second }.distinctUntilChanged()
+        groupsRead.mapNotNull { read -> read?.takeIf { it.sourceIds == sourceIds }?.categories }.distinctUntilChanged()
 
-    private val folderContextKeys: StateFlow<Map<Long, String>> = ctx
-        .flatMapLatest { c ->
-            if (c.profileId < 0) flowOf(emptyMap())
-            else observeGroups(c.sourceIds).map { cats ->
-                cats.associateBy({ it.id }, { CustomizeKeys.category(it) })
-            }
-        }
+    private val folderContextKeys: StateFlow<Map<Long, String>> = groupsRead
+        .map { it?.contextKeys ?: emptyMap() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     /** Contexts that actually have manual-order rows: only those folders pay the
@@ -293,15 +304,28 @@ class SeriesViewModel(
         }
     }
 
-    /** The customizations and the ids of the groups they hide, with the [ctx] they are for. Null until read. */
-    private val rulesRead: StateFlow<Pair<Ctx, ListRules?>?> = ctx
+    private data class RulesSnapshot(val ctx: Ctx, val rules: ListRules?, val folderKeys: Map<Long, String>)
+
+    /** The customizations, hidden group ids, and folder context keys from the same category snapshot. Null until read. */
+    private val rulesRead: StateFlow<RulesSnapshot?> = ctx
         .flatMapLatest { c ->
-            val rules = if (c.profileId < 0) flowOf(ListRules(SectionCustomizations(), emptySet()))
-            else listRules(
-                observeGroups(c.sourceIds), customOf(c),
-                profileDao.observeById(c.profileId).map { it?.isKids == true }.distinctUntilChanged(),
-            )
-            rules.map { c to it }
+            if (c.profileId < 0) flowOf(RulesSnapshot(c, ListRules(SectionCustomizations(), emptySet()), emptyMap()))
+            else flow {
+                emit(RulesSnapshot(c, null, emptyMap()))
+                emitAll(
+                    combine(
+                        groupsRead.mapNotNull { read -> read?.takeIf { it.sourceIds == c.sourceIds } }.distinctUntilChanged(),
+                        customOf(c),
+                        profileDao.observeById(c.profileId).map { it?.isKids == true }.distinctUntilChanged(),
+                    ) { snap, cust, isKids ->
+                        RulesSnapshot(
+                            c,
+                            ListRules(cust, AdultCategoryClassifier.hiddenCategoryIds(snap.categories, cust.hiddenCategories, isKids)),
+                            snap.contextKeys,
+                        )
+                    }.flowOn(Dispatchers.Default),
+                )
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -309,7 +333,7 @@ class SeriesViewModel(
      * Category DB ids of this profile's hidden Series categories — so hiding a category hides its
      * series everywhere (All, search, Home rails), not just the rail folder (mirrors Live TV).
      */
-    private val hiddenCategoryIds: Flow<Set<Long>> = rulesRead.mapNotNull { it?.second?.hiddenCats }.distinctUntilChanged()
+    private val hiddenCategoryIds: Flow<Set<Long>> = rulesRead.mapNotNull { it?.rules?.hiddenCats }.distinctUntilChanged()
 
     /** List ordering for this section (Provider order vs A–Z), persisted in DataStore. */
     override val sortMode: StateFlow<SettingsRepository.SortMode> = settings.sortSeries
@@ -615,11 +639,11 @@ class SeriesViewModel(
                 ArrangedRail(c.profileId, c.sourceIds, groups.languages, items)
             }.flowOn(Dispatchers.Default) // sorts and names every group, and there can be thousands
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        .stateIn(viewModelScope, keptHere, null)
 
-    override val railItems: StateFlow<List<LiveRailItem>> = railBuild
+    val railItems: StateFlow<List<LiveRailItem>> = railBuild
         .map { it?.items ?: defaultRail }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), defaultRail)
+        .stateIn(viewModelScope, keptHere, defaultRail)
 
     /** The Favorites group: a title stays in it with an empty heart until the user leaves it. */
     private val favourites = FavouriteTitles<SeriesEntity>({ it.id }, { it.name })
@@ -645,37 +669,31 @@ class SeriesViewModel(
         sortMode,
         _listRefresh,
     ) { key, c, query, sort, _ -> Args(key, c, query, sort) }
-        // After a switch the list waits for its own rules: with those of before, it could show what is hidden or locked.
-        .combine(rulesRead) { args, read -> read?.takeIf { it.first == args.ctx }?.second?.let { args to it } }
+        // After a switch the list waits for its own rules and folder keys from the same category snapshot.
+        .combine(rulesRead) { args, read -> read?.takeIf { it.ctx == args.ctx && it.rules != null }?.let { args to it } }
         .filterNotNull()
         // Rebuild the pager when a folder gains/loses manual order: the fast-path plain
         // PagingSource doesn't observe content_order, so the switch must recreate it.
         .combine(orderedContexts) { p, _ -> p }
-        .flatMapLatest { (args, cs) ->
+        .flatMapLatest { (args, snap) ->
+            val cs = snap.rules!!
+            val folderKeys = snap.folderKeys
             // Hidden items/categories are filtered on each fresh PagingData inside the pager chain —
             // a customization change re-creates the pager (same pattern as Live TV).
             val pages = if (args.key == LiveKey.Favorites) favouriteTitles(args.ctx, args.query)
             else Pager(PagingConfig(pageSize = 60, prefetchDistance = 30, initialLoadSize = 90, maxSize = 300)) {
-                pagingSource(args.key, args.ctx, args.query, args.sort, cs.cust)
+                pagingSource(args.key, args.ctx, args.query, args.sort, cs.cust, folderKeys)
             }.flow
             pages.map { paging ->
                 val cust = cs.cust
-                val movedFrom = cust.movedFromOrigin
-                val originFolder = (args.key as? LiveKey.Folder)?.let { folderContextKeys.value[it.id] }
-                val sealedKey = cust.seals(args.key)
-                val needsFilter = sealedKey || cust.hiddenItems.isNotEmpty() || cs.hiddenCats.isNotEmpty() ||
-                    cust.sealedCategories.isNotEmpty() || (originFolder != null && movedFrom.isNotEmpty())
+                val originFolder = (args.key as? LiveKey.Folder)?.let { folderKeys[it.id] }
+                val needsFilter = cust.seals(args.key) || cust.hiddenItems.isNotEmpty() || cs.hiddenCats.isNotEmpty() ||
+                    cust.sealedCategories.isNotEmpty() || (originFolder != null && cust.movedFromOrigin.isNotEmpty())
                 val needsRename = cust.itemNames.isNotEmpty()
                 var out = paging
                 if (needsFilter) {
-                    val checkKey = cust.hiddenItems.isNotEmpty() || (originFolder != null && movedFrom.isNotEmpty())
                     out = out.filter { s ->
-                        if (sealedKey || cust.sealsItemIn(s.categoryId)) return@filter false
-                        if (s.categoryId != null && s.categoryId in cs.hiddenCats && !cust.follows(args.key, s.categoryId)) return@filter false
-                        if (!checkKey) return@filter true
-                        val key = CustomizeKeys.series(s)
-                        // Moved-out items leave ONLY their origin folder (they stay in All/search).
-                        key !in cust.hiddenItems && (originFolder == null || movedFrom[key] != originFolder)
+                        isVodItemVisible(args.key, s.categoryId, { CustomizeKeys.series(s) }, cust, cs.hiddenCats, folderKeys)
                     }
                 }
                 if (needsRename) {
@@ -685,48 +703,26 @@ class SeriesViewModel(
                 out
             }
         }
-        .flowOn(Dispatchers.Default)
         .cachedIn(viewModelScope)
 
     private data class Args(val key: LiveKey, val ctx: Ctx, val query: String, val sort: SettingsRepository.SortMode)
 
     override val count: StateFlow<Int> = combine(_selected, ctx, hiddenCategoryIds, sealedCategoryIds, linkedFolderIds, ::countFlow)
         .flatMapLatest { it.throttleLatest() } // Cap live COUNT re-runs during bulk sync
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+        .stateIn(viewModelScope, keptHere, 0)
 
-    /** Folder counts depend only on active playlists, so rail renames/sorts never restart the grouped query. */
-    private val folderCounts: Flow<Map<LiveKey, Int>> = ctx
-        .map { it.sourceIds.ifEmpty { listOf(-1L) } }
-        .distinctUntilChanged()
-        .flatMapLatest { ids ->
-            seriesDao.observeCountsByCategory(ids)
-                .throttleLatest()
-                .map { rows -> rows.associate { LiveKey.Folder(it.categoryId) as LiveKey to it.itemCount } }
-        }
-
-    /** The count beside every category (Stage sheet / column): one grouped query for the folders. */
-    override val railCounts: StateFlow<Map<LiveKey, Int>> = combine(
-        folderCounts,
-        combine(
-            ctx,
-            hiddenCategoryIds,
-            railItems.map { items -> items.mapNotNull { it.key.takeIf { k -> k !is LiveKey.Folder } } }.distinctUntilChanged(),
-            sealedCategoryIds,
-            linkedFolderIds,
-        ) { c, hidden, keys, sealed, linked ->
-            if (keys.isEmpty()) flowOf(emptyMap())
-            else combine(keys.map { key -> countFlow(key, c, hidden, sealed, linked).map { key to it } }) { pairs ->
-                pairs.toMap()
-            }.throttleLatest()
-        }.flatMapLatest { it },
-    ) { folders, singles ->
-        HashMap<LiveKey, Int>(folders.size + singles.size).apply {
-            putAll(folders)
-            putAll(singles)
-        }
-    }
-        .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    override val rail: StateFlow<VodRail> = vodRail(
+        viewModelScope, railBuild, defaultRail, kept = keptHere,
+        rules = rulesRead.map { read -> read?.rules?.let { RailRules(read.ctx.profileId, read.ctx.sourceIds, it) } },
+        folders = { ids ->
+            seriesDao.observeCountsByCategory(ids.ifEmpty { listOf(-1L) })
+                .map { rows -> rows.associate { LiveKey.Folder(it.categoryId) to it.itemCount } }
+        },
+        total = { key, of ->
+            val cust = of.rules.cust
+            seriesCountFlow(key, of.profileId, of.sourceIds, of.rules.hiddenCats, seriesDao, customCategoryDao, { cust.linkedFolderIds[it].orEmpty() }, cust.sealedCategoryIds)
+        },
+    )
 
     /** Which playlist a show or category comes from (GOLD / JR), only while more than one is shown. */
     override val playlistMarks: StateFlow<Map<Long, tv.own.owntv.ui.stage.PlaylistMark>> = activeProfileSources(settings, sourceDao)
@@ -847,6 +843,7 @@ class SeriesViewModel(
     override val selectedTitle: StateFlow<SeriesEntity?> get() = selectedSeries
     override fun onTitleFocused(title: SeriesEntity) { _selectedSeries.value = title }
     override fun customizeKey(title: SeriesEntity): String = CustomizeKeys.series(title)
+    override fun idOf(series: SeriesEntity): Long = series.id
     override fun hasPoster(series: SeriesEntity): Boolean = !series.posterUrl.isNullOrBlank()
     override fun card(title: SeriesEntity) = VodCard(
         id = title.id, name = title.name, sourceId = title.sourceId, categoryId = title.categoryId, posterUrl = title.posterUrl,
@@ -1490,7 +1487,14 @@ class SeriesViewModel(
         }
     }
 
-    private fun pagingSource(key: LiveKey, c: Ctx, query: String, sort: SettingsRepository.SortMode, cust: SectionCustomizations = custom.value): PagingSource<Int, SeriesEntity> {
+    private fun pagingSource(
+        key: LiveKey,
+        c: Ctx,
+        query: String,
+        sort: SettingsRepository.SortMode,
+        cust: SectionCustomizations = custom.value,
+        folderKeys: Map<Long, String> = folderContextKeys.value,
+    ): PagingSource<Int, SeriesEntity> {
         val ids = c.sourceIds.ifEmpty { listOf(-1L) }
         val playlist = sort == SettingsRepository.SortMode.PLAYLIST
         val rating = sort == SettingsRepository.SortMode.RATING
@@ -1508,7 +1512,7 @@ class SeriesViewModel(
             LiveKey.History -> seriesDao.pagingHistory(c.profileId, ids)
             is LiveKey.Custom -> customCategoryDao.pageSeries(c.profileId, key.id, ids, cust.foldersOf(key.id), sort)
             is LiveKey.Folder -> {
-                val ctxKey = folderContextKeys.value[key.id] ?: ""
+                val ctxKey = folderKeys[key.id] ?: ""
                 when {
                     rating -> seriesDao.pagingByCategoryRating(key.id)
                     dateAdded -> seriesDao.pagingByCategoryDateAdded(key.id)
@@ -1537,7 +1541,7 @@ class SeriesViewModel(
     // "Remember last category — Series" (Settings → Browsing & lists, on by default), each profile its own.
     // Only a category the user picks is saved; the restore runs at start and again after each profile or
     // playlist switch, as this view model outlives both, and when the languages change: with no category to
-    // go back to it opens on one the user prefers. Declared LAST so railItems is already assigned.
+    // go back to it opens on one the user prefers. Declared LAST so rail is already assigned.
     private val categoryMemory = tv.own.owntv.features.live.LiveCategoryMemory(viewModelScope) {
         settings.setLastSeriesCategory(it.serialize())
     }
@@ -1560,7 +1564,7 @@ class SeriesViewModel(
                                     r.profileId == c.profileId && r.sourceIds == c.sourceIds && r.languages == languages &&
                                         (wanted == null || r.items.any { it.key == wanted })
                                 }.items
-                            } ?: railItems.value
+                            } ?: rail.value.items
                         },
                         // Not the favourites: for titles those are a list to watch later, not the way in.
                         opening = { preferredLanding(it, hasFavourites = false) },

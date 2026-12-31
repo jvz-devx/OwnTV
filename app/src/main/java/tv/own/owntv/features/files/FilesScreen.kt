@@ -258,7 +258,9 @@ internal fun FilesScreen(
         }
     }
     val http = koinInject<okhttp3.OkHttpClient>()
-    val media = remember(http) { FilesMediaPreview(http) }
+    // Another drive may hold other files under the same names, so nothing is kept when the drives change.
+    val previews = remember(roots) { KeptPreviews() }
+    val media = remember(http, previews, contents) { FilesMediaPreview(http, previews) }
     val integerFormat = remember { java.text.NumberFormat.getIntegerInstance() }
     var focusedPath by rememberSaveable { mutableStateOf<String?>(null) }
     var showSort by remember { mutableStateOf(false) }
@@ -395,7 +397,8 @@ internal fun FilesScreen(
                 val file = entries.getOrNull(focusedIndexState.value)
                 if (file != null) {
                     FilesDetails(
-                        file, media, sidecarSubtitles = listing?.listing?.subtitlesFor(file).orEmpty().isNotEmpty(),
+                        file, media,
+                        sidecarSubtitles = rememberHasSubtitles(listing?.listing, file),
                         audioArtwork = selectedArtwork.value?.takeIf { it.first == file }?.second,
                         onOpen = { open(file) },
                         onActions = { menu = file },

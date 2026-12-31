@@ -11,6 +11,7 @@ uniform float across;       // pixels of the picture of the menu in one pixel of
 uniform vec3 waves[3];      // the same waves as in look_place.vert
 uniform vec2 reaches[3];
 uniform vec4 gleam;      // across, down, where the light is now, and how much darker it is without it
+uniform vec2 dither;     // the size of the surface in pixels, times what the dither goes on per pixel
 uniform float side;
 
 layout(location = 0) in vec3 corner;  // where on the screen, and where the menu or the corner is: 1 and how free it is to move
@@ -18,6 +19,7 @@ out vec2 inMenu;
 out vec2 inWhole;
 out float whole;
 out float light;
+out float inDither;
 flat out float hasMenu;
 #ifdef FRONT
 uniform float lift;         // how much higher the light stands at the top of the screen; at the foot it stays where it is
@@ -47,4 +49,6 @@ void main() {
     light = 1.0 - gleam.w * (0.5 + 0.5 * sin(dot(place, gleam.xy) + gleam.z));
     vec2 at = (place - area.xy) / area.zw * 2.0 - 1.0;
     gl_Position = vec4(at.x * side, -at.y, 0.0, 1.0);
+    // As dot(gl_FragCoord.xy, ...) in the fragment shader, but a straight line costs that nothing.
+    inDither = dot(gl_Position.xy * 0.5 + 0.5, dither);
 }

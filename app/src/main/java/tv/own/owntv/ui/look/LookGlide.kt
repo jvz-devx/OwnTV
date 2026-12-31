@@ -20,10 +20,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 
 /**
- * Something that has to come on the surface for a screen: its [scene], or without one the picture at [from], where the
- * way to this screen begins.
+ * Something that has to come on the surface for a screen: the picture of [claim], or the one at [from], where the way to
+ * this screen begins.
  */
-internal class LookShow(val scene: LookScene?, val claim: LookClaim, val isSmall: Boolean, val from: LookSpot? = null) {
+internal class LookShow(val claim: LookClaim, val isSmall: Boolean, val from: LookSpot? = null) {
     /** The panel color that lies over the picture at [from] until the surface is there. */
     val panel: Float get() = if (from != null) claim.panel else 0f
 }
@@ -32,6 +32,10 @@ internal class LookShow(val scene: LookScene?, val claim: LookClaim, val isSmall
 internal class LookGlides(private val motion: LookMotion) {
     /** Outlives the surface: the pictures of a look stay on the graphics chip as long as something may move. */
     private var engine: LookRenderer? = null
+
+    /** There is an engine and no screen that has it: somebody is watching a film. It is kept for when he comes back. */
+    var isParked by mutableStateOf(false)
+        private set
     private var paint: Pair<LookStyle, LookPaint>? = null
     private var loaded: LookStyle? = null
 
@@ -43,7 +47,7 @@ internal class LookGlides(private val motion: LookMotion) {
     private var isTinted = false
 
     /** Animations are on, somebody is watching and no video fills the screen. */
-    var isAllowed = false
+    var isAllowed by mutableStateOf(false)
 
     /** The picture is on its way to the screen in front. */
     var isGliding by mutableStateOf(false)
@@ -52,10 +56,29 @@ internal class LookGlides(private val motion: LookMotion) {
     /** The picture changes with the screen: it is on its way, or the surface has yet to come for that. */
     val isChanging: Boolean get() = isGliding || motion.claim?.let { it.start != null && it.open == 0f && !it.isReady } == true
 
-    fun engine(context: Context): LookRenderer =
-        engine ?: LookRenderer(context, motion::shown, ::arrived, motion::failed).also { engine = it }
+    fun engine(context: Context): LookRenderer {
+        isParked = false
+        return engine ?: LookRenderer(context, motion.preferences, motion::shown, ::arrived, motion::failed).also { engine = it }
+    }
+
+    /** There is a screen for it again, also one where nothing moves yet: from here on it is not let go for being idle. */
+    fun unpark() {
+        isParked = false
+    }
+
+    /** No screen has a moving picture any more. */
+    fun park() {
+        isGliding = false
+        isParked = engine != null
+    }
+
+    /** Android needs memory. What the screen in front uses stays, or a picture that is moving would stop. */
+    fun trim() {
+        if (isParked) letGo() else engine?.trim(motion.claim?.fit?.spot)
+    }
 
     fun letGo() {
+        isParked = false
         engine?.release()
         engine = null
         paint = null
@@ -70,7 +93,7 @@ internal class LookGlides(private val motion: LookMotion) {
         // Nothing to do on nearly every page.
         if (hue == null && !isTinted) return
         val other = hue?.let { style.choice.tinted(it, style.tokens) }?.let { style.copy(choice = it) }
-        val own = prepared { paintOf(context, style).colors } ?: return
+        val own = prepared { paintOf(context, style) } ?: return
         val colors = other?.let { wanted -> tinted?.takeIf { it.first == wanted }?.second ?: prepared { LookPaint.colorsOf(wanted.choice, wanted.tokens) } ?: return }
         if (other != null && colors != null) tinted = other to colors
         isTinted = colors != null
@@ -115,6 +138,11 @@ internal class LookGlides(private val motion: LookMotion) {
         isGliding = false
     }
 
+    /** Waits until the picture on the surface has come to [claim], or until the surface goes. */
+    suspend fun awaitChanged(claim: LookClaim) {
+        if (motion.light == null) snapshotFlow { !isGliding || !isAllowed || claim.open < 1f }.first { it }
+    }
+
     /** The light is where it had to go. */
     fun lightArrived() {
         if (motion.light?.isLeft == true) isGliding = false
@@ -131,7 +159,7 @@ internal class LookGlides(private val motion: LookMotion) {
     suspend fun begin(context: Context, claim: LookClaim, from: LookSpot?): Boolean {
         if (claim.open == 1f) return true
         if (from == null || from === claim.fit.spot || !can(claim.style, from, claim.fit.spot)) return false
-        val show = LookShow(scene = null, claim, isSmallDevice(context), from)
+        val show = LookShow(claim, isSmallDevice(context), from)
         motion.show = show
         try {
             withTimeoutOrNull(OPEN_MS) { snapshotFlow { claim.open }.first { it == 1f } }
@@ -156,13 +184,16 @@ internal class LookGlides(private val motion: LookMotion) {
             delay(SETTLE_MS)
             motion.awaitQuiet()
         }
-        if (claim.stays && (claim.open < 1f || claim.scene == null)) {
-            val scene = motion.show?.takeIf { it.claim.isLike(claim) }?.scene ?: prepared { check ->
-                LookScene.make(claim.request, isSmallDevice(context), { lookFile(context, it) }, paintOf(context, claim.style), check)
-            } ?: return
-            motion.awaitQuiet()
-            if (claim.open == 1f) claim.scene = scene
-            motion.show = LookShow(scene, claim, isSmallDevice(context))
+        val hasScene = engine?.hasScene(claim) == true
+        if (claim.stays && (claim.open < 1f || !hasScene)) {
+            if (!hasScene) {
+                val scene = prepared { check ->
+                    LookScene.make(claim.request, isSmallDevice(context), { lookFile(context, it) }, paintOf(context, claim.style), check)
+                } ?: return
+                motion.awaitQuiet()
+                engine(context).keep(scene, claim.fit)
+            }
+            motion.show = LookShow(claim, isSmallDevice(context))
             snapshotFlow { claim.open }.first { it == 1f }
         }
         if (loaded == claim.style || damaged == claim.style) return

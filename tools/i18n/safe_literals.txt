@@ -91,6 +91,10 @@
 1	technical	app/src/main/java/tv/own/owntv/features/downloads/DownloadsScreen.kt	jm
 1	technical	app/src/main/java/tv/own/owntv/features/downloads/DownloadsScreen.kt	primary
 1	empty	app/src/main/java/tv/own/owntv/features/downloads/DownloadsViewModel.kt	\0
+1	sql	app/src/main/java/tv/own/owntv/features/downloads/DownloadsViewModel.kt	categories
+1	sql	app/src/main/java/tv/own/owntv/features/downloads/DownloadsViewModel.kt	episodes
+1	sql	app/src/main/java/tv/own/owntv/features/downloads/DownloadsViewModel.kt	movies
+1	sql	app/src/main/java/tv/own/owntv/features/downloads/DownloadsViewModel.kt	series
 4	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	,
 1	technical	app/src/main/java/tv/own/owntv/features/epg/EpgScreen.kt	·
@@ -399,6 +403,7 @@
 1	technical	app/src/main/java/tv/own/owntv/features/recordings/RecordingsScreen.kt	rhdr_$labelRes
 1	technical	app/src/main/java/tv/own/owntv/features/recordings/RecordingsScreen.kt	rhdr_series
 1	technical	app/src/main/java/tv/own/owntv/features/recordings/RecordingsScreen.kt	rs_${it.rule.id}
+1	sql	app/src/main/java/tv/own/owntv/features/recordings/RecordingsViewModel.kt	channels
 2	empty	app/src/main/java/tv/own/owntv/features/search/SearchDetails.kt	\0
 2	technical	app/src/main/java/tv/own/owntv/features/search/SearchDetails.kt	,
 1	technical	app/src/main/java/tv/own/owntv/features/search/SearchDetails.kt	★
@@ -407,12 +412,13 @@
 1	technical	app/src/main/java/tv/own/owntv/features/search/SearchEntries.kt	h-${kind.name}
 1	technical	app/src/main/java/tv/own/owntv/features/search/SearchEntries.kt	m${movie.id}
 1	technical	app/src/main/java/tv/own/owntv/features/search/SearchEntries.kt	p${found.programme.id}-${found.channel.id}
-1	technical	app/src/main/java/tv/own/owntv/features/search/SearchEntries.kt	row-${items.first().key}
+1	technical	app/src/main/java/tv/own/owntv/features/search/SearchEntries.kt	row-${kind.name}-$line
 1	technical	app/src/main/java/tv/own/owntv/features/search/SearchEntries.kt	s${series.id}
+1	empty	app/src/main/java/tv/own/owntv/features/search/SearchFinding.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/features/search/SearchRows.kt	%d
 1	technical	app/src/main/java/tv/own/owntv/features/search/SearchRows.kt	tnum
-2	empty	app/src/main/java/tv/own/owntv/features/search/SearchScreen.kt	\0
-4	empty	app/src/main/java/tv/own/owntv/features/search/SearchViewModel.kt	\0
+1	empty	app/src/main/java/tv/own/owntv/features/search/SearchScreen.kt	\0
+3	empty	app/src/main/java/tv/own/owntv/features/search/SearchViewModel.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/features/search/SearchViewModel.kt	m${item.id}
 1	technical	app/src/main/java/tv/own/owntv/features/search/SearchViewModel.kt	s${item.id}
 1	technical	app/src/main/java/tv/own/owntv/features/search/VoiceSearch.kt	\0
@@ -895,7 +901,6 @@
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/StageStatus.kt	tnum
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/StageStatus.kt	·
 1	empty	app/src/main/java/tv/own/owntv/features/shell/components/StartupSettingsDialogs.kt	\0
-1	technical	app/src/main/java/tv/own/owntv/features/shell/components/SyncStatusPill.kt	tnum
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/VodStage.kt	%.1f
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/VodStage.kt	1080p
 1	technical	app/src/main/java/tv/own/owntv/features/shell/components/VodStage.kt	4K
@@ -1387,32 +1392,6 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/components/FavouriteToast.kt	favourite
 1	empty	app/src/main/java/tv/own/owntv/ui/components/NumberInputDialog.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/ui/components/OwnTVAvatar.kt	\0
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	/Images/
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	/Items/
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	/t/p/
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	Art
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	Backdrop
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	Banner
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	Box
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	BoxRear
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	Chapter
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	Disc
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	Logo
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	Menu
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	Primary
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	Screenshot
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	Thumb
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	_and_h
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	height
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	http://
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	https://
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	image.tmdb.org
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	maxHeight
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	maxWidth
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	maxWidth=
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	media.themoviedb.org
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	original
-1	uri	app/src/main/java/tv/own/owntv/ui/components/PictureSize.kt	width
 1	performance	app/src/main/java/tv/own/owntv/ui/components/PictureTurns.kt	picture-call
 1	empty	app/src/main/java/tv/own/owntv/ui/components/SetTmdbNameDialog.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/ui/components/SetTmdbNameDialog.kt	TMDB
@@ -1477,38 +1456,18 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookJudge.kt	DEPRECATION
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookJudge.kt	NonAtomicOperationOnVolatileField
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookJudge.kt	look-watch
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	across
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	area
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	coats
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	colors
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	colors$i
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	column
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	crests
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	dawn
-2	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	edge
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	frame
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	fronts
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	lift
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	light
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	much
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	noise
-2	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	page
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	panel
-2	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	pattern$i
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	pictures
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	rows
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	share
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	shares
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	side
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	time
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightDrawing.kt	toPatterns
 1	empty	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	$whole and
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	first
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	light
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	look light
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	not here
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	nothing to draw
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightRenderer.kt	the light: ${pace ?: "not here"} (${if (isSmall) "" else "$whole and "}$half ms a picture)
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookLightStage.kt	the light takes too long
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	DEPRECATION
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	Deprecated in Java
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	moving picture: $step, then ${judge.step} ($pictureMs ms a picture)
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	no memory to move
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookMotion.kt	nothing to move
@@ -1530,9 +1489,11 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no graphics memory
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no memory for a picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPictures.kt	no picture
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	$ms $device
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	answered_for
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	introduction_seen
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	owntv_look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookPreferences.kt	speed_
 2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipe.kt	+
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero-dark
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	grain-hero-dark.look
@@ -1572,35 +1533,52 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-stage-dark.look
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-stage-light
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRecipes.kt	silk-stage-light.look
-2	empty	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	\0
+3	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	\0
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	#define FRONT
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	$front
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	${GLES30.glGetString(GLES30.GL_RENDERER)} ${BuildConfig.VERSION_CODE} ${width}x$height
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	a change: $ms ms a picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	across
-2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	area
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	colors
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	area
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	change
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	coats
+2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	colors
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	colors$i
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	column
-2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	edge
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	crests
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	dawn
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	dither
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	edge
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	first
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	frame
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	from
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	fronts
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	gleam
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	hue
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	kit
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	lift
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	look
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	much
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	no change with the screen
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	no measurement
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	noise
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	nothing to draw
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	origin
-2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	page
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	page
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	panel
-1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	pattern
-2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	pattern$i
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	pattern$i
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	picture
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	pictures
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	program $why
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	reaches
-2	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	rows
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	rows
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	scene
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	share
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	shares
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	side
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	skip
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	time
+1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	to
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	toPattern
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	toPatterns
 1	technical	app/src/main/java/tv/own/owntv/ui/look/LookRenderer.kt	waves

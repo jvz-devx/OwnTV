@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import tv.own.owntv.whenMemoryIsCritical
 
 internal const val LOOK_TAG = "OwnTVLook"
 
@@ -44,21 +45,21 @@ internal data class LookRequest(
 )
 
 /** A finished picture: a bitmap for each of [LookPicture.pieces]. */
-internal class LookImage(val pieces: List<ImageBitmap>)
+internal class LookImage(val pieces: List<ImageBitmap>) {
+    val bytes = pieces.sumOf { it.width * it.height * 4 }
+}
 
 /**
  * The pictures behind the screens. Each is made once, off the main thread, one at a time, and is then a plain bitmap
- * in graphics memory, or two small ones where the screen between them is empty. Kept are the ones on screen and the one
- * that was left last, so Back has it at once.
+ * in graphics memory, or two small ones where the screen between them is empty. Kept are the ones on screen and those that
+ * were left last, so who comes back has them at once: see [LookShelf].
  *
  * There is no copy on disk: that would be eight megabytes for every picture and color, to win a moment once.
  */
 internal class LookPictures(context: Context, private val scope: CoroutineScope) : ComponentCallbacks2 {
 
     private val app = context.applicationContext
-    private val ready = HashMap<LookRequest, LookImage>()
-    private val users = HashMap<LookRequest, Int>()
-    private var left: LookRequest? = null
+    private val ready by lazy { LookShelf<LookRequest, LookImage>(if (small) 0 else KEPT_BYTES, LookImage::bytes) }
 
     private val making = Mutex()
     private var workshop: Workshop? = null
@@ -68,35 +69,24 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
 
     init {
         app.registerComponentCallbacks(this)
+        scope.launch { whenMemoryIsCritical(::letGo) }
     }
 
     /** The picture when it is there already. */
-    fun ready(request: LookRequest): LookImage? = synchronized(ready) { ready[request] }
+    fun ready(request: LookRequest): LookImage? = synchronized(this) { ready[request] }
 
     /**
      * Hands the picture to [show] and keeps it until this is cancelled. It is null when it cannot be made. [have] is
      * what [ready] gave: the screen before this one may have pushed it out in the meantime.
      */
     suspend fun use(request: LookRequest, have: LookImage?, show: suspend (LookImage?) -> Unit) {
-        synchronized(ready) {
-            users[request] = (users[request] ?: 0) + 1
-            if (have != null && request !in ready) ready[request] = have
-        }
+        synchronized(this) { ready.take(request, have) }
         try {
             show(ready(request) ?: making.withLock { ready(request) ?: make(request) })
             awaitCancellation()
         } finally {
-            synchronized(ready) {
-                val others = users.getValue(request) - 1
-                if (others > 0) users[request] = others else users -= request
-                if (others == 0 && request in ready) left = request
-                letGo()
-            }
+            synchronized(this) { ready.leave(request) }
         }
-    }
-
-    private fun letGo() {
-        ready.keys.retainAll { it in users || it == left }
     }
 
     private suspend fun make(request: LookRequest): LookImage? = withContext(Dispatchers.Default) {
@@ -108,7 +98,7 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
         Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 5)
         try {
             val shop = workshop ?: Workshop(app, small).also { workshop = it }
-            LookImage(shop.make(request) { ensureActive() }.map { it.asImageBitmap() }).also { synchronized(ready) { ready[request] = it } }
+            LookImage(shop.make(request) { ensureActive() }.map { it.asImageBitmap() }).also { synchronized(this@LookPictures) { ready[request] = it } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -130,10 +120,11 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
     override fun onTrimMemory(level: Int) {
         @Suppress("DEPRECATION")
         if (level < ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) return
-        synchronized(ready) {
-            left = null
-            letGo()
-        }
+        letGo()
+    }
+
+    private fun letGo() {
+        synchronized(this) { ready.clear() }
         if (making.tryLock()) try { workshop = null } finally { making.unlock() }
     }
 
@@ -187,7 +178,54 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
 
     private companion object {
         const val IDLE_MS = 10_000L
+
+        /** One of glow over the whole screen is 8 MB, one of silk 1 to 4. */
+        const val KEPT_BYTES = 12_000_000
         const val SMALL_PICTURE = 960
+    }
+}
+
+/**
+ * What somebody uses, and what was left last: that one always, and more of them for as long as they are no more than [most]
+ * bytes together.
+ */
+internal class LookShelf<K : Any, V : Any>(private val most: Int, private val bytesOf: (V) -> Int) {
+    /** The one that was left last is at the end. */
+    private val all = LinkedHashMap<K, V>()
+    private val users = HashMap<K, Int>()
+
+    operator fun get(key: K): V? = all[key]
+
+    operator fun set(key: K, value: V) {
+        all[key] = value
+    }
+
+    /** From now on somebody uses it. [have]: it may have been pushed out since he got it. */
+    fun take(key: K, have: V?) {
+        users[key] = (users[key] ?: 0) + 1
+        if (have != null && key !in all) all[key] = have
+    }
+
+    fun leave(key: K) {
+        val others = users.getValue(key) - 1
+        if (others > 0) {
+            users[key] = others
+            return
+        }
+        users -= key
+        all.remove(key)?.let { all[key] = it }
+        var bytes = 0
+        var isLast = true
+        for (old in all.keys.filter { it !in users }.asReversed()) {
+            bytes += bytesOf(all.getValue(old))
+            if (!isLast && bytes > most) all -= old
+            isLast = false
+        }
+    }
+
+    /** Only what is used stays. */
+    fun clear() {
+        all.keys.retainAll { it in users }
     }
 }
 

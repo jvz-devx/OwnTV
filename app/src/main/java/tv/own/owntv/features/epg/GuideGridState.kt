@@ -131,15 +131,8 @@ internal class GuideGridState {
     /** Called by a row for what it shows. */
     fun loaded(channelId: Long, programmes: List<EpgProgrammeEntity>?) {
         if (programmes == null || loaded[channelId] === programmes) return
-        // Only the rows on screen matter. Keep the map tight so rows evicted from the ViewModel's LRU
-        // are not held in memory here either.
-        val visibleEnd = minOf(firstRow + visibleRows, channels.size)
-        if (loaded.size >= maxOf(visibleRows + 4, 16)) {
-            val keep = HashSet<Long>(visibleEnd - firstRow + 1)
-            for (i in firstRow until visibleEnd) keep.add(channels[i].id)
-            keep.add(channelId)
-            loaded.keys.retainAll(keep)
-        }
+        // Only the rows on screen matter. The others are read again when they come back.
+        if (loaded.size > 60) loaded.keys.retainAll(channels.subList(firstRow, minOf(firstRow + visibleRows, channels.size)).mapTo(HashSet()) { it.id })
         loaded[channelId] = programmes
     }
 

@@ -11,10 +11,10 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
-import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowRgb565
 import coil3.serviceLoaderEnabled
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.Dispatcher
@@ -27,6 +27,8 @@ import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 import org.koin.core.logger.Level
 import tv.own.owntv.core.network.ConnectivityObserver
+import tv.own.owntv.core.player.MemoryAlarm
+import tv.own.owntv.core.player.MemoryPressure
 import tv.own.owntv.core.util.Perf
 import tv.own.owntv.core.di.coreModule
 import tv.own.owntv.core.di.databaseModule
@@ -34,9 +36,8 @@ import tv.own.owntv.core.di.dataModule
 import tv.own.owntv.di.appModule
 import tv.own.owntv.di.playerModule
 import tv.own.owntv.ui.components.FailedPictures
-import tv.own.owntv.ui.components.FailedPicturesInterceptor
-import tv.own.owntv.ui.components.PictureSizeInterceptor
 import tv.own.owntv.ui.components.PictureTurnsInterceptor
+import tv.own.owntv.ui.components.addPictureLoading
 import tv.own.owntv.ui.components.pictureCalls
 import tv.own.owntv.ui.components.pictureThreads
 import tv.own.owntv.ui.components.quietThreads
@@ -132,6 +133,9 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         // The auto-start wake listener's process stays this bare (see AutoStart.isAutoStartProcess).
         if (tv.own.owntv.features.autostart.AutoStart.isAutoStartProcess(this)) return
         isLowRam = getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
+        if (memoryIsAsked) appScope.launch(Dispatchers.Main) {
+            MemoryAlarm.raised.collect { dropPictures(half = it == MemoryPressure.LOW) }
+        }
         // Warm Compose's process-wide typeface caches off the main thread before first composition.
         appScope.launch {
             runCatching {
@@ -244,11 +248,7 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
             // Everything is named below. What Coil looks up by itself is a second fetcher with a client of its own.
             .serviceLoaderEnabled(false)
             .components {
-                add(PictureTurnsInterceptor())
-                add(FailedPicturesInterceptor(failed, online = connectivity::isOnlineNow))
-                // Last, so it knows what the picture is drawn at and the others see the address as it was given.
-                add(PictureSizeInterceptor(failed, online = connectivity::isOnlineNow))
-                add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient }))
+                addPictureLoading(failed, online = connectivity::isOnlineNow) { imageHttpClient }
             }
             .memoryCache {
                 MemoryCache.Builder()
@@ -292,21 +292,8 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         when (memoryTrimAction(level, isLowRam)) {
-            MemoryTrimAction.CLEAR -> {
-                runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
-                forgetLightTitleArt()
-                tv.own.owntv.ui.stage.forgetScenes()
-                tv.own.owntv.core.files.AudioDetails.trim()
-                tv.own.owntv.features.files.forgetFilesMediaPreviews()
-            }
-            MemoryTrimAction.HALF -> {
-                runCatching {
-                    SingletonImageLoader.get(this).memoryCache?.let { cache ->
-                        cache.trimToSize(cache.size / 2)
-                    }
-                }
-                tv.own.owntv.features.files.forgetFilesMediaPreviews(half = true)
-            }
+            MemoryTrimAction.CLEAR -> dropPictures(half = false)
+            MemoryTrimAction.HALF -> dropPictures(half = true)
             MemoryTrimAction.NONE -> Unit
         }
         // In the background only: with the app on the screen the next request would have to connect again. Off the main
@@ -317,6 +304,19 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         // The engines judge the level themselves: UI_HIDDEN (every Home press) is not pressure for them,
         // and used to leave mpv on a trimmed cache for the rest of the session.
         runCatching { GlobalContext.getOrNull()?.getOrNull<tv.own.owntv.player.PlaybackEngines>()?.onTrimMemory(level) }
+    }
+
+    /** Pictures that can be read again. The ones on screen stay, they are held by what draws them. */
+    private fun dropPictures(half: Boolean) {
+        runCatching {
+            SingletonImageLoader.get(this).memoryCache?.let { cache ->
+                if (half) cache.trimToSize(cache.size / 2) else cache.clear()
+            }
+        }
+        if (half) return
+        forgetLightTitleArt()
+        tv.own.owntv.ui.stage.forgetScenes()
+        tv.own.owntv.core.files.AudioDetails.trim()
     }
 }
 

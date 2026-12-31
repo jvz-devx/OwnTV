@@ -2,10 +2,12 @@ package tv.own.owntv.features.sports
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,6 +86,12 @@ internal sealed interface HubChip {
     data class One(val sport: Sport) : HubChip
 }
 
+/** Atomic selection of both chip rows so sport and league updates never split across emissions. */
+internal data class ChipSelection(
+    val chips: Set<HubChip> = emptySet(),
+    val leagues: Set<String> = emptySet(),
+)
+
 /** O(1) sport and league ranks for one [SportsConfig], avoiding linear indexOf and Pair boxing in sorts. */
 internal class RankTable(config: SportsConfig) {
     private val sportRanks = IntArray(Sport.entries.size) { i -> config.sportOrder.size + i }.apply {
@@ -108,7 +116,12 @@ internal class RankTable(config: SportsConfig) {
  * chosen, or its sport is chosen, or My teams is chosen and it is one of theirs. Row 2: a chosen sport
  * with leagues chosen keeps only those leagues.
  */
-internal class ChipFilter(val config: SportsConfig, val chips: Set<HubChip>, leagues: Set<String>) {
+internal class ChipFilter(val config: SportsConfig, val selection: ChipSelection) {
+    constructor(config: SportsConfig, chips: Set<HubChip>, leagues: Set<String>) :
+        this(config, ChipSelection(chips, leagues))
+
+    val chips: Set<HubChip> get() = selection.chips
+    val rawLeagues: Set<String> get() = selection.leagues
     val ranks = RankTable(config)
     private val chosenSports = chips.filterIsInstance<HubChip.One>().mapTo(HashSet()) { it.sport }
     private val myTeamsBySport: Array<Set<String>?> = arrayOfNulls<Set<String>>(Sport.entries.size).apply {
@@ -123,7 +136,7 @@ internal class ChipFilter(val config: SportsConfig, val chips: Set<HubChip>, lea
         .sortedWith { a, b -> ranks.compare(a.sport, a.key, b.sport, b.key) }
 
     /** The chosen leagues; a remembered league the profile no longer follows filters nothing. */
-    val activeLeagues: Set<String> = leagues.filterTo(HashSet()) { k -> sportLeagues.any { it.key == k } }
+    val activeLeagues: Set<String> = rawLeagues.filterTo(HashSet()) { k -> sportLeagues.any { it.key == k } }
 
     private val activeLeaguesBySport: Array<Set<String>?> = arrayOfNulls<Set<String>>(Sport.entries.size).apply {
         if (activeLeagues.isNotEmpty()) {
@@ -165,6 +178,17 @@ internal class ChipFilter(val config: SportsConfig, val chips: Set<HubChip>, lea
         followed.filter { l ->
             (l.sport in chosenSports && activeLeaguesBySport[l.sport.ordinal].let { it == null || l.key in it }) || (myTeams && l.sport in teamSports)
         }.map { it.key }
+    }
+}
+
+/** One-entry cache so Scores, Calendar and Leagues share a single [ChipFilter] per (config, selection). */
+internal class ChipFilterCache {
+    @Volatile private var cached: ChipFilter? = null
+
+    fun get(config: SportsConfig, selection: ChipSelection): ChipFilter {
+        val prev = cached
+        if (prev != null && prev.config == config && prev.selection == selection) return prev
+        return ChipFilter(config, selection).also { cached = it }
     }
 }
 
@@ -212,27 +236,127 @@ data class LeagueCardsState(val cards: List<LeagueCard>, val board: SportsBoard)
  * months around today, which hold its fixtures and results.
  */
 data class LeagueView(val league: League, val board: SportsBoard, val months: List<CalendarMonth>) {
-    private val all: List<Match> by lazy {
-        (months.flatMap { it.days.values.flatten() } + board.matches.filter { it.feed == league.key }).associateBy { it.key }.values.toList()
+    private class Merged(
+        val matchKeys: Set<String>,
+        val onBoard: List<Match>,
+        val rawFixtures: ArrayList<Match>,
+        val rawResults: ArrayList<Match>,
+    )
+
+    // Walk months and board once to build membership, onBoard and partitioned raw lists without
+    // recomputing Match.key or sorting panes that are not displayed.
+    private val mergedLazy = lazy {
+        val leagueKey = league.key
+        val byKey = LinkedHashMap<String, Match>()
+        for (i in 0 until months.size) {
+            for (dayList in months[i].days.values) {
+                for (j in 0 until dayList.size) {
+                    val m = dayList[j]
+                    byKey[m.key] = m
+                }
+            }
+        }
+        val seenBoard = HashSet<String>()
+        val seenOnBoard = HashSet<String>()
+        val onBoardList = ArrayList<Match>()
+        var extraOnBoardKeys: HashSet<String>? = null
+
+        fun ingestBoard(buckets: Map<String, List<Match>>) {
+            for ((feedKey, list) in buckets) {
+                val isLeagueBucket = feedKey == leagueKey
+                for (i in 0 until list.size) {
+                    val m = list[i]
+                    val matchesFeed = m.feed == leagueKey
+                    if (!isLeagueBucket && !matchesFeed) continue
+                    val key = m.key
+                    if (matchesFeed && seenBoard.add(key)) byKey[key] = m
+                    if (isLeagueBucket && seenOnBoard.add(key)) {
+                        onBoardList.add(m)
+                        if (!matchesFeed) {
+                            (extraOnBoardKeys ?: HashSet<String>().also { extraOnBoardKeys = it }).add(key)
+                        }
+                    }
+                }
+            }
+        }
+
+        ingestBoard(board.today)
+        ingestBoard(board.tomorrow)
+        if (onBoardList.size > 1) onBoardList.sortBy { it.startMs }
+
+        val rawFixtures = ArrayList<Match>()
+        val rawResults = ArrayList<Match>()
+        for (m in byKey.values) {
+            if (m.state != MatchState.POST) rawFixtures.add(m) else rawResults.add(m)
+        }
+        val keys = if (extraOnBoardKeys == null) {
+            HashSet<String>(byKey.keys)
+        } else {
+            HashSet<String>(byKey.size + extraOnBoardKeys!!.size).apply {
+                addAll(byKey.keys)
+                addAll(extraOnBoardKeys!!)
+            }
+        }
+        Merged(keys, onBoardList, rawFixtures, rawResults)
+    }
+
+    private val merged: Merged get() = mergedLazy.value
+
+    private val fixturesLazy = lazy {
+        merged.rawFixtures.also { if (it.size > 1) it.sortBy { m -> m.startMs } }
     }
 
     /** Still to be played (live first, then the soonest). */
-    val fixtures: List<Match> by lazy { all.filter { it.state != MatchState.POST }.sortedBy { it.startMs } }
+    val fixtures: List<Match> get() = fixturesLazy.value
+
+    private val resultsLazy = lazy {
+        merged.rawResults.also { if (it.size > 1) it.sortByDescending { m -> m.startMs } }
+    }
 
     /** Played, latest first. */
-    val results: List<Match> by lazy { all.filter { it.state == MatchState.POST }.sortedByDescending { it.startMs } }
+    val results: List<Match> get() = resultsLazy.value
 
     /** Today's and tomorrow's matches on the board, live kept fresh: "This matchday". */
-    val onBoard: List<Match> by lazy { (board.today[league.key].orEmpty() + board.tomorrow[league.key].orEmpty()).distinctBy { it.key }.sortedBy { it.startMs } }
+    val onBoard: List<Match> get() = merged.onBoard
 
-    /** Every match key shown on any pane of this league, for focus recovery. */
-    val matchKeys: Set<String> by lazy {
-        HashSet<String>((all.size + onBoard.size) * 2).apply {
-            for (i in 0 until all.size) add(all[i].key)
-            for (i in 0 until onBoard.size) add(onBoard[i].key)
+    /** Every match key shown on any pane of this league, built alongside the merge for focus recovery. */
+    val matchKeys: Set<String> get() = merged.matchKeys
+
+    /** Prepares membership and only the sorted list(s) needed by [pane] on the worker thread. */
+    internal fun prepareForPane(pane: LeaguePane?) {
+        val m = merged
+        when (pane) {
+            LeaguePane.TABLE, LeaguePane.MATCHES -> if (m.onBoard.isEmpty()) fixtures
+            LeaguePane.FIXTURES -> fixtures
+            LeaguePane.RESULTS -> results
+            LeaguePane.DRIVERS, LeaguePane.CONSTRUCTORS, LeaguePane.RACES -> {
+                fixtures
+                results
+            }
+            LeaguePane.RANKINGS, null -> Unit
         }
     }
+
+    internal val hasMerged: Boolean get() = mergedLazy.isInitialized()
+    internal val hasSortedFixtures: Boolean get() = fixturesLazy.isInitialized()
+    internal val hasSortedResults: Boolean get() = resultsLazy.isInitialized()
 }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun leagueViewFlow(
+    league: League,
+    board: Flow<SportsBoard>,
+    previousMonth: Flow<CalendarMonth>,
+    currentMonth: Flow<CalendarMonth>,
+    nextMonth: Flow<CalendarMonth>,
+    activePane: () -> LeaguePane? = { panesOf(league).firstOrNull() },
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+): Flow<LeagueView> = combine(board, previousMonth, currentMonth, nextMonth) { b, m0, m1, m2 ->
+    LeagueView(league, b, listOf(m0, m1, m2))
+}.mapLatest { view ->
+    view.prepareForPane(activePane())
+    view
+}.flowOn(dispatcher)
 
 /** Pre-filtered and ranked lists for the Scores tab, built off the main thread once per board, filter, config and minute. */
 internal data class SportsHubLists(
@@ -300,6 +424,22 @@ internal fun buildHubLists(
     )
 }
 
+/** Request key for the Calendar tab's shown month; including [zone] restarts local-day grouping on zone change. */
+internal data class MonthAsk(
+    val leagues: Set<String>,
+    val month: YearMonth,
+    val focus: LocalDate?,
+    val zone: ZoneId = ZoneId.systemDefault(),
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun calendarMonthFlow(
+    asks: Flow<MonthAsk?>,
+    provider: (MonthAsk) -> Flow<CalendarMonth>,
+): Flow<CalendarMonth?> = asks.flatMapLatest { a ->
+    if (a == null) flowOf(null) else provider(a)
+}
+
 /**
  * Everything the hub draws. No channels: those are found per match, on the
  * match page ([SportsViewModel.matchPage]). [rebuilding] is true while the board is being rebuilt.
@@ -312,12 +452,6 @@ data class SportsHubState(
     val rebuilding: Boolean = false,
     /** Start times of the profile's programme reminders, keyed `start|title`, so a card can show "Reminder". */
     val reminders: Set<String> = emptySet(),
-    val nowMs: Long = System.currentTimeMillis(),
-    val todayCount: Int = 0,
-    val liveCount: Int = 0,
-    val live: List<Match> = emptyList(),
-    val soon: List<Match> = emptyList(),
-    val cardKeys: Set<String> = emptySet(),
 )
 
 /**
@@ -373,46 +507,33 @@ class SportsViewModel(
         if (pid < 0) flowOf(emptySet()) else reminders.observe(pid).map { list -> list.map { reminderKey(it.startMs, it.title) }.toSet() }
     }
 
-    /** One minute clock shared by the Sports tabs; stops when no Sports screen is shown. */
-    val minuteMs: StateFlow<Long> = flow {
+    private var minuteCounter = 0L
+
+    /** Minute-boundary refresh trigger shared by the Sports tabs; stops when no Sports screen is shown. */
+    val minuteTick: StateFlow<Long> = flow {
         while (true) {
+            emit(++minuteCounter)
             val now = System.currentTimeMillis()
-            emit(now)
             delay(60_000L - (now % 60_000L))
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), System.currentTimeMillis())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     // --- The chips, shared by the three tabs ---------------------------------------------------------
 
-    private val _chips = MutableStateFlow(playback.hubChip)
-    private val _leagues = MutableStateFlow(playback.hubLeague)
+    private val _selection = MutableStateFlow(ChipSelection(playback.hubChip, playback.hubLeague))
 
-    /** Both chip rows are multi-select: nothing chosen = All. Kept while the app runs (in [SportsPlayback]). */
-    internal val chips: StateFlow<Set<HubChip>> = _chips.asStateFlow()
-    val leagues: StateFlow<Set<String>> = _leagues.asStateFlow()
+    /** Both chip rows are multi-select and published atomically: nothing chosen = All. Kept in [SportsPlayback]. */
+    internal val selection: StateFlow<ChipSelection> = _selection.asStateFlow()
 
-    private class HubSnapshot(val board: SportsBoard, val config: SportsConfig, val nowMs: Long, val lists: SportsHubLists)
+    private val filterCache = ChipFilterCache()
 
-    private val hubBoard: Flow<HubSnapshot> = combine(board, config, _chips, _leagues, minuteMs) { b, c, ch, l, now ->
-        HubSnapshot(b, c, now, buildHubLists(b, ChipFilter(c, ch, l), now))
-    }.flowOn(Dispatchers.Default)
+    /** One [ChipFilter] reused across Scores, Calendar and Leagues while config and selection stay unchanged. */
+    internal fun filterFor(config: SportsConfig, selection: ChipSelection): ChipFilter = filterCache.get(config, selection)
 
-    val hub: StateFlow<SportsHubState> = combine(hubBoard, onNow, hasPlaylist, repository.rebuild, reminderKeys) { snap, n, has, r, rem ->
-        SportsHubState(
-            board = snap.board,
-            config = snap.config,
-            onNow = n,
-            hasPlaylist = has,
-            rebuilding = r is RebuildState.Running,
-            reminders = rem,
-            nowMs = snap.nowMs,
-            todayCount = snap.lists.todayCount,
-            liveCount = snap.lists.liveCount,
-            live = snap.lists.live,
-            soon = snap.lists.soon,
-            cardKeys = snap.lists.cardKeys,
-        )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsHubState())
+    val hub: StateFlow<SportsHubState> = combine(board, config, onNow, hasPlaylist, repository.rebuild) { b, c, n, has, r ->
+        SportsHubState(b, c, n, has, rebuilding = r is RebuildState.Running)
+    }.combine(reminderKeys) { s, r -> s.copy(reminders = r) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsHubState())
 
     /** The profile's programme reminders, keyed `start|title` ([reminderKey]), so a row can show its bell. */
     val reminderSet: StateFlow<Set<String>> = reminderKeys.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
@@ -421,10 +542,26 @@ class SportsViewModel(
     val sportsConfig: StateFlow<SportsConfig> = config.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsConfig())
 
     internal fun setChips(chips: Set<HubChip>, leagues: Set<String>) {
-        _chips.value = chips
-        _leagues.value = leagues
+        _selection.value = ChipSelection(chips, leagues)
         playback.hubChip = chips
         playback.hubLeague = leagues
+    }
+
+    internal fun toggleChip(chip: HubChip) {
+        val cur = _selection.value
+        val next = if (chip in cur.chips) cur.chips - chip else cur.chips + chip
+        setChips(next, cur.leagues)
+    }
+
+    internal fun toggleLeagueFilter(leagueKey: String, validLeagues: Set<String>) {
+        val cur = _selection.value
+        val active = cur.leagues.filterTo(HashSet()) { it in validLeagues }
+        val next = if (leagueKey in active) active - leagueKey else active + leagueKey
+        setChips(cur.chips, next)
+    }
+
+    internal fun clearLeagueFilter() {
+        setChips(_selection.value.chips, emptySet())
     }
 
     /** Opens [leagueKey] in the Leagues tab: its sport and that league chosen, as the chips would. */
@@ -450,19 +587,16 @@ class SportsViewModel(
 
     // --- The Calendar tab ----------------------------------------------------------------------------
 
-    private data class MonthAsk(val leagues: Set<String>, val month: YearMonth, val focus: LocalDate?)
-
     private val monthAsk = MutableStateFlow<MonthAsk?>(null)
 
     /** The Calendar shows [month] of [leagues]; [focus] is fetched first where the feed is per day (cricket). */
-    fun showMonth(leagues: Set<String>, month: YearMonth, focus: LocalDate?) {
-        monthAsk.value = MonthAsk(leagues, month, focus)
+    fun showMonth(leagues: Set<String>, month: YearMonth, focus: LocalDate?, zone: ZoneId = ZoneId.systemDefault()) {
+        monthAsk.value = MonthAsk(leagues, month, focus, zone)
     }
 
     /** The shown month, while the Calendar is on screen (`Demand.Calendar` keeps today and tomorrow live). */
-    val calendarMonth: StateFlow<CalendarMonth?> = monthAsk.flatMapLatest { a ->
-        if (a == null) flowOf(null)
-        else combine(calendar.month(a.leagues, a.month, a.focus), repository.observe(Demand.Calendar)) { m, _ -> m }
+    val calendarMonth: StateFlow<CalendarMonth?> = calendarMonthFlow(monthAsk) { a ->
+        combine(calendar.month(a.leagues, a.month, a.focus), repository.observe(Demand.Calendar)) { m, _ -> m }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // --- The Home row --------------------------------------------------------------------------------
@@ -602,13 +736,19 @@ class SportsViewModel(
         val league = key?.let(SportsCatalog::league) ?: return@flatMapLatest flowOf(null)
         val now = YearMonth.now()
         val keys = setOf(key)
-        combine(
-            repository.observe(Demand.LeaguePage(key)),
-            calendar.month(keys, now.minusMonths(1)),
-            calendar.month(keys, now),
-            calendar.month(keys, now.plusMonths(1)),
-        ) { b, m0, m1, m2 -> LeagueView(league, b, listOf(m0, m1, m2)) }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        val panes = panesOf(league)
+        leagueViewFlow(
+            league = league,
+            board = repository.observe(Demand.LeaguePage(key)),
+            previousMonth = calendar.month(keys, now.minusMonths(1)),
+            currentMonth = calendar.month(keys, now),
+            nextMonth = calendar.month(keys, now.plusMonths(1)),
+            activePane = {
+                val idx = if (leagueTabOf == key) leagueTab.value else 0
+                panes.getOrNull(idx) ?: panes.firstOrNull()
+            },
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // --- The team page -------------------------------------------------------------------------------
 

@@ -3,7 +3,6 @@ package tv.own.owntv.features.search
 import tv.own.owntv.core.content.ProgrammeSearchResult
 import tv.own.owntv.core.content.SearchKind
 import tv.own.owntv.core.content.SearchResults
-import tv.own.owntv.core.content.SearchStep
 import tv.own.owntv.core.database.dao.ChannelSearchResult
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.MovieEntity
@@ -39,8 +38,13 @@ internal sealed interface SearchEntry {
         override val items = listOf(item)
     }
 
-    /** Films or series side by side: all of a kind on one line that scrolls, or one line of a [grid]. */
-    data class Posters(override val items: List<SearchItem>, val grid: Boolean) : SearchEntry { override val key = "row-${items.first().key}" }
+    /**
+     * Films or series side by side: all of a kind on one line that scrolls, or line number [line] of a [grid].
+     * The key is not that of a film, so the line stays when an update puts another film first.
+     */
+    data class Posters(val kind: SearchKind, override val items: List<SearchItem>, val grid: Boolean, val line: Int = 0) : SearchEntry {
+        override val key = "row-${kind.name}-$line"
+    }
 
     data class AllChannels(val count: Int) : SearchEntry { override val key = "all-channels" }
 }
@@ -68,8 +72,8 @@ internal fun searchEntries(results: SearchResults, grouped: Boolean, capChannels
         if (grouped) add(SearchEntry.Heading(kind, items.size))
         when {
             kind == SearchKind.MOVIES || kind == SearchKind.SERIES ->
-                if (grouped) add(SearchEntry.Posters(items, grid = false))
-                else items.chunked(columns.coerceAtLeast(1)).forEach { add(SearchEntry.Posters(it, grid = true)) }
+                if (grouped) add(SearchEntry.Posters(kind, items, grid = false))
+                else items.chunked(columns.coerceAtLeast(1)).forEachIndexed { line, some -> add(SearchEntry.Posters(kind, some, grid = true, line)) }
             kind == SearchKind.LIVE && capChannels && items.size > CHANNELS_AMONG_OTHERS -> {
                 items.take(CHANNELS_AMONG_OTHERS).forEach { add(SearchEntry.Line(it)) }
                 add(SearchEntry.AllChannels(items.size))
@@ -79,42 +83,6 @@ internal fun searchEntries(results: SearchResults, grouped: Boolean, capChannels
     }
 }
 
-/**
- * What the search page shows for [typedQuery] given [step] and active [kinds].
- * "Nothing found" and a count of 0 only appear once [step] answers [typedQuery] and nothing is pending.
- */
-internal data class SearchDisplay(
-    val results: SearchResults,
-    val shown: SearchResults,
-    val showNothingFound: Boolean,
-    val showTotalCount: Boolean,
-    val matchesQuery: Boolean,
-    val programmesPending: Boolean,
-) {
-    /** Whether the filter tab for [kind] may show its count right now. */
-    fun showTabCount(kind: SearchKind): Boolean {
-        if (!matchesQuery) return false
-        if (results.count(kind) > 0) return true
-        return kind != SearchKind.TV_SHOWS || !programmesPending
-    }
-}
-
-internal fun searchDisplay(typedQuery: String, step: SearchStep, kinds: Set<SearchKind>): SearchDisplay {
-    val trimmed = typedQuery.trim()
-    val matchesQuery = step.query == trimmed
-    val results = if (matchesQuery) step.results else SearchResults()
-    val shown = results.only(kinds)
-    val total = shown.channels.size + shown.movies.size + shown.series.size + shown.programmes.size
-    return SearchDisplay(
-        results = results,
-        shown = shown,
-        showNothingFound = matchesQuery && !step.programmesPending && shown.isEmpty,
-        showTotalCount = matchesQuery && (total > 0 || !step.programmesPending),
-        matchesQuery = matchesQuery,
-        programmesPending = !matchesQuery || step.programmesPending,
-    )
-}
-
 /** Where the item [key] is: the line, and its place on that line. Null when it is not shown. */
 internal fun List<SearchEntry>.placeOf(key: String): Pair<Int, Int>? {
     forEachIndexed { line, entry ->
@@ -122,13 +90,6 @@ internal fun List<SearchEntry>.placeOf(key: String): Pair<Int, Int>? {
         if (at >= 0) return line to at
     }
     return null
-}
-
-/** Precomputed key to (line, index) lookup so focus moves do not scan all entries. */
-internal fun List<SearchEntry>.placeMap(): Map<String, Pair<Int, Int>> = HashMap<String, Pair<Int, Int>>(size).apply {
-    forEachIndexed { line, entry ->
-        entry.items.forEachIndexed { at, item -> put(item.key, line to at) }
-    }
 }
 
 /** How the page divides its width, in design pixels: what the results get, and whether the details fit beside them. */

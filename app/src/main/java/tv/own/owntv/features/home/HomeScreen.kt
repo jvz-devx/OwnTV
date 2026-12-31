@@ -76,6 +76,7 @@ import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.formatCount
 import tv.own.owntv.ui.components.rememberFavouriteToast
 import tv.own.owntv.ui.components.rememberInAppToast
+import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.rememberBestDateFormatter
 import tv.own.owntv.ui.stage.LocalPageTurns
 import tv.own.owntv.ui.stage.StageFrame
@@ -158,8 +159,9 @@ fun HomeScreen(
     var hidden by remember { mutableStateOf(emptySet<Long>()) }
     val shownFavourites = remember { arrayOf(emptyList<ChannelEntity>()) }
     val favourites = remember(state.favoriteLive, removed) {
-        keepRemoved(shownFavourites[0], state.favoriteLive, removed) { it.id }.also { shownFavourites[0] = it }
+        keepRemoved(shownFavourites[0], state.favoriteLive, removed) { it.id }
     }
+    SideEffect { shownFavourites[0] = favourites }
 
     val group = remember(rail) { homeGroup(rail) }
     val groupKey = group?.key
@@ -175,8 +177,10 @@ fun HomeScreen(
     val keptSections = remember { arrayOf(emptyList<HomeSection>()) }
     val sections = remember(state, favourites, groupChannels, matches, hidden) {
         val built = if (state.isLoading) emptyList() else homeSections(state, favourites, groupChannels, matches, hidden)
-        reuseEqualSections(keptSections[0], built).also { keptSections[0] = it }
+        reuseEqualSections(keptSections[0], built)
     }
+    // Publish after commit so an abandoned composition cannot replace the previous section list.
+    SideEffect { keptSections[0] = sections }
     val channels = remember(sections) {
         // Also those of a row without programmes: the stage says what is on.
         sections.flatMap { section ->
@@ -188,7 +192,7 @@ fun HomeScreen(
             }
         }.distinctBy { it.id }
     }
-    LaunchedEffect(channels, now) { liveVm.ensureNowPlaying(channels) }
+    LaunchedEffect(channels, now) { liveVm.keepNowPlaying(channels) }
     val programmes by liveVm.nowProgrammes.collectAsStateWithLifecycle()
     // Reads the programmes itself when a tile asks, so new ones draw only the tiles that show them.
     val onNow = remember(now) {
@@ -285,6 +289,7 @@ fun HomeScreen(
         onTitleMenu = { pages.menu = it },
     ))
     val facts = remember(now, onNow, favoriteChannels, removed) { HomeChannelFacts(now, onNow, favoriteChannels, removed) }
+    val titles = rememberShownTitles()
     val startName = start?.displayLabel()?.let { label -> remember(label) { ProviderTags.parse(label).name } }
     // Of the group whose channels are on screen, which is the old one until those of another are read.
     val groupTitle = remember(rail, groupChannels?.group) { rail.firstOrNull { it.key == groupChannels?.group } }?.let { homeGroupTitle(it) }
@@ -301,7 +306,12 @@ fun HomeScreen(
             sections.isNotEmpty() -> HomePage(focus, top = if (hasStage) homeRowsTop() else StageFrame.BodyTop - 4.mpx, onStart = { column.focus() }) {
                 itemsIndexed(sections, key = { _, section -> section.id }, contentType = { _, section -> section::class }) { i, section ->
                     HomeSectionView(
-                        section, focus, actions, facts, backdrops, sportsConfig, favoriteTitle,
+                        section, focus, actions,
+                        facts = if (section.usesFacts) facts else null,
+                        titles = titles,
+                        backdrops = backdrops,
+                        sportsConfig = sportsConfig,
+                        favoriteTitles = favoriteTitle,
                         group = startName,
                         groupTitle = groupTitle,
                         first = firstRowFocusRequester.takeIf { i == 0 },

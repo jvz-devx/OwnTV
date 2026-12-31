@@ -23,7 +23,24 @@ class LookLightTest {
         LookLight(LookLightColors(tokensOf(isLight), if (isLight) tokensOf(false) else null, LAUNCH, 148, 596), choice, screen, fromLaunch).also { it.pace = pace }
 
     /** Every picture of the next [ms], at the pace of a screen. */
-    private fun LookLight.film(ms: Int): List<List<LookPass>> = List(ms / 16) { step(16f) }
+    private fun LookLight.film(ms: Int): List<List<LookPass>> = List(ms / 16) { step(16f).map { it.copy() } }
+
+    /** The next step writes over what the last one gave. */
+    private fun LookPass.copy() = LookPass(page, panelColor, panelTo).also {
+        it.style = style
+        shares.copyInto(it.shares)
+        it.open = open
+        it.column = column
+        it.panel = panel
+        it.panelFrom = panelFrom
+        it.coats += coats
+        fronts.copyInto(it.fronts)
+        crests.copyInto(it.crests)
+        it.much = much
+        it.edge = edge
+        it.isWhole = isWhole
+    }
+
     private fun LookLight.settle(): List<LookPass> = film(4000).last().also { assertFalse(isMoving) }
 
     /** How far the front of a look has come. */
@@ -156,7 +173,7 @@ class LookLightTest {
         val looks = listOf(glow, ribbed, silk, none, glow, none, ribbed, silk)
         val light = light()
         for ((i, look) in looks.withIndex()) {
-            var before = light.step(0f)
+            var before = light.step(0f).map { it.copy() }
             light.show(look, Offset(300f + 90 * i, 832f))
             if (i % 3 == 1) light.travel(if (i % 2 == 0) LookScreen.HOME else LookScreen.DETAILS)
             for (passes in light.film(130)) {
@@ -258,6 +275,25 @@ class LookLightTest {
         val fronts = light.step(0f).last().fronts
         assertEquals(500f, fronts[0], 0.5f)
         assertEquals(800f, fronts[1], 0.5f)
+    }
+
+    @Test
+    fun `the parts of the screen lie next to each other, each with its own panel`() {
+        val parts = LookParts()
+        fun of(panel: Float, from: Float, column: Float) = LookPass(0, 0, 596).run {
+            style = light().styleOf(silk)
+            this.panel = panel
+            panelFrom = from
+            this.column = column
+            parts.cut(this)
+            List(parts.count) { listOf(parts.left(it), parts.right(it), parts.column(it), parts.panel(it)) }
+        }
+        assertEquals(listOf(listOf(0f, 1920f, 0f, 0f)), of(0f, 0f, 0f))
+        assertEquals(listOf(listOf(0f, 148f, 0f, 0.5f), listOf(148f, 596f, 0f, 0.5f), listOf(596f, 1920f, 0f, 0f)), of(0.5f, 0f, 0f))
+        assertEquals(listOf(listOf(0f, 148f, 0f, 0f), listOf(148f, 596f, 1f, 1f), listOf(596f, 1920f, 0f, 0f)), of(1f, 148f, 1f))
+        assertEquals(
+            listOf(listOf(0f, 70f, 0f, 0f), listOf(70f, 148f, 0f, 1f), listOf(148f, 596f, 0f, 1f), listOf(596f, 1920f, 0f, 0f)), of(1f, 70f, 0f),
+        )
     }
 
     @Test

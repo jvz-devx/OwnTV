@@ -1,8 +1,10 @@
 package tv.own.owntv.features.home
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.core.database.entity.ChannelEntity
 import tv.own.owntv.core.database.entity.MovieEntity
@@ -55,5 +57,54 @@ class HomeStageTest {
         assertEquals("http://example.invalid/b.jpg", info?.backdropUrl)
         assertEquals(2014, info?.year)
         assertEquals("A plot.", info?.plot)
+    }
+
+    @Test
+    fun logoCacheIsBoundedAndEvictsLeastRecentlyUsed() {
+        val cache = BoundedLogoUrls(limit = 3)
+        cache.add("u1")
+        cache.add("u2")
+        cache.add("u3")
+        // Touch u1 so u2 becomes the oldest.
+        assertTrue("u1" in cache)
+        cache.add("u4")
+
+        assertEquals(3, cache.size)
+        assertTrue("u1" in cache)
+        assertFalse("u2" in cache)
+        assertTrue("u3" in cache)
+        assertTrue("u4" in cache)
+    }
+
+    @Test
+    fun evictedLogoStillShowsImmediatelyWhenMetadataOrImageCacheHoldsIt() {
+        val cache = BoundedLogoUrls(limit = 2)
+        cache.add("logo-1")
+        cache.add("logo-2")
+        cache.add("logo-3")
+        assertFalse("logo-1" in cache)
+
+        // Still known on the bounded metadata cache: resolves immediately without checking image cache.
+        var cacheChecks = 0
+        assertEquals(
+            "logo-1",
+            immediateStageLogo("logo-1", cache, knownInMetadata = true) { cacheChecks++; false },
+        )
+        assertEquals(0, cacheChecks)
+        assertTrue("logo-1" in cache)
+
+        // Evict logo-1 again and verify an image-cache hit also resolves immediately.
+        cache.add("logo-4")
+        cache.add("logo-5")
+        assertFalse("logo-1" in cache)
+        assertEquals(
+            "logo-1",
+            immediateStageLogo("logo-1", cache, knownInMetadata = false) { cacheChecks++; true },
+        )
+        assertEquals(1, cacheChecks)
+        assertTrue("logo-1" in cache)
+
+        // Unseen logo with neither metadata knowledge nor image cache returns null.
+        assertNull(immediateStageLogo("logo-unseen", cache, knownInMetadata = false) { false })
     }
 }

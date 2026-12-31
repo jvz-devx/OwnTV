@@ -1,6 +1,13 @@
 package tv.own.owntv.features.vod
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FavouriteTitlesTest {
@@ -35,8 +42,55 @@ class FavouriteTitlesTest {
     }
 
     @Test
+    fun `one stays behind its neighbour when the others change places`() {
+        assertEquals(listOf(4L, 1L, 2L, 3L), keep(shown = listOf(1, 2, 3, 4), fresh = listOf(4, 1, 3), 2))
+        assertEquals(listOf(3L, 4L, 1L), keep(shown = listOf(1, 3, 4), fresh = listOf(3, 1), 4))
+        assertEquals("the title in front of it is gone too", listOf(1L, 3L, 4L), keep(shown = listOf(1, 2, 3, 4), fresh = listOf(1, 4), 3))
+    }
+
+    @Test
+    fun `a long list costs a few looks at each title and not one at every other`() {
+        val all = (1L..2_000L).toList()
+        var looks = 0
+        val result = keepInPlace(shown = all, fresh = all - 1_000L, kept = setOf(1_000L)) { looks++; it }
+        assertEquals(all, result)
+        assertTrue("$looks looks", looks < 10 * all.size)
+    }
+
+    @Test
     fun `without a touched title the list is the new one`() {
         assertEquals(listOf(3L, 1L), keep(shown = listOf(1, 2, 3), fresh = listOf(3, 1)))
         assertEquals(listOf(3L, 1L), keep(shown = emptyList(), fresh = listOf(3, 1), 7))
+    }
+
+    @Test
+    fun `leaving during an in-flight read does not retain the stale favourite list`() = runBlocking {
+        val favs = FavouriteTitles<Long>({ it }, { "Title $it" })
+        val gate = CompletableDeferred<Unit>()
+        var reads = 0
+        val changes = MutableStateFlow(0)
+        var emitted = 0
+
+        val job = launch {
+            favs.titles("owner-a", "", changes) {
+                reads++
+                if (reads == 1) {
+                    withContext(NonCancellable) { gate.await() }
+                    listOf(1L, 2L)
+                } else {
+                    listOf(3L)
+                }
+            }.collect { emitted++ }
+        }
+        while (reads == 0) kotlinx.coroutines.yield()
+        favs.onToggled(1L)
+        favs.leave()
+        gate.complete(Unit)
+        while (emitted == 0) kotlinx.coroutines.yield()
+        job.cancel()
+
+        assertEquals(1, emitted)
+        // Stale [1L, 2L] was dropped by the generation check and toggled 1L was not carried into [3L].
+        assertEquals(listOf(3L), favs.currentShown())
     }
 }

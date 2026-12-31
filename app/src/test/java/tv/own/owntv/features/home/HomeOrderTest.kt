@@ -1,6 +1,7 @@
 package tv.own.owntv.features.home
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -180,5 +181,22 @@ class HomeOrderTest {
         val kept = reuseEqualSections(listOf(fav, recentOld), listOf(favNew, recentNew))
         assertTrue(kept[0] === fav)
         assertTrue(kept[1] === recentNew)
+    }
+
+    @Test
+    fun onlyLiveAndClockSectionsNeedChannelFacts() {
+        val ch = channel(1)
+        val group = HomeGroupChannels(LiveKey.All, listOf(ch), listOf(ch))
+        assertTrue(HomeSection.Channels(HomeRow.FAVORITE_CHANNELS, listOf(ch), withProgramme = true).usesFacts)
+        assertTrue(HomeSection.Group(group, listOf(ch)).usesFacts)
+        assertTrue(HomeSection.KeepWatching(emptyList()).usesFacts)
+        assertTrue(HomeSection.Sports(emptyList()).usesFacts)
+
+        assertFalse(HomeSection.Welcome().usesFacts)
+        assertFalse(HomeSection.NewEpisodes(emptyList()).usesFacts)
+        assertFalse(HomeSection.Continue(HomeRow.CONTINUE_MOVIES, emptyList()).usesFacts)
+        assertFalse(HomeSection.Movies(emptyList()).usesFacts)
+        assertFalse(HomeSection.Series(emptyList(), emptyMap()).usesFacts)
+        assertFalse(HomeSection.Titles(HomeRow.TRENDING, emptyList()).usesFacts)
     }
 }

@@ -84,7 +84,8 @@ internal fun FavoritesPage(
     onPlayMovie: (Long) -> Unit,
     onOpenSeries: (Long) -> Unit,
 ) {
-    val counts by vm.favorites.collectAsStateWithLifecycle()
+    val view by vm.view.collectAsStateWithLifecycle()
+    val counts = vm.favorites.collectAsStateWithLifecycle().value.visibleIn(view)
     val stored by vm.favouriteLists.collectAsStateWithLifecycle()
     val move by vm.move.collectAsStateWithLifecycle()
     val place = vm.place.favorites
@@ -94,17 +95,12 @@ internal fun FavoritesPage(
     val rows = rememberRowFocus(place, list)
 
     // Touched here means its heart was pressed since this tab opened: it stays listed whatever the heart says.
-    var touched by remember(filter) { mutableStateOf(emptySet<FavouriteKey>()) }
-    var removed by remember(filter) { mutableStateOf(emptySet<FavouriteKey>()) }
-    val shown = remember(filter) { arrayOf(stored) }
-    val lists = remember(stored, touched, filter) {
-        fun ids(type: MediaType) = touched.filter { it.first == type }.mapTo(HashSet()) { it.second }
-        stored.copy(
-            live = keepListed(shown[0].live, stored.live, ids(MediaType.LIVE)) { it.id },
-            movies = keepListed(shown[0].movies, stored.movies, ids(MediaType.MOVIE)) { it.id },
-            series = keepListed(shown[0].series, stored.series, ids(MediaType.SERIES)) { it.id },
-            onNow = shown[0].onNow + stored.onNow,
-        )
+    // Another profile gets another place, and starts without them.
+    var touched by remember(place, filter) { mutableStateOf(emptySet<FavouriteKey>()) }
+    var removed by remember(place, filter) { mutableStateOf(emptySet<FavouriteKey>()) }
+    val shown = remember(place, filter) { arrayOf(stored) }
+    val lists = remember(stored, touched, place, filter, view) {
+        stored.keeping(shown[0], touched).visibleIn(view)
     }
     SideEffect { shown[0] = lists }
     fun toggle(key: FavouriteKey) {
@@ -126,31 +122,34 @@ internal fun FavoritesPage(
         }
     }
 
-    var menu by remember { mutableStateOf<Pair<FavouriteKey, String>?>(null) }
-    var returnTo by remember { mutableStateOf<FavouriteKey?>(null) }
-    LaunchedEffect(menu, move) {
-        val target = returnTo
-        if (menu == null && move == null && target != null) {
-            withFrameNanos { }
-            // Its new place comes with the next reading of the list, and the focus goes along then.
-            rows.reveal(target)
-            returnTo = null
-        }
-    }
-
     val titles = rememberShownTitles()
     val newEpisodes by vm.newEpisodes.collectAsStateWithLifecycle()
-    val live = remember(lists.live, filter) { if (filter == null || filter == MediaType.LIVE) lists.live else emptyList() }
-    val posters = remember(lists.movies, lists.series, filter, titles) {
+    val live = if (filter == null || filter == MediaType.LIVE) lists.live else emptyList()
+    val posters = remember(lists, filter, titles) {
         val movies = if (filter == null || filter == MediaType.MOVIE) lists.movies.map { posterOf(it, titles) } else emptyList()
         val series = if (filter == null || filter == MediaType.SERIES) lists.series.map { posterOf(it, titles) } else emptyList()
         movies + series
     }
     val keys = remember(live, posters) { live.map { MediaType.LIVE to it.id } + posters.map { it.key } }
     val toTabs: () -> Boolean = { runCatching { tabFocus.requestFocus() }.getOrDefault(false) }
+
+    var menu by remember { mutableStateOf<Pair<FavouriteKey, String>?>(null) }
+    // The menu goes with its row: a lock that shut meanwhile takes both away.
+    val menuShown = menu?.takeIf { it.first in keys }
+    SideEffect { if (menuShown == null) menu = null }
+    var returnTo by remember { mutableStateOf<FavouriteKey?>(null) }
+    LaunchedEffect(menu, move) {
+        val target = returnTo
+        if (menu == null && move == null && target != null) {
+            withFrameNanos { }
+            // Its new place comes with the next reading of the list, and the focus goes along then.
+            if (!rows.reveal(target) && target !in keys) rows.enter(keys, toTabs)
+            returnTo = null
+        }
+    }
     rows.Follow(keys, toTabs) { favouriteItemOf(keys.indexOf(it), channels = live.size, perRow = POSTERS_PER_ROW) }
     SideEffect { setEntry { rows.enter(keys, toTabs) } }
-    // Read only inside the hint line so moving to the heart cell and back does not recompose the page.
+    // Derived, so a step to the next row of the same kind draws nothing again. Read in the hint line only.
     val spot = remember(rows, filter) {
         derivedStateOf { rows.focused?.let { FavouriteSpot(it.first, rows.onCell, it in removed) } }
     }
@@ -161,26 +160,23 @@ internal fun FavoritesPage(
     LibraryPageFrame(
         title = stringResource(R.string.content_category_favorites),
         count = counts.total.toString(),
-        hints = emptyList(),
-        hintsOf = {
-            buildList {
-                val on = spot.value
-                add(
-                    stringResource(R.string.common_ok) to when {
-                        on == null -> stringResource(R.string.content_key_select)
-                        on.onHeart -> if (on.removed) add else remove
-                        on.type == MediaType.SERIES -> stringResource(R.string.settings_key_open)
-                        else -> stringResource(R.string.content_key_watch)
-                    },
-                )
-                if (on != null && !on.onHeart) {
-                    // Beside a poster is the next poster: its heart is in the menu.
-                    if (on.type == MediaType.LIVE) add(end to stringResource(R.string.library_key_heart))
-                    add(stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_key_options))
-                }
-                add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
+        hintsOf = { buildList {
+            val on = spot.value
+            add(
+                stringResource(R.string.common_ok) to when {
+                    on == null -> stringResource(R.string.content_key_select)
+                    on.onHeart -> if (on.removed) add else remove
+                    on.type == MediaType.SERIES -> stringResource(R.string.settings_key_open)
+                    else -> stringResource(R.string.content_key_watch)
+                },
+            )
+            if (on != null && !on.onHeart) {
+                // Beside a poster is the next poster: its heart is in the menu.
+                if (on.type == MediaType.LIVE) add(end to stringResource(R.string.library_key_heart))
+                add(stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_key_options))
             }
-        },
+            add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
+        } },
         tools = {
             LibraryTabs(
                 tabs = listOf(
@@ -197,7 +193,7 @@ internal fun FavoritesPage(
         },
     ) {
         if (keys.isEmpty()) {
-            LibraryNote(stringResource(R.string.more_fav_empty_title), stringResource(R.string.more_fav_empty_body))
+            if (lists.profileId >= 0) LibraryNote(stringResource(R.string.more_fav_empty_title), stringResource(R.string.more_fav_empty_body))
             return@LibraryPageFrame
         }
         LazyColumn(Modifier.fillMaxSize().focusGroup(), state = list, contentPadding = PaddingValues(bottom = 24.mpx)) {
@@ -223,6 +219,7 @@ internal fun FavoritesPage(
                         width = 223.mpx, height = 317.mpx,
                         favorite = item.key !in removed,
                         label = if (item.key.first == MediaType.SERIES) newEpisodesLabel(newEpisodes[item.key.second]) else null,
+                        artworkUsesFocusPalette = false,
                         modifier = rows.modifier(item.key),
                     ) {
                         FoundPosterArt(item.key.second, isSeries = item.key.first == MediaType.SERIES, item.art, item.name)
@@ -232,7 +229,7 @@ internal fun FavoritesPage(
         }
     }
 
-    menu?.let { (key, name) ->
+    menuShown?.let { (key, name) ->
         val favourite = key !in removed
         LibraryMenu(name, onDismiss = { menu = null }) { first ->
             StagePopupOption(
@@ -293,9 +290,8 @@ private fun ChannelRow(
 ) {
     val programme = lists.onNow[channel.id]?.now
     LibraryRow(
-        onClick = { onPlay(channel.id) }, onLongClick = onLongClick, rowModifier = rowModifier,
+        onClick = { onPlay(channel.id) }, onLongClick = onLongClick, rowModifier = rowModifier, cell = { heart(it) },
         picture = { ChannelPlate(channel, Modifier.size(96.mpx, 60.mpx)) },
-        cell = { heart(it) },
     ) {
         LibraryRowText(
             name,

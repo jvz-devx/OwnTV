@@ -184,7 +184,7 @@ internal class LookLightHost(private val context: Context, val light: LookLight,
         if (can) {
             val isSmall = isSmallDevice(context)
             pace = if (isSmall) LookPace.HALF else LookPace.WHOLE
-            renderer = LookLightRenderer(context, light, isSmall, ::ready, ::shown, motion.glides::lightArrived, ::failed)
+            renderer = LookLightRenderer(context, light, isSmall, motion.preferences, ::ready, ::shown, motion.glides::lightArrived, ::failed)
             main.postDelayed(giveUp, START_MS)
         } else {
             light.state = LookLightState.STILL

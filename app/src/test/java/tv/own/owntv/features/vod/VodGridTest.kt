@@ -1,8 +1,13 @@
 package tv.own.owntv.features.vod
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.own.owntv.core.customize.SectionCustomizations
+import tv.own.owntv.core.live.LiveKey
 
 class VodGridTest {
 
@@ -61,5 +66,32 @@ class VodGridTest {
         assertEquals(0, scrollToShow(top = 100, height = 200, room = 10, start = 0, end = 500))
         assertEquals(20, scrollToShow(top = 310, height = 200, room = 10, start = 0, end = 500))
         assertEquals(-60, scrollToShow(top = -50, height = 200, room = 10, start = 0, end = 500))
+    }
+
+    @Test
+    fun `moved-out title leaves its origin folder once folder keys are paired with rules`() {
+        val cust = SectionCustomizations(movedFromOrigin = mapOf("m:1" to "cat:10"))
+        // Still visible in All, hidden from its origin folder when folderKeys supplies cat:10.
+        assertTrue(isVodItemVisible(LiveKey.All, 10L, { "m:1" }, cust, emptySet(), mapOf(10L to "cat:10")))
+        assertFalse(isVodItemVisible(LiveKey.Folder(10L), 10L, { "m:1" }, cust, emptySet(), mapOf(10L to "cat:10")))
+        // Another title in the same folder stays visible.
+        assertTrue(isVodItemVisible(LiveKey.Folder(10L), 10L, { "m:2" }, cust, emptySet(), mapOf(10L to "cat:10")))
+    }
+
+    @Test
+    fun `visible window compares snapshots by reference identity without iterating elements`() {
+        var reads = 0
+        fun trackedList(): List<String?> = object : AbstractList<String?>() {
+            override val size: Int = 10_000
+            override fun get(index: Int): String? {
+                reads++
+                return null
+            }
+        }
+        val first = trackedList()
+        val second = trackedList()
+        assertEquals(VisibleWindow(0, 15, first), VisibleWindow(0, 15, first))
+        assertNotEquals(VisibleWindow(0, 15, first), VisibleWindow(0, 15, second))
+        assertEquals(0, reads)
     }
 }

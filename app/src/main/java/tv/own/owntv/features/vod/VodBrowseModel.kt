@@ -6,12 +6,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import tv.own.owntv.core.customize.CategoryMove
 import tv.own.owntv.core.customize.CategoryRestorePlan
+import tv.own.owntv.core.customize.SectionCustomizations
+import tv.own.owntv.core.customize.seals
+import tv.own.owntv.core.customize.sealsItemIn
 import tv.own.owntv.core.database.entity.MetadataCacheEntity
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.metadata.MetadataMode
 import tv.own.owntv.core.settings.SettingsRepository
 import tv.own.owntv.features.customize.MoveTarget
-import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.search.Reveal
 import tv.own.owntv.ui.stage.PlaylistMark
 
@@ -62,6 +64,8 @@ interface VodBrowseModel<T : Any> {
     /** How many new episodes a title has. Only a series can have any. */
     val newEpisodes: StateFlow<Map<Long, Int>> get() = NothingNew
     fun card(title: T): VodCard
+    /** Avoids building a [VodCard] when callers only need the title's database id. */
+    fun idOf(title: T): Long = card(title).id
     /** Avoids building a [VodCard] when scrolling only needs to know if a title has a poster URL. */
     fun hasPoster(title: T): Boolean = !card(title).posterUrl.isNullOrBlank()
     fun setSearchQuery(query: String)
@@ -110,8 +114,7 @@ interface VodBrowseModel<T : Any> {
     fun createCustomCategory(name: String)
 
     // The groups.
-    val railItems: StateFlow<List<LiveRailItem>>
-    val railCounts: StateFlow<Map<LiveKey, Int>>
+    val rail: StateFlow<VodRail>
     val selectedKey: StateFlow<LiveKey>
     val categoryQuery: StateFlow<String>
     val categoryMoveState: StateFlow<CategoryMove?>
@@ -126,4 +129,36 @@ interface VodBrowseModel<T : Any> {
     fun moveCategory(from: Int, to: Int)
     fun commitCategoryMove()
     fun cancelCategoryMove()
+}
+
+/**
+ * Visible grid bounds paired with a Paging snapshot compared by reference identity so snapshotFlow's
+ * equality check runs in O(1) instead of walking leading null placeholders in ItemSnapshotList.
+ */
+internal class VisibleWindow<T>(val first: Int, val last: Int, val snapshot: List<T?>) {
+    override fun equals(other: Any?): Boolean =
+        other is VisibleWindow<*> && first == other.first && last == other.last && snapshot === other.snapshot
+
+    override fun hashCode(): Int = 31 * (31 * first + last) + System.identityHashCode(snapshot)
+}
+
+/**
+ * Applies hidden/sealed/moved-out visibility rules using [folderKeys] captured from the same
+ * category snapshot as [hiddenCats], so a delayed folder-key map never admits moved-out titles.
+ */
+internal fun isVodItemVisible(
+    listKey: LiveKey,
+    itemCategoryId: Long?,
+    itemCustomizeKey: () -> String,
+    cust: SectionCustomizations,
+    hiddenCats: Set<Long>,
+    folderKeys: Map<Long, String>,
+): Boolean {
+    if (cust.seals(listKey) || cust.sealsItemIn(itemCategoryId)) return false
+    if (itemCategoryId != null && itemCategoryId in hiddenCats && !cust.follows(listKey, itemCategoryId)) return false
+    val originFolder = (listKey as? LiveKey.Folder)?.let { folderKeys[it.id] }
+    val checkMoved = originFolder != null && cust.movedFromOrigin.isNotEmpty()
+    if (cust.hiddenItems.isEmpty() && !checkMoved) return true
+    val key = itemCustomizeKey()
+    return key !in cust.hiddenItems && (!checkMoved || cust.movedFromOrigin[key] != originFolder)
 }
