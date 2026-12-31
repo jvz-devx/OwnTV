@@ -38,7 +38,7 @@ class LookChooserTest {
 
     @Test
     fun aRowStopsAtBothEnds() {
-        val page = chooser(LookChoice(LookPattern.RIBBED))
+        val page = chooser(LookChoice(LookPattern.FLOW))
         page.press(LookKey.END)
         assertTrue(shown.isEmpty())
         page.press(LookKey.DOWN, LookKey.START)

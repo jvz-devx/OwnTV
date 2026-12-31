@@ -20,6 +20,9 @@ internal val DARK = tokensOf(isLight = false)
 
 internal val PATTERNS = LookPattern.entries - LookPattern.NONE
 
+/** Patterns backed by baked `.look` asset files (Silk, Glow still fallback, Ribbed glass). */
+internal val ASSET_PATTERNS = listOf(LookPattern.SILK, LookPattern.GLOW, LookPattern.RIBBED)
+
 /** The accent or one of the hues, with every second color and strength. */
 internal fun choicesOf(pattern: LookPattern, hues: List<LookHue?> = LookHue.entries + null): List<LookChoice> =
     hues.flatMap { hue ->

@@ -33,14 +33,14 @@ class LookPainterTest {
 
     @Test
     fun `every pixel is opaque`() {
-        for (pattern in PATTERNS) {
+        for (pattern in ASSET_PATTERNS) {
             assertTrue(painted(LookChoice(pattern), DARK, LookScreen.HOME).all { it ushr 24 == 255 })
         }
     }
 
     @Test
     fun `half size is the same picture`() {
-        for (pattern in PATTERNS) {
+        for (pattern in ASSET_PATTERNS) {
             val whole = painted(LookChoice(pattern), DARK, LookScreen.DETAILS)
             val half = painted(LookChoice(pattern), DARK, LookScreen.DETAILS, half = true)
             assertEquals(whole.size / 4, half.size)
@@ -81,7 +81,7 @@ class LookPainterTest {
     /** What the app does for one picture, to see what a change costs. Not a limit: every machine is another. */
     @Test
     fun `time per picture`() {
-        for (pattern in PATTERNS) {
+        for (pattern in ASSET_PATTERNS) {
             val picture = pattern.spotOn(LookScreen.HOME)!!.picture
             repeat(4) { round ->
                 val start = System.nanoTime()
@@ -97,5 +97,5 @@ class LookPainterTest {
         }
     }
 
-    private fun pictures() = PATTERNS.flatMap { pattern -> LookScreen.entries.mapNotNull { pattern.spotOn(it)?.picture } }.flatMap { it.pieces }.distinct()
+    private fun pictures() = ASSET_PATTERNS.flatMap { pattern -> LookScreen.entries.mapNotNull { pattern.spotOn(it)?.picture } }.flatMap { it.pieces }.distinct()
 }

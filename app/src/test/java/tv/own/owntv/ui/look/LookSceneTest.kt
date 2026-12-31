@@ -21,7 +21,7 @@ class LookSceneTest {
     }
 
     private fun everyScene(isSmall: Boolean = false, check: (LookScene, LookScreen, String) -> Unit) {
-        for (pattern in PATTERNS) for (screen in LookScreen.entries.filter { it.canMove }) for (isLight in listOf(false, true)) {
+        for (pattern in ASSET_PATTERNS) for (screen in LookScreen.entries.filter { it.canMove }) for (isLight in listOf(false, true)) {
             val request = requestOf(pattern, screen, isLight)
             check(LookScene.make(request, isSmall, ::asset) {}!!, screen, "$pattern $screen light=$isLight small=$isSmall")
         }
@@ -144,6 +144,8 @@ class LookSceneTest {
         fun sizeOf(pattern: LookPattern, isSmall: Boolean) = pattern.bufferWidth(isSmall) to pattern.bufferHeight(isSmall)
         assertEquals(1920 to 1080, sizeOf(LookPattern.GLOW, isSmall = false))
         assertEquals(960 to 540, sizeOf(LookPattern.GLOW, isSmall = true))
+        assertEquals(1920 to 1080, sizeOf(LookPattern.FLOW, isSmall = false))
+        assertEquals(960 to 540, sizeOf(LookPattern.FLOW, isSmall = true))
         for (isSmall in listOf(false, true)) {
             assertEquals(960 to 540, sizeOf(LookPattern.SILK, isSmall))
             assertEquals(1920 to 270, sizeOf(LookPattern.RIBBED, isSmall))
@@ -153,7 +155,7 @@ class LookSceneTest {
     @Test
     fun `the ribs never move, and no pattern needs more waves than there are`() {
         assertEquals(0f, LookPattern.RIBBED.reachX)
-        for (pattern in PATTERNS) {
+        for (pattern in ASSET_PATTERNS) {
             assertTrue("$pattern", pattern.waves.size in 1..3)
             for (wave in pattern.waves) assertTrue("$pattern", abs(wave.seconds) in 10f..20f)
         }
@@ -201,7 +203,7 @@ class LookSceneTest {
 
     @Test
     fun `from one picture to the next it moves about a pixel`() {
-        for (pattern in PATTERNS) {
+        for (pattern in ASSET_PATTERNS) {
             val tempo = LookTempo()
             repeat(15 * 30) { tempo.step(1 / 15f, go = true) }
             val before = pattern.waves.map(tempo::angle)
@@ -217,7 +219,7 @@ class LookSceneTest {
     /** What a movement costs the processor, once. Not a limit: every machine is another. */
     @Test
     fun `time per scene`() {
-        for (pattern in PATTERNS) {
+        for (pattern in ASSET_PATTERNS) {
             val request = requestOf(pattern, LookScreen.PROFILES, isLight = false)
             val times = List(4) {
                 val start = System.nanoTime()

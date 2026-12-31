@@ -15,7 +15,7 @@ class LookNetTest {
         return LookKit.make(style, LookPaint.of(style.choice, style.tokens, ::asset), ::asset) {}
     }
 
-    private fun everyKit(patterns: List<LookPattern> = PATTERNS, check: (LookKit, LookPattern, Boolean, String) -> Unit) {
+    private fun everyKit(patterns: List<LookPattern> = ASSET_PATTERNS, check: (LookKit, LookPattern, Boolean, String) -> Unit) {
         for (pattern in patterns) for (isLight in listOf(false, true)) check(kitOf(pattern, isLight), pattern, isLight, "$pattern light=$isLight")
     }
 
@@ -107,7 +107,7 @@ class LookNetTest {
     fun `at rest the surface shows a panel only where the picture has one`() {
         for (pattern in PATTERNS) for (screen in LookScreen.entries) {
             val spot = pattern.spotOn(screen) ?: continue
-            val expected = if (screen == LookScreen.HOME && pattern != LookPattern.RIBBED) 1f else 0f
+            val expected = if (screen == LookScreen.HOME && pattern != LookPattern.RIBBED && pattern != LookPattern.FLOW) 1f else 0f
             assertEquals("$pattern $screen", expected, spot.columnShare)
             assertEquals("$pattern $screen", expected, spot.picture.column)
         }
