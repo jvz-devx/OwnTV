@@ -65,7 +65,7 @@ Film details and the programmes of a channel are a page over the whole app and t
 those always have the still picture.
 
 Every pixel takes three texture reads. What it costs besides that is counted with the offline compiler of Arm, in cycles of a
-core for one pixel; the reads take 1.5 at rest and 2 in a change, and on the larger chips that is what counts:
+core for one pixel; the reads take 1.5 at rest and 2 in a change, half of that on a G57, and on the larger chips that is what counts:
 
 | Picture | Mali-G31 | Mali-G51 | Mali-G52 | Mali-G57 |
 | --- | --- | --- | --- | --- |
@@ -112,7 +112,7 @@ its color and lets it fade; when one comes, its fill comes up in a quarter of a 
 Nothing is made for a picture, at rest or on the way: no list, no buffer and no text. What does not change is told to the chip
 once, and the cells of every way there is are on the chip before the first change.
 
-A pixel takes four reads instead of three, and five or six when somebody goes to a third page halfway. In the column beside
+A pixel takes four reads instead of three, and six when somebody goes to a third page halfway. In the column beside
 the menu it is one more for glow and two more for silk while the panel comes or goes. Glow draws 0.4 to 0.9 million pixels
 on the way, silk 0.1 to 0.3 and ribbed glass 0.52. It draws every picture of the screen, or every second one when the
 graphics chip needs more than 11 ms. That is measured once for each device, where nobody sees it, and never changes
