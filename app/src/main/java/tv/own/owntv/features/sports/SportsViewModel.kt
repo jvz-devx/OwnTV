@@ -436,6 +436,22 @@ internal fun buildHubLists(
     )
 }
 
+/** Request key for the Calendar tab's shown month; including [zone] restarts local-day grouping on zone change. */
+internal data class MonthAsk(
+    val leagues: Set<String>,
+    val month: YearMonth,
+    val focus: LocalDate?,
+    val zone: ZoneId = ZoneId.systemDefault(),
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun calendarMonthFlow(
+    asks: Flow<MonthAsk?>,
+    provider: (MonthAsk) -> Flow<CalendarMonth>,
+): Flow<CalendarMonth?> = asks.flatMapLatest { a ->
+    if (a == null) flowOf(null) else provider(a)
+}
+
 /**
  * Everything the hub draws. No channels: those are found per match, on the
  * match page ([SportsViewModel.matchPage]). [rebuilding] is true while the board is being rebuilt.
@@ -583,19 +599,16 @@ class SportsViewModel(
 
     // --- The Calendar tab ----------------------------------------------------------------------------
 
-    private data class MonthAsk(val leagues: Set<String>, val month: YearMonth, val focus: LocalDate?)
-
     private val monthAsk = MutableStateFlow<MonthAsk?>(null)
 
     /** The Calendar shows [month] of [leagues]; [focus] is fetched first where the feed is per day (cricket). */
-    fun showMonth(leagues: Set<String>, month: YearMonth, focus: LocalDate?) {
-        monthAsk.value = MonthAsk(leagues, month, focus)
+    fun showMonth(leagues: Set<String>, month: YearMonth, focus: LocalDate?, zone: ZoneId = ZoneId.systemDefault()) {
+        monthAsk.value = MonthAsk(leagues, month, focus, zone)
     }
 
     /** The shown month, while the Calendar is on screen (`Demand.Calendar` keeps today and tomorrow live). */
-    val calendarMonth: StateFlow<CalendarMonth?> = monthAsk.flatMapLatest { a ->
-        if (a == null) flowOf(null)
-        else combine(calendar.month(a.leagues, a.month, a.focus), repository.observe(Demand.Calendar)) { m, _ -> m }
+    val calendarMonth: StateFlow<CalendarMonth?> = calendarMonthFlow(monthAsk) { a ->
+        combine(calendar.month(a.leagues, a.month, a.focus), repository.observe(Demand.Calendar)) { m, _ -> m }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // --- The Home row --------------------------------------------------------------------------------

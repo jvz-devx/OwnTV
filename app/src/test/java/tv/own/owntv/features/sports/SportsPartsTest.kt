@@ -5,9 +5,12 @@ import java.time.YearMonth
 import java.time.ZoneOffset
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -246,7 +249,7 @@ class SportsPartsTest {
         assertEquals(1f, programmeProgress(start, stop, stop + 1_000L), 0.0001f)
     }
 
-    @Test fun leagueRoundGroupingAndRowDatesAgreeAcrossTimeZoneChanges() {
+    @Test fun leagueRoundGroupingRowDatesAndKickoffClocksAgreeAcrossTimeZoneChanges() {
         val utc = ZoneOffset.UTC
         val west = ZoneOffset.ofHours(-5)
         // 00:30 UTC Monday -> Sunday 19:30 in UTC-5.
@@ -260,13 +263,47 @@ class SportsPartsTest {
         assertEquals(1, utcRounds.size)
         assertEquals(LocalDate.of(2026, 10, 26) to LocalDate.of(2026, 10, 27), roundDaySpan(utcRounds[0], utc))
         assertEquals(LocalDate.of(2026, 10, 26), localDate(m1.startMs, utc))
+        assertEquals("00:30", formatTimeInZone(m1.startMs, Locale.US, utc, is24Hour = true))
 
         val westRounds = groupRounds(listOf(m1, m2), west)
         assertEquals(2, westRounds.size)
         assertEquals(LocalDate.of(2026, 10, 25) to LocalDate.of(2026, 10, 25), roundDaySpan(westRounds[0], west))
         assertEquals(LocalDate.of(2026, 10, 25), localDate(m1.startMs, west))
+        // Both date and kickoff clock shift together to Sunday 19:30 (not Sunday 00:30).
+        assertEquals("19:30", formatTimeInZone(m1.startMs, Locale.US, west, is24Hour = true))
+        assertEquals("7:30 PM", formatTimeInZone(m1.startMs, Locale.US, west, is24Hour = false))
         assertEquals(LocalDate.of(2026, 10, 27) to LocalDate.of(2026, 10, 27), roundDaySpan(westRounds[1], west))
         assertEquals(LocalDate.of(2026, 10, 27), localDate(m2.startMs, west))
+        assertEquals("15:00", formatTimeInZone(m2.startMs, Locale.US, west, is24Hour = true))
+    }
+
+    @Test fun calendarMonthFlowRestartsGroupingWhenTimeZoneChanges() = runBlocking {
+        val utc = ZoneOffset.UTC
+        val west = ZoneOffset.ofHours(-5)
+        val month = YearMonth.of(2026, 10)
+        val midnightMatch = match("m1", startMs = LocalDate.of(2026, 10, 26).atTime(0, 30).toInstant(utc).toEpochMilli())
+
+        val asks = MutableStateFlow<MonthAsk?>(MonthAsk(setOf("soccer/eng.1"), month, null, utc))
+        var requests = 0
+        val collected = ArrayList<CalendarMonth?>()
+        withTimeout(2_000L) {
+            calendarMonthFlow(asks) { ask ->
+                requests++
+                val day = localDate(midnightMatch.startMs, ask.zone)
+                flowOf(CalendarMonth(ask.month, mapOf(day to listOf(midnightMatch)), null, CalendarStatus.Ready))
+            }.take(2).collect { cal ->
+                collected.add(cal)
+                if (collected.size == 1) {
+                    // Same zone is a no-op; switching to UTC-5 restarts flatMapLatest in the active collector.
+                    asks.value = MonthAsk(setOf("soccer/eng.1"), month, null, utc)
+                    asks.value = MonthAsk(setOf("soccer/eng.1"), month, null, west)
+                }
+            }
+        }
+
+        assertEquals(2, requests)
+        assertEquals(setOf(LocalDate.of(2026, 10, 26)), collected[0]!!.days.keys)
+        assertEquals(setOf(LocalDate.of(2026, 10, 25)), collected[1]!!.days.keys)
     }
 
     @Test fun leagueMatchKeysAvoidSortingAndLeagueViewFlowBuildsOffMain() = runBlocking {

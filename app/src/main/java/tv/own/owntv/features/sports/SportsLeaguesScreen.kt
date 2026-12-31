@@ -602,7 +602,7 @@ internal fun LeagueMatchRow(
                     Text(m.statusText, style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.mpx))
                 }
                 m.state == MatchState.POST || m.off -> Text(m.statusText, style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                else -> Text(timeText(m.startMs), style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else -> Text(timeText(m.startMs, zone), style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -664,7 +664,7 @@ private fun NextRaceWeekend(modifier: Modifier, view: LeagueView, locale: Locale
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.mpx), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
                     Text(dateText(s.startMs, locale, zone), style = stageText(22, 600), color = if (focused) color else StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.mpx))
                     Text(sessionLabel(s) ?: s.subtitle.orEmpty(), style = stageText(24, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    if (s.isLive) LiveMark(clockText(s)) else Text(timeText(s.startMs), style = stageText(24, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (s.isLive) LiveMark(clockText(s)) else Text(timeText(s.startMs, zone), style = stageText(24, 700), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -689,7 +689,7 @@ internal fun dateText(ms: Long, locale: Locale, zone: ZoneId = ZoneId.systemDefa
 @Composable
 private fun whenText(ms: Long, locale: Locale, today: LocalDate, zone: ZoneId): String {
     val day = if (localDate(ms, zone) == today) stringResource(R.string.content_epg_today) else dateText(ms, locale, zone)
-    return day + " " + timeText(ms)
+    return day + " " + timeText(ms, zone)
 }
 
 internal fun roundDaySpan(matches: List<Match>, zone: ZoneId): Pair<LocalDate, LocalDate>? {

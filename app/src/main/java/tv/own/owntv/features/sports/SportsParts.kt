@@ -31,6 +31,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -300,9 +301,62 @@ internal fun clockText(m: Match): String {
     }
 }
 
-/** "13:30" in the clock format the rest of the app uses (the device's 12/24-hour setting). */
+private data class SportsTimeFormatterKey(
+    val locale: Locale,
+    val zoneId: String,
+    val is24Hour: Boolean,
+)
+
+private class ZoneTimeFormatter(private val format: java.text.DateFormat) {
+    private val date = java.util.Date(0L)
+
+    fun format(ms: Long): String = synchronized(this) {
+        date.time = ms
+        format.format(date)
+    }
+}
+
+private val sportsTimeFormatters = object : LinkedHashMap<SportsTimeFormatterKey, ZoneTimeFormatter>(16, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<SportsTimeFormatterKey, ZoneTimeFormatter>) = size > 16
+}
+
+/**
+ * Formats [ms] as a local clock time in [zone] using the device's 12/24-hour setting.
+ * Keying the cache by (locale, zone, is24Hour) and setting [zone] on the formatter itself keeps
+ * visible and newly composed rows aligned with dates across device time-zone changes.
+ */
+internal fun formatTimeInZone(
+    ms: Long,
+    locale: Locale,
+    zone: ZoneId,
+    is24Hour: Boolean,
+    formatFactory: () -> java.text.DateFormat = {
+        java.text.SimpleDateFormat(if (is24Hour) "HH:mm" else "h:mm a", locale)
+    },
+): String {
+    val key = SportsTimeFormatterKey(locale, zone.id, is24Hour)
+    val writer = synchronized(sportsTimeFormatters) {
+        sportsTimeFormatters[key] ?: ZoneTimeFormatter(
+            formatFactory().apply { timeZone = java.util.TimeZone.getTimeZone(zone) },
+        ).also { sportsTimeFormatters[key] = it }
+    }
+    return writer.format(ms)
+}
+
+/** "13:30" in the clock format the rest of the app uses (the device's 12/24-hour setting), in [zone]. */
 @Composable
-internal fun timeText(ms: Long): String = tv.own.owntv.ui.format.rememberSystemTimeFormatter()(ms)
+internal fun timeText(ms: Long, zone: ZoneId? = null): String {
+    if (zone == null) return tv.own.owntv.ui.format.rememberSystemTimeFormatter()(ms)
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val locale = configuration.locales[0]
+    val is24Hour = remember(context, configuration, zone) { android.text.format.DateFormat.is24HourFormat(context) }
+    return remember(ms, locale, zone, is24Hour) {
+        formatTimeInZone(ms, locale, zone, is24Hour) {
+            android.text.format.DateFormat.getTimeFormat(context)
+        }
+    }
+}
 
 private data class SportsFormatterKey(val skeleton: String, val locale: Locale, val literal: Boolean)
 

@@ -166,7 +166,10 @@ internal fun SportsCalendarScreen(
     val keys = filter.leagueKeys
     val cricket = keys.any { SportsCatalog.league(it)?.sport == Sport.CRICKET }
     // Cricket's feed is per day: the chosen day is fetched first. Other feeds are per month.
-    LaunchedEffect(keys, month, if (cricket) day else null) { vm.showMonth(keys.toSet(), month, if (cricket) day else null) }
+    // Include [zone] so a device time-zone change restarts core's local-day grouping.
+    LaunchedEffect(keys, month, if (cricket) day else null, zone) {
+        vm.showMonth(keys.toSet(), month, if (cricket) day else null, zone)
+    }
     val cal = vm.calendarMonth.collectAsStateWithLifecycle().value?.takeIf { it.month == month }
     val days = remember(cal, filter) { cal?.days.orEmpty().mapValues { (_, l) -> l.filter(filter::passes) }.filterValues { it.isNotEmpty() } }
     val totalMatches = remember(days) { days.values.sumOf { it.size } }
@@ -292,7 +295,7 @@ internal fun SportsCalendarScreen(
             ) { m ->
                 val rowMod = remember(rowFocus, m.key) { rowFocus.modifier(m.key) }
                 CalendarRow(
-                    m = m, filter = filter, reminders = reminders,
+                    m = m, filter = filter, reminders = reminders, zone = zone,
                     hidden = spoilerHidden(m),
                     onClick = { if (spoilerHidden(m)) revealed.add(m.key) else onOpenMatch(m) },
                     onHold = { menuFor = m },
@@ -652,7 +655,7 @@ private fun GroupHeading(feed: String, list: List<Match>, onOpenLeague: (String)
  * until OK.
  */
 @Composable
-private fun CalendarRow(m: Match, filter: ChipFilter, reminders: Set<String>, hidden: Boolean, onClick: () -> Unit, onHold: () -> Unit, modifier: Modifier) {
+private fun CalendarRow(m: Match, filter: ChipFilter, reminders: Set<String>, zone: ZoneId, hidden: Boolean, onClick: () -> Unit, onHold: () -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     StageSurface(onClick = onClick, onLongClick = onHold, radius = StageRadii.Row, modifier = modifier.fillMaxWidth().height(LibraryFrame.RowHeight)) { focused ->
         val text = if (focused) stageAccent.onAccent else StageColors.Text
@@ -662,7 +665,7 @@ private fun CalendarRow(m: Match, filter: ChipFilter, reminders: Set<String>, hi
             Box(Modifier.width(112.mpx)) {
                 when {
                     m.isLive -> LiveMark(clockText(m))
-                    m.state == MatchState.PRE -> Text(timeText(m.startMs), style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    m.state == MatchState.PRE -> Text(timeText(m.startMs, zone), style = stageText(22, 700), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.mpx)) {

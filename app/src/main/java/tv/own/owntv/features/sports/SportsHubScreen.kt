@@ -242,7 +242,7 @@ fun SportsHubScreen(
                                 onNow.chunked(3).forEach { row ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(21.mpx)) {
                                         row.forEach { item ->
-                                            OnChannelsRow(item, onNowAt, Modifier.weight(1f)) {
+                                            OnChannelsRow(item, onNowAt, zone, Modifier.weight(1f)) {
                                                 onPlayChannel(item.channels.first(), item.channels)
                                             }
                                         }
@@ -547,7 +547,7 @@ internal fun MatchCard(
                 val right = when {
                     m.off -> m.statusText
                     m.state == MatchState.POST -> m.statusText
-                    else -> timeText(m.startMs)
+                    else -> timeText(m.startMs, zone)
                 }
                 // Live: the red dot and LIVE, so a live card stands out among ones still to come.
                 if (m.isLive) LiveMark(stringResource(R.string.player_live) + stringResource(R.string.content_epg_bits_separator) + clockText(m))
@@ -624,7 +624,7 @@ private fun CardFooter(venue: String?, reminded: Boolean, followed: Boolean) {
 
 /** A program in "Sport on your channels now": the logo, what is on, the channel with its times, and how far it is. */
 @Composable
-private fun OnChannelsRow(item: GuideSportItem, nowMs: Long, modifier: Modifier, onClick: () -> Unit) {
+private fun OnChannelsRow(item: GuideSportItem, nowMs: Long, zone: ZoneId, modifier: Modifier, onClick: () -> Unit) {
     val ch = item.channels.first()
     StageRow(onClick = onClick, height = 96.mpx, modifier = modifier, horizontalPadding = 18.mpx) { _ ->
         LivePlate(ch.logoUrl, 78.mpx, 48.mpx, name = ch.name)
@@ -632,7 +632,7 @@ private fun OnChannelsRow(item: GuideSportItem, nowMs: Long, modifier: Modifier,
             val sep = stringResource(R.string.content_epg_bits_separator)
             Text(guideSportLabel(item.sport) + sep + item.title, style = stageText(26, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                ch.name + sep + stringResource(R.string.content_epg_time_range, timeText(item.startMs), timeText(item.stopMs)),
+                ch.name + sep + stringResource(R.string.content_epg_time_range, timeText(item.startMs, zone), timeText(item.stopMs, zone)),
                 style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             OnChannelsProgress(item.startMs, item.stopMs, nowMs)
