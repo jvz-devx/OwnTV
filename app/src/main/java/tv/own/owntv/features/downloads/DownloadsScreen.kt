@@ -137,14 +137,14 @@ fun DownloadsScreen(
     val titles = rememberShownTitles()
     val vm: DownloadsViewModel = koinViewModel()
     val recVm: RecordingsViewModel = koinViewModel()
-    val loadedDownloads by vm.listed.collectAsStateWithLifecycle()
+    val loadedDownloads by vm.pageRows.collectAsStateWithLifecycle()
     val downloads = loadedDownloads.orEmpty()
     val details by vm.details.collectAsStateWithLifecycle()
     // Never mount the in-app player (it spins up mpv) when playback is handed to an external app.
     val externalPlayerOn by vm.externalPlayerOn.collectAsStateWithLifecycle()
     val localStorage by vm.storage.collectAsStateWithLifecycle()
     val downloadRoot by vm.downloadRoot.collectAsStateWithLifecycle()
-    val loadedRecordings by recVm.rows.collectAsStateWithLifecycle()
+    val loadedRecordings by recVm.pageRows.collectAsStateWithLifecycle()
     val loadedRules by recVm.seriesRules.collectAsStateWithLifecycle()
     val recordings = loadedRecordings.orEmpty()
     val seriesRules = loadedRules.orEmpty()
@@ -231,6 +231,17 @@ fun DownloadsScreen(
 
     // Delete takes the file off the drive for good, so it asks first; Cancel puts focus back on the row.
     var confirmDelete by remember { mutableStateOf<PendingDelete?>(null) }
+
+    // Drop detached FocusRequesters once rows leave the list and no restore or dialog references them.
+    LaunchedEffect(listIds, actedId, confirmDelete, lastFocusedId) {
+        if (rowFocus.size <= listIds.size + 4) return@LaunchedEffect
+        val keep = HashSet<Long>(listIds.size + 4)
+        keep.addAll(listIds)
+        actedId?.let(keep::add)
+        confirmDelete?.id?.let(keep::add)
+        lastFocusedId?.let(keep::add)
+        rowFocus.keys.retainAll(keep)
+    }
 
     // A row that changes group (a download finishes, a recording ends) is laid out anew and drops focus, which
     // then falls to the tabs. Put it back on that row, only when focus left the list at that very moment.
@@ -370,6 +381,7 @@ fun DownloadsScreen(
                                     tv.own.owntv.core.download.isServerDownload(r.filePath)) { recVm.delete(r) } },
                             onStopSeries = { rule -> acted(tv.own.owntv.features.recordings.seriesRowId(rule)); recVm.stopSeries(rule) },
                             missing = recMissing,
+                            recordingBytes = recVm::recordingBytes,
                         )
                     } else {
                         val askDelete: (DownloadEntity) -> Unit = { d ->
@@ -521,7 +533,7 @@ private fun DownloadItem(
             VodPosterArt(info?.artUrl?.takeIf { it.isNotBlank() } ?: d.posterUrl, OwnTVIcon.MOVIES, title = shownTitle)
         },
     ) {
-        if (gone) StatusLine(stringResource(R.string.content_downloads_file_missing), StageColors.Danger) else DownloadStatusText(d, active, queue)
+        if (gone) StatusLine(stringResource(R.string.content_downloads_file_missing), StageColors.Danger) else DownloadStatusText(d, active, vm, queue)
     }
 }
 
@@ -541,6 +553,7 @@ private fun downloadLine(d: DownloadEntity, info: DownloadDetails?): String = bu
 private fun DownloadStatusText(
     d: DownloadEntity,
     active: StateFlow<DownloadActivityTracker.ActiveDownload?>,
+    vm: DownloadsViewModel,
     queue: List<DownloadEntity>,
 ) {
     val titles = rememberShownTitles()
@@ -560,13 +573,17 @@ private fun DownloadStatusText(
                 ?: stringResource(R.string.content_downloads_queued),
         )
         DownloadStatus.RUNNING, DownloadStatus.PAUSED -> {
-            // Read live tracker bytes only in the running row, so 500 ms transfer ticks never recompose the page.
+            // Read live tracker and Room byte progress only in the running row, so 500 ms ticks never recompose the page.
             val live = if (d.status == DownloadStatus.RUNNING) {
                 val flow = remember(active, d.id) { active.map { it?.takeIf { a -> a.id == d.id } }.distinctUntilChanged() }
                 flow.collectAsStateWithLifecycle(initialValue = active.value?.takeIf { it.id == d.id }).value
             } else null
-            val done = live?.downloadedBytes ?: d.downloadedBytes
-            val total = live?.totalBytes?.takeIf { it > 0 } ?: d.totalBytes
+            val stored = if (d.status == DownloadStatus.RUNNING && live == null) {
+                val flow = remember(vm, d.id) { vm.runningProgress(d.id) }
+                flow.collectAsStateWithLifecycle(initialValue = d.downloadedBytes to d.totalBytes).value
+            } else null
+            val done = live?.downloadedBytes ?: stored?.first ?: d.downloadedBytes
+            val total = live?.totalBytes?.takeIf { it > 0 } ?: stored?.second?.takeIf { it > 0 } ?: d.totalBytes
             val fraction = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
             val rest = buildList {
                 if (d.status == DownloadStatus.PAUSED) add(reason ?: stringResource(R.string.content_downloads_paused))
