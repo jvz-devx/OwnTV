@@ -499,56 +499,23 @@ fun EpgScreen(
         }
     }
 
-    // Resolve an unloaded row before dispatching a programme-dependent action (OK / Menu / Details),
-    // so pressing OK on a past cursor right after scrolling back never falls through to live TV.
-    var pendingRowAction by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    fun withLoadedProgramme(ch: ChannelEntity, run: (EpgProgrammeEntity?) -> Unit) {
-        pendingRowAction?.cancel()
-        val existing = grid.programmesOfChannel(ch.id)
-        if (existing != null) {
-            run(programmeAt(existing, grid.cursor))
-            return
-        }
-        val targetChannelId = ch.id
-        val targetCursor = grid.cursor
-        val targetRow = grid.row
-        pendingRowAction = scope.launch {
-            val rows = vm.programmesFor(ch, targetRow)
-            grid.loaded(ch.id, rows)
-            if (grid.channel?.id == targetChannelId && grid.cursor == targetCursor) {
-                run(programmeAt(rows, targetCursor))
-            }
-        }
-    }
-
     val actions = GuideGridActions(
         onOk = {
             val ch = grid.channel
-            if (ch == null) {
-                nothing?.run?.invoke()
-            } else {
-                withLoadedProgramme(ch) { prog ->
-                    when {
-                        fromArchive(ch, prog) -> prog?.let { playFromStart(ch, it) }
-                        okPreviews(ch) -> liveVm.onChannelFocused(ch)
-                        else -> watch(ch)
-                    }
-                }
+            when {
+                ch == null -> nothing?.run?.invoke()
+                fromArchive(ch, grid.programme) -> grid.programme?.let { playFromStart(ch, it) }
+                okPreviews(ch) -> liveVm.onChannelFocused(ch)
+                else -> watch(ch)
             }
         },
         onMenu = {
             returnTo = null
-            grid.channel?.let { ch ->
-                withLoadedProgramme(ch) { prog ->
-                    prog?.let { menuFor = ch to it } ?: run { channelMenuFor = ch }
-                }
-            }
+            grid.channel?.let { ch -> grid.programme?.let { menuFor = ch to it } ?: run { channelMenuFor = ch } }
         },
         onDetails = {
             returnTo = null
-            grid.channel?.let { ch ->
-                withLoadedProgramme(ch) { prog -> prog?.let { detailsFor = ch to it } }
-            }
+            grid.channel?.let { ch -> grid.programme?.let { detailsFor = ch to it } }
         },
         onGroups = ::openGroups,
         onTop = { focusOn { tools.day.requestFocus() } },
@@ -878,11 +845,10 @@ private fun GuideCursorBand(
     val channel = grid.channel
     val programme = grid.programme
     val cacheRevision by vm.cacheRevision.collectAsStateWithLifecycle()
-    // Read full details immediately on selection (produceState cancels prior lookups) and re-read
-    // whenever cacheRevision bumps so in-place EPG updates with reused IDs refresh.
+    // Of the programme before for a moment, which [shown] does not take. Read again when the guide changed: a sync
+    // gives a programme with another description the same id.
     val full by produceState<EpgProgrammeEntity?>(null, programme?.id, cacheRevision) {
-        val id = programme?.id?.takeIf { it > 0 } ?: run { value = null; return@produceState }
-        value = vm.programmeFull(id)
+        value = programme?.id?.takeIf { it > 0 }?.let { vm.programmeFull(it) }
     }
     fun channelLine(ch: ChannelEntity) = listOfNotNull(ch.number?.takeIf { showChannelNumbers }?.toString(), providerName(ch.name).name).joinToString(" ")
     var spoken = nothing
