@@ -146,9 +146,9 @@ fun SearchScreen(
     val jumpFocus = remember { FocusRequester() }
     val itemFocus = remember { HashMap<String, FocusRequester>() }
     fun requesterFor(key: String) = itemFocus.getOrPut(key) { FocusRequester() }
-    // Where each line of posters is scrolled to, kept while that line itself is scrolled off the page. Per
-    // search, so the films of another one start at the first.
-    val posterStates = remember { HashMap<Pair<SearchRequest?, String?>, LazyListState>() }
+    // Where each line of posters is scrolled to, kept while that line itself is scrolled off the page. Only of the
+    // search on the page: the films of another one start at the first.
+    val posterStates = remember(lastFound?.request) { HashMap<String, LazyListState>() }
     val toast = rememberInAppToast()
     val sayFavorite = rememberFavouriteToast(toast)
     val nowMs = rememberMinuteClock()
@@ -217,6 +217,7 @@ fun SearchScreen(
         }
         // Back from a "Go to" lands on the result it left from; otherwise the field.
         val latest = rememberUpdatedState(entries)
+        val latestPosters = rememberUpdatedState(posterStates)
         LaunchedEffect(Unit) {
             if (!focusOnOpen) return@LaunchedEffect
             val back = vm.lastFocusKey
@@ -225,7 +226,7 @@ fun SearchScreen(
                     latest.value.placeOf(back)?.let { (line, at) ->
                         runCatching { listState.scrollToItem(line) }
                         withFrameNanos { }
-                        posterStates[lastFound?.request to latest.value.getOrNull(line)?.key]?.let { state -> runCatching { state.scrollToItem(at) }; withFrameNanos { } }
+                        latest.value.getOrNull(line)?.let { latestPosters.value[it.key] }?.let { state -> runCatching { state.scrollToItem(at) }; withFrameNanos { } }
                         if (runCatching { requesterFor(back).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
                     }
                     delay(100)
@@ -386,7 +387,7 @@ fun SearchScreen(
                                 },
                             )
                             is SearchEntry.Posters -> {
-                                val state = posterStates.getOrPut(lastFound?.request to e.key) { LazyListState() }
+                                val state = posterStates.getOrPut(e.key) { LazyListState() }
                                 key(state) {
                                     SearchPosters(
                                         entry = e,
