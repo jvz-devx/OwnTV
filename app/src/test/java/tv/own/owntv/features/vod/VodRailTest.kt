@@ -67,6 +67,23 @@ class VodRailTest {
     }
 
     @Test
+    fun `read ahead the groups are there and nothing is counted until the page opens`() = runBlocking {
+        val isOpen = MutableStateFlow(false)
+        val ahead = vodRail(scope, rail, always, rules, ::folders, isOpen = isOpen) { _, _ -> flowOf(500) }
+        rail.value = railOf(1, 7)
+        rules.value = rulesOf(1, 7)
+        val menu = scope.launch { ahead.collect { } }
+        withTimeout(5_000) { ahead.first { it.isOf(1) } }
+        delay(100)
+        assertEquals(emptyMap<LiveKey, Int>(), ahead.value.counts)
+        assertTrue(folderReads.isEmpty())
+
+        isOpen.value = true
+        withTimeout(5_000) { ahead.first { it.counts == counts(500, inFolder = 7) } }
+        menu.cancelAndJoin()
+    }
+
+    @Test
     fun `the groups of the next profile never show the numbers of the one before`() = runBlocking {
         val seen = CopyOnWriteArrayList<VodRail>()
         val page = scope.launch { shown.collect { seen += it } }

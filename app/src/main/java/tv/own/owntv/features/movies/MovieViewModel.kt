@@ -16,12 +16,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
@@ -37,6 +39,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.isActive
@@ -334,8 +338,16 @@ class MovieViewModel(
      */
     private val hiddenCategoryIds: Flow<Set<Long>> = rulesRead.mapNotNull { it?.rules?.hiddenCats }.distinctUntilChanged()
 
-    /** The focus rests on this page in the menu: reads what its first picture needs, off the main thread. Cancelled when the focus goes on. */
-    suspend fun readAhead() {}
+    /**
+     * The focus rests on this page in the menu: reads what its first picture needs, off the main thread, for as long
+     * as it rests there. Not how many titles there are: that is counted once the page is open ([isOpen]).
+     */
+    suspend fun readAhead() = coroutineScope {
+        listOf(rail, rulesRead, playlistMarks, titleProgress).forEach { launch { it.collect() } }
+    }
+
+    /** The page is there: its number of titles is read. */
+    private val isOpen = MutableStateFlow(false)
 
     /** List ordering for this section (Provider order vs A–Z), persisted in DataStore. */
     override val sortMode: StateFlow<SettingsRepository.SortMode> = settings.sortMovies
@@ -633,10 +645,12 @@ class MovieViewModel(
 
     override val count: StateFlow<Int> = combine(_selected, ctx, hiddenCategoryIds, sealedCategoryIds, linkedFolderIds, ::countFlow)
         .flatMapLatest { it.throttleLatest() } // Cap live COUNT re-runs during bulk sync
+        .onStart { isOpen.value = true }
+        .onCompletion { isOpen.value = false }
         .stateIn(viewModelScope, keptHere, 0)
 
     override val rail: StateFlow<VodRail> = vodRail(
-        viewModelScope, railBuild, defaultRail, kept = keptHere,
+        viewModelScope, railBuild, defaultRail, kept = keptHere, isOpen = isOpen,
         rules = rulesRead.map { read -> read?.rules?.let { RailRules(read.ctx.profileId, read.ctx.sourceIds, it) } },
         folders = { ids ->
             movieDao.observeCountsByCategory(ids.ifEmpty { listOf(-1L) })
@@ -672,6 +686,7 @@ class MovieViewModel(
     val movieProgress: StateFlow<Map<Long, PlaybackProgressEntity>> = ctx
         .flatMapLatest { c -> if (c.profileId < 0) flowOf(emptyList()) else progressDao.observeMovieProgress(c.profileId) }
         .map { list -> list.associateBy { it.itemId } }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     override val titleProgress: StateFlow<Map<Long, VodProgress>> = movieProgress
@@ -679,6 +694,7 @@ class MovieViewModel(
             rows.filterValues { it.durationMs > 0 }
                 .mapValues { (_, p) -> VodProgress(p.positionMs.toFloat() / p.durationMs, finished = isMovieCompleted(p)) }
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     override fun select(key: LiveKey) = select(key, remember = true)
