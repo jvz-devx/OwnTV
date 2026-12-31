@@ -308,6 +308,8 @@ fun EpgScreen(
     // --- Overlays --------------------------------------------------------------------------------------
     var menuFor by remember { mutableStateOf<Pair<ChannelEntity, EpgProgrammeEntity>?>(null) }
     var detailsFor by remember { mutableStateOf<Pair<ChannelEntity, EpgProgrammeEntity>?>(null) }
+    // Of the menu that opened the details, null when a key did.
+    var detailsAhead by remember { mutableStateOf<DayList?>(null) }
     var channelMenuFor by remember { mutableStateOf<ChannelEntity?>(null) }
     var matchingChannel by remember { mutableStateOf<ChannelEntity?>(null) }
     var offsetChannel by remember { mutableStateOf<ChannelEntity?>(null) }
@@ -640,6 +642,7 @@ fun EpgScreen(
     // --- Menus and popups ------------------------------------------------------------------------------
     menuFor?.let { (ch, p) ->
         val formatTime = rememberSystemTimeFormatter()
+        val ahead = rememberDayAhead(vm, ch, p.startMs)
         GuideProgrammeMenu(
             title = p.title,
             subtitle = listOf(
@@ -655,7 +658,7 @@ fun EpgScreen(
                 onFavorite = { toggleFavourite(ch) },
             ),
             leadMinutes = leadMinutes,
-            onDetails = { detailsFor = ch to p },
+            onDetails = { detailsAhead = ahead.value; detailsFor = ch to p },
             onDismiss = { menuFor = null },
         )
     }
@@ -667,7 +670,8 @@ fun EpgScreen(
             focusStartMs = p.startMs,
             onWatch = { watch(ch) },
             onPlayFromStart = { prog -> playFromStart(ch, prog) },
-            onDismiss = { detailsFor = null },
+            onDismiss = { detailsFor = null; detailsAhead = null },
+            ahead = detailsAhead,
         )
     }
     if (orderOpen) {

@@ -48,6 +48,32 @@ class ProgrammeDayPageTest {
     }
 
     @Test
+    fun `the page opens on today or tomorrow, and the menu before it reads that same day`() {
+        val today = localMidnight(1_700_000_000_000L)
+        val noon = today + 12 * 60 * 60 * 1000L
+        val dayMs = 24 * 60 * 60 * 1000L
+        assertEquals(0, openingDay(today, null))
+        assertEquals(0, openingDay(today, noon))
+        assertEquals(1, openingDay(today, noon + dayMs))
+        assertEquals(1, openingDay(today, noon + 5 * dayMs))
+        assertEquals(0, openingDay(today, noon - dayMs))
+    }
+
+    @Test
+    fun `the list starts two lines above its programme, unless too little comes after it`() {
+        val now = 50L
+        val long = (0L..9L).map { prog(it * 100, it * 100 + 100) }
+        fun opensAt(index: Int, page: Int, list: List<EpgProgrammeEntity> = long) =
+            openingLine(list, buildPageLines(list, page, now, "Earlier", "On now", "Later"), index)
+        assertEquals(0, opensAt(index = 0, page = 0))
+        assertEquals(5, opensAt(index = 5, page = 0)) // two headings above it
+        assertEquals(3, opensAt(index = 5, page = 1))
+        assertEquals(null, opensAt(index = 6, page = 0))
+        assertEquals(null, opensAt(index = 9, page = 1))
+        assertEquals(null, opensAt(index = 0, page = 0, list = emptyList()))
+    }
+
+    @Test
     fun `buttons by where the programme sits`() {
         assertEquals(listOf(PageAction.WATCH_FROM_START, PageAction.RECORD_FROM_CATCHUP), pageActions(ProgrammeTime.PAST))
         assertEquals(listOf(PageAction.WATCH, PageAction.WATCH_FROM_START, PageAction.RECORD, PageAction.RECORD_SERIES), pageActions(ProgrammeTime.NOW))
