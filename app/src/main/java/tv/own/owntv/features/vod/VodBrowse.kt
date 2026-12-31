@@ -102,6 +102,7 @@ import tv.own.owntv.ui.components.HeldKeys
 import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.InAppToastState
 import tv.own.owntv.ui.components.MoveOrderOverlay
+import tv.own.owntv.ui.components.OwnScope
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.holdFocus
@@ -164,16 +165,16 @@ internal fun <T : Any> VodBrowse(
     val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
     val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
     val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
-    val rail by vm.rail.collectAsStateWithLifecycle()
+    val rail = vm.rail.collectAsStateWithLifecycle()
     // Apart from their numbers, which are read where they are shown: new ones do not draw the page again.
-    val groups by remember { derivedStateOf { rail.items } }
-    val groupQuery by vm.categoryQuery.collectAsStateWithLifecycle()
+    val groups by remember { derivedStateOf { rail.value.items } }
     val selectedKey by vm.selectedKey.collectAsStateWithLifecycle()
-    val count by vm.count.collectAsStateWithLifecycle()
+    val count = vm.count.collectAsStateWithLifecycle()
     val query by vm.searchQuery.collectAsStateWithLifecycle()
     val sort by vm.sortMode.collectAsStateWithLifecycle()
     val view by vm.viewMode.collectAsStateWithLifecycle()
-    val marks by vm.playlistMarks.collectAsStateWithLifecycle()
+    val marks = vm.playlistMarks.collectAsStateWithLifecycle()
+    val groupQuery = vm.categoryQuery.collectAsStateWithLifecycle()
     val moveState by vm.moveState.collectAsStateWithLifecycle()
     val groupMove by vm.categoryMoveState.collectAsStateWithLifecycle()
     val titles = vm.titles.collectAsLazyPagingItems()
@@ -409,54 +410,59 @@ internal fun <T : Any> VodBrowse(
                 false
             },
     ) {
-        GroupColumn(
-            title = stringResource(if (kind.series) R.string.common_nav_series else R.string.common_nav_movies),
-            groups = groups,
-            openKey = selectedKey,
-            counts = rail.counts,
-            state = column,
-            onOpen = { entering?.cancel(); vm.select(it.key) },
-            onEnter = ::enterGroup,
-            onMenu = { groupMenu = it },
-            marks = marks,
-            query = groupQuery,
-            onQueryChange = vm::setCategoryQuery,
-            modifier = Modifier.groupColumnPaging(column, chNavEnabled, chNavUpSkip, chNavDownSkip),
-        )
+        // The numbers and marks come after the groups. Then only the column and the header are drawn again, not the page.
+        OwnScope {
+            GroupColumn(
+                title = stringResource(if (kind.series) R.string.common_nav_series else R.string.common_nav_movies),
+                groups = groups,
+                openKey = selectedKey,
+                counts = rail.value.counts,
+                state = column,
+                onOpen = { entering?.cancel(); vm.select(it.key) },
+                onEnter = ::enterGroup,
+                onMenu = { groupMenu = it },
+                marks = marks.value,
+                query = groupQuery.value,
+                onQueryChange = vm::setCategoryQuery,
+                modifier = Modifier.groupColumnPaging(column, chNavEnabled, chNavUpSkip, chNavDownSkip),
+            )
+        }
 
-        StageHeader(
-            title = header,
-            count = if (searching || sealed) null else vodCount(kind.series, count),
-            modifier = Modifier.padding(start = StageFrame.Main),
-        ) {
-            VodTools(
-                searching = searching,
-                query = query,
-                onQueryChange = vm::setSearchQuery,
-                placeholder = stringResource(R.string.content_search_in, header),
-                searchOpen = searchOpen,
-                onSearch = {
-                    searchOpen = true
-                    scope.launch { holdFocus({ searchFocused }) { searchField.requestFocus() } }
-                },
-                searchTool = searchTool,
-                searchField = searchField,
-                listTool = listTool,
-                onTyping = { searchTyping = it },
-                typing = { searchTyping },
-                onSearchFocus = { searchFocused = it },
-                onLeft = { column.focus() },
-                modifier = Modifier
-                    .onFocusChanged { toolsFocused = it.hasFocus }
-                    .onPreviewKeyEvent { e ->
-                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (e.key) {
-                            Key.DirectionDown -> { if (titles.itemCount > 0 || sealed) toTitles(); true }
-                            Key.DirectionUp -> true
-                            else -> false
-                        }
+        OwnScope {
+            StageHeader(
+                title = header,
+                count = if (searching || sealed) null else vodCount(kind.series, count.value),
+                modifier = Modifier.padding(start = StageFrame.Main),
+            ) {
+                VodTools(
+                    searching = searching,
+                    query = query,
+                    onQueryChange = vm::setSearchQuery,
+                    placeholder = stringResource(R.string.content_search_in, header),
+                    searchOpen = searchOpen,
+                    onSearch = {
+                        searchOpen = true
+                        scope.launch { holdFocus({ searchFocused }) { searchField.requestFocus() } }
                     },
-            ) { itemModifier -> VodListTool(sort, view, selectedKey.hasFixedOrder, { window = VodWindow.ListMenu }, itemModifier) }
+                    searchTool = searchTool,
+                    searchField = searchField,
+                    listTool = listTool,
+                    onTyping = { searchTyping = it },
+                    typing = { searchTyping },
+                    onSearchFocus = { searchFocused = it },
+                    onLeft = { column.focus() },
+                    modifier = Modifier
+                        .onFocusChanged { toolsFocused = it.hasFocus }
+                        .onPreviewKeyEvent { e ->
+                            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (e.key) {
+                                Key.DirectionDown -> { if (titles.itemCount > 0 || sealed) toTitles(); true }
+                                Key.DirectionUp -> true
+                                else -> false
+                            }
+                        },
+                ) { itemModifier -> VodListTool(sort, view, selectedKey.hasFixedOrder, { window = VodWindow.ListMenu }, itemModifier) }
+            }
         }
 
         if (focus.hasFocus || covered) {
