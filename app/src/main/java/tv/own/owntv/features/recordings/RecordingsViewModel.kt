@@ -2,10 +2,12 @@ package tv.own.owntv.features.recordings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -13,6 +15,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import tv.own.owntv.core.customize.CustomizationStore
 import tv.own.owntv.core.customize.ItemCategory
+import tv.own.owntv.core.customize.SectionCustomizations
+import tv.own.owntv.core.customize.sealsItem
 import tv.own.owntv.core.database.dao.ChannelDao
 import tv.own.owntv.core.database.entity.RecordingEntity
 import tv.own.owntv.core.database.entity.RecordingRuleEntity
@@ -28,9 +32,7 @@ import tv.own.owntv.core.storage.missingFiles
 import tv.own.owntv.core.util.throttleLatest
 import tv.own.owntv.core.categorylock.PlayingFileCategory
 import tv.own.owntv.core.categorylock.anyLockSealed
-import tv.own.owntv.core.categorylock.sealedCategoryIds
-import tv.own.owntv.core.categorylock.withoutSealed
-import tv.own.owntv.features.downloads.loadsAgain
+import tv.own.owntv.core.categorylock.recheckedOn
 import tv.own.owntv.features.downloads.rowsPerProfile
 import tv.own.owntv.features.profiles.onProfileSwitch
 import tv.own.owntv.player.OwnTVPlayer
@@ -68,9 +70,8 @@ class RecordingsViewModel(
 
     /** Null until the first list is in, so that the screen can tell an empty list from one that is still coming. */
     val rows: StateFlow<List<RecordingEntity>?> = settings.activeProfileId.rowsPerProfile(viewModelScope) { pid ->
-        channelChanges.loadsAgain {
-            recordings.observe(pid).withoutSealed(customize.sealedCategoryIds(pid, MediaType.LIVE), customize.anyLockSealed(pid), ::channelCategory)
-        }
+        recordings.observe(pid).recheckedOn(channelChanges)
+            .withoutLocked(customize.observeVisible(pid, MediaType.LIVE), customize.anyLockSealed(pid), ::channelCategory) { it.channelId }
     }
 
     /**
@@ -78,10 +79,8 @@ class RecordingsViewModel(
      * Null until they are known.
      */
     val seriesRules: StateFlow<List<SeriesRecording>?> = settings.activeProfileId.rowsPerProfile(viewModelScope) { pid ->
-        channelChanges.loadsAgain {
-            recordings.observeSeriesRecordings(pid)
-                .withoutSealed(customize.sealedCategoryIds(pid, MediaType.LIVE), customize.anyLockSealed(pid), ::channelCategory)
-        }
+        recordings.observeSeriesRecordings(pid).recheckedOn(channelChanges)
+            .withoutLocked(customize.observeVisible(pid, MediaType.LIVE), customize.anyLockSealed(pid), ::channelCategory) { it.rule.channelId }
     }
 
     /** Stops recording every showing, and cancels the showings it had scheduled; what was recorded stays. */
@@ -164,4 +163,19 @@ class RecordingsViewModel(
     /** The category of a recording's channel; unresolved once a re-sync gave the channel a new id. */
     private suspend fun channelCategory(channelId: Long): ItemCategory =
         channelDao.getById(channelId)?.let { ItemCategory.Found(it.categoryId) } ?: ItemCategory.Unresolved
+}
+
+/**
+ * These rows without those of a channel in a locked category. Core's `withoutSealed` remembers the category of a
+ * channel for a minute; this one looks it up each time, so that a channel a playlist moved to a locked category
+ * takes its rows along. What comes in during a look waits for its end, so a playlist being read in cannot hold up the list.
+ */
+internal fun <T> Flow<List<T>>.withoutLocked(
+    live: Flow<SectionCustomizations>,
+    anySealed: Flow<Boolean>,
+    categoryOf: suspend (channelId: Long) -> ItemCategory,
+    channelOf: (T) -> Long,
+): Flow<List<T>> = combine(this, live, anySealed) { rows, section, any ->
+    if (!any && section.sealedCategoryIds.isEmpty()) rows
+    else rows.filterNot { section.sealsItem(categoryOf(channelOf(it)), any) }
 }

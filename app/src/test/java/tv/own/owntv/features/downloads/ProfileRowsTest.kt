@@ -20,9 +20,11 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import tv.own.owntv.core.categorylock.withoutSealed
+import tv.own.owntv.core.categorylock.recheckedOn
 import tv.own.owntv.core.customize.ItemCategory
+import tv.own.owntv.core.customize.SectionCustomizations
 import tv.own.owntv.core.database.entity.RecordingEntity
+import tv.own.owntv.features.recordings.withoutLocked
 
 /** What a page of downloads or recordings gets to see when it opens, comes back, or another profile takes over. */
 class ProfileRowsTest {
@@ -100,26 +102,45 @@ class ProfileRowsTest {
         withTimeout(5_000) { while (rows.value != listOf("film of 1")) delay(5) }
     }
 
+    private fun recording(id: Long, channelId: Long) = RecordingEntity(
+        id = id, profileId = 1, sourceId = 1, channelId = channelId, channelName = "Channel", streamUrl = "http://example.invalid/1.ts",
+        title = "Show", programmeStartMs = 0, programmeStopMs = 1, startMs = 0, stopMs = 1,
+    )
+
+    /** The recordings of a profile whose category 9 is locked. */
+    private fun recordings(vararg all: RecordingEntity, channelsWritten: Flow<*>, categoryOf: suspend (Long) -> ItemCategory) =
+        profile.rowsPerProfile(app) {
+            flowOf(all.toList()).recheckedOn(channelsWritten)
+                .withoutLocked(flowOf(SectionCustomizations(sealedCategoryIds = setOf(9L))), flowOf(true), categoryOf) { it.channelId }
+        }.map { list -> list?.map { it.id } }
+
     @Test
     fun `a recording goes with its channel into a locked category while the page is open`() = runBlocking {
-        val recording = RecordingEntity(
-            id = 7, profileId = 1, sourceId = 1, channelId = 10, channelName = "Channel", streamUrl = "http://example.invalid/1.ts",
-            title = "Show", programmeStartMs = 0, programmeStopMs = 1, startMs = 0, stopMs = 1,
-        )
-        var category = 3L
+        val category = MutableStateFlow(3L)
         val channelsWritten = MutableStateFlow(0)
-        // Core remembers the category of a channel for a minute; without the playlist's word for it the row would stay.
-        val rows = profile.rowsPerProfile(app) {
-            channelsWritten.loadsAgain {
-                flowOf(listOf(recording)).withoutSealed(flowOf(setOf(9L)), flowOf(true)) { ItemCategory.Found(category) }
-            }
+        val seen = java.util.concurrent.CopyOnWriteArrayList<List<Long>?>()
+        app.launch { recordings(recording(7, channelId = 10), channelsWritten = channelsWritten) { ItemCategory.Found(category.value) }.collect { seen += it } }
+        seen.waitFor(listOf(7L))
+        category.value = 9L
+        channelsWritten.value++
+        seen.waitFor(emptyList())
+    }
+
+    @Test
+    fun `recordings come in while a playlist writes channels faster than their categories can be looked up`() = runBlocking {
+        val channelsWritten = flow { while (true) { emit(Unit); delay(20) } }
+        val rows = recordings(recording(7, channelId = 10), recording(8, channelId = 11), channelsWritten = channelsWritten) { channel ->
+            delay(100)
+            ItemCategory.Found(if (channel == 10L) 9L else 3L)
         }
-        rows.map { list -> list?.map { it.id } }.let { ids ->
-            withTimeout(5_000) { ids.first { it == listOf(7L) } }
-            category = 9L
-            channelsWritten.value++
-            withTimeout(5_000) { ids.first { it == emptyList<Long>() } }
+        assertEquals(listOf(8L), withTimeout(5_000) { rows.first { it != null } })
+    }
+
+    @Test
+    fun `a recording whose channel is gone stays out while a lock is closed`() = runBlocking {
+        val rows = recordings(recording(7, channelId = 10), recording(8, channelId = 11), channelsWritten = flowOf(Unit)) { channel ->
+            if (channel == 10L) ItemCategory.Unresolved else ItemCategory.Found(null)
         }
-        Unit
+        assertEquals(listOf(8L), withTimeout(5_000) { rows.first { it != null } })
     }
 }

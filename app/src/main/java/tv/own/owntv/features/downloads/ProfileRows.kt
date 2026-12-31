@@ -32,9 +32,3 @@ internal fun <T> Flow<Long>.rowsPerProfile(
             emitAll(if (pid < 0) flowOf(emptyList()) else load(pid))
         }
     }.stateIn(scope, SharingStarted.WhileSubscribed(keepMs, replayExpirationMillis = 0), null)
-
-/**
- * [load] from its start, and all over again on each of these changes. For rows whose reader remembers what it
- * looked up, as core's `withoutSealed` does with the category of a channel.
- */
-internal fun <T> Flow<*>.loadsAgain(load: () -> Flow<T>): Flow<T> = flatMapLatest { load() }
