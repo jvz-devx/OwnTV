@@ -173,7 +173,7 @@ fun HomeScreen(
     LaunchedEffect(groupKey, sealedFolders) {
         if (groupKey != null && sealedFolders == null) return@LaunchedEffect
         val contextKey = (groupKey as? LiveKey.Folder)?.let { liveVm.folderKey(it.id) }.orEmpty()
-        vm.loadGroupChannels(groupKey, contextKey, own = liveVm::ownCategoryChannels) { liveVm.nowPlayingFor(it).keys }
+        vm.loadGroupChannels(groupKey, contextKey, own = liveVm::ownCategoryChannels, sealed = sealedFolders) { liveVm.nowPlayingFor(it).keys }
     }
     val groupChannels by vm.groupChannels.collectAsStateWithLifecycle()
 

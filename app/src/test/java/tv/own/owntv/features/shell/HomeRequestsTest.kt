@@ -47,4 +47,14 @@ class HomeRequestsTest {
         requests.now(profileId = 1, playlistId = 7)
         assertEquals(listOf(1L), asked)
     }
+
+    @Test
+    fun `an early request that is old asks again when Home opens`() {
+        var now = 0L
+        val timed = HomeRequests({ asked += it }, clock = { now })
+        timed.early(profileId = 1, playlistId = 7)
+        now = 5_000_000_000L
+        timed.now(profileId = 1, playlistId = 7)
+        assertEquals(listOf(1L, 1L), asked)
+    }
 }

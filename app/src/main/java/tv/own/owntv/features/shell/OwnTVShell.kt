@@ -702,13 +702,24 @@ fun OwnTVShell(
     val menuItem = remember { mutableStateOf<MainSection?>(null) }
     // Where the pages get their view models from, so that these are the same ones.
     val activity = LocalContext.current.findActivity() as? ComponentActivity
-    LaunchedEffect(activity, epgVm, liveVm) {
+    val latestProfileId by rememberUpdatedState(activeProfileId)
+    val latestPlaylistId by rememberUpdatedState(activePlaylistId)
+    LaunchedEffect(activity, epgVm, liveVm, homeVm, homeRequests) {
         snapshotFlow { menuItem.value.takeIf { playerMode == PlayerMode.NONE } }.collectLatest { item ->
             if (item == null) return@collectLatest
             kotlinx.coroutines.delay(READ_AHEAD_MS)
             // It is open already, and the focus only came back to the menu.
             if (item == section.value) return@collectLatest
             when (item) {
+                MainSection.HOME -> latestProfileId?.takeIf { it >= 0 }?.let { pid ->
+                    homeRequests.early(pid, latestPlaylistId)
+                    val group = tv.own.owntv.features.home.homeGroup(liveVm.railItems.value)?.key
+                    val sealed = liveVm.sealedFolders.value
+                    if (group == null || sealed != null) {
+                        val contextKey = (group as? LiveKey.Folder)?.let { liveVm.folderKey(it.id) }.orEmpty()
+                        homeVm.readAheadGroupChannels(group, contextKey, sealed, own = liveVm::ownCategoryChannels) { liveVm.nowPlayingFor(it).keys }
+                    }
+                }
                 MainSection.EPG, MainSection.LIVE_TV -> if (item == MainSection.EPG || liveInGuide()) {
                     tv.own.owntv.core.util.Perf.stamp("epg-preload")
                     epgVm.readAhead {
@@ -1273,6 +1284,7 @@ fun OwnTVShell(
 
     OnSection(section, playerMode, activeProfileId, activePlaylistId) { selectedSection ->
         val isHome = selectedSection == MainSection.HOME && playerMode == PlayerMode.NONE
+        if (!isHome) homeVm.clearGroupReadAhead()
         homeRequests.now(activeProfileId?.takeIf { isHome && it >= 0 }, activePlaylistId)
     }
 

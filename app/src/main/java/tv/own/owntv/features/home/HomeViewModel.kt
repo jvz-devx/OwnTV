@@ -313,6 +313,13 @@ class HomeViewModel(
     private val _groupChannels = MutableStateFlow<HomeGroupChannels?>(null)
     val groupChannels: StateFlow<HomeGroupChannels?> = _groupChannels.asStateFlow()
 
+    private class GroupReadAhead(val group: LiveKey?, val contextKey: String, val sealed: Set<Long>?, val readAt: Long)
+    @Volatile private var groupAhead: GroupReadAhead? = null
+    @Volatile private var groupEpoch = 0
+
+    /** Drops a group read from the menu once Home is not on screen, so a later visit reads it again. */
+    fun clearGroupReadAhead() { groupAhead = null }
+
     init {
         // The app closes the locks when it leaves the screen, and Home is not drawn then. So a locked channel goes
         // here and not when Home reads the group again, or it would be seen for a moment on coming back.
@@ -320,8 +327,25 @@ class HomeViewModel(
         viewModelScope.launch {
             settings.activeProfileId
                 .flatMapLatest { pid -> if (pid < 0) flowOf(emptySet()) else customize.sealedCategoryIds(pid, MediaType.LIVE).flowOn(Dispatchers.Default) }
-                .collect { sealed -> _groupChannels.value = _groupChannels.value?.without(sealed) }
+                .collect { sealed ->
+                    groupEpoch++
+                    groupAhead = null
+                    _groupChannels.value = _groupChannels.value?.without(sealed)
+                }
         }
+    }
+
+    /** Reads [group] while the focus rests on Home in the menu, so opening Home does not run the same query at once. */
+    suspend fun readAheadGroupChannels(
+        group: LiveKey?,
+        contextKey: String,
+        sealed: Set<Long>?,
+        own: suspend (LiveKey.Custom) -> List<ChannelEntity>,
+        onNow: suspend (List<ChannelEntity>) -> Set<Long>,
+    ) {
+        val epoch = groupEpoch
+        readGroupChannels(group, contextKey, own, onNow)
+        if (groupEpoch == epoch) groupAhead = GroupReadAhead(group, contextKey, sealed, System.nanoTime())
     }
 
     /**
@@ -330,6 +354,21 @@ class HomeViewModel(
      * category the user made. [onNow] says which channels have a programme on now. Null empties it.
      */
     suspend fun loadGroupChannels(
+        group: LiveKey?,
+        contextKey: String,
+        own: suspend (LiveKey.Custom) -> List<ChannelEntity>,
+        sealed: Set<Long>? = null,
+        onNow: suspend (List<ChannelEntity>) -> Set<Long>,
+    ) {
+        val ahead = groupAhead
+        groupAhead = null
+        if (ahead != null && ahead.group == group && ahead.contextKey == contextKey && ahead.sealed == sealed &&
+            System.nanoTime() - ahead.readAt < GROUP_AHEAD_NANOS
+        ) return
+        readGroupChannels(group, contextKey, own, onNow)
+    }
+
+    private suspend fun readGroupChannels(
         group: LiveKey?,
         contextKey: String,
         own: suspend (LiveKey.Custom) -> List<ChannelEntity>,
@@ -537,8 +576,9 @@ class HomeViewModel(
             favoriteMovies = data.favoriteMovies,
             favoriteSeries = data.favoriteSeries,
             config = data.config,
-            recentGuide = data.recentGuide,
-            favoriteGuide = data.favoriteGuide,
+            // The screen uses its own minute clock, not the slice's timestamp; keeping that would emit on every refresh.
+            recentGuide = data.recentGuide.copy(now = 0L),
+            favoriteGuide = data.favoriteGuide.copy(now = 0L),
             isLoading = false,
         )
         HomeRead(rows, settings.metadataConfig().mode.tmdbWins)
@@ -610,6 +650,7 @@ class HomeViewModel(
     private companion object {
         /** The channels read from a group: enough to zap through, few enough to look up in the guide at once. */
         const val GROUP_CHANNELS = 200
+        const val GROUP_AHEAD_NANOS = 5_000_000_000L
         const val MOST_METAS = 300
     }
 }
