@@ -58,6 +58,7 @@ import tv.own.owntv.ui.stage.StageHeart
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.stageStillBack
+import tv.own.owntv.ui.stage.stageStillBackground
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StagePalette
@@ -239,7 +240,7 @@ internal fun BoxScope.KeepWatchingPicture(item: HeroItem, backdrop: String?) {
     if (still != null) {
         AsyncImage(
             model = still, contentDescription = null, contentScale = ContentScale.Crop, onError = { failed = failed + still },
-            modifier = Modifier.fillMaxSize().background(stageStillBack),
+            modifier = Modifier.fillMaxSize().stageStillBackground(),
         )
     } else {
         val name = if (item is HeroItem.MovieHero) item.movie.name else (item as HeroItem.SeriesHero).series.name

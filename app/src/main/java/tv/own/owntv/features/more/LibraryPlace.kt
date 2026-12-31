@@ -79,6 +79,16 @@ class RowFocus<K>(private val place: ListPlace<K>, private val list: LazyListSta
     private val cellModifiers = HashMap<K, Modifier>()
     private var itemOf: (K) -> Int = { -1 }
 
+    internal val cachedKeyCount: Int get() = rowModifiers.size
+
+    /** Drops focus requesters and cached modifiers for keys no longer in [activeKeys]. */
+    internal fun prune(activeKeys: Set<K>) {
+        targets.keys.retainAll(activeKeys)
+        cells.keys.retainAll(activeKeys)
+        rowModifiers.keys.retainAll(activeKeys)
+        cellModifiers.keys.retainAll(activeKeys)
+    }
+
     /** The rows as [Follow] saw them last. */
     private var listed: List<K> = emptyList()
 
@@ -161,22 +171,32 @@ class RowFocus<K>(private val place: ListPlace<K>, private val list: LazyListSta
         LaunchedEffect(keys) {
             val before = listed
             listed = keys
-            val (key, cell) = held ?: return@LaunchedEffect
+            val activeKeys = keys.toHashSet()
+            val (key, cell) = held ?: run {
+                prune(activeKeys)
+                return@LaunchedEffect
+            }
             withFrameNanos { }
             // The user went on to another row in the meantime.
-            if (focused.let { it != null && it != key }) return@LaunchedEffect
-            val target = if (key in keys) key else heirOf(before, keys, key)
+            if (focused.let { it != null && it != key }) {
+                prune(activeKeys)
+                return@LaunchedEffect
+            }
+            val target = if (key in activeKeys) key else heirOf(before, keys, key)
             if (target == null) {
                 focused = null
                 otherwise()
+                prune(activeKeys)
                 return@LaunchedEffect
             }
             // A row that is only out of sight still has the focus, so asking for it would not bring it back.
             val item = itemOf(target)
             if (list != null && item >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == item }) list.scrollToItem(item)
             // Only the row itself for sure has the heart that had the focus. Its neighbor can be a poster without one.
-            if (cell && target == key && reveal(target, cell = true)) return@LaunchedEffect
-            if (!reveal(target)) otherwise()
+            if (!(cell && target == key && reveal(target, cell = true))) {
+                if (!reveal(target)) otherwise()
+            }
+            prune(activeKeys)
         }
     }
 }

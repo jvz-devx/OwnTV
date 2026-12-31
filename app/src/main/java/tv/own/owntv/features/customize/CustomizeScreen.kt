@@ -177,20 +177,22 @@ fun CustomizeScreen(
         }
     }
     LaunchedEffect(rows) {
-        val key = focusCursor.key ?: return@LaunchedEffect
-        val index = rows.indexOfFirst { it.key == key }
-        if (index >= 0) {
-            focusCursor.lastIndex = index
-            // Moved out of view by an action in the panel: the list goes along.
-            if (pageFocused && listState.layoutInfo.visibleItemsInfo.none { it.key == key }) listState.scrollToItem(headerOffset + index)
-        } else if (pageFocused && selectedCategory == null) {
-            // Deleted, or hidden while hidden ones are not shown: the one that took its place gets the focus.
-            val next = rows.getOrNull(focusCursor.lastIndex.coerceAtMost(rows.lastIndex))
-            focusCursor.key = next?.key
-            withFrameNanos { }
-            if (next == null || !runCatching { rowFocusers[next.key]?.requestFocus() }.isSuccess) runCatching { firstFocus.requestFocus() }
-        } else if (selectedCategory == null) {
-            focusCursor.key = null
+        when (val outcome = reconcileCustomizeFocus(focusCursor, rows.map { it.key }, pageFocused, selectedCategory != null)) {
+            CustomizeFocusOutcome.None, CustomizeFocusOutcome.Cleared -> Unit
+            is CustomizeFocusOutcome.Kept -> {
+                val key = focusCursor.key ?: return@LaunchedEffect
+                // Moved out of view by an action in the panel: the list goes along.
+                if (pageFocused && listState.layoutInfo.visibleItemsInfo.none { it.key == key }) {
+                    listState.scrollToItem(headerOffset + outcome.index)
+                }
+            }
+            is CustomizeFocusOutcome.Replaced -> {
+                withFrameNanos { }
+                val nextKey = outcome.nextKey
+                if (nextKey == null || !runCatching { rowFocusers[nextKey]?.requestFocus() }.isSuccess) {
+                    runCatching { firstFocus.requestFocus() }
+                }
+            }
         }
     }
     // Restore focus to the row that opened a dialog (new-category picker / rename / new-category
@@ -362,10 +364,7 @@ fun CustomizeScreen(
                         val inRenameRange = rangeAnchorKey != null && rangeMode == SpanSelector.Mode.RENAME
                         val isInSpan = row.key in rangeSelectedKeys || renaming?.key == row.key || deletingCategory?.key == row.key || linkingFolders?.key == row.key
                         val current by remember(row.key, index) {
-                            derivedStateOf {
-                                val focused = focusCursor.key
-                                if (focused == null) index == 0 else row.key == focused
-                            }
+                            derivedStateOf { isCustomizeRowCurrent(focusCursor.key, row.key, index) }
                         }
                         CategoryRow(
                             row = row,
@@ -489,7 +488,6 @@ fun CustomizeScreen(
             ),
             selected = visibilityFilter.name,
             onSelect = { value ->
-                focusCursor.key = null
                 CustomizeVisibilityFilter.entries.firstOrNull { it.name == value }
                     ?.let(vm::setVisibilityFilter)
                 scope.launch { listState.scrollToItem(0) }
@@ -765,9 +763,46 @@ private fun CategoryRow(
 }
 
 /** Held outside composition reads of [CustomizeScreen] so Up/Down only invalidates the two rows whose current flag changes. */
-private class CustomizeFocusCursor {
+internal class CustomizeFocusCursor {
     var key by mutableStateOf<String?>(null)
     var lastIndex = 0
+}
+
+internal sealed interface CustomizeFocusOutcome {
+    data object None : CustomizeFocusOutcome
+    data class Kept(val index: Int) : CustomizeFocusOutcome
+    data class Replaced(val nextKey: String?) : CustomizeFocusOutcome
+    data object Cleared : CustomizeFocusOutcome
+}
+
+internal fun isCustomizeRowCurrent(focusedKey: String?, rowKey: String, index: Int): Boolean =
+    if (focusedKey == null) index == 0 else rowKey == focusedKey
+
+/**
+ * Reconciles [cursor] after [rowKeys] changes (e.g. a visibility filter switch, hide, or delete).
+ * A surviving key stays selected at its new index; a replacement is chosen only once [rowKeys] shows
+ * the previous key disappeared.
+ */
+internal fun reconcileCustomizeFocus(
+    cursor: CustomizeFocusCursor,
+    rowKeys: List<String>,
+    pageFocused: Boolean,
+    selectedCategoryOpen: Boolean,
+): CustomizeFocusOutcome {
+    val key = cursor.key ?: return CustomizeFocusOutcome.None
+    val index = rowKeys.indexOf(key)
+    if (index >= 0) {
+        cursor.lastIndex = index
+        return CustomizeFocusOutcome.Kept(index)
+    }
+    if (selectedCategoryOpen) return CustomizeFocusOutcome.None
+    if (pageFocused) {
+        val nextKey = rowKeys.getOrNull(cursor.lastIndex.coerceAtMost(rowKeys.lastIndex))
+        cursor.key = nextKey
+        return CustomizeFocusOutcome.Replaced(nextKey)
+    }
+    cursor.key = null
+    return CustomizeFocusOutcome.Cleared
 }
 
 /** PIN lock editing flow opened from the Customize header. */

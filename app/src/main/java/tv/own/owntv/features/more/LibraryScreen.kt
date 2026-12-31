@@ -179,8 +179,11 @@ fun LibraryScreen(
         toColumn()
     }
 
-    val favorites by vm.favorites.collectAsStateWithLifecycle()
-    val history by vm.history.collectAsStateWithLifecycle()
+    val activeScope by vm.activeScope.collectAsStateWithLifecycle()
+    val rawFavorites by vm.favorites.collectAsStateWithLifecycle()
+    val rawHistory by vm.history.collectAsStateWithLifecycle()
+    val favorites = if (rawFavorites.matches(activeScope)) rawFavorites else TypeCounts()
+    val history = if (rawHistory.matches(activeScope)) rawHistory else TypeCounts()
     val sync by vm.sync.collectAsStateWithLifecycle()
     val lastBackup by vm.lastBackup.collectAsStateWithLifecycle()
     val context = LocalContext.current

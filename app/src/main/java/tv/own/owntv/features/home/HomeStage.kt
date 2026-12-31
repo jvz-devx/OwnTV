@@ -196,9 +196,36 @@ internal class HomeStage(val engine: HeroPreviewEngine) {
     var hasVideo by mutableStateOf(false)
     var video by mutableFloatStateOf(0f)
 
-    /** The title art that was loaded before: it is there at once the next time. */
-    val logos = HashSet<String>()
+    /** The title art that was loaded recently: bounded so long sessions cannot grow it without limit. */
+    val logos = BoundedLogoUrls()
 }
+
+/** Bounded LRU set of title-art URLs already decoded into Coil's cache. */
+internal class BoundedLogoUrls(private val limit: Int = MAX_LOGOS) {
+    private val entries = LinkedHashSet<String>()
+
+    operator fun contains(url: String): Boolean {
+        if (url !in entries) return false
+        entries.remove(url)
+        entries.add(url)
+        return true
+    }
+
+    fun add(url: String) {
+        entries.remove(url)
+        entries.add(url)
+        while (entries.size > limit) {
+            val it = entries.iterator()
+            if (!it.hasNext()) break
+            it.next()
+            it.remove()
+        }
+    }
+
+    val size: Int get() = entries.size
+}
+
+private const val MAX_LOGOS = 100
 
 /**
  * The stage, which follows [target]: the text at once, the picture after a short rest and the video after a longer one.
@@ -223,7 +250,7 @@ internal fun rememberHomeStage(vm: HomeViewModel, enabled: Boolean, plays: () ->
         /** True once the art at [url] can be drawn without waiting. */
         suspend fun load(url: String): Boolean = url in stage.logos ||
             (SingletonImageLoader.get(context).execute(ImageRequest.Builder(context).data(url).size(art.first, art.second).build()) is SuccessResult)
-                .also { if (it) stage.logos += url }
+                .also { if (it) stage.logos.add(url) }
 
         // False while the picture and the rest of an item are still on their way.
         var isSettled = false

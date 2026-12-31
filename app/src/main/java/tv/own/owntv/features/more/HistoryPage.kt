@@ -1,6 +1,5 @@
 package tv.own.owntv.features.more
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -43,7 +42,7 @@ import tv.own.owntv.ui.components.ShownTitles
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageTool
-import tv.own.owntv.ui.stage.stageStillBack
+import tv.own.owntv.ui.stage.stageStillBackground
 import tv.own.owntv.ui.theme.StageRadii
 import tv.own.owntv.ui.theme.mpx
 
@@ -64,8 +63,12 @@ internal fun HistoryPage(
     onPlayEpisode: (Long, Long, Long) -> Unit,
     onOpenSeries: (Long) -> Unit,
 ) {
-    val counts by vm.history.collectAsStateWithLifecycle()
-    val lists by vm.historyLists.collectAsStateWithLifecycle()
+    val activeScope by vm.activeScope.collectAsStateWithLifecycle()
+    val rawCounts by vm.history.collectAsStateWithLifecycle()
+    val rawLists by vm.historyLists.collectAsStateWithLifecycle()
+    // Refuse snapshots from another profile or an older lock state before the first composition paints them.
+    val counts = if (rawCounts.matches(activeScope)) rawCounts else TypeCounts()
+    val lists = if (rawLists.matches(activeScope)) rawLists else HistoryLists()
     val place = vm.place.history
     val tab = place.tab
     val entries = remember(lists, tab) {
@@ -81,8 +84,10 @@ internal fun HistoryPage(
     val scope = rememberCoroutineScope()
     val list = rememberListState(place)
     val rows = rememberRowFocus(place, list)
-    val byKey = remember(entries) { entries.associateBy(::rowKey) }
-    val keys = remember(byKey) { byKey.keys.toList() }
+    // Key both the ordered key list and lookup map on entries so order-only updates keep focus indices aligned.
+    val index = remember(entries) { historyKeyIndex(entries) }
+    val keys = index.keys
+    val byKey = index.byKey
     // Read only inside the hint line so stepping between rows or to the remove cell never recomposes the page.
     val spot = remember(rows, byKey) {
         derivedStateOf {
@@ -181,12 +186,28 @@ internal fun HistoryPage(
     }
 }
 
-private fun rowKey(e: HistoryEntry): String = e.type.name + e.id
+internal fun rowKey(e: HistoryEntry): String = e.type.name + e.id
+
+internal data class HistoryKeyIndex(
+    val keys: List<String>,
+    val byKey: Map<String, HistoryEntry>,
+)
+
+internal fun historyKeyIndex(entries: List<HistoryEntry>): HistoryKeyIndex {
+    val keys = ArrayList<String>(entries.size)
+    val byKey = HashMap<String, HistoryEntry>(entries.size)
+    for (entry in entries) {
+        val key = rowKey(entry)
+        keys.add(key)
+        byKey[key] = entry
+    }
+    return HistoryKeyIndex(keys, byKey)
+}
 
 @Composable
 private fun HistoryArt(e: HistoryEntry, titles: ShownTitles) {
     Box(
-        Modifier.size(142.mpx, 80.mpx).clip(RoundedCornerShape(StageRadii.Plate)).background(stageStillBack),
+        Modifier.size(142.mpx, 80.mpx).clip(RoundedCornerShape(StageRadii.Plate)).stageStillBackground(),
         contentAlignment = Alignment.Center,
     ) {
         when {
