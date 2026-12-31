@@ -243,24 +243,29 @@ fun SearchScreen(
         }
         // Rows that change while one of them has the focus can take it away: an update puts a film on another
         // line, or removes it. The focus goes back to the same item, or to the field when that is gone. Not when the
-        // user pressed a key in the list meanwhile: then it is where they went. Not drawn, so no state.
-        val keysPressed = remember { intArrayOf(0) }
-        val focusedBefore = remember(entries) { Snapshot.withoutReadObservation { focusedKey.takeIf { listHasFocus } } }
+        // user pressed a key in the list meanwhile: then it is where they went. [putBack] is the item until that is
+        // done, also when the rows change once more before it is. Not drawn, so no state.
+        val putBack = remember { arrayOfNulls<String>(1) }
+        val focusedBefore = remember(entries) {
+            Snapshot.withoutReadObservation { putBack[0] ?: focusedKey.takeIf { listHasFocus } }.also { putBack[0] = it }
+        }
         LaunchedEffect(entries) {
-            if (focusedBefore == null || !showingResults) return@LaunchedEffect
-            val pressedBefore = keysPressed[0]
-            withFrameNanos { }
-            if (keysPressed[0] != pressedBefore) return@LaunchedEffect
-            val place = entries.placeOf(focusedBefore)
-            if (entries.isNotEmpty() && listHasFocus && (place == null || focusedKey == focusedBefore)) return@LaunchedEffect
-            place?.let { (line, _) ->
-                if (runCatching { requesterFor(focusedBefore).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-                runCatching { listState.scrollToItem(line) }
+            run<Unit> {
+                if (focusedBefore == null || !showingResults) return@run
                 withFrameNanos { }
-                if (keysPressed[0] != pressedBefore) return@LaunchedEffect
-                if (runCatching { requesterFor(focusedBefore).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+                if (putBack[0] == null) return@run
+                val place = entries.placeOf(focusedBefore)
+                if (entries.isNotEmpty() && listHasFocus && (place == null || focusedKey == focusedBefore)) return@run
+                place?.let { (line, _) ->
+                    if (runCatching { requesterFor(focusedBefore).requestFocus() }.getOrDefault(false)) return@run
+                    runCatching { listState.scrollToItem(line) }
+                    withFrameNanos { }
+                    if (putBack[0] == null) return@run
+                    if (runCatching { requesterFor(focusedBefore).requestFocus() }.getOrDefault(false)) return@run
+                }
+                runCatching { fieldFocus.requestFocus() }
             }
-            runCatching { fieldFocus.requestFocus() }
+            putBack[0] = null
         }
         // Other results start at the top, not where the last ones were scrolled to.
         var opened by remember { mutableStateOf(false) }
@@ -352,7 +357,7 @@ fun SearchScreen(
                         .width(fit.listWidth.mpx)
                         .fillMaxHeight()
                         .onFocusChanged { listHasFocus = it.hasFocus }
-                        .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) keysPressed[0]++; false }
+                        .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) putBack[0] = null; false }
                         // Up out of the results lands on the first button that is on, not the one nearest the row.
                         .focusProperties {
                             onExit = {
