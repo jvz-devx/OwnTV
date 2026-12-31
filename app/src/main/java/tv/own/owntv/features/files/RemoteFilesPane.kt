@@ -390,6 +390,7 @@ internal fun RemoteFilesPane(
             else -> shownTrail.last().second
         },
         path = path,
+        folderKey = shownRoot?.key to shownTrail,
         park = park,
         contentStart = contentStart,
         modifier = modifier.then(pageFocus.modifier),

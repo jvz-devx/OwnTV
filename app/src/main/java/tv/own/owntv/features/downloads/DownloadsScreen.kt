@@ -292,7 +292,9 @@ fun DownloadsScreen(
         ).joinToString(stringResource(R.string.content_epg_bits_separator))
     }
 
+    val selectedTab = tab.ordinal
     LibraryPageFrame(
+        listTab = selectedTab,
         title = stringResource(R.string.content_downloads_title),
         count = storageText,
         contentStart = contentStart,
@@ -325,7 +327,7 @@ fun DownloadsScreen(
             )
             LibraryTabs(
                 tabs = tabs.map { (t, n) -> LibraryTab(stringResource(t.labelRes), n) },
-                selected = tab.ordinal,
+                selected = selectedTab,
                 onSelect = {
                     // A download can have the number of a recording.
                     if (tabs[it].first != tab) lastFocusedId = null

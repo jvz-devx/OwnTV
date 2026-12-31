@@ -14,7 +14,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -101,10 +103,11 @@ fun LibraryScreen(
 ) {
     // One right PIN opens every page that asks for it until the Library is left.
     val pinLock by pinVm.lock.collectAsStateWithLifecycle()
-    var pinPagesUnlocked by remember(pinLock.profileId) { mutableStateOf(false) }
-    var askPinFor by remember { mutableStateOf<LibraryPage?>(null) }
+    var pinPagesUnlocked by remember(pinLock.profileId, pinLock.pin) { mutableStateOf(false) }
+    var askPinFor by remember(pinLock.profileId, pinLock.pin) { mutableStateOf<LibraryPage?>(null) }
     val page = libraryPageFor(section, vm.place.page)
-    val shut = page in LibraryPinPages && pinLock.guardsPage(pinPagesUnlocked)
+    val guarded = pinLock.guardsPage(pinPagesUnlocked)
+    val shut = page in LibraryPinPages && guarded
 
     val layoutDirection = LocalLayoutDirection.current
     val itemFocus = remember { LibraryPage.entries.associateWith { FocusRequester() } }
@@ -263,27 +266,39 @@ fun LibraryScreen(
         }
 
         CompositionLocalProvider(LocalLibraryColumnFocused provides columnFocused) {
-            ArrivingPage(page, page.ordinal, Modifier.fillMaxSize().onFocusChanged { pageFocused = it.hasFocus }) {
-                val setEntry: (() -> Boolean) -> Unit = { pageEntry = it }
-                when {
-                    shut -> LockedPage(page)
-                    page == LibraryPage.FAVORITES -> FavoritesPage(
-                        vm = vm, setEntry = setEntry,
-                        onPlayChannel = onPlayChannel, onPlayMovie = { onPlayMovie(it, 0L) }, onOpenSeries = onOpenSeries,
-                    )
-                    page == LibraryPage.HISTORY -> HistoryPage(
-                        vm = vm, setEntry = setEntry,
-                        onClearHistory = { settingsVm.clearWatchHistory(it) },
-                        onPlayChannel = onPlayChannel, onPlayMovie = onPlayMovie, onPlayEpisode = onPlayEpisode, onOpenSeries = onOpenSeries,
-                    )
-                    page == LibraryPage.DOWNLOADS -> downloads?.invoke { pageEntry = it }
-                    page == LibraryPage.FILES -> files?.invoke { pageEntry = it }
-                    page == LibraryPage.CUSTOMIZE -> CustomizeScreen(onBack = { toColumn() }, contentStart = StageFrame.Main, setEntry = setEntry)
-                    page == LibraryPage.BACKUP -> BackupScreen(entry = pageTarget)
-                    page == LibraryPage.LOCAL_SYNC -> LocalSyncScreen(entry = pageTarget)
-                    page == LibraryPage.ERROR_LOG -> ErrorLogPage(setEntry = setEntry, onCountChanged = { logVersion++ })
-                    page == LibraryPage.ABOUT -> AboutPage(vm = vm, entry = pageTarget)
-                    page == LibraryPage.DEVELOPER -> DeveloperScreen(entry = pageTarget)
+            // A protected page can still be fading out after the selection has changed. Drop its
+            // drawing on lock, without restarting unrelated pages when the initial PIN lookup finishes.
+            val drawings = remember { LibraryDrawings() }
+            val discard = drawings.protectedProfile?.let { guarded || it != pinLock.profileId } == true
+            val host = if (discard) Any() else drawings.host
+            SideEffect {
+                drawings.host = host
+                if (discard) drawings.protectedProfile = null
+                if (!shut && page in LibraryPinPages) drawings.protectedProfile = pinLock.profileId
+            }
+            key(host) {
+                ArrivingPage(page to shut, page.ordinal, Modifier.fillMaxSize().onFocusChanged { pageFocused = it.hasFocus }) {
+                    val setEntry: (() -> Boolean) -> Unit = { pageEntry = it }
+                    when {
+                        shut -> LockedPage(page)
+                        page == LibraryPage.FAVORITES -> FavoritesPage(
+                            vm = vm, setEntry = setEntry,
+                            onPlayChannel = onPlayChannel, onPlayMovie = { onPlayMovie(it, 0L) }, onOpenSeries = onOpenSeries,
+                        )
+                        page == LibraryPage.HISTORY -> HistoryPage(
+                            vm = vm, setEntry = setEntry,
+                            onClearHistory = { settingsVm.clearWatchHistory(it) },
+                            onPlayChannel = onPlayChannel, onPlayMovie = onPlayMovie, onPlayEpisode = onPlayEpisode, onOpenSeries = onOpenSeries,
+                        )
+                        page == LibraryPage.DOWNLOADS -> downloads?.invoke { pageEntry = it }
+                        page == LibraryPage.FILES -> files?.invoke { pageEntry = it }
+                        page == LibraryPage.CUSTOMIZE -> CustomizeScreen(onBack = { toColumn() }, contentStart = StageFrame.Main, setEntry = setEntry)
+                        page == LibraryPage.BACKUP -> BackupScreen(entry = pageTarget)
+                        page == LibraryPage.LOCAL_SYNC -> LocalSyncScreen(entry = pageTarget)
+                        page == LibraryPage.ERROR_LOG -> ErrorLogPage(setEntry = setEntry, onCountChanged = { logVersion++ })
+                        page == LibraryPage.ABOUT -> AboutPage(vm = vm, entry = pageTarget)
+                        page == LibraryPage.DEVELOPER -> DeveloperScreen(entry = pageTarget)
+                    }
                 }
             }
         }
@@ -327,6 +342,11 @@ private const val ENTER_FRAMES = 600
 
 /** In this many frames a page that was just chosen is drawn. The column can be without the focus for a moment then. */
 private const val SETTLE_FRAMES = 30
+
+private class LibraryDrawings {
+    var host = Any()
+    var protectedProfile: Long? = null
+}
 
 /** Stands in for a page the Settings PIN still keeps shut. */
 @Composable

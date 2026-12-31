@@ -170,7 +170,9 @@ internal fun FavoritesPage(
     val add = stringResource(R.string.content_add_favourite)
     val remove = stringResource(R.string.content_remove_favourite)
     val end = HorizontalDirection.END.arrow(LocalLayoutDirection.current)
+    val selectedTab = FilterTypes.indexOf(filter)
     LibraryPageFrame(
+        listTab = selectedTab,
         title = stringResource(R.string.content_category_favorites),
         count = counts.total.toString(),
         hintsOf = { buildList {
@@ -198,7 +200,7 @@ internal fun FavoritesPage(
                     LibraryTab(stringResource(R.string.common_nav_movies), counts.movies),
                     LibraryTab(stringResource(R.string.common_nav_series), counts.series),
                 ),
-                selected = FilterTypes.indexOf(filter),
+                selected = selectedTab,
                 onSelect = { place.open(FilterTypes[it]) },
                 focus = tabFocus,
                 modifier = Modifier.onFocusChanged { if (it.hasFocus) rows.left() },

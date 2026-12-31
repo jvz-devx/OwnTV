@@ -44,6 +44,7 @@ import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.features.settings.LocalBesideSettingsColumn
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.longPressMenuGuard
+import tv.own.owntv.ui.stage.ChangingList
 import tv.own.owntv.ui.stage.StageFocusPalette
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageHeader
@@ -95,6 +96,7 @@ fun LibraryPageFrame(
     panel: (@Composable ColumnScope.() -> Unit)? = null,
     /** Instead of [hints], for ones that follow the focus: only the hint line is drawn again for them. */
     hintsOf: (@Composable () -> List<Pair<String, String>>)? = null,
+    listTab: Int? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(modifier.fillMaxSize().focusGroup()) {
@@ -120,7 +122,9 @@ fun LibraryPageFrame(
                 .fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(LibraryFrame.PanelGap),
         ) {
-            Box(Modifier.weight(1f).fillMaxHeight(), content = content)
+            val body = Modifier.weight(1f).fillMaxHeight()
+            if (listTab == null) Box(body, content = content)
+            else ChangingList(listTab, body) { Box(Modifier.fillMaxSize(), content = content) }
             if (panel != null) Column(Modifier.width(LibraryFrame.PanelWidth).fillMaxHeight(), content = panel)
         }
         LibraryHintLine(hints, Modifier.padding(start = contentStart), hintsOf)

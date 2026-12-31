@@ -80,6 +80,7 @@ import tv.own.owntv.features.more.LibraryTabs
 import tv.own.owntv.features.more.PageFocus
 import tv.own.owntv.player.OwnTVPlayer
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.stage.ArrivingPage
 import tv.own.owntv.ui.stage.StageButton
 import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageGroupItem
@@ -140,45 +141,45 @@ internal fun JellyfinMusicScreen(
     // What is picked here takes the place of what had the focus.
     var picked by remember { mutableStateOf(false) }
     val server = sources.firstOrNull { it.id == spot.server } ?: sources.singleOrNull()
-    if (server != null) {
-        key(server.id) {
+    ArrivingPage(server?.id, if (server == null) 0 else 1, Modifier.fillMaxSize()) {
+        if (server != null) {
             MusicLibrary(
                 server, spot.library(server.id), active, focusOnOpen || picked, restoreFocus, onRestored, player,
                 { if (sources.size > 1) { picked = true; spot.toServers() } else onClose() }, onPlay, onEntryHook, contentStart, modifier,
             )
+            return@ArrivingPage
         }
-        return
-    }
-    val pick = remember { FocusRequester() }
-    val pickFocus by rememberUpdatedState(pick)
-    DisposableEffect(onEntryHook) {
-        onEntryHook { runCatching { pickFocus.requestFocus() }.getOrDefault(false) }
-        onDispose { onEntryHook(null) }
-    }
-    LaunchedEffect(active, restoreFocus) {
-        if (!active || !(focusOnOpen || picked || restoreFocus)) return@LaunchedEffect
-        withFrameNanos { }
-        if (runCatching { pick.requestFocus() }.getOrDefault(false) && restoreFocus) onRestored()
-    }
-    val pageFocus = remember { PageFocus() }
-    BackHandler(enabled = active && pageFocus.here) { onClose() }
-    LibraryPageFrame(
-        title = stringResource(R.string.jellyfin_music),
-        contentStart = contentStart,
-        modifier = modifier.then(pageFocus.modifier),
-        hints = listOf(
-            stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open),
-            stringResource(R.string.common_back) to stringResource(R.string.files_title),
-        ),
-    ) {
-        Column(Modifier.width(760.mpx)) {
-            val focused = sources.indexOfFirst { it.id == spot.lastServer }.coerceAtLeast(0)
-            sources.forEachIndexed { index, option ->
-                StageGroupItem(
-                    option.name, OwnTVIcon.DNS, { picked = true; spot.pick(option.id) },
-                    modifier = if (index == focused) Modifier.focusRequester(pick) else Modifier,
-                    value = option.url.toUri().host,
-                )
+        val pick = remember { FocusRequester() }
+        val pickFocus by rememberUpdatedState(pick)
+        DisposableEffect(onEntryHook) {
+            onEntryHook { runCatching { pickFocus.requestFocus() }.getOrDefault(false) }
+            onDispose { onEntryHook(null) }
+        }
+        LaunchedEffect(active, restoreFocus) {
+            if (!active || !(focusOnOpen || picked || restoreFocus)) return@LaunchedEffect
+            withFrameNanos { }
+            if (runCatching { pick.requestFocus() }.getOrDefault(false) && restoreFocus) onRestored()
+        }
+        val pageFocus = remember { PageFocus() }
+        BackHandler(enabled = active && pageFocus.here) { onClose() }
+        LibraryPageFrame(
+            title = stringResource(R.string.jellyfin_music),
+            contentStart = contentStart,
+            modifier = modifier.then(pageFocus.modifier),
+            hints = listOf(
+                stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open),
+                stringResource(R.string.common_back) to stringResource(R.string.files_title),
+            ),
+        ) {
+            Column(Modifier.width(760.mpx)) {
+                val focused = sources.indexOfFirst { it.id == spot.lastServer }.coerceAtLeast(0)
+                sources.forEachIndexed { index, option ->
+                    StageGroupItem(
+                        option.name, OwnTVIcon.DNS, { picked = true; spot.pick(option.id) },
+                        modifier = if (index == focused) Modifier.focusRequester(pick) else Modifier,
+                        value = option.url.toUri().host,
+                    )
+                }
             }
         }
     }
@@ -359,85 +360,89 @@ private fun MusicLibrary(
             }
         },
     ) {
-        key(level) {
-            val shown = level
-            val focusItem: (Int, JellyfinMusicItem) -> Modifier = { index, item ->
-                (if (index == focusIndex) Modifier.focusRequester(itemFocus) else Modifier)
-                    .onFocusChanged { if (it.isFocused) shown.focusId = item.id }
-            }
-            val gridState = rememberLazyGridState()
-            val listState = rememberLazyListState()
-            val grid = shown.folder is JellyfinMusicFolder.Artists || shown.folder is JellyfinMusicFolder.Recent ||
-                shown.folder is JellyfinMusicFolder.Artist
-            LaunchedEffect(focusWanted, shown.loadedPage, shown.failed, active) {
-                if (!focusWanted || !active) return@LaunchedEffect
-                withFrameNanos { }
-                // Until there is something to land on, focus waits on the tab (or Back) rather than nowhere.
-                if (!shown.loaded && !shown.failed) {
-                    runCatching { (if (stack.size == 1) tabFocus else backFocus).requestFocus() }
-                    return@LaunchedEffect
+        // Search text replaces the results in place. Only entering or leaving search turns the page.
+        val page = if (level.folder is JellyfinMusicFolder.Search) JellyfinMusicFolder.Search::class else level
+        ArrivingPage(page, stack.size, Modifier.fillMaxSize()) {
+            key(level) {
+                val shown = level
+                val focusItem: (Int, JellyfinMusicItem) -> Modifier = { index, item ->
+                    (if (index == focusIndex) Modifier.focusRequester(itemFocus) else Modifier)
+                        .onFocusChanged { if (it.isFocused) shown.focusId = item.id }
                 }
-                if (target == itemFocus) {
-                    if (grid) gridState.scrollToItem(focusIndex) else listState.scrollToItem(listIndex(shown, focusIndex))
+                val gridState = rememberLazyGridState()
+                val listState = rememberLazyListState()
+                val grid = shown.folder is JellyfinMusicFolder.Artists || shown.folder is JellyfinMusicFolder.Recent ||
+                    shown.folder is JellyfinMusicFolder.Artist
+                LaunchedEffect(focusWanted, shown.loadedPage, shown.failed, active) {
+                    if (!focusWanted || !active) return@LaunchedEffect
+                    withFrameNanos { }
+                    // Until there is something to land on, focus waits on the tab (or Back) rather than nowhere.
+                    if (!shown.loaded && !shown.failed) {
+                        runCatching { (if (stack.size == 1) tabFocus else backFocus).requestFocus() }
+                        return@LaunchedEffect
+                    }
+                    if (target == itemFocus) {
+                        if (grid) gridState.scrollToItem(focusIndex) else listState.scrollToItem(listIndex(shown, focusIndex))
+                    }
+                    withFrameNanos { }
+                    if (runCatching { target.requestFocus() }.getOrDefault(false)) {
+                        focusWanted = false
+                        if (restoring) onRestored()
+                    }
                 }
-                withFrameNanos { }
-                if (runCatching { target.requestFocus() }.getOrDefault(false)) {
-                    focusWanted = false
-                    if (restoring) onRestored()
-                }
-            }
-            val cards = Modifier.musicCards(itemFocus)
-            when {
-                shown.entries.isEmpty() && shown.failed -> MusicState(OwnTVIcon.WARNING, stringResource(R.string.files_music_unreachable)) {
-                    StageButton(stringResource(R.string.common_retry), { shown.failed = false; focusWanted = true; retry++ },
-                        Modifier.focusRequester(retryFocus), height = 60.mpx, textSize = 24)
-                }
-                shown.entries.isEmpty() && !shown.loaded -> MusicLoading(grid)
-                shown.entries.isEmpty() -> MusicState(OwnTVIcon.AUDIO, when (val folder = shown.folder) {
-                    JellyfinMusicFolder.Artists, JellyfinMusicFolder.Recent -> stringResource(R.string.files_music_empty_library)
-                    is JellyfinMusicFolder.Played -> stringResource(R.string.files_music_empty_played)
-                    is JellyfinMusicFolder.Search -> stringResource(R.string.search_nothing_found, folder.query)
-                    else -> stringResource(R.string.files_music_empty_folder)
-                })
-                album -> AlbumPage(shown, playingId, listState, itemFocus, playFocus, focusItem, ::open, ::playAlbum)
-                grid -> {
-                    LoadMore(shown) { gridState.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) to it.totalItemsCount } }
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(5),
-                        state = gridState,
-                        modifier = cards.fillMaxSize(),
-                        contentPadding = PaddingValues(start = StageFrame.RowInset, end = StageFrame.RowInset, top = 20.mpx, bottom = 24.mpx),
-                        horizontalArrangement = Arrangement.spacedBy(24.mpx),
-                        verticalArrangement = Arrangement.spacedBy(28.mpx),
-                    ) {
-                        itemsIndexed(shown.entries, key = { _, it -> it.id }) { index, item ->
-                            BoxWithConstraints {
-                                StagePoster(
-                                    title = item.title,
-                                    onClick = { open(item) },
-                                    width = maxWidth,
-                                    height = maxWidth,
-                                    modifier = focusItem(index, item),
-                                    line = item.artist.takeIf { item.type == ALBUM },
-                                ) { MusicArt(item.artwork, if (item.type == ARTIST) OwnTVIcon.PERSON else OwnTVIcon.AUDIO, 0.46f) }
+                val cards = Modifier.musicCards(itemFocus)
+                when {
+                    shown.entries.isEmpty() && shown.failed -> MusicState(OwnTVIcon.WARNING, stringResource(R.string.files_music_unreachable)) {
+                        StageButton(stringResource(R.string.common_retry), { shown.failed = false; focusWanted = true; retry++ },
+                            Modifier.focusRequester(retryFocus), height = 60.mpx, textSize = 24)
+                    }
+                    shown.entries.isEmpty() && !shown.loaded -> MusicLoading(grid)
+                    shown.entries.isEmpty() -> MusicState(OwnTVIcon.AUDIO, when (val folder = shown.folder) {
+                        JellyfinMusicFolder.Artists, JellyfinMusicFolder.Recent -> stringResource(R.string.files_music_empty_library)
+                        is JellyfinMusicFolder.Played -> stringResource(R.string.files_music_empty_played)
+                        is JellyfinMusicFolder.Search -> stringResource(R.string.search_nothing_found, folder.query)
+                        else -> stringResource(R.string.files_music_empty_folder)
+                    })
+                    album -> AlbumPage(shown, playingId, listState, itemFocus, playFocus, focusItem, ::open, ::playAlbum)
+                    grid -> {
+                        LoadMore(shown) { gridState.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) to it.totalItemsCount } }
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(5),
+                            state = gridState,
+                            modifier = cards.fillMaxSize(),
+                            contentPadding = PaddingValues(start = StageFrame.RowInset, end = StageFrame.RowInset, top = 20.mpx, bottom = 24.mpx),
+                            horizontalArrangement = Arrangement.spacedBy(24.mpx),
+                            verticalArrangement = Arrangement.spacedBy(28.mpx),
+                        ) {
+                            itemsIndexed(shown.entries, key = { _, it -> it.id }) { index, item ->
+                                BoxWithConstraints {
+                                    StagePoster(
+                                        title = item.title,
+                                        onClick = { open(item) },
+                                        width = maxWidth,
+                                        height = maxWidth,
+                                        modifier = focusItem(index, item),
+                                        line = item.artist.takeIf { item.type == ALBUM },
+                                    ) { MusicArt(item.artwork, if (item.type == ARTIST) OwnTVIcon.PERSON else OwnTVIcon.AUDIO, 0.46f) }
+                                }
                             }
                         }
                     }
-                }
-                else -> {
-                    LoadMore(shown) { listState.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) to it.totalItemsCount } }
-                    LazyColumn(
-                        cards.fillMaxSize(),
-                        state = listState,
-                        contentPadding = PaddingValues(bottom = 24.mpx),
-                    ) {
-                        if (shown.folder is JellyfinMusicFolder.Search) {
-                            musicGroup(R.string.jellyfin_music_artists, shown.entries, { it.type == ARTIST }, playingId, focusItem, ::open)
-                            musicGroup(R.string.files_music_albums, shown.entries, { it.type == ALBUM }, playingId, focusItem, ::open)
-                            musicGroup(R.string.files_music_songs, shown.entries, { it.type != ARTIST && it.type != ALBUM }, playingId, focusItem, ::open)
-                        } else {
-                            itemsIndexed(shown.entries, key = { _, it -> it.id }) { index, item ->
-                                MusicRow(item, item.id == playingId, null, { open(item) }, focusItem(index, item))
+                    else -> {
+                        LoadMore(shown) { listState.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) to it.totalItemsCount } }
+                        LazyColumn(
+                            cards.fillMaxSize(),
+                            state = listState,
+                            contentPadding = PaddingValues(bottom = 24.mpx),
+                        ) {
+                            if (shown.folder is JellyfinMusicFolder.Search) {
+                                musicGroup(R.string.jellyfin_music_artists, shown.entries, { it.type == ARTIST }, playingId, focusItem, ::open)
+                                musicGroup(R.string.files_music_albums, shown.entries, { it.type == ALBUM }, playingId, focusItem, ::open)
+                                musicGroup(R.string.files_music_songs, shown.entries, { it.type != ARTIST && it.type != ALBUM }, playingId, focusItem, ::open)
+                            } else {
+                                itemsIndexed(shown.entries, key = { _, it -> it.id }) { index, item ->
+                                    MusicRow(item, item.id == playingId, null, { open(item) }, focusItem(index, item))
+                                }
                             }
                         }
                     }

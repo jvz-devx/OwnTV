@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -60,6 +61,7 @@ import tv.own.owntv.features.more.PageFocus
 import tv.own.owntv.features.more.neighbourOf
 import tv.own.owntv.player.OwnTVPlayer
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.stage.ArrivingPage
 import tv.own.owntv.ui.stage.StageConfirm
 import tv.own.owntv.ui.stage.StagePopup
 import tv.own.owntv.ui.stage.StagePopupButton
@@ -102,13 +104,12 @@ internal fun FilesScreen(
     onAddPlaylist: () -> Unit,
     settings: SettingsRepository = koinInject(),
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val profile by settings.activeProfileId.collectAsStateWithLifecycle(null)
     val sources = koinInject<tv.own.owntv.core.database.dao.SourceDao>()
     val musicSources by remember(profile) { profile?.let(sources::observeForProfile) ?: flowOf(null) }.collectAsStateWithLifecycle(null)
     val filePlaces by settings.activeFilePlaces.collectAsStateWithLifecycle(null)
-    // Held above the early returns, so they survive while the music browser is shown in place of the files.
+    // Held above the page transition, so they survive while the music browser is shown in place of the files.
     val musicFocus = remember { FocusRequester() }
     var musicClosed by remember { mutableStateOf(false) }
     var musicOpened by remember { mutableStateOf(false) }
@@ -120,21 +121,7 @@ internal fun FilesScreen(
         rawMusicSources.filter { it.type == tv.own.owntv.core.model.SourceType.JELLYFIN && !it.password.isNullOrBlank() }
     }
     val places = filePlaces ?: return
-    if (spots.music.isOpen && jellyfinSources.isNotEmpty()) {
-        JellyfinMusicScreen(
-            jellyfinSources, spots.music, active,
-            focusOnOpen = musicOpened,
-            restoreFocus = restoreFocus,
-            onRestored = onRestored,
-            player = player,
-            onClose = { musicOpened = false; spots.music.close(); musicClosed = true },
-            onPlay = onMusicPlay,
-            onEntryHook = onEntryHook,
-            contentStart = contentStart,
-            modifier = Modifier.onFocusChanged { if (it.hasFocus) onChildFocused() },
-        )
-        return
-    }
+    val music = spots.music.isOpen && jellyfinSources.isNotEmpty()
     LaunchedEffect(musicClosed) {
         if (!musicClosed) return@LaunchedEffect
         withFrameNanos { }
@@ -144,7 +131,7 @@ internal fun FilesScreen(
     // Tabs: This device always; Jellyfin with a signed-in Jellyfin playlist; WebDAV with a saved server.
     val webdavServers by koinInject<tv.own.owntv.core.download.DownloadServerProfileStore>().profiles.collectAsStateWithLifecycle()
     val picker = koinInject<FilePlacePicker>()
-    FilePlacesPanel(onAddJellyfin = onAddPlaylist, picker = picker)
+    if (!music) FilePlacesPanel(onAddJellyfin = onAddPlaylist, picker = picker)
     val tabs = listOfNotNull(FilePlaceKind.DEVICE, FilePlaceKind.JELLYFIN.takeIf { jellyfinSources.isNotEmpty() },
         FilePlaceKind.WEBDAV.takeIf { webdavServers.isNotEmpty() })
     val tab = spots.tab.takeIf { it in tabs } ?: FilePlaceKind.DEVICE
@@ -160,29 +147,69 @@ internal fun FilesScreen(
         tabChosen = false
     }
     val header: @Composable () -> Unit = { FilesTabs(tabs, tab, { spots.tab = it; tabChosen = true }, tabFocus) }
-    if (tab != FilePlaceKind.DEVICE) {
-        val remoteTabRoots = remember(tab, places, jellyfinSources, webdavServers) {
-            remoteRoots(tab, places, jellyfinSources, webdavServers)
+    ArrivingPage(if (music) null else tab, if (music) tabs.size else tabs.indexOf(tab), Modifier.fillMaxSize()) {
+        if (music) {
+            JellyfinMusicScreen(
+                jellyfinSources, spots.music, active,
+                focusOnOpen = musicOpened,
+                restoreFocus = restoreFocus,
+                onRestored = onRestored,
+                player = player,
+                onClose = { musicOpened = false; spots.music.close(); musicClosed = true },
+                onPlay = onMusicPlay,
+                onEntryHook = onEntryHook,
+                contentStart = contentStart,
+                modifier = Modifier.onFocusChanged { if (it.hasFocus) onChildFocused() },
+            )
+        } else if (tab != FilePlaceKind.DEVICE) {
+            val remoteTabRoots = remember(tab, places, jellyfinSources, webdavServers) {
+                remoteRoots(tab, places, jellyfinSources, webdavServers)
+            }
+            RemoteFilesPane(
+                kind = tab,
+                spot = spots.remote(tab),
+                roots = remoteTabRoots,
+                header = header,
+                contentStart = contentStart,
+                onManage = picker::open,
+                active = active,
+                restoreFocus = restoreFocus,
+                onRestored = onRestored,
+                onEntryHook = onEntryHook,
+                onOpenMusic = if (tab == FilePlaceKind.JELLYFIN) { { musicOpened = true; spots.music.open() } } else null,
+                musicFocus = musicFocus,
+                onPlayJellyfin = onPlayJellyfin,
+                onPlayWebdav = onPlayWebdav,
+                modifier = Modifier.onFocusChanged { if (it.hasFocus) onChildFocused() },
+            )
+        } else {
+            DeviceFilesPane(
+                contentStart, active, restoreFocus, lastPlayedPath, onRestored, onChildFocused, onEntryHook,
+                player, onPlay, settings, profile, places, picker, header, scope,
+            )
         }
-        RemoteFilesPane(
-            kind = tab,
-            spot = spots.remote(tab),
-            roots = remoteTabRoots,
-            header = header,
-            contentStart = contentStart,
-            onManage = picker::open,
-            active = active,
-            restoreFocus = restoreFocus,
-            onRestored = onRestored,
-            onEntryHook = onEntryHook,
-            onOpenMusic = if (tab == FilePlaceKind.JELLYFIN) { { musicOpened = true; spots.music.open() } } else null,
-            musicFocus = musicFocus,
-            onPlayJellyfin = onPlayJellyfin,
-            onPlayWebdav = onPlayWebdav,
-            modifier = Modifier.onFocusChanged { if (it.hasFocus) onChildFocused() },
-        )
-        return
     }
+}
+
+@Composable
+private fun DeviceFilesPane(
+    contentStart: Dp,
+    active: Boolean,
+    restoreFocus: Boolean,
+    lastPlayedPath: String?,
+    onRestored: () -> Unit,
+    onChildFocused: () -> Unit,
+    onEntryHook: ((() -> Boolean)?) -> Unit,
+    player: OwnTVPlayer,
+    onPlay: (FileListing, List<LocalFile>, LocalFile, Long, Long?) -> Unit,
+    settings: SettingsRepository,
+    profile: Long?,
+    places: FilePlaces,
+    picker: FilePlacePicker,
+    header: @Composable () -> Unit,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val context = LocalContext.current
     val folderFlow = remember(settings) { settings.filesFolder.map(::SavedFolder) }
     val savedFolder by folderFlow.collectAsStateWithLifecycle(null)
     val sort by settings.filesSort.collectAsStateWithLifecycle(FileSort.NAME to false)
@@ -361,6 +388,7 @@ internal fun FilesScreen(
     FilesFrame(
         title = path.lastOrNull() ?: stringResource(R.string.files_title),
         path = path,
+        folderKey = shown?.path,
         park = park,
         contentStart = contentStart,
         modifier = pageFocus.modifier.onFocusChanged { if (it.hasFocus) onChildFocused() },

@@ -29,6 +29,7 @@ import tv.own.owntv.R
 import tv.own.owntv.core.files.LocalFile
 import tv.own.owntv.features.more.LibraryPageFrame
 import tv.own.owntv.features.more.libraryBackHint
+import tv.own.owntv.ui.stage.ArrivingPage
 import tv.own.owntv.ui.theme.mpx
 
 /**
@@ -40,6 +41,7 @@ internal fun FilesFrame(
     title: String,
     /** From the starting point down to the folder that is open; empty at the starting points. */
     path: List<String>,
+    folderKey: Any?,
     park: FocusPark,
     contentStart: Dp,
     modifier: Modifier = Modifier,
@@ -61,8 +63,9 @@ internal fun FilesFrame(
         ),
         tools = tools,
         panel = panel,
-        content = content,
-    )
+    ) {
+        ArrivingPage(folderKey, path.size, Modifier.fillMaxSize(), content)
+    }
 }
 
 /**

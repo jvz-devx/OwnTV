@@ -106,7 +106,9 @@ internal fun HistoryPage(
 
     val titles = rememberShownTitles()
     val remove = stringResource(R.string.settings_customize_remove)
+    val selectedTab = HistoryTabs.indexOf(tab)
     LibraryPageFrame(
+        listTab = selectedTab,
         title = stringResource(R.string.content_category_history),
         count = counts.total.toString(),
         hintsOf = { buildList {
@@ -132,7 +134,7 @@ internal fun HistoryPage(
                     LibraryTab(stringResource(R.string.common_nav_movies), counts.movies),
                     LibraryTab(stringResource(R.string.common_nav_series), counts.series),
                 ),
-                selected = HistoryTabs.indexOf(tab),
+                selected = selectedTab,
                 onSelect = { place.open(HistoryTabs[it]) },
                 focus = tabFocus,
                 modifier = Modifier.onFocusChanged { if (it.hasFocus) rows.left() },
