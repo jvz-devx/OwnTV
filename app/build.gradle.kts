@@ -253,10 +253,9 @@ androidComponents {
 }
 
 // The profile is a list of code paths, not machine code, so one recording serves every ABI flavor.
-// mergeIntoMain writes it to `src/main/generated/baselineProfiles/` instead of the recording flavor's
-// own source set — required here because it has to be recorded on an x86_64 emulator (baseline
-// profile collection needs API 33+, and the arm TV boxes this app targets are older) yet shipped in
-// the `standard` arm APK.
+// mergeIntoMain is for `./gradlew :app:generateBaselineProfile`: it writes to
+// `src/main/generated/baselineProfiles/` instead of the source set of the recording flavor, which follows
+// owntv.recordAbi (baselineprofile/build.gradle.kts) and need not be the one that ships.
 baselineProfile {
     mergeIntoMain = true
 }
