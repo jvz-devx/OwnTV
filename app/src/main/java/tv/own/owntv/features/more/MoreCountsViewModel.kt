@@ -196,6 +196,8 @@ class MoreCountsViewModel(
             place = LibraryPlace()
             _move.value = null
         }
+        // A Move names the whole list, so it ends when a lock shuts or another profile comes.
+        viewModelScope.launch { view.map { it?.sealed }.distinctUntilChanged().collect { _move.value = null } }
     }
 
     private fun ids(v: LibraryView, type: MediaType) = v.sources.sourceIdsFor(type).ifEmpty { listOf(-1L) }
@@ -288,7 +290,7 @@ class MoreCountsViewModel(
 
     /** Move starts on the type's whole favourite list, in its current order. */
     fun startMove(type: MediaType, id: Long) {
-        val lists = favouriteLists.value
+        val lists = favouriteLists.value.visibleIn(view.value)
         val pairs = when (type) {
             MediaType.LIVE -> lists.live.map { it.id to ProviderTags.parse(it.name).name }
             MediaType.MOVIE -> lists.movies.map { it.id to it.name }

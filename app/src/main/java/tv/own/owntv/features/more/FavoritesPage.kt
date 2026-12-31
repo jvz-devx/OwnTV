@@ -130,18 +130,6 @@ internal fun FavoritesPage(
         }
     }
 
-    var menu by remember { mutableStateOf<Pair<FavouriteKey, String>?>(null) }
-    var returnTo by remember { mutableStateOf<FavouriteKey?>(null) }
-    LaunchedEffect(menu, move) {
-        val target = returnTo
-        if (menu == null && move == null && target != null) {
-            withFrameNanos { }
-            // Its new place comes with the next reading of the list, and the focus goes along then.
-            rows.reveal(target)
-            returnTo = null
-        }
-    }
-
     val titles = rememberShownTitles()
     val newEpisodes by vm.newEpisodes.collectAsStateWithLifecycle()
     val live = if (filter == null || filter == MediaType.LIVE) lists.live else emptyList()
@@ -152,6 +140,21 @@ internal fun FavoritesPage(
     }
     val keys = remember(live, posters) { live.map { MediaType.LIVE to it.id } + posters.map { it.key } }
     val toTabs: () -> Boolean = { runCatching { tabFocus.requestFocus() }.getOrDefault(false) }
+
+    var menu by remember { mutableStateOf<Pair<FavouriteKey, String>?>(null) }
+    // The menu goes with its row: a lock that shut meanwhile takes both away.
+    val menuShown = menu?.takeIf { it.first in keys }
+    SideEffect { if (menuShown == null) menu = null }
+    var returnTo by remember { mutableStateOf<FavouriteKey?>(null) }
+    LaunchedEffect(menu, move) {
+        val target = returnTo
+        if (menu == null && move == null && target != null) {
+            withFrameNanos { }
+            // Its new place comes with the next reading of the list, and the focus goes along then.
+            if (!rows.reveal(target) && target !in keys) rows.enter(keys, toTabs)
+            returnTo = null
+        }
+    }
     rows.Follow(keys, toTabs) { favouriteItemOf(keys.indexOf(it), channels = live.size, perRow = POSTERS_PER_ROW) }
     SideEffect { setEntry { rows.enter(keys, toTabs) } }
     // Derived, so a step to the next row of the same kind draws nothing again. Read in the hint line only.
@@ -165,25 +168,23 @@ internal fun FavoritesPage(
     LibraryPageFrame(
         title = stringResource(R.string.content_category_favorites),
         count = counts.total.toString(),
-        hintsOf = {
+        hintsOf = { buildList {
             val on = spot.value
-            buildList {
-                add(
-                    stringResource(R.string.common_ok) to when {
-                        on == null -> stringResource(R.string.content_key_select)
-                        on.onHeart -> if (on.removed) add else remove
-                        on.type == MediaType.SERIES -> stringResource(R.string.settings_key_open)
-                        else -> stringResource(R.string.content_key_watch)
-                    },
-                )
-                if (on != null && !on.onHeart) {
-                    // Beside a poster is the next poster: its heart is in the menu.
-                    if (on.type == MediaType.LIVE) add(end to stringResource(R.string.library_key_heart))
-                    add(stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_key_options))
-                }
-                add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
+            add(
+                stringResource(R.string.common_ok) to when {
+                    on == null -> stringResource(R.string.content_key_select)
+                    on.onHeart -> if (on.removed) add else remove
+                    on.type == MediaType.SERIES -> stringResource(R.string.settings_key_open)
+                    else -> stringResource(R.string.content_key_watch)
+                },
+            )
+            if (on != null && !on.onHeart) {
+                // Beside a poster is the next poster: its heart is in the menu.
+                if (on.type == MediaType.LIVE) add(end to stringResource(R.string.library_key_heart))
+                add(stringResource(R.string.content_key_hold_ok) to stringResource(R.string.content_key_options))
             }
-        },
+            add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
+        } },
         tools = {
             LibraryTabs(
                 tabs = listOf(
@@ -236,7 +237,7 @@ internal fun FavoritesPage(
         }
     }
 
-    menu?.let { (key, name) ->
+    menuShown?.let { (key, name) ->
         val favourite = key !in removed
         LibraryMenu(name, onDismiss = { menu = null }) { first ->
             StagePopupOption(

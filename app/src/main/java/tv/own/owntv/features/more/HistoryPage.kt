@@ -105,23 +105,21 @@ internal fun HistoryPage(
     LibraryPageFrame(
         title = stringResource(R.string.content_category_history),
         count = counts.total.toString(),
-        hintsOf = {
+        hintsOf = { buildList {
             val on = spot.value
-            buildList {
-                add(
-                    stringResource(R.string.common_ok) to stringResource(
-                        when {
-                            on == null -> R.string.content_key_select
-                            on.onCell -> R.string.content_remove_history
-                            on.plays -> R.string.content_key_watch
-                            else -> R.string.settings_key_open
-                        },
-                    ),
-                )
-                if (on != null && !on.onCell) add(HorizontalDirection.END.arrow(LocalLayoutDirection.current) to remove)
-                add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
-            }
-        },
+            add(
+                stringResource(R.string.common_ok) to stringResource(
+                    when {
+                        on == null -> R.string.content_key_select
+                        on.onCell -> R.string.content_remove_history
+                        on.plays -> R.string.content_key_watch
+                        else -> R.string.settings_key_open
+                    },
+                ),
+            )
+            if (on != null && !on.onCell) add(HorizontalDirection.END.arrow(LocalLayoutDirection.current) to remove)
+            add(stringResource(R.string.common_back) to stringResource(R.string.nav_library))
+        } },
         tools = {
             LibraryTabs(
                 tabs = listOf(
