@@ -23,13 +23,20 @@ internal fun ComponentRegistry.Builder.addPictureLoading(
 }
 
 /**
- * Coil also keeps the answer "there is no picture here" (404, 410) on the disk, and then gives that for as long as it is
- * there. [FailedPictures] decides when such an address may be tried again, so then the server is really asked.
+ * Coil also keeps the answer "there is no picture here" (404, 410) on the disk. Dead logos are then known at once after
+ * a start, but for as long as it is there a picture that came back stays hidden. So after a few days the server is asked
+ * again, and also when the clock was wrong when the answer came in.
  */
 private object PicturesFromDisk : CacheStrategy by CacheStrategy.DEFAULT {
     private const val NOT_MODIFIED = 304
 
-    override suspend fun read(cacheResponse: NetworkResponse, networkRequest: NetworkRequest, options: Options): CacheStrategy.ReadResult =
-        if (cacheResponse.code in 200..299 || cacheResponse.code == NOT_MODIFIED) CacheStrategy.DEFAULT.read(cacheResponse, networkRequest, options)
+    /** Not one day: who watches every evening would then wait for every dead logo again nearly every evening. */
+    private const val FAILURE_COUNTS_MS = 3 * 24 * 60 * 60_000L
+
+    override suspend fun read(cacheResponse: NetworkResponse, networkRequest: NetworkRequest, options: Options): CacheStrategy.ReadResult {
+        val isPicture = cacheResponse.code in 200..299 || cacheResponse.code == NOT_MODIFIED
+        val age = System.currentTimeMillis() - cacheResponse.responseMillis
+        return if (isPicture || age in 0..FAILURE_COUNTS_MS) CacheStrategy.DEFAULT.read(cacheResponse, networkRequest, options)
         else CacheStrategy.ReadResult(networkRequest)
+    }
 }

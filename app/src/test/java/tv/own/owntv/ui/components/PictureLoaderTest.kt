@@ -29,6 +29,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.own.owntv.ui.stage.diskOnly
 
+private const val DAY = 24 * 60 * 60_000L
+
 /** The picture loader as the app builds it, against a server of its own. */
 class PictureLoaderTest {
 
@@ -54,16 +56,26 @@ class PictureLoaderTest {
     private val address = "http://127.0.0.1:${server.address.port}"
 
     private var now = 1_000L
-    private val failed = FailedPictures { now }
+    private var failed = FailedPictures { now }
+
+    /** How long ago the server's answers came in, by the clock of the device. */
+    @Volatile private var answerAge = 0L
     private val context = object : ContextWrapper(null) {
         override fun getApplicationContext() = this
     }
     private val http = OkHttpClient.Builder()
-        .addInterceptor { it.proceed(it.request().newBuilder().removeHeader("Cache-Control").build()) }
+        .addInterceptor {
+            it.proceed(it.request().newBuilder().removeHeader("Cache-Control").build()).newBuilder()
+                .receivedResponseAtMillis(System.currentTimeMillis() - answerAge).build()
+        }
         .build()
     private val folder = Files.createTempDirectory("pictures").toFile()
-    private val disk = DiskCache.Builder().directory(folder.toOkioPath()).maxSizeBytes(1024L * 1024).build()
-    private val loader = ImageLoader.Builder(context)
+    private var disk = openDisk()
+    private var loader = newLoader()
+
+    private fun openDisk() = DiskCache.Builder().directory(folder.toOkioPath()).maxSizeBytes(1024L * 1024).build()
+
+    private fun newLoader() = ImageLoader.Builder(context)
         .mainCoroutineContext(Dispatchers.Unconfined)
         .memoryCache(null)
         // Without Android every thread looks like the main one to Coil, and it will not use the network there. Switched off
@@ -75,6 +87,15 @@ class PictureLoaderTest {
             add(Decoder.Factory { _, _, _ -> Decoder { DecodeResult(Drawn, isSampled = false) } })
         }
         .build()
+
+    /** The app starts again: only what is on the disk is still known. */
+    private fun restart() {
+        loader.shutdown()
+        disk.shutdown()
+        disk = openDisk()
+        failed = FailedPictures { now }
+        loader = newLoader()
+    }
 
     @After
     fun close() {
@@ -102,29 +123,53 @@ class PictureLoaderTest {
     }
 
     @Test
-    fun `a picture that was gone is asked for again after a while, also when it is back only then`() {
-        val logo = "/logo.png"
+    fun `a picture that is gone is not asked for again after a start, a reconnect or ten minutes`() {
         for (gone in listOf(404, 410)) {
+            val logo = "/logo.png?$gone"
             asked.clear()
             status = gone
-            repeat(3) { assertTrue(show("$logo?$gone") is ErrorResult) }
-            assertEquals(1, asked.size)
+            answerAge = 2 * DAY
+            assertTrue(show(logo) is ErrorResult)
 
-            status = 200
+            restart()
+            assertTrue(show(logo) is ErrorResult)
+            assertTrue(address + logo in failed) // so its next tile has the fallback from the first frame
+            failed.clear()
+            assertTrue(show(logo) is ErrorResult)
             now += 10 * 60_000L
-            assertTrue(show("$logo?$gone") is SuccessResult)
-            assertEquals(2, asked.size)
-            assertFalse("$address$logo?$gone" in failed)
+            assertTrue(show(logo) is ErrorResult)
+            assertEquals(listOf(logo), asked)
         }
     }
 
     @Test
-    fun `a picture that was gone is there again after a reconnect`() {
+    fun `a picture that came back is seen after a few days, or at once when the clock was wrong`() {
+        for (age in listOf(4 * DAY, -DAY)) {
+            val logo = "/logo.png?$age"
+            asked.clear()
+            status = 404
+            answerAge = age
+            assertTrue(show(logo) is ErrorResult)
+
+            restart()
+            status = 200
+            assertTrue(show(logo) is SuccessResult)
+            assertFalse(address + logo in failed)
+            assertEquals(2, asked.size)
+        }
+    }
+
+    @Test
+    fun `a picture that is still gone after a few days is asked for once, and then left alone again`() {
         status = 404
+        answerAge = 4 * DAY
         assertTrue(show("/logo.png") is ErrorResult)
-        status = 200
-        failed.clear()
-        assertTrue(show("/logo.png") is SuccessResult)
+        answerAge = 0
+        repeat(3) {
+            restart()
+            assertTrue(show("/logo.png") is ErrorResult)
+        }
+        assertEquals(2, asked.size)
     }
 
     @Test
