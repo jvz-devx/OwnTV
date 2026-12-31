@@ -12,6 +12,7 @@ import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowRgb565
+import coil3.serviceLoaderEnabled
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -232,6 +233,8 @@ class OwnTVApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         val connectivity = GlobalContext.get().get<ConnectivityObserver>()
         val failed = FailedPictures.shared.also { it.clearOnReconnect(this) }
         return ImageLoader.Builder(context)
+            // Everything is named below. What Coil looks up by itself is a second fetcher with a client of its own.
+            .serviceLoaderEnabled(false)
             .components {
                 add(PictureTurnsInterceptor())
                 add(FailedPicturesInterceptor(failed, online = connectivity::isOnlineNow))
