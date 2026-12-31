@@ -11,6 +11,8 @@
     <!-- Heading above channels whose group says no language. -->
     <string name="watchback_more_channels">More channels</string>
     <string name="watchback_empty">None of the channels in your list can go back.</string>
+    <!-- Shown when no group opened automatically (e.g. only other-language groups can go back). -->
+    <string name="watchback_pick_group">Pick a group.</string>
     <string name="watchback_nothing">Nothing to watch back on this day.</string>
     <!-- Where the guide has no program: play from this time. -->
     <string name="watchback_from">From <xliff:g id="time" example="20:00">%1$s</xliff:g></string>

@@ -7,6 +7,7 @@
     </plurals>
     <string name="watchback_more_channels">Meer zenders</string>
     <string name="watchback_empty">Geen van je zenders kan terug in de tijd.</string>
+    <string name="watchback_pick_group">Kies een groep.</string>
     <string name="watchback_nothing">Op deze dag is er niets om terug te kijken.</string>
     <string name="watchback_from">Vanaf <xliff:g id="time" example="20:00">%1$s</xliff:g></string>
     <string name="watchback_from_help">De gids zegt niet wat er was. Kies een tijd, dan speelt het vanaf daar door.</string>

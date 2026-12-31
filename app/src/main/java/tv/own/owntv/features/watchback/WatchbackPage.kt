@@ -1,6 +1,9 @@
 package tv.own.owntv.features.watchback
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -19,8 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -82,25 +83,44 @@ import tv.own.owntv.core.epg.displayLogoUrl
 import tv.own.owntv.core.i18n.HorizontalDirection
 import tv.own.owntv.core.i18n.arrow
 import tv.own.owntv.core.i18n.horizontalDirection
+import tv.own.owntv.core.live.LiveKey
+import tv.own.owntv.core.live.ProviderName
+import tv.own.owntv.core.live.ProviderTags
+import tv.own.owntv.core.model.MediaType
+import tv.own.owntv.features.categorylock.CategoryEmptyState
+import tv.own.owntv.features.categorylock.CategoryLockViewModel
+import tv.own.owntv.features.categorylock.rememberListPinFocus
 import tv.own.owntv.features.epg.EpgViewModel
-import tv.own.owntv.features.groups.GroupSection
-import tv.own.owntv.features.groups.sectionName
+import tv.own.owntv.features.groups.GroupColumnState
+import tv.own.owntv.features.groups.LiveGroupColumn
+import tv.own.owntv.features.groups.groupColumnHints
+import tv.own.owntv.features.groups.rememberGroupColumnState
+import tv.own.owntv.features.live.ChannelRowGap
+import tv.own.owntv.features.live.ChannelRowHeight
+import tv.own.owntv.features.live.ChannelRowWidth
+import tv.own.owntv.features.live.LiveChannelRowBody
 import tv.own.owntv.features.live.LivePlate
+import tv.own.owntv.features.live.LiveRailItem
 import tv.own.owntv.features.live.LiveViewModel
 import tv.own.owntv.features.live.channelCount
+import tv.own.owntv.features.live.displayLabel
 import tv.own.owntv.features.settings.BrowseSettings
+import tv.own.owntv.ui.components.InAppToast
+import tv.own.owntv.ui.components.OwnScope
 import tv.own.owntv.ui.components.OwnTVPopup
 import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.components.chNavPaging
 import tv.own.owntv.ui.components.focusWhenThere
+import tv.own.owntv.ui.components.rememberInAppToast
 import tv.own.owntv.ui.format.forOneLine
-import tv.own.owntv.ui.format.providerName
 import tv.own.owntv.ui.format.rememberBestDateFormatter
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.lookBackdrop
+import tv.own.owntv.ui.stage.ChangingList
 import tv.own.owntv.ui.stage.LocalFocusTrail
 import tv.own.owntv.ui.stage.PageTurnsHost
+import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.ROW_GLIDE_MS
 import tv.own.owntv.ui.stage.RowsAreComing
 import tv.own.owntv.ui.stage.StageColumn
@@ -133,6 +153,8 @@ private const val REST_MS = 250L
 /** How long the page waits for the provider before a hole in the guide becomes hours. */
 private const val ASK_MS = 4_000L
 
+private const val ARROWS_UP_DOWN = "▲ ▼"
+
 /** What the page asks of whoever shows it. */
 internal class WatchbackActions(
     /** From the start of the program. */
@@ -143,18 +165,19 @@ internal class WatchbackActions(
 )
 
 /**
- * Watch back: everything that has been on and can still be played, in three columns: the channels that can go back, the days
- * of the one in the middle of attention, and what was on that day. The arrows to the side go from one column to the next, up
- * and down move in them, OK plays.
+ * Watch back: everything that has been on and can still be played.
  *
- * The page is one stop for the focus, as the guide and the group column are, and draws the cursor from [state].
+ * First view ([WatchbackView.GROUPS]): Live TV's shared group column on the left (only groups with channels that
+ * can go back, with the same folds, order, menu and PIN prompts as Live TV) and the open group's channels beside it.
+ * Second view ([WatchbackView.CHANNEL]), after OK or Right on a channel: the channels of that group on the left,
+ * then the days, then what was on that day. Left and Back step up one level each time.
  */
 @Composable
 internal fun WatchbackPage(
     state: WatchbackState,
     actions: WatchbackActions,
     modifier: Modifier = Modifier,
-    /** The press to the start from the channels goes to the menu. False over the player, which has none. */
+    /** True beside the app's menu; false over the player, where there is no menu and Watch back stays on the channel view. */
     besideMenu: Boolean = true,
     restoreFocus: Boolean = false,
     onRestored: () -> Unit = {},
@@ -162,8 +185,11 @@ internal fun WatchbackPage(
 ) {
     val epgVm: EpgViewModel = koinViewModel()
     val liveVm: LiveViewModel = koinViewModel()
+    val lockVm: CategoryLockViewModel = koinViewModel()
     val browseSettings: BrowseSettings = koinInject()
     val list by liveVm.watchbackChannels.collectAsStateWithLifecycle()
+    val playlistMarks by liveVm.playlistMarks.collectAsStateWithLifecycle()
+    val toast = rememberInAppToast()
     // Before the rows below are drawn: they read the state, and must not be a frame behind it.
     remember(state) { state.tick(System.currentTimeMillis()); true }
     remember(list) { list?.let(state::take); true }
@@ -172,10 +198,19 @@ internal fun WatchbackPage(
     }
     ReadDays(state, epgVm)
 
-    val focus = remember { FocusRequester() }
-    var focused by remember { mutableStateOf(false) }
+    val allowGroups = besideMenu
+    val showGroups = allowGroups && state.view == WatchbackView.GROUPS
+    val column = rememberGroupColumnState(MediaType.LIVE)
+    val browseListFocus = remember { FocusRequester() }
+    val pinFocus = remember { FocusRequester() }
+    val detailFocus = remember { FocusRequester() }
+    var browseListFocused by remember { mutableStateOf(false) }
+    var pinFocused by remember { mutableStateOf(false) }
+    var detailFocused by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<Pair<WatchbackChannel, EpgProgrammeEntity>?>(null) }
+    val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(actions)
+
     fun play(entry: WatchbackEntry) {
         val channel = state.channel?.channel ?: return
         when (entry) {
@@ -186,29 +221,349 @@ internal fun WatchbackPage(
     fun press() { state.press()?.let(::play) }
     /** False where holding OK has nothing to offer. */
     fun hold(): Boolean {
-        val program = (state.entry as? WatchbackEntry.Program)?.takeIf { state.column == WatchbackColumn.PROGRAMS } ?: return false
+        val program = (state.entry as? WatchbackEntry.Program)
+            ?.takeIf { state.view == WatchbackView.CHANNEL && state.column == WatchbackColumn.PROGRAMS } ?: return false
         menuFor = (state.channel ?: return false) to program.programme
         return true
     }
 
+    fun focusBrowseList() {
+        when {
+            state.isSealed -> runCatching { pinFocus.requestFocus() }
+            state.channels.isNotEmpty() -> runCatching { browseListFocus.requestFocus() }
+            else -> column.focus()
+        }
+    }
+    val listPin = rememberListPinFocus(
+        itemCount = if (state.isSealed) 0 else state.channels.size,
+        pinFocus = pinFocus,
+        scrollToFirst = {},
+        firstItem = browseListFocus,
+        focusList = ::focusBrowseList,
+    )
+
     DisposableEffect(onEntryHook) {
-        onEntryHook?.invoke { runCatching { focus.requestFocus() }.getOrDefault(false) }
+        onEntryHook?.invoke {
+            if (!showGroups) runCatching { detailFocus.requestFocus() }.getOrDefault(false)
+            else column.focus()
+        }
         onDispose { onEntryHook?.invoke(null) }
     }
     LaunchedEffect(restoreFocus) {
         if (!restoreFocus) return@LaunchedEffect
-        focusWhenThere(focus)
+        if (!showGroups) focusWhenThere(detailFocus)
+        else {
+            var tries = 0
+            while (!column.focus() && tries++ < 20) delay(50)
+        }
         onRestored()
+    }
+    var lastShowGroups by remember { mutableStateOf(showGroups) }
+    LaunchedEffect(showGroups) {
+        if (lastShowGroups == showGroups) return@LaunchedEffect
+        lastShowGroups = showGroups
+        if (!showGroups) {
+            focusWhenThere(detailFocus)
+        } else if (!state.isSealed && state.channels.isNotEmpty()) {
+            focusWhenThere(browseListFocus)
+        } else if (state.isSealed) {
+            focusWhenThere(pinFocus)
+        } else {
+            withFrameNanos { }
+            column.focus()
+        }
+    }
+    // If the open group becomes sealed or empty while focus is in the channel list, keep focus on screen.
+    LaunchedEffect(showGroups, state.isSealed, state.channels.isEmpty()) {
+        if (!showGroups || !browseListFocused) return@LaunchedEffect
+        if (state.isSealed || state.channels.isEmpty()) {
+            withFrameNanos { }
+            if (state.isSealed) focusWhenThere(pinFocus) else column.focus()
+        }
+    }
+
+    BackHandler(enabled = !showGroups && detailFocused && state.canBack(allowGroups)) {
+        state.back(allowGroups)
+    }
+    BackHandler(enabled = showGroups && (browseListFocused || pinFocused)) {
+        column.focus()
     }
 
     val chNavEnabled by browseSettings.chNavEnabled.collectAsStateWithLifecycle()
     val chNavUpSkip by browseSettings.chNavUpSkip.collectAsStateWithLifecycle()
     val chNavDownSkip by browseSettings.chNavDownSkip.collectAsStateWithLifecycle()
+
+    if (showGroups) {
+        BrowseView(
+            state = state,
+            liveVm = liveVm,
+            column = column,
+            playlistMarks = playlistMarks,
+            browseListFocus = browseListFocus,
+            browseListFocused = browseListFocused,
+            onBrowseListFocus = { browseListFocused = it },
+            pinFocus = pinFocus,
+            pinFocused = pinFocused,
+            onPinFocus = { pinFocused = it },
+            onEnterGroup = { key ->
+                val wasSealed = state.isSealed
+                state.selectGroup(key)
+                if (wasSealed || state.isSealed) {
+                    listPin.openedFromCategories()
+                } else {
+                    scope.launch {
+                        if (!runCatching { browseListFocus.requestFocus() }.getOrDefault(false)) {
+                            withFrameNanos { }
+                            runCatching { browseListFocus.requestFocus() }
+                        }
+                    }
+                }
+            },
+            onAskPinFromList = { key -> listPin.askedFromList(); lockVm.open(MediaType.LIVE, key) },
+            onPinClosed = { _, opened -> listPin.takeClose(opened) },
+            chNavEnabled = chNavEnabled,
+            chNavUpSkip = chNavUpSkip,
+            chNavDownSkip = chNavDownSkip,
+            restoreFocus = restoreFocus,
+            toast = toast,
+            modifier = modifier,
+        )
+    } else {
+        DetailView(
+            state = state,
+            epgVm = epgVm,
+            focus = detailFocus,
+            focused = detailFocused,
+            onFocusChanged = { detailFocused = it },
+            press = ::press,
+            hold = ::hold,
+            besideMenu = besideMenu,
+            allowGroups = allowGroups,
+            chNavEnabled = chNavEnabled,
+            chNavUpSkip = chNavUpSkip,
+            chNavDownSkip = chNavDownSkip,
+            modifier = modifier,
+        )
+    }
+
+    // Leaving the app closes the groups the PIN opened, and a menu about a channel of one closes with it.
+    LaunchedEffect(menuFor) {
+        val category = menuFor?.first?.channel?.categoryId ?: return@LaunchedEffect
+        liveVm.sealedFolders.filterNotNull().map { category in it }.dropWhile { it }.first { it }
+        menuFor = null
+    }
+    menuFor?.let { (channel, programme) ->
+        WatchbackMenu(
+            epgVm, channel, programme, state.now,
+            onPlay = { menuFor = null; latest.onPlay(channel.channel, programme) },
+            onWatchLive = { menuFor = null; latest.onWatchLive(channel.channel) },
+            onDismiss = { menuFor = null },
+        )
+    }
+}
+
+/** First view: Live TV's group column on the left and the open group's catch-up channels beside it. */
+@Composable
+private fun BrowseView(
+    state: WatchbackState,
+    liveVm: LiveViewModel,
+    column: GroupColumnState,
+    playlistMarks: Map<Long, PlaylistMark>,
+    browseListFocus: FocusRequester,
+    browseListFocused: Boolean,
+    onBrowseListFocus: (Boolean) -> Unit,
+    pinFocus: FocusRequester,
+    pinFocused: Boolean,
+    onPinFocus: (Boolean) -> Unit,
+    onEnterGroup: (LiveKey) -> Unit,
+    onAskPinFromList: (LiveKey) -> Unit,
+    onPinClosed: (LiveKey, Boolean) -> Boolean,
+    chNavEnabled: Boolean,
+    chNavUpSkip: Int,
+    chNavDownSkip: Int,
+    restoreFocus: Boolean,
+    toast: tv.own.owntv.ui.components.InAppToastState,
+    modifier: Modifier,
+) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        LiveGroupColumn(
+            title = stringResource(R.string.nav_watch_back),
+            vm = liveVm,
+            column = column,
+            groups = state.rail,
+            openKey = state.group,
+            counts = state.counts,
+            onOpen = { state.selectGroup(it.key) },
+            onEnterSealed = { state.selectGroup(it) },
+            onEnterOpen = onEnterGroup,
+            onPinClosed = onPinClosed,
+            marks = playlistMarks,
+            query = state.query,
+            onQueryChange = state::searchGroups,
+            toast = toast,
+        )
+
+        val listX = StageFrame.Main - StageFrame.RowInset
+        val listWidth = minOf(ChannelRowWidth, (maxWidth - listX - StageFrame.End).coerceAtLeast(0.mpx))
+        val groupItem = state.groupItem
+        if (groupItem != null) {
+            val count = if (!state.isSealed && state.channels.isNotEmpty()) {
+                LocalResources.current.channelCount(state.channels.size)
+            } else null
+            StageHeader(groupTitle(groupItem), Modifier.padding(start = StageFrame.Main), count = count)
+        }
+
+        val body = Modifier.padding(start = listX, top = StageFrame.BodyTop, bottom = StageFrame.BodyBottom).width(listWidth).fillMaxHeight()
+        ChangingList(state.group to (state.isSealed || state.channels.isEmpty())) {
+            when {
+                !state.isRead -> RowsAreComing()
+                state.rail.isEmpty() -> Box(Modifier.fillMaxSize().padding(start = StageFrame.Main), contentAlignment = Alignment.Center) {
+                    Text(
+                        stringResource(R.string.watchback_empty), style = stageText(28, 500), color = StageColors.Muted,
+                        textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 900.mpx),
+                    )
+                }
+                state.group == null -> Box(body.padding(start = StageFrame.RowInset, top = 24.mpx)) {
+                    Text(stringResource(R.string.watchback_pick_group), style = stageText(28, 500), color = StageColors.Muted)
+                }
+                state.isSealed -> Box(body.padding(start = StageFrame.RowInset, top = 24.mpx)) {
+                    CategoryEmptyState(
+                        text = stringResource(R.string.content_category_locked_placeholder),
+                        sealed = true,
+                        pinFocus = pinFocus,
+                        onEnterPin = { state.group?.let(onAskPinFromList) },
+                        onNavigateLeft = { column.focus(); Unit },
+                        modifier = Modifier.onFocusChanged { onPinFocus(it.hasFocus) },
+                    )
+                }
+                state.channels.isNotEmpty() -> BrowseChannels(
+                    state = state,
+                    focused = browseListFocused,
+                    playlistMarks = playlistMarks,
+                    focus = browseListFocus,
+                    onFocusChanged = onBrowseListFocus,
+                    onBackToGroups = { column.focus() },
+                    chNavEnabled = chNavEnabled,
+                    chNavUpSkip = chNavUpSkip,
+                    chNavDownSkip = chNavDownSkip,
+                    restoreFocus = restoreFocus,
+                    modifier = body,
+                )
+            }
+        }
+
+        OwnScope {
+            BrowseHints(
+                column = column,
+                sealed = state.isSealed,
+                listFocused = browseListFocused,
+                pinFocused = pinFocused,
+                modifier = Modifier.padding(start = StageFrame.Main),
+            )
+        }
+        InAppToast(toast)
+    }
+}
+
+/** The open group's catch-up channels in the first view, styled as Live TV's list rows with "goes back N days". */
+@Composable
+private fun BrowseChannels(
+    state: WatchbackState,
+    focused: Boolean,
+    playlistMarks: Map<Long, PlaylistMark>,
+    focus: FocusRequester,
+    onFocusChanged: (Boolean) -> Unit,
+    onBackToGroups: () -> Unit,
+    chNavEnabled: Boolean,
+    chNavUpSkip: Int,
+    chNavDownSkip: Int,
+    restoreFocus: Boolean,
+    modifier: Modifier,
+) {
+    val channels = state.channels
+    val listState = rememberLazyListState()
+    KeepOnScreen(listState, state.row, state.group) { state.isWalking }
+    val trail = rememberFocusTrail { listState.isScrollInProgress }
+    val spoken = state.channel?.name.orEmpty()
+    CompositionLocalProvider(LocalFocusTrail provides trail) {
+        LazyColumn(
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(ChannelRowGap),
+            contentPadding = PaddingValues(bottom = 24.mpx),
+            modifier = modifier
+                .browseChannelKeys(state, focused, onEnter = { state.enterChannel() }, onBackToGroups = onBackToGroups)
+                .chNavPaging(
+                    enabled = chNavEnabled, upSkip = chNavUpSkip, downSkip = chNavDownSkip,
+                    isFocused = { focused }, lastIndex = { state.last }, currentTargetIndex = { state.place }, onJumpToIndex = state::moveTo,
+                )
+                .semantics {
+                    contentDescription = spoken
+                    liveRegion = LiveRegionMode.Polite
+                    onClick { state.enterChannel(); true }
+                }
+                .focusRequester(focus)
+                .onFocusChanged { onFocusChanged(it.isFocused) }
+                .focusable()
+                .focusTrail(trail)
+                .inTurns(
+                    listState, first = ChannelRowHeight + ChannelRowGap, step = ChannelRowHeight + ChannelRowGap,
+                    key = state.group, enabled = !restoreFocus,
+                ),
+        ) {
+            itemsIndexed(channels, key = { _, ch -> ch.channel.id }, contentType = { _, _ -> Unit }) { i, ch ->
+                BrowseChannelRow(
+                    channel = ch,
+                    isHere = focused && i == state.row,
+                    mark = playlistMarks[ch.channel.sourceId],
+                    onClick = { runCatching { focus.requestFocus() }; state.enterChannel(i) },
+                )
+            }
+        }
+    }
+}
+
+/** One channel row of the first view: Live TV's logo plate and name, with "goes back N days" underneath. */
+@Composable
+private fun BrowseChannelRow(channel: WatchbackChannel, isHere: Boolean, mark: PlaylistMark?, onClick: () -> Unit) {
+    StageSurface(
+        onClick = onClick,
+        radius = StageRadii.Row,
+        highlighted = isHere,
+        providePalette = false,
+        modifier = Modifier.fillMaxWidth().height(ChannelRowHeight).focusProperties { canFocus = false },
+    ) {
+        LiveChannelRowBody(
+            channel = channel.channel,
+            name = remember(channel.name) { ProviderName(channel.name, emptyList(), null) },
+            line = pluralStringResource(R.plurals.watchback_goes_back, channel.days, channel.days),
+            mark = mark,
+            catchup = false,
+        )
+    }
+}
+
+/** Second view: the channels of the open group on the left, then the days, then the programs. */
+@Composable
+private fun DetailView(
+    state: WatchbackState,
+    epgVm: EpgViewModel,
+    focus: FocusRequester,
+    focused: Boolean,
+    onFocusChanged: (Boolean) -> Unit,
+    press: () -> Unit,
+    hold: () -> Boolean,
+    besideMenu: Boolean,
+    allowGroups: Boolean,
+    chNavEnabled: Boolean,
+    chNavUpSkip: Int,
+    chNavDownSkip: Int,
+    modifier: Modifier,
+) {
     val spoken = spokenCursor(state)
     BoxWithConstraints(
         modifier
             .fillMaxSize()
-            .watchbackKeys(state, focused, ::press, ::hold, besideMenu)
+            .watchbackKeys(state, focused, press, hold, besideMenu, allowGroups)
             .chNavPaging(
                 enabled = chNavEnabled, upSkip = chNavUpSkip, downSkip = chNavDownSkip,
                 isFocused = { focused }, lastIndex = { state.last }, currentTargetIndex = { state.place }, onJumpToIndex = state::moveTo,
@@ -221,10 +576,10 @@ internal fun WatchbackPage(
                 onLongClick { hold() }
             }
             .focusRequester(focus)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged { onFocusChanged(it.isFocused) }
             .focusable(),
     ) {
-        StageColumn(stringResource(R.string.nav_watch_back)) {
+        StageColumn(groupTitle(state.groupItem)) {
             Channels(state, focused, onPoint = { runCatching { focus.requestFocus() }; if (state.point(WatchbackColumn.CHANNELS, it)) press() })
         }
         val channel = state.channel
@@ -252,25 +607,11 @@ internal fun WatchbackPage(
                 modifier = Modifier.align(Alignment.Center).padding(start = StageFrame.Main).widthIn(max = 900.mpx),
             )
         }
-        Hints(state, focused, besideMenu, Modifier.padding(start = StageFrame.Main))
-    }
-    // Leaving the app closes the groups the PIN opened, and a menu about a channel of one closes with it.
-    LaunchedEffect(menuFor) {
-        val category = menuFor?.first?.channel?.categoryId ?: return@LaunchedEffect
-        liveVm.sealedFolders.filterNotNull().map { category in it }.dropWhile { it }.first { it }
-        menuFor = null
-    }
-    menuFor?.let { (channel, programme) ->
-        WatchbackMenu(
-            epgVm, channel, programme, state.now,
-            onPlay = { menuFor = null; latest.onPlay(channel.channel, programme) },
-            onWatchLive = { menuFor = null; latest.onWatchLive(channel.channel) },
-            onDismiss = { menuFor = null },
-        )
+        Hints(state, focused, besideMenu, allowGroups, Modifier.padding(start = StageFrame.Main))
     }
 }
 
-/** The same page over the player, for the channel that plays. Back returns to the picture, which goes on all the time. */
+/** The same page over the player, for the channel that plays. Back steps up to the video, which goes on all the time. */
 @Composable
 internal fun WatchbackOverPlayer(state: WatchbackState, actions: WatchbackActions, onDismiss: () -> Unit) {
     OwnTVPopup(onDismissRequest = onDismiss, stageLayout = true, stageScaled = false, page = stringResource(R.string.nav_watch_back)) {
@@ -288,15 +629,16 @@ internal fun WatchbackOverPlayer(state: WatchbackState, actions: WatchbackAction
     }
 }
 
-/** Keeps the day on screen filled: from the stored guide at once, and from the provider when the user stays. */
+/** Keeps the day on screen filled while in [WatchbackView.CHANNEL]: stored guide at once, provider when the user stays. */
 @Composable
 private fun ReadDays(state: WatchbackState, vm: EpgViewModel) {
     var added by remember { mutableIntStateOf(0) }
     LaunchedEffect(vm) { vm.archiveGuideAdded.collect { id -> state.asked += id; if (id == state.channel?.channel?.id) added++ } }
     val channel = state.channel?.channel
     val day = state.wantedDay
-    LaunchedEffect(channel?.id, day, state.dayStart(), state.isShort, added) {
-        if (channel == null || state.isShort) return@LaunchedEffect
+    val active = state.view == WatchbackView.CHANNEL
+    LaunchedEffect(active, channel?.id, day, state.dayStart(), state.isShort, added) {
+        if (!active || channel == null || state.isShort) return@LaunchedEffect
         if (state.isWalking) delay(REST_MS)
         val from = state.dayStart(day)
         val to = state.dayEnd(day)
@@ -329,9 +671,52 @@ private fun ReadDays(state: WatchbackState, vm: EpgViewModel) {
     }
 }
 
-/** The keys of the page, on the one element that has the focus. */
+/** The keys of the channel list in the first view. */
 @Composable
-private fun Modifier.watchbackKeys(state: WatchbackState, focused: Boolean, press: () -> Unit, hold: () -> Boolean, besideMenu: Boolean): Modifier {
+private fun Modifier.browseChannelKeys(
+    state: WatchbackState,
+    focused: Boolean,
+    onEnter: () -> Unit,
+    onBackToGroups: () -> Unit,
+): Modifier {
+    val direction = LocalLayoutDirection.current
+    val latestEnter by rememberUpdatedState(onEnter)
+    val latestBack by rememberUpdatedState(onBackToGroups)
+    var pressed by remember { mutableStateOf(false) }
+    LaunchedEffect(focused) { if (!focused) pressed = false }
+    return onKeyEvent { e ->
+        val down = e.type == KeyEventType.KeyDown
+        val again = e.nativeKeyEvent.repeatCount > 0
+        when (e.key) {
+            Key.DirectionUp -> { if (down) state.step(-1); true }
+            Key.DirectionDown -> { if (down) state.step(1); true }
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                if (down && !again) pressed = true
+                else if (e.type == KeyEventType.KeyUp && pressed) {
+                    pressed = false
+                    latestEnter()
+                }
+                true
+            }
+            else -> when (e.key.horizontalDirection(direction)) {
+                HorizontalDirection.END -> { if (down && !again) latestEnter(); true }
+                HorizontalDirection.START -> { if (down && !again) latestBack(); true }
+                else -> false
+            }
+        }
+    }
+}
+
+/** The keys of the second view, on the one element that has the focus. */
+@Composable
+private fun Modifier.watchbackKeys(
+    state: WatchbackState,
+    focused: Boolean,
+    press: () -> Unit,
+    hold: () -> Boolean,
+    besideMenu: Boolean,
+    allowGroups: Boolean,
+): Modifier {
     val scope = rememberCoroutineScope()
     val direction = LocalLayoutDirection.current
     val holdMs = LocalViewConfiguration.current.longPressTimeoutMillis
@@ -363,7 +748,7 @@ private fun Modifier.watchbackKeys(state: WatchbackState, focused: Boolean, pres
             else -> when (e.key.horizontalDirection(direction)) {
                 // A held arrow stops in the next column and does not run through to the menu.
                 HorizontalDirection.END -> { if (down && !again) state.forward(); true }
-                HorizontalDirection.START -> if (!down || again) true else state.back() || !besideMenu
+                HorizontalDirection.START -> if (!down || again) true else state.back(allowGroups) || !besideMenu
                 else -> false
             }
         }
@@ -415,36 +800,19 @@ private fun CursorRow(isHere: Boolean, isChosen: Boolean, onClick: () -> Unit, m
 
 @Composable
 private fun Channels(state: WatchbackState, focused: Boolean, onPoint: (Int) -> Unit) {
-    val rows = state.rows
-    if (!state.isRead && rows.isEmpty()) return RowsAreComing()
+    val channels = state.channels
+    if (!state.isRead && channels.isEmpty()) return RowsAreComing()
     val listState = rememberLazyListState()
-    KeepOnScreen(listState, state.row, Unit) { state.isWalking }
+    KeepOnScreen(listState, state.row, state.group) { state.isWalking }
     val trail = rememberFocusTrail { listState.isScrollInProgress }
     CompositionLocalProvider(LocalFocusTrail provides trail) {
         LazyColumn(
             state = listState, contentPadding = PaddingValues(start = 12.mpx, end = 12.mpx, bottom = 40.mpx),
             modifier = Modifier.fillMaxSize().focusTrail(trail).inTurns(listState, first = ChannelHeight * 3, step = ChannelHeight),
         ) {
-            itemsIndexed(rows, key = { _, row -> row.id }, contentType = { _, row -> row::class }) { i, row ->
+            itemsIndexed(channels, key = { _, ch -> ch.channel.id }, contentType = { _, _ -> Unit }) { i, ch ->
                 val isHere = focused && state.column == WatchbackColumn.CHANNELS && i == state.row
-                when (row) {
-                    is WatchbackRow.Heading -> Text(
-                        headingText(row.heading), style = stageText(26, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 14.mpx, end = 14.mpx, top = if (i == 0) 4.mpx else 22.mpx, bottom = 8.mpx),
-                    )
-                    is WatchbackRow.Others -> Box(Modifier.padding(top = 14.mpx)) {
-                        CursorRow(isHere, isChosen = false, { onPoint(i) }, Modifier.fillMaxWidth().height(ChannelHeight)) {
-                            Row(Modifier.padding(horizontal = 14.mpx), horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    stringResource(R.string.groups_others), style = stageText(26, 700), color = StageColors.Text,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                                )
-                                Text(LocalResources.current.channelCount(row.channels), style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                    is WatchbackRow.Channel -> ChannelRow(row.channel, isHere, isChosen = !isHere && row.channel.channel.id == state.channel?.channel?.id) { onPoint(i) }
-                }
+                ChannelRow(ch, isHere, isChosen = !isHere && ch.channel.id == state.channel?.channel?.id) { onPoint(i) }
             }
         }
     }
@@ -463,11 +831,12 @@ private fun ChannelRow(channel: WatchbackChannel, isHere: Boolean, isChosen: Boo
     }
 }
 
+/** The display name of [item] without provider tags, or "Watch back" when there is no group. */
 @Composable
-private fun headingText(heading: WatchbackHeading): String = when (heading) {
-    WatchbackHeading.Favorites -> stringResource(R.string.content_category_favorites)
-    is WatchbackHeading.Section -> if (heading.section == GroupSection.General) stringResource(R.string.watchback_more_channels) else sectionName(heading.section)
-    is WatchbackHeading.Group -> if (heading.title.isEmpty()) stringResource(R.string.watchback_more_channels) else remember(heading.title) { providerName(heading.title).name }
+private fun groupTitle(item: LiveRailItem?): String {
+    if (item == null) return stringResource(R.string.nav_watch_back)
+    val label = item.displayLabel()
+    return if (item.key is LiveKey.Folder || item.key is LiveKey.Custom) remember(label) { ProviderTags.parse(label).name } else label
 }
 
 /** "Today", "Yesterday", and the weekday with its date before that. */
@@ -636,18 +1005,15 @@ private fun partName(part: DayPart): String = stringResource(
     },
 )
 
-/** What a screen reader says for the cursor. */
+/** What a screen reader says for the cursor in the second view. */
 @Composable
 private fun spokenCursor(state: WatchbackState): String {
     val time = rememberSystemTimeFormatter()
     val day = rememberDayNames(state)
     val channel = state.channel?.name.orEmpty()
     return when (state.column) {
-        WatchbackColumn.CHANNELS -> when (val row = state.rows.getOrNull(state.row)) {
-            is WatchbackRow.Channel -> row.channel.name
-            is WatchbackRow.Others -> stringResource(R.string.groups_others) + ", " + LocalResources.current.channelCount(row.channels)
-            else -> stringResource(if (state.isRead) R.string.watchback_empty else R.string.nav_watch_back)
-        }
+        WatchbackColumn.CHANNELS -> state.channels.getOrNull(state.row)?.name
+            ?: stringResource(if (state.isRead) R.string.watchback_empty else R.string.nav_watch_back)
         WatchbackColumn.DAYS -> channel + ", " + day(state.wantedDay)
         WatchbackColumn.PROGRAMS -> when (val entry = state.entry) {
             is WatchbackEntry.Program -> time(entry.startMs) + ", " + entry.programme.title
@@ -658,19 +1024,49 @@ private fun spokenCursor(state: WatchbackState): String {
 }
 
 @Composable
-private fun BoxScope.Hints(state: WatchbackState, focused: Boolean, besideMenu: Boolean, modifier: Modifier) {
+private fun BoxScope.BrowseHints(
+    column: GroupColumnState,
+    sealed: Boolean,
+    listFocused: Boolean,
+    pinFocused: Boolean,
+    modifier: Modifier,
+) {
+    val direction = LocalLayoutDirection.current
+    val toStart = HorizontalDirection.START.arrow(direction)
+    val hints = when {
+        column.hasFocus -> groupColumnHints(column)
+        pinFocused || (sealed && !listFocused) -> listOf(
+            stringResource(R.string.common_ok) to stringResource(R.string.settings_customize_enter_pin),
+            toStart to stringResource(R.string.content_live_groups),
+        )
+        listFocused -> listOf(
+            stringResource(R.string.common_ok) to stringResource(R.string.watchback_key_days),
+            ARROWS_UP_DOWN to stringResource(R.string.watchback_key_channel),
+            toStart to stringResource(R.string.content_live_groups),
+        )
+        else -> listOf(stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open))
+    }
+    StageHintLine(hints, modifier)
+}
+
+@Composable
+private fun BoxScope.Hints(state: WatchbackState, focused: Boolean, besideMenu: Boolean, allowGroups: Boolean, modifier: Modifier) {
     val direction = LocalLayoutDirection.current
     val toStart = HorizontalDirection.START.arrow(direction)
     val toEnd = HorizontalDirection.END.arrow(direction)
     val hints = when {
         !focused -> listOf(stringResource(R.string.common_ok) to stringResource(R.string.settings_key_open))
         state.column == WatchbackColumn.CHANNELS -> listOfNotNull(
-            "▲ ▼" to stringResource(R.string.watchback_key_channel),
+            ARROWS_UP_DOWN to stringResource(R.string.watchback_key_channel),
             toEnd to stringResource(R.string.watchback_key_days),
-            if (besideMenu) toStart to stringResource(R.string.watchback_key_menu) else null,
+            when {
+                allowGroups && state.rail.isNotEmpty() -> toStart to stringResource(R.string.content_live_groups)
+                besideMenu -> toStart to stringResource(R.string.watchback_key_menu)
+                else -> null
+            },
         )
         state.column == WatchbackColumn.DAYS -> listOf(
-            "▲ ▼" to stringResource(R.string.watchback_key_day),
+            ARROWS_UP_DOWN to stringResource(R.string.watchback_key_day),
             toEnd to stringResource(R.string.content_key_programmes),
             toStart to stringResource(R.string.content_channel_overlay_title),
         )
