@@ -50,11 +50,7 @@ cp "$APK" "$APK.dev"
 # The lists of code Android compiles while it installs (see AppUpdater.kt). Android 12 reads another format than 9 to 11.
 LIST9=${APK%.apk}.android9.dm
 LIST12=${APK%.apk}.android12.dm
-BUILT=app/build/outputs/apk/standard/release/baselineProfiles
-cp "$BUILT/1/app-standard-release.dm" "$LIST9"
-cp "$BUILT/0/app-standard-release.dm" "$LIST12"
-[[ $(unzip -p "$LIST9" primary.prof | head -c 8 | xxd -p) == 70726f0030313000 ]] || die "$LIST9 is not in the format of Android 9"
-[[ $(unzip -p "$LIST12" primary.prof | head -c 8 | xxd -p) == 70726f0030313500 ]] || die "$LIST12 is not in the format of Android 12"
+python3 tools/release/compile_list.py files app/build/outputs/apk/standard/release "$APK"
 
 TOOLS=$(ls -d "${ANDROID_HOME:?}"/build-tools/* | sort -V | tail -1)
 BADGING=$("$TOOLS/aapt2" dump badging "$APK")

@@ -277,6 +277,14 @@ jobs:
               cp "$X86_SRC" "dist/OwnTV-x86_64-v${{ steps.ver.outputs.name }}.apk"
               echo "Packaged dist/OwnTV-x86_64-v${{ steps.ver.outputs.name }}.apk"
             fi
+            # The lists of code Android compiles while it installs, one for each APK and by its name: the
+            # in-app updater looks for them there (ReleaseFiles.kt). Stops the release when one is missing
+            # or is not in the format of its Android version.
+            # A repository without a signing key releases debug builds, which have no list.
+            if [ -n "$KEYSTORE_FILE" ]; then
+              python3 tools/release/compile_list.py files "$(dirname "$ARM_SRC")" "dist/$OUT" dist/OwnTV.apk
+              python3 tools/release/compile_list.py files "$(dirname "$X86_SRC")" "dist/OwnTV-x86_64-v${{ steps.ver.outputs.name }}.apk"
+            fi
           fi
 
       - name: Upload APK artifact
@@ -333,6 +341,7 @@ jobs:
             dist/${{ env.APK_OUT }}
             dist/OwnTV.apk
             dist/OwnTV-x86_64-v${{ steps.ver.outputs.name }}.apk
+            dist/*.dm
           body_path: dist/RELEASE_NOTES.md
           # Must stay false: it appends GitHub's auto commit/PR list under the body, which buries the
           # short in-app notes the updater dialog shows.
