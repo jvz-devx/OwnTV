@@ -147,9 +147,9 @@ internal class LookMotion(val preferences: LookPreferences) {
 
     fun panelNow(): Float = Snapshot.withoutReadObservation { panels.maxOfOrNull { it() } ?: 0f }
 
-    /** True while the open live surface draws the side column panel itself (Glow shines over the column). */
+    /** True while the open live surface draws the side column panel itself. */
     val drawsColumn: Boolean
-        get() = claim?.let { it.open == 1f && it.style.choice.pattern == LookPattern.GLOW } == true
+        get() = claim?.let { it.open == 1f && (it.style.choice.pattern == LookPattern.GLOW || it.style.choice.pattern == LookPattern.SILK) } == true
 
     private var columnCount = 0
     val hasColumn: Boolean get() = columnCount > 0
@@ -657,7 +657,7 @@ private class LookSurfaceView(context: Context, private val motion: LookMotion) 
         this.show = show
         this.isRtl = isRtl
         val pattern = show.claim.style.choice.pattern
-        holder.setFixedSize(pattern.bufferWidth(show.isSmall), pattern.bufferHeight(show.isSmall))
+        holder.setFixedSize(pattern.surfaceWidth(show.isSmall), pattern.surfaceHeight(show.isSmall))
         // Open already: then this only brings the scene for the shape that is there.
         renderer?.show(show, isRtl, goesOn = show.claim.open == 1f)
     }
