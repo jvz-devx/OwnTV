@@ -26,6 +26,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -76,6 +77,7 @@ import tv.own.owntv.ui.components.drawStageGlyph
 import tv.own.owntv.ui.format.providerName
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
 import tv.own.owntv.ui.stage.rememberKeptMeasurer
+import tv.own.owntv.ui.stage.rememberTurnCount
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StagePalette
@@ -260,12 +262,22 @@ private fun rememberGuideLook(): GuideLook {
     }
 }
 
+private const val GUIDE_FIRST_ROWS = 3
+private const val GUIDE_STEP_ROWS = 4
+
 /** The rows on screen. [row] draws one, in the state the focus is in there. */
 @Composable
-internal fun GuideRows(state: GuideGridState, row: @Composable (index: Int, channel: ChannelEntity, selected: Boolean, look: GuideLook) -> Unit) {
+internal fun GuideRows(
+    state: GuideGridState,
+    inTurns: Boolean = false,
+    row: @Composable (index: Int, channel: ChannelEntity, selected: Boolean, look: GuideLook) -> Unit,
+) {
     val look = rememberGuideLook()
+    val total = minOf(state.visibleRows, (state.channels.size - state.firstRow).coerceAtLeast(0))
+    val onTopRows = Snapshot.withoutReadObservation { state.row - state.firstRow < GUIDE_FIRST_ROWS }
+    val shown = rememberTurnCount(total, first = GUIDE_FIRST_ROWS, step = GUIDE_STEP_ROWS, enabled = inTurns && onTopRows)
     Column(verticalArrangement = Arrangement.spacedBy(GuideSize.ROW_GAP.mpx)) {
-        for (i in state.firstRow until minOf(state.firstRow + state.visibleRows, state.channels.size)) {
+        for (i in state.firstRow until state.firstRow + shown) {
             val channel = state.channels[i]
             key(channel.id) {
                 OwnScope {
