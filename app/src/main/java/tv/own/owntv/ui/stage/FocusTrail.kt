@@ -61,13 +61,13 @@ class FocusTrail internal constructor(private val scope: CoroutineScope) {
 
     /** From 0, all of the block still there, to 1, only the new item. */
     private var done by mutableFloatStateOf(1f)
-    // Kept per trail to avoid per-frame allocations; paths are only allocated below API 29.
-    private val path by lazy { Path() }
-    private val inner by lazy { Path() }
-    private val outerRect = RectF()
-    private val innerRect = RectF()
-    private val outerBounds = FloatArray(4)
-    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    // Kept per trail to avoid per-frame allocations; allocated only when a list actually glides.
+    private val path by lazy(LazyThreadSafetyMode.NONE) { Path() }
+    private val inner by lazy(LazyThreadSafetyMode.NONE) { Path() }
+    private val outerRect by lazy(LazyThreadSafetyMode.NONE) { RectF() }
+    private val innerRect by lazy(LazyThreadSafetyMode.NONE) { RectF() }
+    private val outerBounds by lazy(LazyThreadSafetyMode.NONE) { FloatArray(4) }
+    private val trailPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG) }
 
     internal fun arrived(at: LayoutCoordinates, radius: Float, color: Color) {
         val now = SystemClock.uptimeMillis()

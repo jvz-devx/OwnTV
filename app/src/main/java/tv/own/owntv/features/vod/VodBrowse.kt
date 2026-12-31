@@ -827,12 +827,12 @@ private fun <T : Any> VodTitles(
     val marks = vm.playlistMarks.collectAsStateWithLifecycle()
     val newEpisodes = vm.newEpisodes.collectAsStateWithLifecycle()
     val shownTitles = rememberShownTitles()
-    val trail = rememberFocusTrail(FocusTrail.SHORT) { grid.isScrollInProgress }
+    val trail = if (asList) rememberFocusTrail(FocusTrail.SHORT) { grid.isScrollInProgress } else null
     val gap = if (asList) 6.mpx else POSTER_GAP.mpx
     // A poster has two lines of text under it.
     val row = if (asList) VodRowHeight else (posters.height + 10f).mpx + with(LocalDensity.current) { 62.mpxSp.toDp() }
     ScrolledByFocus {
-        CompositionLocalProvider(LocalFocusTrail provides trail.takeIf { asList }) {
+        CompositionLocalProvider(LocalFocusTrail provides trail) {
         LazyVerticalGrid(
             state = grid,
             columns = GridCells.Fixed(columns),
@@ -840,7 +840,7 @@ private fun <T : Any> VodTitles(
             verticalArrangement = Arrangement.spacedBy(gap),
             // The focus fill of the outer posters is drawn in it. A row brings its own.
             contentPadding = PaddingValues(horizontal = if (asList) 0.mpx else StageFrame.RowInset, vertical = StageFrame.PosterInset),
-            modifier = (if (asList) modifier.focusTrail(trail) else modifier)
+            modifier = (if (trail != null) modifier.focusTrail(trail) else modifier)
                 .inTurns(grid, first = row + StageFrame.PosterInset * 2, step = row + gap, enabled = inTurns),
         ) {
             items(titles.itemCount, key = titles.itemKey { vm.idOf(it) }, contentType = titles.itemContentType { "title" }) { index ->

@@ -369,14 +369,16 @@ fun StageSettingsPage(
                 )
                 .width(rowsWidth + StageFrame.RowInset * 2)
                 .fillMaxHeight()
-            val trail = rememberFocusTrail(FocusTrail.SHORT) { scroll.isScrollInProgress }
             if (list != null) list(body)
-            else CompositionLocalProvider(LocalBringIntoViewSpec provides edgeScrollSpec, LocalFocusTrail provides trail) {
-                Column(
-                    body.focusTrail(trail).focusRequester(rowsFocus).focusGroup().verticalScroll(scroll).padding(bottom = 24.mpx),
-                    verticalArrangement = Arrangement.spacedBy(4.mpx),
-                    content = rows,
-                )
+            else {
+                val trail = rememberFocusTrail(FocusTrail.SHORT) { scroll.isScrollInProgress }
+                CompositionLocalProvider(LocalBringIntoViewSpec provides edgeScrollSpec, LocalFocusTrail provides trail) {
+                    Column(
+                        body.focusTrail(trail).focusRequester(rowsFocus).focusGroup().verticalScroll(scroll).padding(bottom = 24.mpx),
+                        verticalArrangement = Arrangement.spacedBy(4.mpx),
+                        content = rows,
+                    )
+                }
             }
             val help = panel.help
             val editor = panel.editor
