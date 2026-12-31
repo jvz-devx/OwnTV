@@ -2066,7 +2066,7 @@ class LiveViewModel(
     private fun launchExternal(channel: ChannelEntity, token: Long) {
         externalJob?.cancel()
         externalJob = viewModelScope.launch {
-            val allowedProfile = mayPlayCategoryForProfile(channel.categoryId) ?: return@launch
+            val allowedProfile = viewerOf(channel) ?: return@launch
             if (!pickGate.isCurrent(token)) return@launch
             val source = withContext(Dispatchers.IO) { sourceDao.getById(channel.sourceId) }
             val url = if (streamUrlResolver.needsResolve(source)) {
@@ -2079,7 +2079,7 @@ class LiveViewModel(
                 channel.streamUrl
             }
             // Re-check after slow resolution: a relock, profile change or newer pick must block the hand-off.
-            val currentProfile = mayPlayCategoryForProfile(channel.categoryId)
+            val currentProfile = viewerOf(channel)
             if (!pickGate.stillAllowed(token, allowedProfile, currentProfile)) return@launch
             externalPlayerLauncher.launch(
                 url = url,
@@ -2137,19 +2137,15 @@ class LiveViewModel(
     private suspend fun getSource(sourceId: Long): tv.own.owntv.core.database.entity.SourceEntity? =
         sourceById[sourceId] ?: sourceDao.getById(sourceId)
 
-    /**
-     * Resolves the active profile once on [Dispatchers.IO], checks kids restriction first and live
-     * category locks second, and returns the allowed profile ID (or null if blocked).
-     */
-    private suspend fun mayPlayCategoryForProfile(categoryId: Long?): Long? = withContext(Dispatchers.IO) {
+    /** The profile in use when it may play [channel], else null (see [mayPlay]). One trip away from the main thread:
+     *  every zap waits for it. */
+    private suspend fun viewerOf(channel: ChannelEntity): Long? = withContext(Dispatchers.IO) {
         val preferred = settings.activeProfileId.first()
         if (preferred < 0L) return@withContext null
         val profile = profileDao.getById(preferred) ?: profileDao.getAllOnce().firstOrNull() ?: return@withContext null
-        if (profile.isKids) {
-            val categoryName = categoryId?.let { categoryDao.getById(it)?.name }
-            if (tv.own.owntv.core.content.AdultCategoryClassifier.isAdult(categoryName)) return@withContext null
+        profile.id.takeIf {
+            mayPlay(profile, channel, channelDao::getById, { categoryDao.getById(it)?.name }, { customize.sealsItem(profile.id, it) })
         }
-        if (customize.sealsCategory(profile.id, categoryId)) null else profile.id
     }
 
     /** Internal playback: the canonical ExoPlayer / mpv / Stalker / history side-effects for a
@@ -2157,7 +2153,7 @@ class LiveViewModel(
      *  so the in-flight rebuild it owns isn't killed by its own play. */
     private suspend fun playChannel(channel: ChannelEntity, token: Long = pickGate.claim()) {
         if (!pickGate.isCurrent(token)) return
-        if (mayPlayCategoryForProfile(channel.categoryId) == null) return
+        if (viewerOf(channel) == null) return
         if (!pickGate.isCurrent(token)) return
         // Live TV set to play externally: hand the channel over instead of tuning an in-app engine.
         // History is still recorded, so the channel shows up in History/Recently watched either way.
@@ -2216,7 +2212,7 @@ class LiveViewModel(
     suspend fun ensurePlayingByIdAsync(channelId: Long, zapChannels: List<ChannelEntity> = emptyList(), key: LiveKey? = null): Boolean {
         val token = pickGate.claim()
         val channel = withContext(Dispatchers.IO) {
-            channelDao.getById(channelId)?.takeIf { mayPlayCategoryForProfile(it.categoryId) != null }
+            channelDao.getById(channelId)?.takeIf { viewerOf(it) != null }
         } ?: return false
         if (!pickGate.isCurrent(token)) return false
         if (zapChannels.isEmpty()) {
@@ -2304,7 +2300,7 @@ class LiveViewModel(
         val token = pickGate.claim()
         externalJob?.cancel()
         externalJob = viewModelScope.launch {
-            val allowedProfile = mayPlayCategoryForProfile(ch.categoryId) ?: return@launch
+            val allowedProfile = viewerOf(ch) ?: return@launch
             if (!pickGate.isCurrent(token)) return@launch
             Log.i(ENGINE_TAG, "catch-up external '${ch.name}' prog='${programme.title}'")
             val url = archiveUrls.forProgramme(ch, programme) ?: run {
@@ -2313,7 +2309,7 @@ class LiveViewModel(
             }
             val source = withContext(Dispatchers.IO) { sourceDao.getById(ch.sourceId) }
             // Re-check after slow archive URL resolution so a relock, profile switch or newer pick blocks hand-off.
-            val currentProfile = mayPlayCategoryForProfile(ch.categoryId)
+            val currentProfile = viewerOf(ch)
             if (!pickGate.stillAllowed(token, allowedProfile, currentProfile)) return@launch
             val opened = externalPlayerLauncher.launch(
                 url = url,
@@ -2341,14 +2337,14 @@ class LiveViewModel(
         externalJob?.cancel()
         cancelPendingZap()
         live.launch {
-            val allowedProfile = mayPlayCategoryForProfile(ch.categoryId) ?: return@launch
+            val allowedProfile = viewerOf(ch) ?: return@launch
             if (!pickGate.isCurrent(token)) return@launch
             val url = archiveUrls.forProgramme(ch, programme) ?: run {
                 if (pickGate.isCurrent(token)) _catchupUnavailable.tryEmit(Unit)
                 return@launch
             }
             val sourceUa = withContext(Dispatchers.IO) { sourceDao.getById(ch.sourceId)?.userAgent }
-            val currentProfile = mayPlayCategoryForProfile(ch.categoryId)
+            val currentProfile = viewerOf(ch)
             if (!pickGate.stillAllowed(token, allowedProfile, currentProfile)) return@launch
             // The archive URL shape decides whether ExoPlayer can take it at all (progressive .ts vs
             // .m3u8 vs an extension-less panel endpoint), so log it redacted — it's the first thing
@@ -2514,7 +2510,7 @@ class LiveViewModel(
         val token = pickGate.claim()
         externalJob?.cancel()
         cancelPendingZap()
-        if (mayPlayCategoryForProfile(ch.categoryId) == null) return false
+        if (viewerOf(ch) == null) return false
         if (!pickGate.isCurrent(token)) return false
         live.launch { } // cancel any earlier live tune still resolving in the controller
         zapList.keepOrArmFor(ch)
@@ -2566,7 +2562,7 @@ class LiveViewModel(
             return null
         }
         if (timeshift.offsetSec.value == null) return null // user jumped back to live meanwhile
-        if (mayPlayCategoryForProfile(ch.categoryId) == null) return null
+        if (viewerOf(ch) == null) return null
         // Keep the rewind instant semantic. The player HUD formats it with the current
         // localized context, so an in-session locale switch updates an already-visible subtitle.
         tuned(ch)
