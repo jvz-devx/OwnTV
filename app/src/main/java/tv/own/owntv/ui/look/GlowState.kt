@@ -913,6 +913,7 @@ internal class GlowState {
             LookScreen.PROFILES -> VEIL_PROFILES
             LookScreen.DETAILS -> VEIL_DETAILS
             LookScreen.HOME -> VEIL_HOME
+            LookScreen.LIVE -> VEIL_LIVE
             else -> VEIL_LISTS
         }
 
@@ -928,6 +929,10 @@ internal class GlowState {
             636f, 44f, 1220f, 60f, 0.70f, 74f, 44f,
             // Bottom key hints
             636f, 990f, 1220f, 44f, 0.66f, 190f, 44f,
+        )
+        // Keep the crest soft under channel names and programme times as it crosses Live TV.
+        private val VEIL_LIVE = VEIL_LISTS + floatArrayOf(
+            636f, 136f, 800f, 824f, 0.68f, 160f, 94f,
         )
         private val VEIL_DETAILS = floatArrayOf(
             // Title, actions and plot column
