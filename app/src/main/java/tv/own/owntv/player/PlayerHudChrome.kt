@@ -1,5 +1,6 @@
 package tv.own.owntv.player
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -84,7 +85,12 @@ internal fun ChannelOsdCard(
             }) {
                 LivePlate(logoUrl, 128.mpx, 86.mpx, name = title)
             }
-            Column {
+            // The new channel arrives before its guide rows. Hold only the previous dimensions
+            // during that gap, never the old programme text. The logo stays centred in the row.
+            val guideSize = if (guide == null || ms == 0) Modifier else Modifier.animateContentSize(
+                animationSpec = tween(durationMillis = ms * 2 / 3, delayMillis = ms / 2),
+            )
+            Column(guideSize) {
                 Text(title.orEmpty(), style = stageText(34, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 subtitle?.takeIf { it.isNotBlank() }?.let {
                     Text(
