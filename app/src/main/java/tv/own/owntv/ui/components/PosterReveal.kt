@@ -13,6 +13,10 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.lerp
+import tv.own.owntv.ui.theme.OwnTVTheme
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -69,6 +73,8 @@ private val revealMasks by lazy {
 /** Only an actual late image needs a layer. Cached images and settled cards use the original modifier. */
 @Composable
 internal fun Modifier.posterReveal(duration: Int, onDone: () -> Unit): Modifier {
+    val accent = OwnTVTheme.colors.accentOnVideo
+    val tint = remember(accent) { ColorFilter.tint(lerp(accent, Color.White, 0.6f)) }
     var masks by remember { mutableStateOf<Array<RevealFrame>?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(duration) {
@@ -88,7 +94,7 @@ internal fun Modifier.posterReveal(duration: Int, onDone: () -> Unit): Modifier 
             val target = IntSize(size.width.roundToInt(), size.height.roundToInt())
             val reveal = frames[frame]
             drawImage(reveal.mask, dstSize = target, blendMode = BlendMode.DstIn, filterQuality = FilterQuality.None)
-            drawImage(reveal.glow, dstSize = target, blendMode = BlendMode.Screen, filterQuality = FilterQuality.Low)
+            drawImage(reveal.glow, dstSize = target, colorFilter = tint, blendMode = BlendMode.Screen, filterQuality = FilterQuality.Low)
         }
     }
 }

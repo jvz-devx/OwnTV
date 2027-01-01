@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,6 +39,7 @@ import tv.own.owntv.features.look.exampleGroup
 import tv.own.owntv.features.look.LookOption
 import tv.own.owntv.features.look.labelRes as lookLabel
 import tv.own.owntv.features.look.valueRes
+import tv.own.owntv.features.settings.PickerDialog
 import tv.own.owntv.features.settings.SettingsBackHandler
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.ui.components.OwnTVIcon
@@ -127,7 +130,7 @@ internal fun AppearancePage(
             }
         }) {
         val side = maxWidth * 0.254f
-        val short = maxHeight < 900.mpx
+        val short = maxHeight < 900.mpx || maxWidth < 1440.mpx
         Row(Modifier.fillMaxSize()) {
             Column(
                 Modifier.width(side).fillMaxHeight().background(StageColors.Panel)
@@ -249,7 +252,7 @@ private fun Label(value: String, size: Int, color: Color, modifier: Modifier = M
 @Composable
 private fun PresetTile(preset: AppearancePreset, active: Boolean, modifier: Modifier, apply: () -> Unit) {
     val accent = stageAccent
-    StageSurface(apply, 23.mpx, modifier, providePalette = false) { focused ->
+    StageSurface(apply, 23.mpx, modifier.semantics { selected = active }, providePalette = false) { focused ->
         Box(Modifier.fillMaxSize().padding(5.mpx).clip(RoundedCornerShape(18.mpx)).background(Color(0xff0a121b))) {
             AppearanceArt(preset.look, accent.accent, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)))))
@@ -267,20 +270,21 @@ private fun AppearanceSample(choice: LookChoice, modifier: Modifier) {
     val dark = !LocalStagePalette.current.isLight
     val auto = LocalAutomaticAccent.current
     val applied = stageAccent.accent
-    val accent = remember(auto, choice, applied) {
-        if (auto && choice.accentSeed() != null) choice.previewColor() else applied
-    }
     val surface = if (dark) Color(0xff080e16) else Color(0xffeff5fb)
-    val focus = lerp(accent, if (dark) Color.White else Color.Black, 0.38f)
+    val sampleColor = remember(auto, choice, dark, applied) {
+        val seed = choice.accentSeed()
+        if (auto && seed != null) ownTvColors(dark, AccentColor.TEAL, seed).primary else applied
+    }
+    val focus = lerp(sampleColor, if (dark) Color.White else Color.Black, 0.40f)
     Box(modifier.clip(RoundedCornerShape(24.mpx))) {
-        AppearanceArt(choice, accent, Modifier.fillMaxSize(), animate = true)
+        AppearanceArt(choice, sampleColor, Modifier.fillMaxSize(), animate = true)
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(
             if (dark && choice.pattern == LookPattern.NONE) Color.Black else surface,
             surface.copy(alpha = .8f), surface.copy(alpha = if (dark) 0f else .32f),
         ))))
         Column(Modifier.align(Alignment.CenterStart).padding(start = 40.mpx)) {
-            Label(stringResource(R.string.common_nav_live_tv) + "   /   " + exampleGroup(), 22, if (dark) accent else focus)
-            Label(stringResource(R.string.ap_title), 48, StageColors.Text, Modifier.padding(vertical = 10.mpx))
+            Label(stringResource(R.string.common_nav_live_tv) + "   /   " + exampleGroup(), 22, sampleColor)
+            Label(stringResource(R.string.ap_title), 44, StageColors.Text, Modifier.padding(vertical = 8.mpx))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.background(focus, RoundedCornerShape(14.mpx)).padding(horizontal = 24.mpx, vertical = 10.mpx),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -306,6 +310,19 @@ private fun AppearanceOptions(
     onConfirm: (Int) -> Unit,
 ) {
     val end = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Key.DirectionLeft else Key.DirectionRight
+    var picker by remember { mutableStateOf<LookOption?>(null) }
+    picker?.let { option ->
+        PickerDialog(
+            title = stringResource(option.lookLabel),
+            options = option.valueRes.mapIndexed { i, label -> i.toString() to stringResource(label) },
+            selected = option.placeIn(current).toString(),
+            onSelect = { value ->
+                prefs.set(option.at(value.toInt(), current))
+                picker = null
+            },
+            onDismiss = { picker = null },
+        )
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.mpx)) {
         @Composable
         fun option(index: Int, title: Int, value: String = "", color: Color? = null, hold: (() -> Unit)? = null, action: () -> Unit) {
@@ -339,7 +356,7 @@ private fun AppearanceOptions(
                             else -> null
                         }
                         option(index, opt.lookLabel, stringResource(opt.valueRes[opt.placeIn(current)]), color) {
-                            prefs.set(opt.at((opt.placeIn(current) + 1) % opt.size, current))
+                            picker = opt
                         }
                     }
                 }
@@ -382,7 +399,7 @@ private fun AppearanceOptions(
                 saved.forEachIndexed { i, slot ->
                     val label = listOf(R.string.ap_slot1, R.string.ap_slot2, R.string.ap_slot3)[i]
                     option(i, label, stringResource(slot?.pattern?.lookLabel ?: R.string.ap_store), slot?.previewColor(),
-                        hold = if (slot != null) ({ onConfirm(i) }) else null) {
+                        hold = { if (slot == null) prefs.saveLook(i, current) else onConfirm(i) }) {
                         if (slot == null) prefs.saveLook(i, current) else prefs.set(slot)
                     }
                 }
