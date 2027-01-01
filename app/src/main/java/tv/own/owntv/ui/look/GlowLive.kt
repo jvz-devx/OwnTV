@@ -413,8 +413,8 @@ internal class GlowLive(
         activeHasColumn = hasColumn
         smokeWarmedScreen = null
         state.transition(from, to, hasColumn)
+        // Include any frame accumulated since the last fluid step.
         softDue = true
-        smokeTick = 0f
     }
 
     override fun tookFrame(ms: Float) {

@@ -657,7 +657,7 @@ internal class RibbedLive(
             GLES30.glUniform4f(gp.uLine, state.line[0], state.line[1], state.line[2], max(1f, state.line[3]))
         }
         GLES30.glUniform4f(gp.uFire, state.fire, state.fireX, state.fireY, state.fireMode.toFloat())
-        GLES30.glUniform4f(gp.uKk, state.tip * 0.5f, state.menuThere, state.rid, 0f)
+        GLES30.glUniform4f(gp.uKk, state.tip * 0.5f, state.menuThere, state.rid, state.liveShade)
         GLES30.glUniform3f(gp.uPaleT, lutBundle.paleBase[0], lutBundle.paleBase[1], lutBundle.paleBase[2])
         GLES30.glUniform3f(gp.uPaleF, lutBundle.paleTint[0], lutBundle.paleTint[1], lutBundle.paleTint[2])
         GLES30.glUniform4f(gp.uSh, state.sh[0], state.sh[1], state.sh[2], state.sh[3])

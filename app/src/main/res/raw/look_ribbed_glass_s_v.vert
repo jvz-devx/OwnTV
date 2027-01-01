@@ -66,8 +66,7 @@ void main() {
     vec4 gn = (g + spl(s == 0 ? k - 1 : k + 1, y)) * 0.5;
     float own = h1(vec2(float(k), 7.0)) - 0.5;
     float wl = min(w, 100.0);
-    float mid = (a + b) * 0.5;
-    float calm = smoothstep(900.0, 190.0, w) * (1.0 - smoothstep(0.0, 1.0, kk.w * 2.0 - abs(mid - 860.0) / 1060.0));
+    float calm = 1.0 - smoothstep(190.0, 900.0, w);
     fb = vec4(rb[k], rb[k + 1], 0.0, smoothstep(3.0, 14.0, w));
 
     vec2 dd = (X - dp.xy) / dp.z;
@@ -101,6 +100,10 @@ void main() {
     float dk = 1.0 - sk.x * (1.0 - smoothstep(0.0, 1.0, length(d)));
     d = max(max(vec2(1692.0, -90.0) - vec2(X.x, y), vec2(X.x, y) - vec2(1864.0, 88.0)), 0.0) / vec2(250.0, 190.0);
     dk *= 1.0 - sk.w * (1.0 - smoothstep(0.0, 1.0, length(d)));
+    // Use screen coordinates before mirroring. The rods move across the group and channel labels.
+    float groups = 1.0 - smoothstep(590.0, 850.0, X.x);
+    float channels = (1.0 - smoothstep(370.0, 620.0, y)) * (1.0 - smoothstep(1270.0, 1510.0, X.x));
+    dk *= 1.0 - kk.w * max(0.86 * groups, 0.64 * channels);
     al *= dk;
     menu *= dk;
     win *= dk;

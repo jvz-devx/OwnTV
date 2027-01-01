@@ -195,6 +195,9 @@ internal class RibbedState {
         private set
     private var tintMix = 0f
 
+    var liveShade = 0f
+        private set
+    private var carrySplit = false
     private var pressCount = 0
     private var activeScreen: LookScreen = LookScreen.HOME
     private var prevScreen: LookScreen = LookScreen.HOME
@@ -310,6 +313,8 @@ internal class RibbedState {
 
     /** Places Ribbed glass cleanly at the resting pose of [page], with zero transition in flight. */
     fun reset(page: LookPage, hasColumn: Boolean) {
+        liveShade = if (page.screen == LookScreen.LIVE) 1f else 0f
+        carrySplit = false
         activeScreen = page.screen
         prevScreen = page.screen
         this.hasColumn = hasColumn && page.screen != LookScreen.DETAILS
@@ -391,6 +396,17 @@ internal class RibbedState {
 
     /** Triggers an interruptible directional transition from [from] to [to]. */
     fun transition(from: LookPage?, to: LookPage, hasColumn: Boolean) {
+        carrySplit = linesActive && (type == TYPE_DOWN || type == TYPE_UP) &&
+            to.screen != LookScreen.DETAILS
+        if (carrySplit) {
+            // Resume from the displayed positions, including the final blend to the resting grid.
+            val blend = edgeBlend()
+            for (i in rx.indices) {
+                rx[i] = mix(rx[i], SIDE[i], blend)
+                rv[i] *= 1f - blend
+                if (type == TYPE_UP) rb[i] *= bladeEdgeMask(i)
+            }
+        }
         prevScreen = from?.screen ?: activeScreen
         activeScreen = to.screen
         this.hasColumn = hasColumn && to.screen != LookScreen.DETAILS
@@ -512,6 +528,11 @@ internal class RibbedState {
 
     private fun bornLines(y: Float, dir: Int) {
         linesActive = true
+        // An interrupted split keeps its spring velocities and finishes opening in place.
+        if (carrySplit) {
+            pressDir = dir
+            return
+        }
         le.fill(y + 12f)
         line[0] = y - 12f
         line[1] = y + 12f
@@ -554,6 +575,8 @@ internal class RibbedState {
         since = min(since + dt, 100f)
         val e = since
         val big = type != TYPE_NONE
+        val live = activeScreen == LookScreen.LIVE
+        liveShade += ((if (live) 1f else 0f) - liveShade) * min(1f, dt / (if (live) 0.035f else 0.15f))
 
         stepBody(discs[0], dt)
         stepBody(discs[1], dt)
@@ -650,10 +673,14 @@ internal class RibbedState {
         if (d.mode == 0) return
         if (d.t > 0.08f) d.stretch += (1f - d.stretch) * min(1f, dt / 0.085f)
         if (d.mode == 2) {
+            // Let the departing rim coast instead of stopping horizontally on a reversal.
+            d.vx *= 1f - 6f * dt
+            d.x += d.vx * dt
             d.vy += 26000f * dt
             d.y += d.vy * dt
             d.radius -= (d.radius + 60f) * min(1f, dt / 0.09f)
-            if (d.t > 0.16f) {
+            d.halo += (45f - d.halo) * min(1f, dt / 0.08f)
+            if (d.t > 0.24f) {
                 d.mode = 0
                 d.radius = -900f
             }
@@ -671,17 +698,19 @@ internal class RibbedState {
                     d.halo = 60f
                     return
                 }
-                val go = smooth(0.05f, 0.22f, d.t)
+                val go = smooth(0.06f, 0.26f, d.t)
                 val dist = hypot(tx - d.x, ty - d.y)
                 val q = smooth(180f, 1050f, dist)
-                d.vx += ((tx - d.x) * (92f + rnd[2] * 12f) * go - d.vx * 14.6f) * dt
-                d.vy += ((ty - d.y) * (62f + rnd[3] * 8f) - d.vy * 11.6f) * dt
+                d.vx += ((tx - d.x) * (65f + rnd[2] * 14f) * go - d.vx * 13.2f) * dt
+                d.vy += ((ty - d.y) * (39f + rnd[3] * 19f) - d.vy * 10.8f) * dt
                 d.x += d.vx * dt
                 d.y += d.vy * dt
-                rt = mix(rt, 560f + rnd[4] * 60f, q)
+                // Let the core trail the halo until the light clears the column.
+                val open = smooth(220f, 1080f, d.x)
+                rt = mix(rt, mix(240f, 500f + rnd[4] * 120f, open), q)
                 d.vRadius += ((rt - d.radius) * 125f - d.vRadius * 18f) * dt
                 d.radius += d.vRadius * dt
-                d.halo += (mix(80f, 190f, q) - d.halo) * min(1f, dt / 0.06f)
+                d.halo += (mix(80f, 145f + 65f * open, q) - d.halo) * min(1f, dt / 0.06f)
                 if (d.t > 2f) d.mode = 1
             }
             6 -> {
@@ -820,7 +849,7 @@ internal class RibbedState {
     private fun stepLines(dt: Float, e: Float) {
         if (!linesActive) return
         val quick = if (type == TYPE_UP) 0.024f else 0.028f
-        val level = (floor((e - T1) / quick).toInt() + 1).coerceIn(0, 5)
+        val level = if (carrySplit) 5 else (floor((e - T1) / quick).toInt() + 1).coerceIn(0, 5)
         val n = 1 shl (5 - level)
         val up = pressDir < 0
         val dn = pressDir > 0
@@ -847,7 +876,9 @@ internal class RibbedState {
             val w = if (type == TYPE_UP) 20f + 18f * far * smooth(0.13f, 0.20f, e) else 20f
             rv[i] += ((to - rx[i]) * w * w - rv[i] * 1.52f * w) * dt
             rx[i] += rv[i] * dt
-            val tb = if (level == 0) {
+            val tb = if (carrySplit) {
+                0f
+            } else if (level == 0) {
                 1f
             } else {
                 (0.95f - 0.5f * far) *
@@ -864,7 +895,7 @@ internal class RibbedState {
         lv[1] += ((loTarget - line[1]) * (if (dn) 190f else 120f) - lv[1] * (if (dn) 22f else 18f)) * dt
         line[0] += lv[0] * dt
         line[1] += lv[1] * dt
-        tip = 1f - smooth(0.10f, 0.36f, e)
+        tip = if (carrySplit) tip * (1f - dt / 0.06f) else 1f - smooth(0.10f, 0.36f, e)
         line[3] += (680f - line[3]) * min(1f, dt / 0.1f)
         val farOff = if (type == TYPE_FILM) 560f * smooth(0.09f, 0.17f, e) else 0f
         for (i in 0 until 26) {
@@ -1087,10 +1118,16 @@ internal class RibbedState {
     /** True when the active front contributes to the glass pass (`FRONT = 1`). */
     fun hasFrontLight(): Boolean = front.mode != 0 && front.amp > 0.001f
 
+    private fun edgeBlend(): Float =
+        if (type == TYPE_UP) smooth(0.18f, 0.335f, since) else smooth(0.32f, 0.48f, since)
+
+    private fun bladeEdgeMask(i: Int): Float =
+        1f - smooth(0.105f + 0.009f * (i and 3), 0.172f + 0.009f * (i and 3), since)
+
     /** Prepares merged edge positions [sd] and brightness [eb] when [linesActive] is true. */
     fun prepareEdges() {
         if (!linesActive) return
-        val h = if (type == TYPE_UP) smooth(0.18f, 0.335f, since) else smooth(0.32f, 0.48f, since)
+        val h = edgeBlend()
         rb.copyInto(eb)
         for (i in 0 until 26) {
             sd[i] = mix(rx[i], SIDE[i], h)
@@ -1102,7 +1139,7 @@ internal class RibbedState {
                     eb[j] += rb[i] * w
                 }
             }
-            val mask = if (type == TYPE_UP) 1f - smooth(0.105f + 0.009f * (i and 3), 0.172f + 0.009f * (i and 3), since) else 1f
+            val mask = if (type == TYPE_UP) bladeEdgeMask(i) else 1f
             eb[i] = if (i == 0 || i == 25) 0f else min(1.25f, eb[i]) * mask
         }
         sd[0] = 0f

@@ -399,7 +399,8 @@ internal class GlowState {
         phase = 0
         since = 0f
 
-        fade.set(34f)
+        // Keep the advected dye alive while the new rim starts to stir it.
+        fade.o = 10f
         fade.to = 3f
         rest.o = 22f
         rest.to = 0f
@@ -452,9 +453,36 @@ internal class GlowState {
             else -> {
                 val dir = if (from == null) 1 else to.place.compareTo(from.place)
                 val down = dir >= 0
+                // Adjacent grids and the Guide share a horizon. Bend it in place so the
+                // smoke, noise coordinates and spring velocities survive a reversal.
+                val betweenGrids = prevScreen == LookScreen.LISTS && to.screen == LookScreen.LISTS
+                val guideChange = (from?.isGuide == true || to.isGuide) &&
+                    (prevScreen == LookScreen.LIVE || prevScreen == LookScreen.LISTS) &&
+                    (to.screen == LookScreen.LIVE || to.screen == LookScreen.LISTS)
+                if ((betweenGrids || guideChange) &&
+                    cur.radius > 400f && cur.intensity.x > 0.4f && cur.q.x == 1f
+                ) {
+                    val upper = restPose[3] < 0f
+                    restPose = browsePose(to, upper)
+                    mode = MODE_BROWSE
+                    phase = 1
+                    val direction = if (down) 1f else -1f
+                    val r = restPose
+                    cur.go(
+                        r[0] - 210f + 115f * s1, r[1] - 94f - 76f * direction + 36f * s2,
+                        r[2] * (0.82f + 0.16f * s3), r[3] + direction * 16f, r[4] + 0.12f, 16f,
+                    )
+                    cur.ay.o = 21f
+                    cur.th.o = 12f
+                    cur.bead.to = 0f
+                    cur.intensity.to = r[5]
+                    rest.to = 0.52f
+                    fade.to = 2.45f
+                    return
+                }
                 swap()
                 mode = if (down) MODE_DOWN else MODE_UP
-                restPose = if (down) RD else RL
+                restPose = browsePose(to, upper = !down)
                 cur.put(143f, originY, 9f, if (down) -176f else -150f, 0.9f, 1f)
                 cur.q.to = 1f
                 cur.intensity.set(0f)
@@ -463,7 +491,7 @@ internal class GlowState {
                 cur.bead.set(0f)
                 cur.lnR.o = 60f
                 cur.lnR.to = ln(60f)
-                cur.intensity.o = 60f
+                cur.intensity.o = 32f
                 cur.intensity.to = 1f
                 cur.bead.o = 60f
                 cur.bead.to = 1f
@@ -473,7 +501,7 @@ internal class GlowState {
         }
     }
 
-    private fun swap(oldSpeed: Float = 44f) {
+    private fun swap(oldSpeed: Float = 21f) {
         // On ultra-rapid double taps before the newly born planet grows bright, keep the visible old planet
         // fading smoothly in place instead of snapping it off mid-fade.
         if (old.intensity.x > cur.intensity.x && old.intensity.x > 0.02f) {
@@ -557,20 +585,32 @@ internal class GlowState {
 
     private fun later(q: Float) {
         when (mode) {
+            MODE_BROWSE -> {
+                if (phase == 1 && q >= 0.29f + 0.04f * s2) {
+                    phase = 2
+                    val r = restPose
+                    cur.go(r[0], r[1], r[2], r[3], r[4], 13f + s1)
+                    cur.lnR.o = 10f
+                }
+            }
             MODE_DOWN -> {
                 if (phase == 0 && q >= 0.027f) {
                     phase = 1
-                    cur.go(1420f + 50f * s1, 190f + 40f * s2, 700f, -46f + 10f * s3, 0.76f, 27.5f)
-                    cur.lnR.o = 32f
+                    cur.go(
+                        1300f + 205f * s1, 290f + 116f * s2, 780f + 180f * s3,
+                        -38f + 17f * s3, 0.68f, 18f,
+                    )
+                    cur.lnR.o = 23f
                     cur.bead.o = 20f
                     cur.bead.to = 0.35f
                     halo.set(0f)
                     halo.o = 30f
                     halo.to = 0.36f
-                } else if (phase == 1 && q >= 0.215f) {
+                } else if (phase == 1 && q >= 0.31f + 0.04f * s2) {
                     phase = 2
-                    cur.go(RD[0], RD[1], RD[2], RD[3], RD[4], 18.5f + s1)
-                    cur.th.o = 15.5f
+                    val r = restPose
+                    cur.go(r[0], r[1], r[2], r[3], r[4], 14f + s1)
+                    cur.th.o = 11.5f
                     cur.bead.o = 9f
                     cur.bead.to = 0f
                     lag.o = 4f
@@ -580,23 +620,27 @@ internal class GlowState {
             MODE_UP -> {
                 if (phase == 0 && q >= 0.027f) {
                     phase = 1
-                    cur.go(1180f + 80f * s1, 300f + 16f * s2, 2300f, -91f + 2f * s3, 0.26f, 28f)
-                    cur.lnR.o = 30f
+                    cur.go(
+                        1090f + 165f * s1, 390f + 120f * s2, 2020f + 340f * s3,
+                        -91f + 13f * s3, 0.32f, 19f,
+                    )
+                    cur.lnR.o = 22f
                     cur.w.o = 25f
                     cur.bead.o = 20f
                     cur.bead.to = 0.35f
                     halo.set(0f)
                     halo.o = 30f
                     halo.to = 0.36f
-                } else if (phase == 1 && q >= 0.20f) {
+                } else if (phase == 1 && q >= 0.28f + 0.035f * s1) {
                     phase = 2
-                    cur.go(RL[0], RL[1] + 30f, RL[2], RL[3], RL[4], 9f + s1)
+                    val r = restPose
+                    cur.go(r[0], r[1] + 30f, r[2], r[3], r[4], 12f + s1)
                     cur.ay.o = 16.5f
                     cur.bead.o = 22f
                     cur.bead.to = 0f
                 } else if (phase == 2 && q >= 0.62f) {
                     phase = 3
-                    cur.ay.to = RL[1]
+                    cur.ay.to = restPose[1]
                     cur.ay.o = 7f
                 }
                 tail(q)
@@ -640,7 +684,7 @@ internal class GlowState {
                 }
             }
         }
-        if (mode != MODE_REST && q >= 0.62f && rest.to == 0f) {
+        if (mode != MODE_REST && q >= 0.62f && rest.to < 1f) {
             fade.to = 1.9f
             rest.o = 4f
             rest.to = 1f
@@ -661,6 +705,7 @@ internal class GlowState {
         MODE_FILM -> LF
         MODE_DOWN -> LD
         MODE_UP -> LT
+        MODE_BROWSE -> LB
         else -> LO
     }
 
@@ -817,6 +862,7 @@ internal class GlowState {
         const val MODE_UP = 2
         const val MODE_FILM = 3
         const val MODE_FILM_BACK = 4
+        private const val MODE_BROWSE = 5
 
         const val TIME_WRAP = 1000f
         const val SMOKE_LEFT = 0.0015f
@@ -827,15 +873,30 @@ internal class GlowState {
         val RF = floatArrayOf(1775f, 1030f, 1400f, 73.5f, 0.36f, 0.9f, 0.62f)
         val RL = floatArrayOf(1800f, 972f, 1500f, -104f, 0.36f, 0.86f, 0.7f)
 
+        // Spread the smoke above the footer. Keep the brightest point near the right margin.
+        private val GRID = floatArrayOf(1772f, 1032f, 1540f, 62f, 0.49f, 0.79f, 0.94f)
+        private val GRID_UP = floatArrayOf(1790f, 910f, 1620f, -112f, 0.46f, 0.74f, 0.91f)
+        private val GUIDE = floatArrayOf(1870f, 882f, 1650f, 42f, 0.44f, 0.54f, 1.02f)
+        private val GUIDE_UP = floatArrayOf(1870f, 814f, 1650f, -132f, 0.44f, 0.54f, 1.02f)
+
+        private fun browsePose(page: LookPage, upper: Boolean): FloatArray = when {
+            page.isGuide -> if (upper) GUIDE_UP else GUIDE
+            page.screen == LookScreen.LISTS -> if (upper) GRID_UP else GRID
+            upper -> RL
+            else -> RD
+        }
+
         // Level 1 cloud shaping per mode: [depth, brightness, edgeOpen, edgeFull, haze]
         private val LD = floatArrayOf(2.6f, 0.85f, 0.03f, 1.26f, 0.8f)
         private val LT = floatArrayOf(1.05f, 0.72f, 0.34f, 1.18f, 0.95f)
         private val LF = floatArrayOf(2.4f, 0.34f, 0.5f, 1.5f, 0.08f)
+        private val LB = floatArrayOf(1.05f, 0.92f, 0.48f, 1.22f, 0.22f)
         private val LO = floatArrayOf(0.62f, 0.42f, 0.52f, 1.22f, 0.95f)
 
         fun poseOf(screen: LookScreen): FloatArray = when (screen) {
             LookScreen.DETAILS -> RF
             LookScreen.LIVE -> RL
+            LookScreen.LISTS -> GRID
             else -> RD
         }
 
