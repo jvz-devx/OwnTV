@@ -64,6 +64,7 @@ import tv.own.owntv.ui.stage.StageFrame
 import tv.own.owntv.ui.stage.StageSurface
 import tv.own.owntv.ui.stage.focusTrail
 import tv.own.owntv.ui.stage.rememberFocusTrail
+import tv.own.owntv.ui.stage.pageMotionMs
 import tv.own.owntv.ui.stage.stageSelectedBar
 import tv.own.owntv.ui.theme.LocalStagePalette
 import tv.own.owntv.ui.theme.StageColors
@@ -137,6 +138,8 @@ fun StageRail(
     val open = railItemOf(selected, visibleSections)
     val items = railSections(visibleSections)
     val trail = rememberFocusTrail()
+    val motion = remember(scope) { RailMotion(scope) }
+    val selectionMs = pageMotionMs(425)
 
     BoxWithConstraints(modifier.width(StageFrame.Nav).fillMaxHeight()) {
         val itemHeight = railItemHeight(maxHeight, rows = items.size + 1 + (if (nowPlaying != null) 1 else 0))
@@ -198,13 +201,24 @@ fun StageRail(
                     icon = section.stageIcon,
                     label = stringResource(section.railLabelRes),
                     active = section == open,
-                    onClick = { onSelect(section) },
+                    onClick = {
+                        if (section != open) motion.select(section, selectionMs)
+                        onSelect(section)
+                    },
+                    iconMotion = if (motion.section == section) Modifier.railKick(motion) else Modifier,
                     modifier = Modifier.height(itemHeight).onFocusChanged { onItemFocus(section, it.isFocused) }.then(if (section == open) Modifier.focusRequester(selectedItemFocusRequester) else Modifier),
                 )
             } }
             Spacer(Modifier.weight(1f))
             RailProfile(profileName, avatarId, avatarPath, onSwitchProfile, onPickAvatar, Modifier.height(itemHeight))
         }
+        }
+        motion.section?.let { destination ->
+            val index = items.indexOf(destination)
+            if (selectionMs > 0 && index >= 0 && destination == open) {
+                val row = index + if (nowPlaying == null) 0 else 1
+                RailStroke(motion, RailTop + itemHeight * (row + 0.5f), Modifier.matchParentSize())
+            }
         }
     }
 }
@@ -242,7 +256,7 @@ internal val MainSection.stageIcon: OwnTVIcon
 
 /** An icon with its name under it. The open section is in the accent, with the bar at its start. */
 @Composable
-private fun RailItem(icon: OwnTVIcon, label: String, active: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun RailItem(icon: OwnTVIcon, label: String, active: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, iconMotion: Modifier = Modifier) {
     val a = stageAccent
     StageSurface(
         onClick = onClick,
@@ -251,7 +265,7 @@ private fun RailItem(icon: OwnTVIcon, label: String, active: Boolean, onClick: (
         modifier = modifier.width(RailItemWidth).graphicsLayer { },
         idle = if (active) Modifier.railOpenMark() else Modifier,
         contentAlignment = Alignment.Center,
-    ) { focused -> RailItemFace(icon, label, if (focused) a.onAccent else if (active) a.accent else StageColors.NavText) }
+    ) { focused -> RailItemFace(icon, label, if (focused) a.onAccent else if (active) a.accent else StageColors.NavText, iconMotion) }
 }
 
 /** What marks the open item. On ribbed glass the accent needs the flat page behind it to be read. */
@@ -262,9 +276,9 @@ internal fun Modifier.railOpenMark(): Modifier {
 }
 
 @Composable
-internal fun RailItemFace(icon: OwnTVIcon, label: String, color: Color) {
+internal fun RailItemFace(icon: OwnTVIcon, label: String, color: Color, iconMotion: Modifier = Modifier) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        OwnTVIcon(icon, color, Modifier.size(36.mpx))
+        OwnTVIcon(icon, color, Modifier.size(36.mpx).then(iconMotion))
         Spacer(Modifier.height(5.mpx))
         // A long name ("Einstellungen") gets a little smaller and the full width rather than being cut.
         BasicText(

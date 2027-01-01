@@ -24,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -96,6 +98,18 @@ object StageFrame {
     val PosterInset = 22.mpx
 }
 
+/** Tie the title to the incoming page clock so a late list never leaves its header behind. */
+@Composable
+private fun Modifier.fromMenu(): Modifier {
+    if (LocalPageColumn.current == null) return this
+    val page = LocalPageArrival.current ?: return this
+    return graphicsLayer {
+        val remaining = 1f - page.wholeAlpha
+        val start = if (layoutDirection == LayoutDirection.Rtl) 1f else -1f
+        translationX = start * remaining * 26.mpx.toPx()
+    }
+}
+
 /** The column beside the menu: a [title] on the header line and the list under it. */
 @Composable
 fun StageColumn(
@@ -122,7 +136,7 @@ fun StageColumn(
     ) {
         if (fills) LookColumnFill() else if (panel == null && inPicture && !inLight && LocalLookOnSurface.current) LookColumnLeaves()
         Row(
-            Modifier.padding(start = 28.mpx, end = 16.mpx, top = StageFrame.HeadTop).fillMaxWidth().height(StageFrame.HeadHeight),
+            Modifier.padding(start = 28.mpx, end = 16.mpx, top = StageFrame.HeadTop).fillMaxWidth().height(StageFrame.HeadHeight).fromMenu(),
             horizontalArrangement = Arrangement.spacedBy(12.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -171,7 +185,8 @@ fun StageHeader(
     tools: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
-        modifier.padding(top = StageFrame.HeadTop, end = headLineEnd()).fillMaxWidth().height(StageFrame.HeadHeight),
+        modifier.padding(top = StageFrame.HeadTop, end = headLineEnd()).fillMaxWidth().height(StageFrame.HeadHeight)
+            .then(if (large) Modifier.fromMenu() else Modifier),
         horizontalArrangement = Arrangement.spacedBy(20.mpx),
         verticalAlignment = Alignment.CenterVertically,
     ) {
