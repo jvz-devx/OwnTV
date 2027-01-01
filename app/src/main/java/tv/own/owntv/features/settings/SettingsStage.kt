@@ -788,6 +788,12 @@ fun StageSettingRow(
     val self = remember { FocusRequester() }
     val steps = onStep.takeIf { !LocalBesideSettingsColumn.current }
     val compact = LocalContextRows.current
+    val detail = if (compact) when (value) {
+        is SettingValue.Choice -> value.text.takeIf { it.length > 15 || title.length + it.length > 35 }
+        is SettingValue.Opens -> value.text?.takeIf { it.length > 16 }
+        is SettingValue.Saved -> if (value.any) value.text + " · " + stringResource(R.string.common_reset) else null
+        else -> null
+    } else null
     if (panel != null && (help?.extra != null || help?.footer != null)) {
         DisposableEffect(panel) { panel.sideRows++; onDispose { panel.sideRows-- } }
     }
@@ -812,7 +818,7 @@ fun StageSettingRow(
         modifier = modifier
             .focusRequester(self)
             .fillMaxWidth()
-            .height(if (compact) 90.mpx else ROW_HEIGHT.mpx)
+            .then(if (compact) Modifier.heightIn(min = 90.mpx) else Modifier.height(ROW_HEIGHT.mpx))
             .then(
                 if (steps != null) {
                     Modifier.onPreviewKeyEvent { e ->
@@ -833,7 +839,7 @@ fun StageSettingRow(
             SideEffect { panel.show(shownHelp, desc, self) }
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (compact) 18.mpx else StageFrame.RowInset),
+            Modifier.fillMaxWidth().padding(horizontal = if (compact) 18.mpx else StageFrame.RowInset, vertical = if (compact) 10.mpx else 0.mpx),
             horizontalArrangement = Arrangement.spacedBy(if (compact) 14.mpx else 20.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -843,12 +849,16 @@ fun StageSettingRow(
                     Text(title, style = stageText(28, 600), color = if (enabled) StageColors.Text else StageColors.Dim, maxLines = if (compact) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (pinned) Box(Modifier.size(9.mpx).background(if (focused) stageAccent.onAccent else stageAccent.accent, CircleShape))
                 }
-                if (!compact && !desc.isNullOrBlank()) {
+                if (!detail.isNullOrBlank()) {
+                    Text(detail, style = stageText(23, 500), color = StageColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                } else if (!compact && !desc.isNullOrBlank()) {
                     Text(desc, style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             // A disabled row's "−" / "+" must not change it either.
-            if (value != null) SettingValueView(value, onStep.takeIf { enabled }, narrow = compact || (panel?.sideRows ?: 0) > 0)
+            if (!detail.isNullOrBlank()) {
+                OwnTVIcon(if (value is SettingValue.Choice) OwnTVIcon.CHEVRON_DOWN else OwnTVIcon.CHEVRON, StageColors.Muted, Modifier.size(26.mpx))
+            } else if (value != null) SettingValueView(value, onStep.takeIf { enabled }, narrow = compact || (panel?.sideRows ?: 0) > 0)
         }
     }
 }

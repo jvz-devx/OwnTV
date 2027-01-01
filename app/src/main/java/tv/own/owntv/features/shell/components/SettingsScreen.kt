@@ -542,7 +542,10 @@ private fun AdvancedRow(ui: SettingsUi, title: String) {
         icon = if (ui.advancedApp) OwnTVIcon.CHEVRON_UP else OwnTVIcon.CHEVRON_DOWN,
         title = title, desc = description, value = value,
         help = settingHelp(null, title, description, value, pinnable = false),
-        onClick = { ui.advancedApp = !ui.advancedApp },
+        onClick = {
+            ui.advancedApp = !ui.advancedApp
+            if (ui.advancedApp) ui.focus = SettingsFocus.Row(SettingsTab.NETWORK.rowKey)
+        },
     )
 }
 

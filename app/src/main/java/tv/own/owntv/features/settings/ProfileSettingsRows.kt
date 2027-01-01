@@ -108,7 +108,7 @@ internal fun ProfileSettingsRows() {
     val sep = stringResource(R.string.content_epg_bits_separator)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = StageFrame.RowInset, vertical = 10.mpx)) {
         val gap = 18.mpx
-        val columns = ((maxWidth + gap) / (280.mpx + gap)).toInt().coerceIn(1, 4)
+        val columns = ((maxWidth + gap) / (280.mpx + gap)).toInt().coerceIn(1, 3)
         // Leave room for pixel rounding so the last tile stays on its row.
         val tile = Modifier.width((maxWidth - gap * (columns - 1)) / columns - 1.mpx)
         FlowRow(
@@ -217,7 +217,7 @@ private fun ProfileTile(
     val accent = stageAccent.accent
     var longAt by remember { mutableLongStateOf(0L) }
     StageSurface(
-        modifier = modifier.height(258.mpx).focusRequester(focus),
+        modifier = modifier.height(280.mpx).focusRequester(focus),
         radius = StageRadii.Row,
         idle = Modifier.background(if (active) accent.copy(alpha = 0.14f) else StageColors.Raised, RoundedCornerShape(StageRadii.Row)),
         contentAlignment = Alignment.Center,
@@ -243,7 +243,7 @@ private fun ProfileTile(
         ) {
             picture()
             Text(name, style = stageText(28, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, style = stageText(20, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = stageText(20, 500), color = StageColors.Muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
