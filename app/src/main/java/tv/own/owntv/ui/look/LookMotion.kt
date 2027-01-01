@@ -308,7 +308,9 @@ internal class LookMotion(val preferences: LookPreferences) {
     private val keys = MutableStateFlow(false)
     private var lastKey = 0L
 
-    /** Waits until no key has been pressed for a second. */
+    private val quietCheck = Runnable { checkQuiet() }
+
+    /** Waits for the current page’s quiet interval after the last key press. */
     suspend fun awaitQuiet() {
         keys.first { !it }
     }
@@ -321,13 +323,13 @@ internal class LookMotion(val preferences: LookPreferences) {
         measure(window)
         keys.value = true
         if (light != null) pace()
-        main.postDelayed(::checkQuiet, quietMs)
+        main.postDelayed(quietCheck, quietMs)
     }
 
     private fun checkQuiet() {
         val left = lastKey + quietMs - SystemClock.uptimeMillis()
         if (left > 0) {
-            main.postDelayed(::checkQuiet, left)
+            main.postDelayed(quietCheck, left)
             return
         }
         keys.value = false
@@ -369,7 +371,14 @@ internal class LookMotion(val preferences: LookPreferences) {
 
     fun tryOut(on: Boolean) {
         trials += if (on) 1 else -1
-        if (on) watch.end()
+        if (on) {
+            watch.end()
+            // The key opening Appearance scheduled the longer, normal-page timeout.
+            if (trials == 1 && isTryingOut && keys.value) {
+                main.removeCallbacks(quietCheck)
+                checkQuiet()
+            }
+        }
         // What was found out before says nothing about another pattern that was chosen there.
         if (!on && trials == 0) inquiry.turnTo(preferences.choice.value)
     }
