@@ -3,6 +3,12 @@ package tv.own.owntv.ui.theme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import tv.own.owntv.ui.look.AppearancePreset
+import tv.own.owntv.ui.look.accentSeed
 import androidx.tv.material3.ColorScheme
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
@@ -85,6 +91,7 @@ fun OwnTVTheme(
     popupFontSizePercent: Int = PopupFontScale.DEFAULT,
     popupSizePercent: Int = PopupSizeScale.DEFAULT,
     look: LookChoice = LookChoice(),
+    automaticAccent: Boolean? = null,
     content: @Composable () -> Unit,
 ) {
     val useDark = when (themeMode) {
@@ -93,15 +100,15 @@ fun OwnTVTheme(
         ThemeMode.SYSTEM -> systemInDarkTheme
     }
 
-    val colors = ownTvColors(
-        isDark = useDark,
-        accent = accent,
-        customAccent = customAccent,
-    )
+    val follows = automaticAccent ?: (customAccent.isBlank() && accent == AccentColor.TEAL)
+    val seed = remember(follows, look, customAccent) { if (follows) look.accentSeed() ?: customAccent else customAccent }
+    val colors = remember(useDark, accent, seed) { ownTvColors(useDark, accent, seed) }
+    val palette = remember(colors, look) { appearancePalette(colors, look) }
 
     CompositionLocalProvider(
+        LocalAutomaticAccent provides follows,
         LocalOwnTVColors provides colors,
-        LocalStagePalette provides (if (useDark) StagePalette.Dark else StagePalette.Light).on(look.pattern),
+        LocalStagePalette provides palette,
         LocalAnimationLevel provides animationLevel,
         LocalMainFontFamily provides mainFontFamily.asComposeFamily(),
         LocalPopupFontFamily provides popupFontFamily.asComposeFamily(),
@@ -123,4 +130,17 @@ object OwnTVTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalOwnTVColors.current
+}
+
+internal val LocalAutomaticAccent = staticCompositionLocalOf { true }
+
+internal fun appearancePalette(colors: OwnTVColors, look: LookChoice): StagePalette {
+    val base = (if (colors.isDark) StagePalette.Dark else StagePalette.Light).on(look.pattern)
+    val black = colors.isDark && look == AppearancePreset.BLACK.look
+    return base.copy(
+        page = if (black) Color.Black else base.page,
+        panel = if (black) Color(0xff090a0d) else base.panel,
+        focusFill = if (colors.isDark) lerp(colors.primary, Color.White, 0.40f)
+            else lerp(colors.primary, Color.Black, 0.40f),
+    )
 }

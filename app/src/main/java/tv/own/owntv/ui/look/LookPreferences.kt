@@ -35,6 +35,29 @@ class LookPreferences(context: Context) {
 
     val choice: StateFlow<LookChoice> = held.asStateFlow()
 
+    // Null on upgrade: respect a previously selected fixed accent until the user chooses a mode.
+    private val follows = MutableStateFlow(if (prefs.contains("autoAccent")) prefs.getBoolean("autoAccent", true) else null)
+    val automaticAccent = follows.asStateFlow()
+
+    fun followBackground(on: Boolean) {
+        follows.value = on
+        prefs.edit { putBoolean("autoAccent", on) }
+    }
+
+    private fun readSlots() = List(3) { index ->
+        val prefix = "preset.$index."
+        if (!prefs.contains(prefix + "pattern")) null else LookChoice.of { prefs.getString(prefix + it, null) }
+    }
+
+    private val slots = MutableStateFlow(readSlots())
+    val savedLooks = slots.asStateFlow()
+
+    fun saveLook(index: Int, look: LookChoice) {
+        require(index in slots.value.indices)
+        prefs.edit { look.stored().forEach { (key, value) -> putString("preset.$index.$key", value) } }
+        slots.value = readSlots()
+    }
+
     /** The pattern for which the question whether a still picture is better on this device was answered last. */
     private var answered: String? = runCatching { prefs.getString(ANSWERED, null) }.getOrNull()
 

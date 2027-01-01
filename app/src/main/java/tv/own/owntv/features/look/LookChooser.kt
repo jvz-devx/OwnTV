@@ -45,6 +45,15 @@ class LookChooser(look: LookChoice, example: LookExample = LookExample.HOME, pri
     var isAhead = false
         private set
 
+    var previewOnly = false
+        private set
+
+    fun preview() {
+        previewOnly = true
+        isFull = true
+        hasBar = true
+    }
+
     fun press(key: LookKey, isHeld: Boolean = false) {
         // Holding one of these is still one press.
         if (isHeld && (key == LookKey.OK || key == LookKey.BACK)) return
@@ -74,7 +83,7 @@ class LookChooser(look: LookChoice, example: LookExample = LookExample.HOME, pri
         when (key) {
             LookKey.START -> example.next(-1)?.let { example = it }
             LookKey.END -> example.next(1)?.let { example = it }
-            LookKey.OK, LookKey.BACK -> isFull = false
+            LookKey.OK, LookKey.BACK -> if (previewOnly) isClosed = true else isFull = false
             LookKey.UP, LookKey.DOWN -> Unit
         }
         hasBar = isFull

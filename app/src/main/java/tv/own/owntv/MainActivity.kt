@@ -458,6 +458,7 @@ open class MainActivity : ComponentActivity() {
             val destinationReady = loadedProfileId != null && profilesLoaded
             // The introduction goes before all of that: the background is of the television, not of a profile.
             val lookPreferences = org.koin.compose.koinInject<tv.own.owntv.ui.look.LookPreferences>()
+            val autoAccent by lookPreferences.automaticAccent.collectAsStateWithLifecycle()
             val introGate = rememberSaveable(saver = IntroGate.Saver) { IntroGate() }
             introduction = introGate
             if (destinationReady) introGate.decide(isFirst = loadedProfileId < 0L && profiles.isEmpty()) {
@@ -497,6 +498,7 @@ open class MainActivity : ComponentActivity() {
                 accent = accent,
                 systemInDarkTheme = isSystemInDarkTheme(),
                 customAccent = customAccent,
+                automaticAccent = autoAccent,
                 animationLevel = animationLevel,
                 mainFontFamily = fontCustomization.mainFamily,
                 popupFontFamily = fontCustomization.popupFamily,

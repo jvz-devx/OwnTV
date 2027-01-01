@@ -123,6 +123,7 @@ import tv.own.owntv.ui.look.LocalLook
 import tv.own.owntv.ui.look.LocalLookScreen
 import tv.own.owntv.ui.look.coversColumn
 import tv.own.owntv.ui.look.LookChoice
+import tv.own.owntv.ui.look.accentSeed
 import tv.own.owntv.ui.look.LookPage
 import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.LookPreferences
@@ -1354,7 +1355,18 @@ fun OwnTVShell(
     val pageComes = pageReturns && pageFade.hole != null
 
     // Nothing but the flat page under a video or the music player that fills the screen, and under the example of one.
-    val look = LocalLook.current
+    val previewLook = lookChooser?.takeIf { it.previewOnly }?.look
+    val look = previewLook ?: LocalLook.current
+    val baseColors = tv.own.owntv.ui.theme.OwnTVTheme.colors
+    val followAccent = tv.own.owntv.ui.theme.LocalAutomaticAccent.current
+    val previewColors = remember(previewLook, baseColors, followAccent) {
+        if (followAccent) previewLook?.accentSeed()?.let {
+            tv.own.owntv.ui.theme.ownTvColors(baseColors.isDark, tv.own.owntv.core.theme.AccentColor.TEAL, it)
+        } else null
+    }
+    val previewPalette = remember(previewLook, previewColors, baseColors) {
+        previewLook?.let { tv.own.owntv.ui.theme.appearancePalette(previewColors ?: baseColors, it) }
+    }
     fun lookScreen(): LookScreen? = when {
         playerFillsScreen || pageComes -> null
         lookChooser != null -> lookChooser.example.screen.takeIf { it != LookScreen.PLAYER }
@@ -1406,6 +1418,9 @@ fun OwnTVShell(
 
     val pageTurns = tv.own.owntv.ui.stage.rememberPageTurns()
     CompositionLocalProvider(
+        LocalLook provides look,
+        tv.own.owntv.ui.theme.LocalOwnTVColors provides (previewColors ?: baseColors),
+        tv.own.owntv.ui.theme.LocalStagePalette provides (previewPalette ?: tv.own.owntv.ui.theme.LocalStagePalette.current),
         tv.own.owntv.ui.stage.LocalPageTurns provides pageTurns,
         LocalRemoteShortcuts provides remoteShortcutEnvironment,
         LocalShowChannelNumbers provides directTuneEnabled,
@@ -1726,7 +1741,9 @@ fun OwnTVShell(
                                 onOpenIntroduction = onOpenIntroduction,
                             ) { place ->
                                 settingsPlace = place
-                                openedLookChooser = LookChooser(lookPreferences.choice.value, onLook = lookPreferences::set)
+                                openedLookChooser = place.preview?.let { candidate ->
+                                    LookChooser(candidate, onLook = {}).apply { preview() }
+                                } ?: LookChooser(lookPreferences.choice.value, onLook = lookPreferences::set)
                             },
                             onBack = { focusRail() },
                             onEntryHook = { settingsEntry = it },

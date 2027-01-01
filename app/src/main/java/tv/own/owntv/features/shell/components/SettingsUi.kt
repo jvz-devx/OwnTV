@@ -80,6 +80,14 @@ internal class SettingsUi(
     query: String = "",
     scroll: Int = 0,
 ) {
+    var appearance by mutableStateOf<AppearanceSection?>(null)
+    var appearanceIndex = 0
+
+    fun leaveAppearance() {
+        appearance = null
+        focus = SettingsFocus.Column
+    }
+
     /** The page that is open, [SettingsTab.ROOT] for the rows of [group]. */
     var tab by mutableStateOf(tab)
         private set
@@ -132,6 +140,7 @@ internal class SettingsUi(
 
     fun type(text: String) {
         query = text
+        if (text.isNotBlank()) appearance = null
         // The results take the main part, so a page that is open gives way to them.
         if (searching && tab != SettingsTab.ROOT) { tab = SettingsTab.ROOT; returnKey = null }
     }
@@ -139,6 +148,10 @@ internal class SettingsUi(
     /** OK or the arrow towards the rows on a group in the column. */
     fun openGroup(to: SettingsGroup) {
         show(to)
+        if (to == SettingsGroup.APPEARANCE) {
+            appearance = AppearanceSection.PRESETS
+            appearanceIndex = 0
+        }
         focus = SettingsFocus.Rows
     }
 
@@ -150,6 +163,7 @@ internal class SettingsUi(
     }
 
     private fun show(to: SettingsGroup) {
+        appearance = null
         tab = SettingsTab.ROOT
         query = ""
         savedScroll = 0
@@ -231,21 +245,31 @@ internal class SettingsUi(
     companion object {
         /** As it was at [place], with the focus on its way to the row. */
         fun at(place: SettingsPlace) = SettingsUi(place.group, pinReturnKey = place.pinReturnKey, query = place.query, scroll = place.scroll).apply {
-            focus = SettingsFocus.Row(place.key, place.scroll)
+            appearance = place.appearance
+            appearanceIndex = place.index
+            focus = if (appearance != null) SettingsFocus.Rows else SettingsFocus.Row(place.key, place.scroll)
         }
 
         /** A language change recreates the activity; the open page stays open across it. */
         val Saver: Saver<SettingsUi, Any> = listSaver(
-            save = { listOf(it.group.name, it.tab.name, it.returnKey, it.pinReturnKey) },
-            restore = { (group, tab, returnKey, pin) ->
-                SettingsUi(SettingsGroup.valueOf(group!!), SettingsTab.valueOf(tab!!), returnKey, pin)
+            save = { listOf(it.group.name, it.tab.name, it.returnKey, it.pinReturnKey, it.appearance?.name, it.appearanceIndex.toString()) },
+            restore = { values ->
+                val (group, tab, returnKey, pin) = values
+                SettingsUi(SettingsGroup.valueOf(group!!), SettingsTab.valueOf(tab!!), returnKey, pin).apply {
+                    appearance = values.getOrNull(4)?.let(AppearanceSection::valueOf)
+                    appearanceIndex = values.getOrNull(5)?.toIntOrNull() ?: 0
+                }
             },
         )
     }
 }
 
 /** What was on the screen when a row opened a page that takes the place of Settings: its rows or the search, and the row. */
-internal class SettingsPlace(val group: SettingsGroup, val query: String, val pinReturnKey: String?, val key: String, val scroll: Int)
+internal class SettingsPlace(val group: SettingsGroup, val query: String, val pinReturnKey: String?, val key: String, val scroll: Int,
+    val appearance: AppearanceSection? = null,
+    val index: Int = 0,
+    val preview: tv.own.owntv.ui.look.LookChoice? = null,
+)
 
 /** [start] and [place] open it like that at once: opened after the first frame, Quick was drawn for a moment. */
 @Composable

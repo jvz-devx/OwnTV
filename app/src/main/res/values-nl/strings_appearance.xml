@@ -1,0 +1,34 @@
+<resources>
+    <string name="ap_north">Noorderlicht</string>
+    <string name="ap_velvet">Fluweel</string>
+    <string name="ap_sunset">Avondzon</string>
+    <string name="ap_ice">IJslicht</string>
+    <string name="ap_copper">Koper</string>
+    <string name="ap_black">OLED zwart</string>
+    <string name="ap_presets">Presets</string>
+    <string name="ap_colors">Kleuren</string>
+    <string name="ap_motion">Beweging</string>
+    <string name="ap_readability">Leesbaarheid</string>
+    <string name="ap_saved">Mijn achtergronden</string>
+    <string name="ap_restore">Herstellen</string>
+    <string name="ap_custom">Eigen stijl</string>
+    <string name="ap_preview">Voorbeeld</string>
+    <string name="ap_preset_hint">OK   Toepassen     •     Menu   Voorbeeld     •     Terug   Onderdelen</string>
+    <string name="ap_hint">OK   Kiezen     •     Menu   Voorbeeld     •     Terug   Onderdelen</string>
+    <string name="ap_replace">Achtergrond vervangen?</string>
+    <string name="ap_reset_body">Noorderlicht, automatisch accent, systeemthema, animaties, letters en zoom herstellen? Je opgeslagen achtergronden blijven bewaard.</string>
+    <string name="ap_replace_body">De huidige achtergrond met kleuren en beweging op deze plek bewaren?</string>
+    <string name="ap_store">Huidige opslaan</string>
+    <string name="ap_live">LIVE   /   NEDERLAND</string>
+    <string name="ap_title">Langs de kust</string>
+    <string name="ap_watch">Kijken</string>
+    <string name="ap_editor">Schermvullend bewerken</string>
+    <string name="ap_follow">Volgt achtergrond</string>
+    <string name="ap_manual">Handmatig</string>
+    <string name="ap_fixed">Vaste kleur kiezen</string>
+    <string name="ap_color_help">De focus volgt het accent. Favorieten blijven rood.</string>
+    <string name="ap_slot1">Achtergrond 1</string>
+    <string name="ap_slot2">Achtergrond 2</string>
+    <string name="ap_slot3">Achtergrond 3</string>
+    <string name="ap_saved_help">OK om toe te passen. Houd OK vast om te vervangen.</string>
+</resources>

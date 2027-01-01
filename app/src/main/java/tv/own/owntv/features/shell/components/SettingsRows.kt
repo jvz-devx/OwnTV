@@ -242,7 +242,8 @@ private fun appearanceRows(vm: SettingsViewModel, ui: SettingsUi, look: Settings
         RootRow(
             key, OwnTVIcon.PALETTE,
             title = stringResource(R.string.settings_accent), desc = stringResource(R.string.settings_accent_description),
-            chip = if (customAccent.isNotBlank()) customAccent.uppercase() else stringResource(accent.labelRes),
+            chip = if (tv.own.owntv.ui.theme.LocalAutomaticAccent.current) stringResource(R.string.ap_follow)
+                else if (customAccent.isNotBlank()) customAccent.uppercase() else stringResource(accent.labelRes),
             onClick = { ui.open(SettingsDialog.ACCENT, "accent") },
         )
     }

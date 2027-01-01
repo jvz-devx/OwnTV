@@ -167,6 +167,11 @@ internal fun SettingsScreen(
     LaunchedEffect(openSourceAdd) {
         if (openSourceAdd) { addSource = true; ui.openFromOutside(SettingsTab.SOURCES); onSourceAddConsumed() }
     }
+    if (ui.appearance != null && ui.tab == SettingsTab.ROOT && !ui.searching) {
+        AppearancePage(vm, ui, look, modifier, onEntryHook)
+        SettingsDialogHost(vm, ui, look)
+        return
+    }
     DisposableEffect(ui) {
         onEntryHook { runCatching { ui.columnFocus.requestFocus() }.getOrDefault(false) }
         onDispose { onEntryHook(null) }
@@ -332,7 +337,7 @@ private fun GroupItem(ui: SettingsUi, group: SettingsGroup, toRows: () -> Boolea
         modifier = Modifier.focusRequester(ui.rowFocus(group.itemKey)).onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown || e.key.horizontalDirection(direction) != HorizontalDirection.END) return@onPreviewKeyEvent false
             when {
-                ui.markedGroup != group -> { ui.openGroup(group); true }
+                ui.markedGroup != group || group == SettingsGroup.APPEARANCE -> { ui.openGroup(group); true }
                 // Back to the row it came from. A page that is open keeps its own place.
                 ui.tab == SettingsTab.ROOT -> toRows()
                 else -> false

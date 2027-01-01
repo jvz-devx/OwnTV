@@ -75,11 +75,12 @@ internal fun SettingsDialogHost(vm: SettingsViewModel, ui: SettingsUi, look: Set
         SettingsDialog.ACCENT -> {
             val accent by vm.accent.collectAsStateWithLifecycle()
             val customAccent by vm.customAccent.collectAsStateWithLifecycle()
+            val looks = org.koin.compose.koinInject<tv.own.owntv.ui.look.LookPreferences>()
             AccentPopup(
                 accent = accent,
                 customAccent = customAccent,
-                onPickPreset = { vm.setAccent(it) },
-                onPickCustom = { vm.setCustomAccent(it) },
+                onPickPreset = { looks.followBackground(false); vm.setAccent(it) },
+                onPickCustom = { looks.followBackground(false); vm.setCustomAccent(it) },
                 onDismiss = close,
             )
         }
