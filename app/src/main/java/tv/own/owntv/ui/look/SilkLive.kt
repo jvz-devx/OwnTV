@@ -40,6 +40,7 @@ internal class SilkLive(
     override val warmSteps: Int = WARM_STEPS
 
     private val state = SilkState()
+    override val lean get() = state.lean
     private val palette = SilkLut.Palette()
     private var tracker = LookQualityTracker(LookLevel.STILL)
     private var style: LookStyle = initialStyle

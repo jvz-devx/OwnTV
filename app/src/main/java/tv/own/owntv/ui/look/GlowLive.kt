@@ -42,6 +42,7 @@ internal class GlowLive(
     override val warmSteps: Int = WARM_STEPS
 
     private val state = GlowState()
+    override val lean get() = state.lean
     private var tracker = LookQualityTracker(LookLevel.STILL)
     private var style: LookStyle = initialStyle
     private var tintHue: LookHue? = null

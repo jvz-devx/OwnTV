@@ -577,6 +577,8 @@ internal class RingsDisc {
 }
 
 internal class RingsState {
+    val lean = LookLean()
+
     val discs = Array(3) { RingsDisc() }
     var main: RingsDisc = discs[0]
         private set
@@ -1500,8 +1502,8 @@ internal class RingsState {
         val mixed = d.fromSlot != d.toSlot && (d.front >= 0.0 || d.share < 1.0)
         useChangeProgram = mixed
 
-        uStand[0] = x[RingsIdx.X].toFloat()
-        uStand[1] = x[RingsIdx.Y].toFloat()
+        uStand[0] = x[RingsIdx.X].toFloat() + 12f * lean.x
+        uStand[1] = x[RingsIdx.Y].toFloat() + 12f * lean.y
         uStand[2] = rSigned.toFloat()
         uStand[3] = x[RingsIdx.SQUASH].toFloat()
 
@@ -1627,8 +1629,8 @@ internal class RingsState {
             val q = x[RingsIdx.SQUASH]
             val ex = cos(x[RingsIdx.DIR]) * rSigned
             val ey = sin(x[RingsIdx.DIR]) * q * rSigned
-            val cx = x[RingsIdx.X] - (ex * c - ey * s)
-            val cy = x[RingsIdx.Y] - (ex * s + ey * c)
+            val cx = x[RingsIdx.X] + 12f * lean.x - (ex * c - ey * s)
+            val cy = x[RingsIdx.Y] + 12f * lean.y - (ex * s + ey * c)
             val r0 = rSigned + x[RingsIdx.START]
             var r1 = r0
             var ask = 0.0

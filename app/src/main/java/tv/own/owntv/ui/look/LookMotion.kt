@@ -461,7 +461,10 @@ fun Modifier.lookKeys(): Modifier {
     val context = LocalContext.current
     val window = remember(context) { context.findActivity()?.window }
     return onPreviewKeyEvent {
-        if (it.type == KeyEventType.KeyDown) motion.keyPressed(window)
+        if (it.type == KeyEventType.KeyDown) {
+            motion.keyPressed(window)
+            motion.renderer?.direction(it.nativeKeyEvent.keyCode, it.nativeKeyEvent.eventTime)
+        }
         false
     }
 }

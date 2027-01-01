@@ -79,6 +79,8 @@ internal class RibbedFront {
  * Every array is pre-allocated at construction; [step] and [fillGrid] allocate zero bytes.
  */
 internal class RibbedState {
+    val lean = LookLean()
+
     // 25x40 glass rod grid state.
     private val th = FloatArray(N)
     private val tv = FloatArray(N)
@@ -688,8 +690,8 @@ internal class RibbedState {
         }
         val bx = sin(time * 1.26f) * 52f + sin(time * 0.47f + 1f) * 26f
         val by = sin(time * 0.9f + 2f) * 26f + sin(time * 1.7f) * 9f
-        val tx = RX + bx
-        val ty = RY + by
+        val tx = RX + bx + 26f * lean.x
+        val ty = RY + by + 26f * lean.y
         var rt = RR + 18f * sin(time * 1.05f + 0.6f)
         when (d.mode) {
             3 -> {

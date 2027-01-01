@@ -235,6 +235,8 @@ internal class GlowPlanet {
  * All uniform buffers are pre-allocated and overwritten in place by [fill].
  */
 internal class GlowState {
+    val lean = LookLean()
+
     val planetA = GlowPlanet()
     val planetZ = GlowPlanet()
     var cur: GlowPlanet = planetA
@@ -562,8 +564,8 @@ internal class GlowState {
         if ((mode == MODE_REST || phase >= 2) && since > 1f) {
             val r = restPose
             val breath = 0.5f + 0.5f * sin(b1)
-            cur.ay.to = r[1] + 5f * sin(b2) + 3f * sin(b3)
-            cur.ax.to = r[0] + 14f * sin(b4)
+            cur.ay.to = r[1] + 18f * lean.y + 5f * sin(b2) + 3f * sin(b3)
+            cur.ax.to = r[0] + 24f * lean.x + 14f * sin(b4)
             cur.intensity.to = r[5] * (0.93f + 0.12f * breath)
             cur.w.to = r[4] * (1f + 0.08f * sin(b5))
         }

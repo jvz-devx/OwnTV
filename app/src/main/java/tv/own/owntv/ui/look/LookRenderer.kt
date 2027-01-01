@@ -2,7 +2,9 @@ package tv.own.owntv.ui.look
 
 import android.content.Context
 import android.opengl.GLES30
+import android.os.SystemClock
 import android.util.Log
+import android.view.KeyEvent
 import android.view.Choreographer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -299,6 +301,8 @@ internal class LookRenderer(
         pictureMs = 0f
         val active = live?.takeIf { it.pattern == pattern && it.isWarm && it.level != LookLevel.STILL } ?: return
         active.updateStyle(show.claim.style)
+        lastDirection = 0L
+        active.lean.clear()
         active.stand(show.claim.page, liveHasColumn)
         first { present { active.draw(0f, width, height, isRtl, moving = false) } }
         LookChip.check("first")
@@ -317,12 +321,25 @@ internal class LookRenderer(
         screen.postFrameCallback(nextLive)
     }
 
+    // One slot across threads. Repeats extend the same lean without posting work or waking a still surface.
+    @Volatile private var lastDirection = 0L
+
+    fun direction(code: Int, timeMs: Long) {
+        when (code) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> lastDirection = (timeMs shl 8) or code.toLong()
+        }
+    }
+
     private fun stepLive(nanos: Long) {
         val active = live ?: return
         if (!isShown) return
         val dtSec = if (lastLiveNanos == 0L) 1f / 60f else ((nanos - lastLiveNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
         lastLiveNanos = nanos
         val wasChanging = liveWasChanging || active.isChanging
+        val input = lastDirection
+        val held = go && !wasChanging && input != 0L && SystemClock.uptimeMillis() - (input ushr 8) < 160L
+        active.lean.step(if (held) input.toInt() and 255 else 0, isRtl, dtSec)
         val ms = present { active.draw(dtSec, width, height, isRtl, go) }
         if (!ms.isNaN()) {
             if (wasChanging) active.tookFrame(ms)

@@ -39,6 +39,7 @@ internal class FlowLive(
     override val warmSteps: Int = WARM_STEPS
 
     private val core = FlowCore()
+    override val lean get() = core.lean
     private var tracker = newTracker(LookLevel.STILL)
     private var style: LookStyle = initialStyle
     private var tintHue: LookHue? = null

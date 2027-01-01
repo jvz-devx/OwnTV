@@ -532,7 +532,7 @@ internal class SilkRibbon(val id: Int) {
         }
     }
 
-    fun step(dt: Float, time: Float, tick: Int, kap: FloatArray, wt: FloatArray) {
+    fun step(dt: Float, time: Float, tick: Int, kap: FloatArray, wt: FloatArray, lean: LookLean) {
         if (!on) return
         t += dt
         drive(dt)
@@ -616,6 +616,7 @@ internal class SilkRibbon(val id: Int) {
             val fold = swell * m[i]
             var windForce = ((260f + 180f * m[i]) * swell + 130f * gusts.n1(i * 0.13f + time * 0.8f)) * free * (1f + fast) * calm
             var tw = 1.6f * fold + 1.2f * twist.n2(i * 0.05f - time * 0.24f, time * 0.17f) + 0.5f * twirl.n1(i * 0.11f - time * 0.62f)
+            windForce += 600f * free * (nx * lean.x + ny * lean.y)
             if (gust) {
                 var pl = 0f
                 for (p in 0 until 3) {
@@ -833,6 +834,8 @@ internal class SilkRibbon(val id: Int) {
  * and 17-row bloom bounds. Zero allocations in [step] and [pack].
  */
 internal class SilkState {
+    val lean = LookLean()
+
     // Shared scratch buffers for spline building and curvature smoothing (used only on LookThread).
     private val tmpTx = FloatArray(1400)
     private val tmpTy = FloatArray(1400)
@@ -1018,7 +1021,7 @@ internal class SilkState {
         // Pre-settle gently so rest folds have natural cloth volume on frame 0 (matching look-silk.js reset()).
         for (step in 0 until 180) {
             tick++
-            r.step(FIXED_DT, -1.5f + step * FIXED_DT, tick, kap, wt)
+            r.step(FIXED_DT, -1.5f + step * FIXED_DT, tick, kap, wt, lean)
         }
         time = 0f
         pack()
@@ -1328,7 +1331,7 @@ internal class SilkState {
                 r.delay -= dt
                 continue
             }
-            r.step(dt, time, tick, kap, wt)
+            r.step(dt, time, tick, kap, wt, lean)
         }
 
         kc = if (eventType == EVENT_PAGE) smooth(0.18f, 0.29f, since) else 0f

@@ -71,6 +71,8 @@ internal class FlowRandom(seed: Int) {
 }
 
 internal class FlowCore {
+    val lean = LookLean()
+
     // State arrays — all kept for lifetime, zero per-frame allocations.
     val goal = FloatArray(NF)
     val near = FloatArray(NF)
@@ -696,10 +698,10 @@ internal class FlowCore {
             seen[index] += delta
             seenF[index] += delta
         }
-        sway(3, 18f * roll + 13f * echo)
-        sway(5, 13f * echo - 18f * roll)
-        sway(2, 9f * echo)
-        sway(4, -12f * roll)
+        sway(3, 18f * roll + 13f * echo + 32f * lean.y)
+        sway(5, 13f * echo - 18f * roll + 21f * lean.y)
+        sway(2, 9f * echo + 38f * lean.x)
+        sway(4, -12f * roll + 26f * lean.x)
         sway(13, 1.05f * echo)
         sway(15, 0.9f * roll)
         sway(17, -0.75f * sin(6f * cycle))

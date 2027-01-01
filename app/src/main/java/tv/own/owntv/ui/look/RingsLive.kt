@@ -36,6 +36,7 @@ internal class RingsLive(
     override val warmSteps: Int = WARM_STEPS
 
     private val state = RingsState()
+    override val lean get() = state.lean
     private val colorSlots = RingsColorSlots()
     private val slotHold = RingsSlotHold { state.isSlotHeld(it) }
     private val noHold = RingsSlotHold { false }

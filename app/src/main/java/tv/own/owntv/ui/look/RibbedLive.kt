@@ -56,6 +56,7 @@ internal class RibbedLive(
     private var cachedLevel: LookLevel? = null
 
     private val state = RibbedState()
+    override val lean get() = state.lean
     private var tracker = LookQualityTracker(LookLevel.STILL)
     private val lutBundle = RibbedLut.Bundle()
     private var lutUploadedLight: Boolean? = null

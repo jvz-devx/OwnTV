@@ -3,6 +3,7 @@ package tv.own.owntv.ui.look
 import android.content.Context
 import android.opengl.GLES30
 import android.util.Log
+import android.view.KeyEvent
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -14,6 +15,7 @@ import tv.own.owntv.BuildConfig
  */
 
 internal interface LookLive {
+    val lean: LookLean
     val pattern: LookPattern
     val level: LookLevel
     val isWarm: Boolean
@@ -62,6 +64,38 @@ internal interface LookLive {
 
     /** Releases all GL resources owned by this live renderer. */
     fun release()
+}
+
+/** Bounded displacement in scene coordinates. Ease in quickly, then settle more slowly. */
+internal class LookLean {
+    var x = 0f
+        private set
+    var y = 0f
+        private set
+
+    fun clear() {
+        x = 0f
+        y = 0f
+    }
+
+    fun step(code: Int, rtl: Boolean, dt: Float) {
+        if (code == 0 && x == 0f && y == 0f) return
+        val right = if (rtl) -1f else 1f
+        val dx = when (code) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> -right
+            KeyEvent.KEYCODE_DPAD_RIGHT -> right
+            else -> 0f
+        }
+        val dy = when (code) {
+            KeyEvent.KEYCODE_DPAD_UP -> -1f
+            KeyEvent.KEYCODE_DPAD_DOWN -> 1f
+            else -> 0f
+        }
+        val blend = 1f - kotlin.math.exp(-dt * if (code == 0) 6f else 12f)
+        x += (dx - x) * blend
+        y += (dy - y) * blend
+        if (code == 0 && kotlin.math.abs(x) + kotlin.math.abs(y) < 0.001f) clear()
+    }
 }
 
 /** An offscreen 2D texture + framebuffer pair owned by a [LookLive]. */
