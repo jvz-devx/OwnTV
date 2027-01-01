@@ -11,6 +11,10 @@ import tv.own.owntv.ui.stage.stageGlass
 import tv.own.owntv.ui.theme.mpx
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import tv.own.owntv.ui.stage.glide
+import tv.own.owntv.ui.stage.pageMotionMs
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,10 +64,17 @@ fun rememberInAppToast(): InAppToastState = remember { InAppToastState() }
 @Composable
 fun InAppToast(state: InAppToastState) {
     val msg = state.message ?: return
-    // Re-run the timer every time show() bumps the tick (so repeated identical messages re-trigger).
-    LaunchedEffect(state.tick) {
+    val enter = pageMotionMs(190)
+    val exit = pageMotionMs(145)
+    val tick = state.tick
+    var strength by remember(state) { mutableFloatStateOf(if (enter == 0) 1f else 0f) }
+    // A replacement takes over the current fade and gets its own full reading time.
+    LaunchedEffect(state, tick) {
+        val from = strength
+        if (from < 1f) glide(enter) { strength = from + (1f - from) * it }
         delay(state.durationMs)
-        state.clear()
+        glide(exit) { strength = 1f - it }
+        if (state.tick == tick) state.clear()
     }
     // Just above the line of the key hints. What the keys do has to stay readable, also right after one was pressed.
     Box(
@@ -74,6 +85,12 @@ fun InAppToast(state: InAppToastState) {
             msg,
             modifier = Modifier
                 .widthIn(max = 1240.mpx)
+                .graphicsLayer {
+                    alpha = strength
+                    translationY = (1f - strength) * 22.mpx.toPx()
+                    scaleX = 0.965f + 0.035f * strength
+                    scaleY = scaleX
+                }
                 .stageGlass(tv.own.owntv.ui.theme.StageRadii.Button, overContent = true)
                 .padding(horizontal = 26.mpx, vertical = 12.mpx),
             style = tv.own.owntv.ui.theme.stageText(28, 500),

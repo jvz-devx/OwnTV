@@ -1,5 +1,7 @@
 package tv.own.owntv.features.shell.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
@@ -22,7 +25,9 @@ import androidx.tv.material3.Text
 import tv.own.owntv.R
 import tv.own.owntv.core.live.EpgNowNext
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
+import tv.own.owntv.ui.stage.PageMotion
 import tv.own.owntv.ui.stage.StageProgress
+import tv.own.owntv.ui.stage.pageMotionMs
 import tv.own.owntv.ui.theme.hudInk
 import tv.own.owntv.ui.theme.stageText
 
@@ -50,7 +55,19 @@ fun ZapGuideLines(epg: EpgNowNext?, modifier: Modifier = Modifier) {
     val formatTime = rememberSystemTimeFormatter()
     // The banner is up for a few seconds, so the moment it opened is precise enough.
     val nowMs = remember(epg) { System.currentTimeMillis() }
-    Column(modifier.onSizeChanged { previous.value = it }.padding(top = 8.dp)) {
+    val ms = pageMotionMs(160)
+    val arrival = remember(epg, ms) { Animatable(if (ms == 0) 1f else PageMotion.START) }
+    LaunchedEffect(arrival) {
+        if (ms > 0) arrival.animateTo(1f, tween(ms, easing = PageMotion.Ease))
+    }
+    Column(
+        modifier.onSizeChanged { previous.value = it }
+            .graphicsLayer {
+                alpha = arrival.value
+                translationY = (1f - alpha) * 8.dp.toPx()
+            }
+            .padding(top = 8.dp),
+    ) {
         epg.now?.let { entry ->
             SlotLabel(stringResource(R.string.content_live_now))
             Text(entry.title, style = stageText(25, 400), color = hudInk, maxLines = 1, overflow = TextOverflow.Ellipsis)

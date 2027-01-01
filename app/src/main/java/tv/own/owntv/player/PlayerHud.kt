@@ -757,7 +757,7 @@ fun PlayerHud(
                 .padding(start = StageFrame.End, top = StageFrame.HeadTop),
             verticalArrangement = Arrangement.spacedBy(20.mpx),
         ) {
-            if (isLive && (tuned != null || (showFlash && !controlsVisible))) {
+            PlayerPanel(isLive && (tuned != null || (showFlash && !controlsVisible)), Modifier) {
                 // A fresh tune drives the card from the lookup result, not player metadata: the Stalker and
                 // mpv paths publish their metadata after an async resolve, which would show the old channel.
                 val named = tuned ?: zapChannel
@@ -773,10 +773,16 @@ fun PlayerHud(
                     ChannelCard(player, guide = zapGuide)
                 }
             }
-            when (val osd = tuneOsd) {
-                is TuneOsd.Entry -> ChannelNumberCard(osd.digits)
-                is TuneOsd.Message -> ChannelNumberCard(osd.digits, error = osd.text)
-                is TuneOsd.Tuned, null -> Unit
+            // On success the channel takes the number's place immediately.
+            if (tuned == null) {
+                val osd = tuneOsd
+                PlayerPanel(osd != null, Modifier) {
+                    when (osd) {
+                        is TuneOsd.Entry -> ChannelNumberCard(osd.digits)
+                        is TuneOsd.Message -> ChannelNumberCard(osd.digits, error = osd.text)
+                        is TuneOsd.Tuned, null -> Unit
+                    }
+                }
             }
         }
 
@@ -897,45 +903,53 @@ fun PlayerHud(
 
         // Next-episode countdown card (VOD queue only) — surfaces the automatic advance with Play now /
         // Cancel. Shown independently of the main controls so it appears even after they auto-hide.
-        if (showNextCard) {
-            NextEpisodeCard(
-                seconds = { ((msToAdvance() + 999L) / 1000L).toInt().coerceIn(0, 30) },
-                title = nextUpTitle ?: "",
-                playFocus = nextFocus,
-                onPlayNow = { autoNextDismissed = true; player.next() },
-                onCancel = { autoNextDismissed = true; player.cancelAutoNext() },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = StageFrame.End, bottom = ABOVE_SHEET),
-                atCredits = upNextState.value.coreAdvances,
-            )
-        }
-        if (showNextNotice) {
-            NextEpisodeNotice(
-                title = nextUpTitle ?: "",
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = StageFrame.End, bottom = ABOVE_SHEET),
-            )
-        }
-        // The skip button sits where the next-episode card does, which never shows at the same time.
-        activeSkip?.let { a ->
-            if (showSkipPill) {
-                SkipPill(
-                    action = a.action,
-                    focus = skipFocus,
-                    onSkip = { skip.skip() },
-                    // With the controls hidden the button holds focus; any key but OK and Back still
-                    // brings the controls up, as it would without the button.
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = StageFrame.End, bottom = ABOVE_SHEET)
-                        .onKeyEvent { e ->
-                            if (!controlsVisible && e.type == KeyEventType.KeyDown && e.key != Key.Back && !isPlayerOkKey(e.key)) {
-                                controlsVisible = true
-                                true
-                            } else false
-                        },
+        val promptPosition = Modifier.align(Alignment.BottomEnd).padding(end = StageFrame.End, bottom = ABOVE_SHEET)
+        // A replacement owns this corner immediately. Fade out only when the corner clears.
+        if (!showNextNotice && !showSkipPill) {
+            PlayerPanel(showNextCard, promptPosition) {
+                NextEpisodeCard(
+                    seconds = { ((msToAdvance() + 999L) / 1000L).toInt().coerceIn(0, 30) },
+                    title = nextUpTitle ?: "",
+                    playFocus = nextFocus,
+                    onPlayNow = { autoNextDismissed = true; player.next() },
+                    onCancel = { autoNextDismissed = true; player.cancelAutoNext() },
+                    atCredits = upNextState.value.coreAdvances,
                 )
+            }
+        }
+        if (!showNextCard && !showSkipPill) {
+            PlayerPanel(showNextNotice, promptPosition) {
+                NextEpisodeNotice(title = nextUpTitle ?: "")
+            }
+        }
+        if (!showNextCard && !showNextNotice) {
+            PlayerPanel(showSkipPill, promptPosition) {
+                activeSkip?.let { a ->
+                    SkipPill(
+                        action = a.action,
+                        focus = skipFocus,
+                        onSkip = { skip.skip() },
+                        // With the controls hidden the button holds focus; any key but OK and Back still
+                        // brings the controls up, as it would without the button.
+                        modifier = Modifier
+                            .onKeyEvent { e ->
+                                if (!controlsVisible && e.type == KeyEventType.KeyDown && e.key != Key.Back && !isPlayerOkKey(e.key)) {
+                                    controlsVisible = true
+                                    true
+                                } else false
+                            },
+                    )
+                }
             }
         }
 
         // A short message: the engine switch, a part skipped by itself, a saved report.
-        engineMsg?.let { HudNote(it, Modifier.align(Alignment.BottomCenter).padding(bottom = if (controlsVisible) ABOVE_SHEET else StageFrame.HintBottom)) }
+        PlayerPanel(
+            engineMsg != null,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = if (controlsVisible) ABOVE_SHEET else StageFrame.HintBottom),
+        ) {
+            engineMsg?.let { HudNote(it) }
+        }
 
         // A provider wait looks like loading, because that is what it is: the channel is queued behind
         // the panel's own countdown and the engine re-asks by itself. The line under the spinner says
