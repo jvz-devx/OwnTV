@@ -84,7 +84,6 @@ fun ManageSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier, start
     val sourceExpiry by vm.sourceExpiry.collectAsStateWithLifecycle()
     val sourceTest by vm.sourceTest.collectAsStateWithLifecycle()
     val deletingIds by vm.deletingSourceIds.collectAsStateWithLifecycle()
-    val epgSync by vm.epgSync.collectAsStateWithLifecycle()
     val defaultIptvName = stringResource(R.string.setup_default_iptv)
     val defaultPlaylistName = stringResource(R.string.setup_name_default_playlist)
     val defaultPortalName = stringResource(R.string.setup_default_portal)
@@ -284,10 +283,7 @@ fun ManageSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier, start
                     tv.own.owntv.ui.stage.StageButton(stringResource(R.string.common_cancel), onClick = { showAdd = false; vm.cancelImport() })
                 }
                 is SettingsViewModel.ImportState.Success -> {
-                    // Semi-auto EPG: ask → sync (with a live count, like the import) → done, before returning.
-                    if (epgSync !is EpgSyncUi.Hidden) {
-                        EpgSyncDialog(state = epgSync, onSync = vm::syncPendingEpg, onDismiss = vm::dismissPendingEpg)
-                    } else if (s.warnings.isNotEmpty() || s.remainder.hasAny) {
+                    if (s.warnings.isNotEmpty() || s.remainder.hasAny) {
                         CenterStatus {
                             Text(stringResource(R.string.settings_sources_import_title), style = stageText(38, 800), color = StageColors.Text)
                             Spacer(Modifier.height(12.mpx))

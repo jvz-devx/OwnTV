@@ -48,7 +48,6 @@ import tv.own.owntv.core.theme.UiZoom
 import tv.own.owntv.features.look.intro.LocalFocusHeld
 import tv.own.owntv.features.look.intro.introGoal
 import tv.own.owntv.features.profiles.ProfilePicture
-import tv.own.owntv.features.settings.EpgSyncDialog
 import tv.own.owntv.features.settings.FirstRunLanguageSelector
 import tv.own.owntv.features.settings.RemoteBackupRestoreScreen
 import tv.own.owntv.features.settings.SectionPickerDialog
@@ -106,7 +105,7 @@ private fun OnboardingSteps(firstRun: Boolean, onDone: (Long?) -> Unit, onCancel
     var step by rememberSaveable(firstRun) { mutableStateOf(if (firstRun) Step.WELCOME else Step.CREATE_PROFILE) }
     val importState by vm.state.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
-    val epgSync by vm.epgSync.collectAsStateWithLifecycle()
+    val offersGuide by remember(vm, importState) { vm.offersGuide(importState) }.collectAsStateWithLifecycle(false)
     var existing by remember { mutableStateOf<List<SourceEntity>>(emptyList()) }
     // Where "Try Again" returns to when an import fails (new source vs. linking existing).
     var importOrigin by remember { mutableStateOf(Step.ADD_SOURCE) }
@@ -228,7 +227,8 @@ private fun OnboardingSteps(firstRun: Boolean, onDone: (Long?) -> Unit, onCancel
                 state = importState,
                 progress = progress,
                 name = importName,
-                onContinue = { vm.finish(onDone) }, // playlist + its EPG synced (auto)
+                offersGuide = offersGuide,
+                onContinue = { vm.finish(onDone) }, // the playlist's guide downloads in the background
                 // "Add a TV guide": finish setup, then the shell opens Settings › EPG sources › Add.
                 onAddGuide = { PendingShellRequest.addEpg = true; vm.finish(onDone) },
                 onRetry = { vm.reset(); step = importOrigin },
@@ -304,13 +304,6 @@ private fun OnboardingSteps(firstRun: Boolean, onDone: (Long?) -> Unit, onCancel
                 warnWithoutSources = firstRun,
             )
         }
-        // Semi-auto EPG: after the first playlist imports, ask → sync (live count) → done (overlays "All set!").
-        EpgSyncDialog(
-            state = epgSync,
-            onSync = vm::syncPendingEpg,
-            onDismiss = vm::dismissPendingEpg,
-            onBackground = { vm.syncEpgInBackground(onDone) }, // enter the app; guide keeps downloading
-        )
     }
 }
 
@@ -694,6 +687,7 @@ private fun ImportProgressStep(
     state: SourceImporter.ImportState,
     progress: tv.own.owntv.core.sync.ImportStage?,
     name: String?,
+    offersGuide: Boolean,
     onContinue: () -> Unit,
     onAddGuide: () -> Unit,
     onRetry: () -> Unit,
@@ -762,7 +756,7 @@ private fun ImportProgressStep(
                 onBack = onContinue,
                 backHint = stringResource(R.string.setup_continue),
             ) {
-                if (state.offerGuide) {
+                if (offersGuide) {
                     SetupRow(
                         icon = OwnTVIcon.EPG,
                         title = stringResource(R.string.setup_add_guide),

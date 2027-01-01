@@ -52,6 +52,7 @@ import tv.own.owntv.features.settings.LanguageSettingsViewModel
 import tv.own.owntv.features.settings.PlayerButtonsSettingsViewModel
 import tv.own.owntv.features.settings.SettingsViewModel
 import tv.own.owntv.features.setup.DisplaySizeViewModel
+import tv.own.owntv.features.settings.PlaylistGuides
 import tv.own.owntv.features.setup.SetupViewModel
 import tv.own.owntv.features.shell.ShellViewModel
 import tv.own.owntv.features.sources.FilmSources
@@ -124,6 +125,7 @@ val appModule = module {
     single<kotlinx.coroutines.CoroutineScope> {
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
     }
+    singleOf(::PlaylistGuides)
     viewModelOf(::HomeViewModel)
     viewModelOf(::SetupViewModel)
     viewModelOf(::DisplaySizeViewModel)
@@ -213,8 +215,7 @@ val appModule = module {
             categoryDao = get(),
             customizationStore = get(),
             userDataWriter = get(),
-            epgRepository = get(),
-            epgSourceStore = get(),
+            playlistGuides = get(),
             launcherIntegrationRepository = get(),
             catalogSyncScheduler = get(),
             okHttpClient = get(),

@@ -550,6 +550,7 @@
 1	technical	app/src/main/java/tv/own/owntv/features/settings/PlayerButtonsSettingsScreen.kt	pb_number_keys
 1	technical	app/src/main/java/tv/own/owntv/features/settings/PlayerButtonsSettingsScreen.kt	pb_short_ok
 1	technical	app/src/main/java/tv/own/owntv/features/settings/PlayerButtonsSettingsScreen.kt	pb_swap_ch
+1	technical	app/src/main/java/tv/own/owntv/features/settings/PlaylistGuides.kt	playlist_added
 1	technical	app/src/main/java/tv/own/owntv/features/settings/ProfileWatchingRows.kt	,
 1	technical	app/src/main/java/tv/own/owntv/features/settings/ProfileWatchingRows.kt	profile_downloads
 1	technical	app/src/main/java/tv/own/owntv/features/settings/ProfileWatchingRows.kt	profile_history

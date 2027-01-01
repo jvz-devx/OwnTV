@@ -47,8 +47,9 @@ with **▲▼** and fades where it goes on; the buttons always stay on screen.
    with the remote: M3U, Xtream or Stalker), **Import** a backup file, or **Existing** (only shown
    when another profile already has one). **Skip for now** is a valid answer; you can add one later
    from Settings.
-7. **Import** runs, then **All set** — with an **Add a TV guide** button that opens Settings → EPG
-   sources → Add as soon as the app is up.
+7. **Import** runs, then **All set**. When the playlist names a TV guide, OwnTV adds it and downloads it
+   in the background. When it names none and you have no guide yet, **Add a TV guide** opens Settings →
+   EPG sources → Add as soon as the app is up.
 
 ### 🔄 Already have OwnTV on another device?
 **Where:** the **Set up OwnTV** screen → **From another device**
@@ -448,7 +449,9 @@ in picture-in-picture, the reminder waits and comes up afterwards if the program
 
 ### ➕ Add guide data
 **Where:** Settings → Sources & guide → EPG Sources
-The guide is opt-in. After importing a playlist you are offered a one-tap sync. Later, add XMLTV
+When you add a playlist, on the TV or from your phone, OwnTV looks for the TV guide it names, adds it to this list and downloads it in
+the background. If you set the live channels to **Later**, the guide follows once they are in; with live
+channels **Off** no guide is added. A playlist that names no guide gets none by itself. Add other XMLTV
 feeds here — **Fill from playlist** takes the URL your playlist already carries — and set each feed's
 User-Agent and refresh interval. The refresh interval can also be **every N days**, the same choice a
 playlist offers. A feed can be plain XML or packed as `.gz` or `.xz`.

@@ -68,8 +68,7 @@ class SettingsViewModel(
     private val categoryDao: tv.own.owntv.core.database.dao.CategoryDao,
     private val customizationStore: tv.own.owntv.core.customize.CustomizationStore,
     private val userDataWriter: tv.own.owntv.core.backup.UserDataWriter,
-    private val epgRepository: tv.own.owntv.core.repository.EpgRepository,
-    private val epgSourceStore: tv.own.owntv.core.epg.EpgSourceStore,
+    private val playlistGuides: PlaylistGuides,
     private val launcherIntegrationRepository: LauncherIntegrationRepository,
     private val catalogSyncScheduler: CatalogSyncScheduler,
     private val okHttpClient: okhttp3.OkHttpClient,
@@ -146,20 +145,6 @@ class SettingsViewModel(
     fun startRemoteTmdbConfigListener(port: Int) = companion.startForTmdbConfig(port)
     val remoteTheIntroDbConfigs get() = companion.theIntroDbConfigs
     fun startRemoteTheIntroDbConfigListener(port: Int) = companion.startForTheIntroDbConfig(port)
-
-    // Semi-auto EPG: after a playlist import, if the playlist has a guide URL we offer to sync the EPG now
-    // (rather than a slow automatic sync). "Sync now" shows a live programme count, just like the import.
-    private var pendingEpgSource: SourceEntity? = null
-    private val _epgSync = MutableStateFlow<EpgSyncUi>(EpgSyncUi.Hidden)
-    val epgSync: StateFlow<EpgSyncUi> = _epgSync.asStateFlow()
-
-    fun syncPendingEpg() {
-        val src = pendingEpgSource ?: return
-        viewModelScope.launch { runSemiAutoEpgSync(src, epgRepository, epgSourceStore) { _epgSync.value = it } }
-    }
-
-    /** Skip (from the prompt) or acknowledge (after Done) — either way, close the EPG flow. */
-    fun dismissPendingEpg() { pendingEpgSource = null; _epgSync.value = EpgSyncUi.Hidden }
 
     /** Clear the active profile's watch history (the "recently watched" / continue rows).
      *  [type] null = everything; otherwise just LIVE / MOVIE / SERIES. */
@@ -1239,8 +1224,7 @@ class SettingsViewModel(
 
     /**
      * Drive one of core's add-a-playlist calls, then do the two things that are this app's business
-     * and not core's: refresh the Android TV launcher rows, and offer a one-tap guide sync when the
-     * playlist actually has a guide feed.
+     * and not core's: refresh the Android TV launcher rows, and add the TV guide the playlist names.
      *
      * [SourceImporter.useProfile] is what keeps this an *add* rather than an onboarding run — without
      * it core would create a second profile for a user who already has one.
@@ -1254,12 +1238,7 @@ class SettingsViewModel(
             block()
             val done = importer.state.value as? SourceImporter.ImportState.Success ?: return@launch
             Log.d(TAG, "runImport sync success sourceId=${done.source?.id} profile=$pid")
-            done.source?.let { synced ->
-                if (epgRepository.guideUrl(synced) != null) {
-                    pendingEpgSource = synced
-                    _epgSync.value = EpgSyncUi.Ask(synced.name)
-                }
-            }
+            done.source?.let { playlistGuides.add(it, liveComesLater = done.remainder.live) }
             runCatching { refreshActiveTvHome(allowBrowsableRequest = true) }
         }
         importJob = job

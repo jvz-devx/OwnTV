@@ -4,9 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tv.own.owntv.core.database.entity.SourceEntity
@@ -22,13 +24,13 @@ import java.io.File
  * profile is only made active on [finish], so the wizard stays put until the user completes it.
  *
  * The import sequence itself is core's [SourceImporter], shared with the mobile app; this holds the
- * three things that are the television's own — the LAN companion server, the semi-auto EPG prompt,
+ * three things that are the television's own — the LAN companion server, adding the playlist's TV guide,
  * and the job whose lifetime "Run in background" depends on.
  */
 class SetupViewModel(
     private val importer: SourceImporter,
-    private val epgRepository: tv.own.owntv.core.repository.EpgRepository,
-    private val epgSourceStore: tv.own.owntv.core.epg.EpgSourceStore,
+    private val playlistGuides: tv.own.owntv.features.settings.PlaylistGuides,
+    epgSourceStore: tv.own.owntv.core.epg.EpgSourceStore,
     private val companion: tv.own.owntv.core.companion.CompanionController,
     /** A restore runs here, not in [viewModelScope]: Back while it runs leaves the app, and a restore
      *  cancelled half way leaves a profile with some of its data and none of the rest. */
@@ -64,37 +66,22 @@ class SetupViewModel(
     fun startJellyfin(name: String, connection: tv.own.owntv.core.jellyfin.JellyfinClient.Connection) =
         runImport { importer.jellyfin(connection, name) }
 
-    // Semi-auto EPG: after the first playlist imports, offer a one-tap guide sync (with a live count) if it
-    // has a guide feed.
-    private var pendingEpgSource: SourceEntity? = null
-    private val _epgSync = MutableStateFlow<tv.own.owntv.features.settings.EpgSyncUi>(tv.own.owntv.features.settings.EpgSyncUi.Hidden)
-    val epgSync: StateFlow<tv.own.owntv.features.settings.EpgSyncUi> = _epgSync.asStateFlow()
+    /** Whether the app has any EPG source. */
+    private val hasGuide: StateFlow<Boolean> = epgSourceStore.sources.map { it.isNotEmpty() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Whether "All set" offers to add a TV guide by hand: only when the playlist brought none itself. */
+    fun offersGuide(state: SourceImporter.ImportState): Flow<Boolean> {
+        val done = state as? SourceImporter.ImportState.Success
+        val ownGuide = done?.source?.let { playlistGuides.feedsOf(it).isNotEmpty() } == true
+        return hasGuide.map { done?.offerGuide == true && !ownGuide && !it }
+    }
 
     private var importJob: Job? = null
 
     /** The form of the playlist being added. It outlives the import page, so that a failed import comes back to it. */
     var sourceForm = SourceForm()
         private set
-
-    fun syncPendingEpg() {
-        val src = pendingEpgSource ?: return
-        viewModelScope.launch {
-            tv.own.owntv.features.settings.runSemiAutoEpgSync(src, epgRepository, epgSourceStore) { _epgSync.value = it }
-        }
-    }
-
-    fun dismissPendingEpg() { pendingEpgSource = null; _epgSync.value = tv.own.owntv.features.settings.EpgSyncUi.Hidden }
-
-    /**
-     * "Run in background" for the semi-auto EPG sync: enter the app now while the guide keeps
-     * downloading. The sync launched by [syncPendingEpg] runs in this activity-scoped [viewModelScope],
-     * so it survives leaving the wizard — exactly like the playlist [continueInBackground]. We only
-     * finish onboarding; the in-flight job is deliberately not cancelled.
-     */
-    fun syncEpgInBackground(onDone: (Long?) -> Unit = {}) {
-        pendingEpgSource = null
-        finish(onDone)
-    }
 
     /**
      * Creates the profile (not active yet); the rest of onboarding attaches content to it. [picture],
@@ -155,18 +142,15 @@ class SetupViewModel(
 
     /**
      * Runs one import in the activity-scoped [viewModelScope] so "Run in background" can walk away
-     * from it, then raises the semi-auto EPG prompt if the playlist that just landed has a guide feed.
+     * from it, then adds the TV guide of what just landed: the new playlist, or the [linked] ones.
      */
-    private fun runImport(block: suspend () -> Unit) {
+    private fun runImport(linked: Set<Long> = emptySet(), block: suspend () -> Unit) {
         importJob?.cancel()
         val job = viewModelScope.launch {
             block()
             val done = importer.state.value as? SourceImporter.ImportState.Success ?: return@launch
-            val source = done.source ?: return@launch
-            if (!importer.backgroundHandoff && epgRepository.guideUrl(source) != null) {
-                pendingEpgSource = source
-                _epgSync.value = tv.own.owntv.features.settings.EpgSyncUi.Ask(source.name)
-            }
+            done.source?.let { playlistGuides.add(it, liveComesLater = done.remainder.live) }
+            playlistGuides.addLinked(linked)
         }
         importJob = job
         job.invokeOnCompletion { if (importJob == job) importJob = null }
@@ -176,7 +160,7 @@ class SetupViewModel(
     suspend fun availableExistingSources(): List<SourceEntity> = importer.availableExistingSources()
 
     /** Link the chosen existing sources to the new profile, then re-sync each one. */
-    fun linkExisting(sourceIds: Set<Long>) = runImport { importer.linkExisting(sourceIds) }
+    fun linkExisting(sourceIds: Set<Long>) = runImport(linked = sourceIds) { importer.linkExisting(sourceIds) }
 
     /**
      * Restore a backup file (merges profiles & sources, then activates one). Encrypted backups first
@@ -235,13 +219,11 @@ class SetupViewModel(
      * "Run in background": enter the app now while the import keeps running. This ViewModel is
      * activity-scoped, so the in-flight import survives leaving the wizard — the sync continues
      * exactly as if the user had waited (success still runs ImportFinalizer + the remainder enqueue).
-     * Deliberately does NOT cancel: cancelling would delete the half-imported source. The semi-auto
-     * EPG prompt is skipped (its dialog lives in the wizard); EPG stays user-initiated from
-     * Settings → EPG Sources, matching the app's EPG opt-in policy.
+     * Deliberately does NOT cancel: cancelling would delete the half-imported source. The
+     * playlist's TV guide follows once the import is done.
      */
     fun continueInBackground(onDone: (Long?) -> Unit = {}) {
         importer.backgroundHandoff = true
-        dismissPendingEpg()
         finish(onDone)
     }
 
