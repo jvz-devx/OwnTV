@@ -25,6 +25,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +57,7 @@ import androidx.tv.material3.Text
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -272,6 +274,9 @@ internal fun rememberHomeStage(vm: HomeViewModel, enabled: Boolean, plays: () ->
 
         // False while the picture and the rest of an item are still on their way.
         var isSettled = false
+        // A new request can wait for held keys. Let the visible title finish until its replacement arrives.
+        var entrance: Job? = null
+        stage.text = 1f
         // Without the null: a window that opens must not stop the text halfway.
         snapshotFlow { wanted() }.filterNotNull().distinctUntilChanged().collectLatest { next ->
             while (HeldKeys.isHeld && HeldKeys.quietMs < HELD_MS) delay((HELD_MS - HeldKeys.quietMs).coerceAtLeast(1))
@@ -295,9 +300,12 @@ internal fun rememberHomeStage(vm: HomeViewModel, enabled: Boolean, plays: () ->
                     knownLogo != null && SingletonImageLoader.get(context).memoryCache?.keys?.any { it.key == knownLogo } == true
                 },
             )
-            if (isOther && !isFirst && textMs > 0) stage.text = 0f
+            if (isOther && !isFirst && textMs > 0) {
+                entrance?.cancel()
+                stage.text = 0f
+                entrance = this@LaunchedEffect.launch { glide(textMs) { stage.text = it } }
+            }
             coroutineScope {
-                if (stage.text < 1f) launch { glide(textMs) { if (it > stage.text) stage.text = it } }
                 if (!isFirst) delay(PICTURE_MS)
                 if (next !is StageItem.Title) {
                     stage.picture = null
@@ -397,7 +405,7 @@ internal fun BoxScope.HomeScene(stage: HomeStage) {
     Box(Modifier.align(Alignment.TopEnd).padding(start = StageFrame.Column).fillMaxWidth().height(height * SCENE_SEEN).clipToBounds()) {
         val scene = Modifier.wrapContentSize(Alignment.TopEnd, unbounded = true).size(width, height)
         // Skip drawing the wide still behind an opaque preview video; reading stage.video here invalidates draw only.
-        ScenePicture(stage.picture, scene.drawWithContent { if (!stage.hasVideo || stage.video < 1f) drawContent() }, fadeMs)
+        ScenePicture(stage.picture, scene.drawWithContent { if (!stage.hasVideo || stage.video < 1f) drawContent() }, FADE_MS)
         if (stage.hasVideo) PreviewTexture(
             stage.engine, scene,
             // Not 0: a view that is never drawn never gets the surface the engine needs.
@@ -488,7 +496,7 @@ internal fun HomeStageText(stage: HomeStage, facts: HomeChannelFacts, modifier: 
                     programme?.let { timeLeftText(((it.stopMs - facts.now).coerceAtLeast(0L) + 59_999L) / 60_000L) },
                 ) { ChannelPlate(item.channel, it) }
             }
-            is StageItem.Title -> TitleStageFace(item, stage)
+            is StageItem.Title -> key(item.key) { TitleStageFace(item, stage) }
             is StageItem.Game -> {
                 val sides = listOfNotNull(item.match.home, item.match.away).map { it.team.name }
                 HeadStageFace(if (sides.size == 2) sides.joinToString(" – ") else item.match.title, item.match.leagueName, item.match.venue)
@@ -530,18 +538,29 @@ private fun TitleStageFace(item: StageItem.Title, stage: HomeStage) {
     val number = if (item.season != null && item.episode != null) stringResource(R.string.content_season_episode, item.season, item.episode) else null
     val facts = listOfNotNull(number) + (info?.let { factParts(it.year, it.runtimeSecs, it.rating) } ?: emptyList())
     val more = listOfNotNull(left) + info?.genres.orEmpty().take(if (left == null) 2 else 1)
+    val ms = pageMotionMs(TEXT_MS)
+    val plot = animateFloatAsState(if (info?.plot.isNullOrBlank()) 0f else 1f, tween(ms), label = "home plot")
+    val metadata = animateFloatAsState(if (info == null) 0f else 1f, tween(ms), label = "home metadata")
+    // Episode numbers and remaining time can already be visible before the lookup.
+    val factsModifier = if (number != null || left != null) Modifier else Modifier.graphicsLayer { alpha = metadata.value }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
             val logo = stage.logo
-            if (logo != null) StageTitleArt(
-                logo, name, Modifier.width(ART_WIDTH.mpx).heightIn(max = ART_HEIGHT.mpx).fillMaxSize(), alignment = Alignment.BottomStart, onFailed = { stage.logo = null },
-            )
-            else StageHead(name)
+            if (logo == null) StageHead(name)
+            else key(logo) {
+                var ready by remember { mutableStateOf(false) }
+                val art = animateFloatAsState(if (ready) 1f else 0f, tween(ms), label = "home title art")
+                StageHead(name, Modifier.graphicsLayer { alpha = 1f - art.value })
+                StageTitleArt(
+                    logo, null, Modifier.width(ART_WIDTH.mpx).heightIn(max = ART_HEIGHT.mpx).fillMaxSize().graphicsLayer { alpha = art.value },
+                    alignment = Alignment.BottomStart, onShown = { ready = true }, onFailed = { stage.logo = null },
+                )
+            }
         }
-        StageFacts(facts.joinToString(DOT), more.joinToString(DOT), Modifier.padding(top = 20.mpx))
+        StageFacts(facts.joinToString(DOT), more.joinToString(DOT), factsModifier.padding(top = 20.mpx))
         Text(
             info?.plot.orEmpty().trim(), style = stageText(26, 500).copy(lineHeight = 37.mpxSp), color = StageColors.Body,
-            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.mpx),
+            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.mpx).graphicsLayer { alpha = plot.value },
         )
     }
 }

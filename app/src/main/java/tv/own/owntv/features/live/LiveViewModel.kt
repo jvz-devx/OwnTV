@@ -570,7 +570,7 @@ class LiveViewModel(
      *  was looked up for, so [zapGuide] can tell a stale one. [nowNext] is the answer alone. Re-read on
      *  each minute too, so the LIVE NOW / NEXT card and the zap banner follow the clock while focus
      *  stays on one channel; the reader answers from its cache until the programme on air has ended. */
-    private val keyedNowNext: StateFlow<Pair<Long?, EpgNowNext?>> =
+    internal val keyedNowNext: StateFlow<Pair<Long?, EpgNowNext?>> =
         combine(_previewChannel, epgRefresh, minuteTick) { ch, tick, minute -> Triple(ch, tick, minute) }
         .debounce(REST_MS)
         .distinctUntilChanged { a, b ->

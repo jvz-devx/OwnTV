@@ -23,6 +23,8 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
+import coil3.request.crossfade
+import tv.own.owntv.ui.stage.pageMotionMs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -86,8 +88,9 @@ fun ChannelLogoTile(
     // Hardware bitmaps cannot be read back pixel by pixel. Logo tiles are tiny, so giving up the
     // hardware config costs nothing and is what makes the ink measurement possible at all.
     val platformContext = LocalPlatformContext.current
-    val request = remember(logoUrl, platformContext) {
-        ImageRequest.Builder(platformContext).data(logoUrl).allowHardware(false).build()
+    val fadeMs = pageMotionMs(155)
+    val request = remember(logoUrl, platformContext, fadeMs) {
+        ImageRequest.Builder(platformContext).data(logoUrl).allowHardware(false).crossfade(fadeMs).build()
     }
 
     Box(modifier.background(background), contentAlignment = Alignment.Center) {

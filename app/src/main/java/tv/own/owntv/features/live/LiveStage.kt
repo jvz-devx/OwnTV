@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,8 +30,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -50,8 +53,9 @@ import tv.own.owntv.ui.components.ChannelNamePlate
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
-import androidx.compose.ui.geometry.Offset
 import tv.own.owntv.ui.stage.drawnAt
+import tv.own.owntv.ui.stage.glide
+import tv.own.owntv.ui.stage.pageMotionMs
 import tv.own.owntv.ui.stage.LocalPictureFocus
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageSpecChip
@@ -160,6 +164,25 @@ private fun detailsLine(details: EpgDetails?): String? {
         .joinToString(" · ").takeIf { it.isNotEmpty() }
 }
 
+/** Replace content immediately. Only the incoming layer moves, even on a held key. */
+@Composable
+private fun previewEntrance(channelId: Long?, content: Any?, ms: Int, logo: Boolean = false): Modifier {
+    val duration = pageMotionMs(ms)
+    if (duration == 0) return Modifier
+    val progress = remember(channelId, content) { mutableFloatStateOf(0f) }
+    LaunchedEffect(progress) { glide(duration) { progress.floatValue = it } }
+    return Modifier.graphicsLayer {
+        val remaining = 1f - progress.floatValue
+        alpha = 1f - 0.62f * remaining
+        if (logo) {
+            scaleX = 1f - 0.09f * remaining
+            scaleY = scaleX
+        } else {
+            translationY = 12.mpx.toPx() * remaining
+        }
+    }
+}
+
 /**
  * What is on, beside a list of channels: the picture, or the logo while nothing plays, and under it the
  * programme with its time, how far it is, what it is about, and what comes next and later. It is for reading
@@ -171,6 +194,7 @@ private fun detailsLine(details: EpgDetails?): String? {
 @Composable
 internal fun LiveStagePane(
     channel: ChannelEntity?,
+    highlightedId: Long?,
     channelName: String?,
     nowNext: EpgNowNext?,
     previewEngine: tv.own.owntv.player.LivePreviewEngine,
@@ -197,10 +221,11 @@ internal fun LiveStagePane(
         val now = nowNext?.now
         // One for the whole pane: what comes next is drawn anew at each step through the list, and a formatter is slow to make.
         val formatTime = rememberSystemTimeFormatter()
+        val headline = previewEntrance(highlightedId, now?.startMs to (now?.title ?: title), 175)
         (now?.title ?: title)?.let {
             Text(
                 it, style = stageText(32, 700, (-0.3).mpxSp).copy(lineHeight = 40.mpxSp), color = StageColors.Text,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 20.mpx),
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = headline.padding(top = 20.mpx),
             )
         }
         if (now != null) {
@@ -208,30 +233,43 @@ internal fun LiveStagePane(
             Text(
                 stringResource(R.string.content_live_time_range_plain, formatTime(now.startMs), formatTime(now.stopMs)),
                 style = stageText(24, 500).copy(fontFeatureSettings = Tabular), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.mpx),
+                modifier = headline.padding(top = 4.mpx),
             )
             detailsLine(nowNext.nowDetails)?.let {
-                Text(it, style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    it, style = stageText(22, 500), color = StageColors.Muted, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = previewEntrance(highlightedId, it, 205),
+                )
             }
-            StageProgress(progressOf(now, clockMs), Modifier.padding(top = 16.mpx, bottom = 18.mpx).fillMaxWidth())
+            StageProgress(progressOf(now, clockMs), headline.padding(top = 16.mpx, bottom = 18.mpx).fillMaxWidth())
             now.description?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     it, style = stageText(24, 500).copy(lineHeight = 33.mpxSp), color = StageColors.Body,
                     maxLines = descriptionLines, overflow = TextOverflow.Ellipsis,
                     // Takes what is left, so a long text never pushes the next programmes off the screen.
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f, fill = false).then(previewEntrance(highlightedId, it, 220)),
                 )
             }
         }
         val coming = listOfNotNull(nowNext?.next, nowNext?.upcoming?.firstOrNull())
         if (coming.isNotEmpty()) {
             val line = StageColors.Line
+            val first = coming.first()
+            val nextEntrance = previewEntrance(highlightedId, first.startMs to first.title, 235)
             Column(
-                Modifier.padding(top = 24.mpx).fillMaxWidth()
-                    .drawBehind { drawRect(line, size = Size(size.width, 2.mpx.toPx())) }
-                    .padding(top = 20.mpx),
+                Modifier.padding(top = 24.mpx).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.mpx),
-            ) { coming.forEach { LiveScheduleItem(it, formatTime) } }
+            ) {
+                LiveScheduleItem(
+                    first, formatTime,
+                    nextEntrance.fillMaxWidth()
+                        .drawBehind { drawRect(line, size = Size(size.width, 2.mpx.toPx())) }
+                        .padding(top = 20.mpx),
+                )
+                coming.getOrNull(1)?.let { later ->
+                    LiveScheduleItem(later, formatTime, previewEntrance(highlightedId, later.startMs to later.title, 270))
+                }
+            }
         }
     }
 }
@@ -266,9 +304,12 @@ private fun LivePicture(
             ChannelLogoTile(
                 logoUrl = channel.displayLogoUrl,
                 modifier = Modifier.fillMaxWidth(0.66f).fillMaxHeight(0.73f)
+                    .then(previewEntrance(channel.id, channel.displayLogoUrl, 205, logo = true))
                     .drawnAt { Offset(0f, (channelStep?.offset(channel.id) ?: 0f) * 22.mpx.toPx()) },
                 fill = Color.Transparent,
-            ) { ChannelNamePlate(channel.name, PicturePlate) }
+            ) {
+                ChannelNamePlate(channel.name, PicturePlate.then(previewEntrance(channel.id, channel.name, 165)))
+            }
         }
         tv.own.owntv.player.PaneVideo(engine = previewEngine, playing = playing, modifier = Modifier.fillMaxSize())
         if (loading) OwnTVSpinner(sizeDp = 28)
@@ -284,6 +325,7 @@ private fun LivePicture(
                 listOfNotNull(channel.number?.takeIf { showNumber }?.toString(), channelName).joinToString("  "),
                 style = stageText(22, 600), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.align(Alignment.BottomStart).padding(10.mpx)
+                    .then(previewEntrance(channel.id, channelName, 175))
                     .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(StageRadii.Plate)).padding(horizontal = 12.mpx, vertical = 4.mpx),
             )
         }
@@ -300,8 +342,8 @@ private fun LivePicture(
 
 /** "20:30  The late news": one of the programmes after this one. */
 @Composable
-private fun LiveScheduleItem(p: XtEpgEntry, formatTime: (Long) -> String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.mpx)) {
+private fun LiveScheduleItem(p: XtEpgEntry, formatTime: (Long) -> String, modifier: Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.mpx)) {
         Text(
             formatTime(p.startMs), style = stageText(24, 500).copy(fontFeatureSettings = Tabular), color = StageColors.Muted,
             // Wide enough for "20:30"; "11:45 PM" takes more.

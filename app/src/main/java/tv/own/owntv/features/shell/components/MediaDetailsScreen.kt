@@ -196,11 +196,14 @@ fun MediaDetailsScreen(
                             }
                         }
                         Column(Modifier.padding(top = if (isScene) 30.mpx else 36.mpx).weight(1f).fillMaxWidth().verticalScroll(scroll)) {
+                            val plotFade = animateFloatAsState(
+                                if (isScene && details.plot.isNullOrBlank()) 0f else 1f, ownTvTween(180), label = "details plot",
+                            )
                             if (!details.plot.isNullOrBlank()) {
                                 Text(
                                     details.plot, style = stageText(28, 400).copy(lineHeight = 42.mpxSp), color = StageColors.Body,
                                     // Short lines, so that they end where the picture is still faint.
-                                    modifier = if (isScene) Modifier.widthIn(max = 940.mpx) else Modifier,
+                                    modifier = if (isScene) Modifier.widthIn(max = 940.mpx).appears { plotFade.value } else Modifier,
                                 )
                             }
                             if (details.cast.isNotEmpty()) LateCast(details.cast, scene)
@@ -255,13 +258,13 @@ private fun SceneHead(details: MediaDetailsUi) {
     var failed by remember(details.logoUrl) { mutableStateOf(false) }
     val fade = animateFloatAsState(if (hasArt) 1f else 0f, ownTvTween(180), label = "title art")
     // Until there is something of the lettering: without animations there would be a frame without a title.
-    val isText by remember(fade) { derivedStateOf { fade.value == 0f } }
+    val isText by remember(fade) { derivedStateOf { fade.value < 1f } }
     Box(Modifier.padding(top = 68.mpx).heightIn(min = 190.mpx).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
         if (isText) {
             // Some playlists have half a sentence as the title.
             val isLong = details.title.length > 56
             val type = if (isLong) stageText(46, 700, (-0.9).mpxSp).copy(lineHeight = 56.mpxSp) else stageText(60, 700, (-1.2).mpxSp).copy(lineHeight = 68.mpxSp)
-            Text(details.title, style = type, color = StageColors.Text, maxLines = if (isLong) 3 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 940.mpx))
+            Text(details.title, style = type, color = StageColors.Text, maxLines = if (isLong) 3 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 940.mpx).appears { 1f - fade.value })
         }
         if (details.logoUrl != null && !failed) {
             StageTitleArt(

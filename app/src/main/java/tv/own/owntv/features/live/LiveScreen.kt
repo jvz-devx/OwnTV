@@ -176,7 +176,11 @@ fun LiveScreen(
     val previewChannel by vm.previewChannel.collectAsStateWithLifecycle()
     val previewArmed by vm.previewArmed.collectAsStateWithLifecycle()
     val previewBlockedSingleSession by vm.previewBlockedSingleSession.collectAsStateWithLifecycle()
-    val previewGuide by vm.zapGuide.collectAsStateWithLifecycle()
+    // The highlight can change a frame before the guide collector catches up.
+    val answer by vm.keyedNowNext.collectAsStateWithLifecycle()
+    val previewGuide by remember(vm) {
+        derivedStateOf { answer.takeIf { it.first == previewChannel?.id }?.second }
+    }
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
     val sortMode by vm.sortMode.collectAsStateWithLifecycle()
     val livePreviewSetting by vm.livePreviewEnabled.collectAsStateWithLifecycle()
@@ -953,6 +957,7 @@ fun LiveScreen(
             ) {
                 LiveStagePane(
                     channel = videoChannel,
+                    highlightedId = shown?.id,
                     channelStep = channelStep,
                     channelName = videoChannel?.let { remember(it.name) { providerName(it.name).name } },
                     // The row knows what is on before the whole answer for this channel is in.
