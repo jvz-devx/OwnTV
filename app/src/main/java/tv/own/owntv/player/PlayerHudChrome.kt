@@ -29,6 +29,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,6 +38,7 @@ import tv.own.owntv.R
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.stage.StageButton
+import tv.own.owntv.ui.stage.pageMotionMs
 import tv.own.owntv.ui.stage.stageGlass
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.StageRadii
@@ -62,16 +64,36 @@ internal fun ChannelOsdCard(
     subtitle: String?,
     logoUrl: String?,
     modifier: Modifier = Modifier,
+    zapStep: Int = 0,
     /** What is on now and next, under the name; null (or a channel with no guide) keeps the name alone. */
     guide: (@Composable () -> Unit)? = null,
 ) {
+    val ms = pageMotionMs(240)
+    val entry = remember(title, subtitle, logoUrl, zapStep, ms) {
+        Animatable(if (zapStep == 0 || ms == 0) 1f else 0f)
+    }
+    LaunchedEffect(entry) {
+        if (entry.value < 1f) entry.animateTo(1f, tween(ms))
+    }
     HudCard(modifier.widthIn(max = 760.mpx)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.mpx)) {
-            LivePlate(logoUrl, 128.mpx, 86.mpx, name = title)
+            Box(Modifier.graphicsLayer {
+                val t = entry.value
+                scaleX = 1f + (1f - t) * (0.54f * t - 0.16f)
+                scaleY = scaleX
+            }) {
+                LivePlate(logoUrl, 128.mpx, 86.mpx, name = title)
+            }
             Column {
                 Text(title.orEmpty(), style = stageText(34, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 subtitle?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        it, modifier = Modifier.graphicsLayer {
+                            translationY = zapStep * (1f - entry.value) * size.height * 0.55f
+                            alpha = 0.4f + 0.6f * entry.value
+                        },
+                        style = stageText(24, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 guide?.invoke()
             }

@@ -1,5 +1,7 @@
 package tv.own.owntv.player
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.Text
 import tv.own.owntv.R
 import tv.own.owntv.ui.format.localizedDecimal
+import tv.own.owntv.ui.stage.pageMotionMs
 import tv.own.owntv.ui.theme.StageColors
 import tv.own.owntv.ui.theme.mpx
 import tv.own.owntv.ui.theme.stageAccent
@@ -96,7 +99,7 @@ private class TimelineInks(val fill: Color, val track: Color, val ahead: Color, 
  */
 @Composable
 private fun Timeline(
-    fraction: Float,
+    fraction: () -> Float,
     onStep: (forward: Boolean) -> Unit,
     focusRequester: FocusRequester,
     onFocused: () -> Unit,
@@ -109,6 +112,9 @@ private fun Timeline(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val thickness by animateFloatAsState(
+        if (focused) 16f else 8f, tween(pageMotionMs(145)), label = "scrubThickness",
+    )
     val ink = StageColors.Ink
     val inks = TimelineInks(
         fill = stageAccent.accent, track = ink.copy(alpha = 0.16f), ahead = ink.copy(alpha = 0.22f),
@@ -133,12 +139,12 @@ private fun Timeline(
             }
             .focusable(interactionSource = interaction)
             .drawBehind {
-                val height = (if (focused) 12 else 8).mpx.toPx()
+                val height = thickness.mpx.toPx()
                 val top = (size.height - height) / 2f
                 val round = CornerRadius(height / 2f)
                 drawRoundRect(inks.track, Offset(0f, top), Size(size.width, height), round)
                 under(inks, top, height)
-                val filled = size.width * fraction
+                val filled = size.width * fraction()
                 if (filled > 0f) drawRoundRect(inks.fill, Offset(0f, top), Size(filled, height), round)
                 marks(inks, top, height)
                 if (focused) {
@@ -170,7 +176,7 @@ internal fun SeekBar(
     // How far ahead the engine has data. Never behind the position, so a stale value draws nothing.
     val buffered = if (durationMs > 0) (bufferedMs.toFloat() / durationMs).coerceIn(fraction, 1f) else fraction
     Timeline(
-        fraction, onStep = { forward -> onSeek(if (forward) stepMs else -stepMs) },
+        { fraction }, onStep = { forward -> onSeek(if (forward) stepMs else -stepMs) },
         focusRequester, onFocused, modifier.fillMaxWidth(), upFocus, downFocus,
         under = { inks, top, height ->
             drawRoundRect(inks.ahead, Offset(0f, top), Size(size.width * buffered, height), CornerRadius(height / 2f))
@@ -206,7 +212,7 @@ internal fun LiveTimelineBar(
     val hereStart = here?.let { offsetFrac(((liveEdgeMs - it.startMs) / 1000L).toInt()) }
     val holes = liveGapSpans(gaps(), liveEdgeMs)
     Timeline(
-        offsetFrac(offsetSec), onStep = { forward -> onScrub(if (forward) -LIVE_SCRUB_STEP_SEC else LIVE_SCRUB_STEP_SEC) },
+        liveFill(offsetSec), onStep = { forward -> onScrub(if (forward) -LIVE_SCRUB_STEP_SEC else LIVE_SCRUB_STEP_SEC) },
         focusRequester, onFocused, modifier.fillMaxWidth(), downFocus = downFocus,
         marks = { inks, top, height ->
             holes.forEach { drawRect(inks.page, Offset(size.width * it.startFrac, top), Size(size.width * (it.endFrac - it.startFrac), height)) }

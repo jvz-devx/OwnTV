@@ -1,5 +1,8 @@
 package tv.own.owntv.player
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -10,11 +13,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import tv.own.owntv.R
+import tv.own.owntv.ui.stage.pageMotionMs
 import tv.own.owntv.ui.theme.StageColors
 
 /**
@@ -74,4 +80,38 @@ internal fun rememberGoLiveShown(rewindOffsetSec: () -> Int?, behindLiveMs: Stat
         shown = needed
     }
     return needed || shown
+}
+
+/** Clearing rewind starts a tune. Only pulse after seeing archive playback give way to a playing live engine. */
+@Composable
+internal fun ReturnToLiveBadge(
+    player: PlaybackEngine,
+    playingCleanly: Boolean,
+    channel: DirectTuneChannelInfo?,
+    offset: Int?,
+    behind: State<Long?>,
+) = key(channel) {
+    var archive by remember { mutableStateOf(false) }
+    val scale = remember { Animatable(1f) }
+    val ms = pageMotionMs(280)
+    val error by player.error.collectAsStateWithLifecycle()
+    val live = player.isLiveContent
+    val ready = live && playingCleanly && behind.value == null
+    LaunchedEffect(live, playingCleanly, ready, offset == null, (offset ?: 0) > 1, ms, error) {
+        scale.snapTo(1f)
+        if (error != null || ms == 0) {
+            archive = false
+        } else if (!live && playingCleanly && (offset ?: 0) > 1) {
+            archive = true
+        } else if (archive && offset == null && ready && player.isPlaying.value &&
+            !player.buffering.value && player.error.value == null && player.stalledSinceMs.value == null
+        ) {
+            archive = false
+            scale.animateTo(1.12f, tween(ms / 3))
+            scale.animateTo(1f, tween(ms * 2 / 3))
+        }
+    }
+    Box(Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }) {
+        LiveDelayBadge(offset, behind)
+    }
 }

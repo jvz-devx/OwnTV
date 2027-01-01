@@ -342,6 +342,8 @@ fun PlayerHud(
     BackHandler(enabled = controlsVisible && !forceShow) { controlsVisible = false }
     // Channel zap (live only): a brief "now watching" card on up/down without revealing the full HUD.
     val canZap = onChannelUp != null && onChannelDown != null
+    var zapFrom by remember { mutableStateOf<DirectTuneChannelInfo?>(null) }
+    var zapStep by remember { mutableIntStateOf(0) }
     var channelFlash by remember { mutableIntStateOf(0) }
     var showFlash by remember { mutableStateOf(false) }
     LaunchedEffect(channelFlash) { if (channelFlash > 0) { showFlash = true; delay(3000); showFlash = false } }
@@ -413,6 +415,8 @@ fun PlayerHud(
 
     val zap: (Int) -> Unit = { d ->
         cancelDirectTune()
+        zapFrom = zapChannel
+        zapStep = d
         (if (d < 0) onChannelUp else onChannelDown)?.invoke(); channelFlash++
     }
 
@@ -655,7 +659,7 @@ fun PlayerHud(
                     PlayerOkOutcome.SHOW_CONTROLS -> controlsVisible = true
                     PlayerOkOutcome.CHANNEL_LIST -> onOpenChannelList?.invoke()
                     PlayerOkOutcome.GUIDE -> dispatchPlayerShortcut(RemoteShortcutAction.OPEN_GUIDE)
-                    PlayerOkOutcome.PROGRAMME_INFO -> channelFlash++
+                    PlayerOkOutcome.PROGRAMME_INFO -> { zapStep = 0; channelFlash++ }
                 }
                 if (ok != PlayerOkResult.Pass) return@onPreviewKeyEvent true
                 // No plan, so the press acts as it goes down. The rest of it must not reach the button that gets the
@@ -759,7 +763,12 @@ fun PlayerHud(
                 val named = tuned ?: zapChannel
                 if (named != null) {
                     val number = if (LocalShowChannelNumbers.current) named.number else null
-                    ChannelOsdCard(title = shownChannelName(named.name), subtitle = number?.let { stringResource(R.string.player_channel_number, it) }, logoUrl = named.logoUrl, guide = zapGuide)
+                    ChannelOsdCard(
+                        title = shownChannelName(named.name),
+                        subtitle = number?.let { stringResource(R.string.player_channel_number, it) },
+                        logoUrl = named.logoUrl,
+                        zapStep = if (tuned == null && named != zapFrom) zapStep else 0, guide = zapGuide,
+                    )
                 } else {
                     ChannelCard(player, guide = zapGuide)
                 }
@@ -849,14 +858,15 @@ fun PlayerHud(
                 val chips = remember(engineChip, streamChips, videoRes) {
                     listOfNotNull(engineChip) + streamChips.ifEmpty { listOfNotNull(videoRes) }
                 }
-                val timeline = remember(positionMs, durationMs, timeshiftOffset, goLive, onScrubLive, liveProgrammes, liveGaps) {
+                val timeline = remember(positionMs, durationMs, timeshiftOffset, zapChannel, goLive, onScrubLive, liveProgrammes, liveGaps) {
                     HudTimeline(
-                        positionMs = positionMs, durationMs = durationMs, offsetSec = timeshiftOffset, goLive = goLive,
+                        positionMs = positionMs, durationMs = durationMs, offsetSec = timeshiftOffset, channel = zapChannel, goLive = goLive,
                         onScrubLive = onScrubLive, programmes = liveProgrammes, gaps = liveGaps,
                     )
                 }
                 HudSheet(
                     player = player, isChannel = isChannel, isLive = isLive,
+                    playingCleanly = isPlaying && !buffering && stalledSinceMs == null,
                     chips = chips,
                     guide = guide,
                     timeline = timeline,

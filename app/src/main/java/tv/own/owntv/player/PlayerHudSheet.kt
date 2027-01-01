@@ -117,6 +117,7 @@ internal class HudTimeline(
     val positionMs: () -> Long,
     val durationMs: () -> Long,
     val offsetSec: () -> Int?,
+    val channel: DirectTuneChannelInfo?,
     val goLive: HudGoLive?,
     val onScrubLive: ((Int) -> Unit)?,
     val programmes: List<LiveProgramme>,
@@ -129,6 +130,7 @@ internal fun BoxScope.HudSheet(
     /** A channel, live or its archive: it has a logo, a guide and a name of its own beside the programme. */
     isChannel: Boolean,
     isLive: Boolean,
+    playingCleanly: Boolean,
     chips: List<String>,
     guide: EpgNowNext?,
     timeline: HudTimeline,
@@ -154,7 +156,7 @@ internal fun BoxScope.HudSheet(
             }
             Spacer(Modifier.height(12.mpx))
             Box(Modifier.fillMaxWidth().height(40.mpx), contentAlignment = Alignment.CenterStart) {
-                HudTimelineRow(player, isLive, guide, timeline, behindLive, focus, skipFocus)
+                HudTimelineRow(player, isLive, playingCleanly, guide, timeline, behindLive, focus, skipFocus)
             }
             Spacer(Modifier.height(22.mpx))
             HudButtonRow(buttons, layout, timeline, behindLive, focus, ownsFocus, onMore)
@@ -278,6 +280,7 @@ private fun HudTitle(meta: MediaMeta, isChannel: Boolean, guide: EpgNowNext?, ti
 private fun HudTimelineRow(
     player: PlaybackEngine,
     isLive: Boolean,
+    playingCleanly: Boolean,
     guide: EpgNowNext?,
     timeline: HudTimeline,
     behindLive: androidx.compose.runtime.State<Long?>,
@@ -298,7 +301,7 @@ private fun HudTimelineRow(
                     offsetSec = offset ?: 0, programmes = timeline.programmes, liveEdgeMs = nowMs, onScrub = timeline.onScrubLive,
                     focusRequester = focus.timeline, onFocused = onFocused, modifier = Modifier.weight(1f), downFocus = play, gaps = timeline.gaps,
                 )
-                LiveDelayBadge(offset, behindLive)
+                ReturnToLiveBadge(player, playingCleanly, timeline.channel, offset, behindLive)
             }
             !isLive && timeline.durationMs() > 0 -> {
                 val duration = timeline.durationMs()
@@ -437,7 +440,7 @@ internal fun HudBarButton(
                 live -> LiveRed
                 else -> StageColors.Text
             }
-            OwnTVIcon(icon, tint, Modifier.size(34.mpx), filled = favorite || live)
+            TransportIcon(icon, tint, Modifier.size(34.mpx), filled = favorite || live)
             Text(
                 label, style = stageText(BUTTON_TEXT, 600), color = if (focused) stageAccent.onAccent else StageColors.Text,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,

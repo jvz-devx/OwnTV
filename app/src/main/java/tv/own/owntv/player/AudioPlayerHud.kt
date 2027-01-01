@@ -454,7 +454,7 @@ private fun AudioRoundControl(
             contentAlignment = Alignment.Center,
         ) {
             if (value != null) HudLabel(value, 14, color = foreground, weight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp))
-            if (icon != null) OwnTVIcon(icon, foreground, Modifier.size(if (primary) 26.dp else 18.dp), filled = icon == OwnTVIcon.PLAY)
+            if (icon != null) TransportIcon(icon, foreground, Modifier.size(if (primary) 26.dp else 18.dp), filled = icon == OwnTVIcon.PLAY)
             if (mark != null) Box(Modifier.align(Alignment.BottomCenter).offset(y = (-3).dp).size(4.dp).clip(CircleShape).background(foreground))
         }
         Spacer(Modifier.height(5.dp))
