@@ -1,0 +1,16 @@
+<resources>
+    <string name="playback_preset_title">Player preset</string>
+    <string name="playback_preset_detail">Sets the player order for live TV, movies and series. Playlist overrides and saved choices stay in place.</string>
+    <string name="playback_preset_auto">Auto</string>
+    <string name="playback_preset_performance">Performance</string>
+    <string name="playback_preset_compatibility">Compatibility</string>
+    <string name="playback_preset_custom">Custom</string>
+    <string name="playback_auto_detail">Try ExoPlayer first for live TV and mpv first for movies and series.</string>
+    <string name="playback_performance_detail">Try ExoPlayer first for everything, with mpv as fallback.</string>
+    <string name="playback_compatibility_detail">Try mpv first for everything, with ExoPlayer as fallback.</string>
+    <string name="playback_example_channels">Sample channels</string>
+    <string name="playback_example_seek">Sample timeline</string>
+    <string name="playback_example_frame">Example · 4:3</string>
+    <string name="playback_example_number">%1$d  %2$s</string>
+    <string name="playback_example_seek_step">±%1$s</string>
+</resources>

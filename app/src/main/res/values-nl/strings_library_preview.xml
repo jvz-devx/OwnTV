@@ -1,0 +1,4 @@
+<resources>
+    <string name="library_preview_hidden">Alle rijen op het startscherm zijn verborgen</string>
+    <string name="library_preview_playlist">Alleen informatie uit de afspeellijst</string>
+</resources>

@@ -99,7 +99,7 @@ internal fun videoSectionCounts(vm: SettingsViewModel): List<Int> {
     val multiview by vm.multiviewEnabled.collectAsStateWithLifecycle()
     val perPlaylist = sources.isNotEmpty()
     return listOf(
-        5 + (if (perPlaylist) 2 else 0),
+        6 + (if (perPlaylist) 2 else 0),
         6 + (if (vm.tunnelingSupported) 1 else 0),
         5,
         3,
@@ -148,6 +148,7 @@ internal val SUBTITLE_APPEARANCE_SEARCH_ROWS: List<Int> = listOf(
 /** Every row of this screen that can be pinned to Quick, in the order the sections show them. */
 internal val VIDEO_QUICK_ROWS: List<VideoQuickRef> by lazy {
     listOf(
+        VideoQuickRef("vp_engine_preset", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.playback_preset_title, R.string.playback_preset_detail),
         VideoQuickRef("vp_live_engine", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_live_tv_player, R.string.settings_live_player_description),
         VideoQuickRef("vp_live_engine_sources", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_live_engine_per_playlist, R.string.settings_live_engine_per_playlist_description),
         VideoQuickRef("vp_reset_live_pins", SECTION_PLAYER, OwnTVIcon.PLAY, R.string.settings_reset_live_player_choices, R.string.settings_reset_live_player_choices_description),
@@ -290,6 +291,11 @@ internal fun videoQuickBinding(key: String, vm: SettingsViewModel): VideoQuickBi
             // Below Android 12 turning it ON asks first, and that warning lives on the screen itself.
             val needsWarning = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S
             if (!on && needsWarning) link(onOff(on)) else toggle(onOff(on)) { vm.setAutoFrameRate(live, !on) }
+        }
+        "vp_engine_preset" -> {
+            val live by vm.liveEnginePreference.collectAsStateWithLifecycle()
+            val vod by vm.vodEnginePreference.collectAsStateWithLifecycle()
+            link(stringResource(playerPreset(live, vod)?.label ?: R.string.playback_preset_custom))
         }
         "vp_live_engine" -> {
             val engine by vm.liveEnginePreference.collectAsStateWithLifecycle()
@@ -750,6 +756,19 @@ internal fun VideoPlayerGroupRows(
             sections.forEach { section ->
                 when (section) {
                     SECTION_PLAYER -> {
+        val preset = playerPreset(liveEngine, vodEngine)
+        KeyedSettingRow(
+            quickKey = "vp_engine_preset",
+            choices = PlayerPreset.entries.map { stringResource(it.label) },
+            chosen = preset?.ordinal ?: -1,
+            recommended = PlayerPreset.AUTO.ordinal,
+            icon = OwnTVIcon.PLAY,
+            title = stringResource(R.string.playback_preset_title),
+            desc = stringResource(R.string.playback_preset_detail),
+            value = SettingValue.Choice(stringResource(preset?.label ?: R.string.playback_preset_custom)),
+            modifier = Modifier.focusRequester(dialogRowFocus.getValue(Dialog.PRESET)),
+            onClick = { savedScroll = scrollState.value; dialog = Dialog.PRESET },
+        )
         KeyedSettingRow(
             quickKey = "vp_live_engine",
             choices = EnginePreference.entries.map { engineLabel(it) },
@@ -1451,6 +1470,20 @@ internal fun VideoPlayerGroupRows(
     }
 
     when (dialog) {
+        Dialog.PRESET -> PickerDialog(
+            title = stringResource(R.string.playback_preset_title),
+            subtitle = stringResource(R.string.playback_preset_detail),
+            options = PlayerPreset.entries.map { it.name to stringResource(it.label) },
+            descriptions = PlayerPreset.entries.associate { it.name to stringResource(it.detail) },
+            selected = playerPreset(liveEngine, vodEngine)?.name.orEmpty(),
+            onSelect = {
+                val preset = PlayerPreset.valueOf(it)
+                vm.setLiveEnginePreference(preset.live)
+                vm.setVodEnginePreference(preset.vod)
+                dialog = Dialog.NONE
+            },
+            onDismiss = { dialog = Dialog.NONE },
+        )
         Dialog.LIVE_ENGINE -> PickerDialog(
             title = stringResource(R.string.settings_live_tv_player),
             options = engineOptions(default = EnginePreference.EXO_FIRST),
@@ -2006,6 +2039,7 @@ private fun dialogForQuickKey(key: String): Dialog? = when (key) {
     "vp_afr" -> Dialog.AFR_WARNING
     "vp_afr_live" -> Dialog.AFR_LIVE_WARNING
     "vp_multiview_tiles" -> Dialog.MULTIVIEW_TILES
+    "vp_engine_preset" -> Dialog.PRESET
     "vp_live_engine" -> Dialog.LIVE_ENGINE
     "vp_live_engine_sources" -> Dialog.LIVE_ENGINE_SOURCES
     "vp_vod_engine" -> Dialog.VOD_ENGINE
@@ -2044,7 +2078,16 @@ private fun dialogForQuickKey(key: String): Dialog? = when (key) {
     else -> null
 }
 
-private enum class Dialog { NONE, LIVE_ENGINE, LIVE_ENGINE_SOURCES, LIVE_ENGINE_SOURCE, LIVE_LATENCY_SOURCES, LIVE_LATENCY_SOURCE, LIVE_LATENCY_CUSTOM_SOURCE, VOD_ENGINE, VOD_ENGINE_SOURCES, VOD_ENGINE_SOURCE, ZOOM, VOLUME, RESET_SAVED_ZOOM, RESET_SAVED_VOLUME, RESET_SAVED_AUDIO_DELAY, RESET_SAVED_TRACKS, SEEK_STEP, LIVE_REWIND_STEP, SUB_STYLE, SUB_LANG, AUDIO_LANG, SURROUND, FFMPEG_AUDIO, AUDIO_SYNC, OUTPUT_AUDIO_DELAY, RESUME, LIVE_LATENCY, LIVE_CUSTOM, LIVE_PREROLL, LIVE_TUNE_TIMEOUT, LIVE_TUNE_TIMEOUT_SOURCES, LIVE_TUNE_TIMEOUT_SOURCE, LIVE_PREROLL_SOURCES, LIVE_PREROLL_SOURCE, EXTERNAL_PLAYER, PREVIEW_ON_OK, RESET_PINS, RESET_LIVE_PINS, AFR_WARNING, AFR_LIVE_WARNING, AFR_PAUSE, VOD_BUFFER, VOD_TIMEOUT, VOD_RECONNECTS, TIMESHIFT_WINDOW, TIMESHIFT_RESUME, MAX_QUALITY, MINI_PLAYER, MULTIVIEW_TILES, MULTIVIEW_WARNING }
+private enum class PlayerPreset(val label: Int, val detail: Int, val live: EnginePreference, val vod: EnginePreference) {
+    AUTO(R.string.playback_preset_auto, R.string.playback_auto_detail, EnginePreference.EXO_FIRST, EnginePreference.MPV_FIRST),
+    PERFORMANCE(R.string.playback_preset_performance, R.string.playback_performance_detail, EnginePreference.EXO_FIRST, EnginePreference.EXO_FIRST),
+    COMPATIBILITY(R.string.playback_preset_compatibility, R.string.playback_compatibility_detail, EnginePreference.MPV_FIRST, EnginePreference.MPV_FIRST),
+}
+
+private fun playerPreset(live: EnginePreference, vod: EnginePreference) =
+    PlayerPreset.entries.firstOrNull { it.live == live && it.vod == vod }
+
+private enum class Dialog { NONE, PRESET, LIVE_ENGINE, LIVE_ENGINE_SOURCES, LIVE_ENGINE_SOURCE, LIVE_LATENCY_SOURCES, LIVE_LATENCY_SOURCE, LIVE_LATENCY_CUSTOM_SOURCE, VOD_ENGINE, VOD_ENGINE_SOURCES, VOD_ENGINE_SOURCE, ZOOM, VOLUME, RESET_SAVED_ZOOM, RESET_SAVED_VOLUME, RESET_SAVED_AUDIO_DELAY, RESET_SAVED_TRACKS, SEEK_STEP, LIVE_REWIND_STEP, SUB_STYLE, SUB_LANG, AUDIO_LANG, SURROUND, FFMPEG_AUDIO, AUDIO_SYNC, OUTPUT_AUDIO_DELAY, RESUME, LIVE_LATENCY, LIVE_CUSTOM, LIVE_PREROLL, LIVE_TUNE_TIMEOUT, LIVE_TUNE_TIMEOUT_SOURCES, LIVE_TUNE_TIMEOUT_SOURCE, LIVE_PREROLL_SOURCES, LIVE_PREROLL_SOURCE, EXTERNAL_PLAYER, PREVIEW_ON_OK, RESET_PINS, RESET_LIVE_PINS, AFR_WARNING, AFR_LIVE_WARNING, AFR_PAUSE, VOD_BUFFER, VOD_TIMEOUT, VOD_RECONNECTS, TIMESHIFT_WINDOW, TIMESHIFT_RESUME, MAX_QUALITY, MINI_PLAYER, MULTIVIEW_TILES, MULTIVIEW_WARNING }
 
 /** "Auto" for 0, else seconds ("60s") — the film buffer and network timeout choices. */
 @Composable
@@ -2428,7 +2471,7 @@ private fun subtitleFontFamilyLabel(family: AppFontFamily): String = stringResou
  * gets a line of its own, with its name.
  */
 @Composable
-private fun SubtitlePreview(
+internal fun SubtitlePreview(
     enabled: Boolean,
     scaleExo: Float,
     scaleMpv: Float,

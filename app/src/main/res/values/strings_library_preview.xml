@@ -1,0 +1,4 @@
+<resources>
+    <string name="library_preview_hidden">All home rows are hidden</string>
+    <string name="library_preview_playlist">Playlist details only</string>
+</resources>
