@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -438,10 +440,20 @@ private fun BoxScope.Details(focus: Boolean, keys: Boolean, art: LookExampleArt,
             .then(if (inPicture || inLight) Modifier else Modifier.background(StageColors.Panel)),
     ) {
         if (inPicture && !inLight && LocalLookOnSurface.current) LookColumnLeaves()
-        ExamplePicture(
-            art, ExampleDrawings.poster,
-            Modifier.padding(start = StageFrame.Nav + 28.mpx, top = StageFrame.HeadTop).width(392.mpx).aspectRatio(2f / 3f).then(layers.film(FilmPart.POSTER)).clip(RoundedCornerShape(StageRadii.Poster)),
-        )
+        Box(
+            Modifier.padding(start = StageFrame.Nav + 28.mpx, top = StageFrame.HeadTop).width(392.mpx)
+                .aspectRatio(2f / 3f).then(layers.film(FilmPart.POSTER)).clip(RoundedCornerShape(StageRadii.Poster)),
+        ) {
+            ExamplePicture(art, ExampleDrawings.poster, Modifier.matchParentSize())
+            BasicText(
+                text = stringResource(R.string.ap_film),
+                style = stageText(54, 700).copy(color = androidx.compose.ui.graphics.Color(0xff2a1a08)),
+                modifier = Modifier.padding(horizontal = 28.mpx, vertical = 25.mpx).fillMaxWidth().heightIn(max = 158.mpx),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = 22.mpxSp, maxFontSize = 54.mpxSp, stepSize = 1.mpxSp),
+            )
+        }
     }
     val content = Modifier.arrives(ExamplePart.CONTENT, arrive)
     Column(Modifier.padding(start = StageFrame.Nav + StageFrame.Main, end = StageFrame.End, top = StageFrame.HeadTop, bottom = StageFrame.BodyBottom).fillMaxSize().then(content)) {
