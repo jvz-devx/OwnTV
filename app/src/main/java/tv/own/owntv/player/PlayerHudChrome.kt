@@ -88,7 +88,7 @@ internal fun ChannelOsdCard(
             // The new channel arrives before its guide rows. Hold only the previous dimensions
             // during that gap, never the old programme text. The logo stays centred in the row.
             val guideSize = if (guide == null || ms == 0) Modifier else Modifier.animateContentSize(
-                animationSpec = tween(durationMillis = ms * 2 / 3, delayMillis = ms / 2),
+                animationSpec = tween(durationMillis = ms * 2 / 3),
             )
             Column(guideSize) {
                 Text(title.orEmpty(), style = stageText(34, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
