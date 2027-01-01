@@ -50,6 +50,8 @@ import tv.own.owntv.ui.components.ChannelNamePlate
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
+import androidx.compose.ui.geometry.Offset
+import tv.own.owntv.ui.stage.drawnAt
 import tv.own.owntv.ui.stage.LocalPictureFocus
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageSpecChip
@@ -180,9 +182,10 @@ internal fun LiveStagePane(
     plate: Boolean = false,
     /** How much of the description there is room for. */
     descriptionLines: Int = 3,
+    channelStep: ChannelStep? = null,
 ) {
     Column(modifier) {
-        LivePicture(channel, channelName, previewEngine, showVideo, singleSessionBlocked, showNumber, plate)
+        LivePicture(channel, channelName, previewEngine, showVideo, singleSessionBlocked, showNumber, plate, channelStep)
         // Nothing until the first channel gets the focus. Its text comes in the frame after that, not in the same one.
         var hasText by remember { mutableStateOf(title != null) }
         LaunchedEffect(title != null) {
@@ -243,6 +246,7 @@ private fun LivePicture(
     singleSessionBlocked: Boolean,
     showNumber: Boolean,
     plate: Boolean,
+    channelStep: ChannelStep?,
 ) {
     val previewState by previewEngine.state.collectAsStateWithLifecycle()
     val streamChips by previewEngine.streamChips.collectAsStateWithLifecycle()
@@ -261,7 +265,8 @@ private fun LivePicture(
             // The logo has two thirds of the picture, in a small pane and in a large one.
             ChannelLogoTile(
                 logoUrl = channel.displayLogoUrl,
-                modifier = Modifier.fillMaxWidth(0.66f).fillMaxHeight(0.73f),
+                modifier = Modifier.fillMaxWidth(0.66f).fillMaxHeight(0.73f)
+                    .drawnAt { Offset(0f, (channelStep?.offset(channel.id) ?: 0f) * 22.mpx.toPx()) },
                 fill = Color.Transparent,
             ) { ChannelNamePlate(channel.name, PicturePlate) }
         }

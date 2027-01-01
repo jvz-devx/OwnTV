@@ -47,6 +47,7 @@ import tv.own.owntv.core.live.ProviderName
 import tv.own.owntv.core.parser.XtEpgEntry
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.drawStageGlyph
+import tv.own.owntv.ui.stage.drawnAt
 import tv.own.owntv.ui.stage.LocalPictureFocus
 import tv.own.owntv.ui.stage.PlaylistMark
 import tv.own.owntv.ui.stage.StageHeartCell
@@ -108,6 +109,7 @@ internal fun LiveChannelRow(
     trailing: String? = null,
     /** Optional minute clock read inside the row only when a live programme needs time left / progress. */
     clock: State<Long>? = null,
+    channelStep: ChannelStep? = null,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val rowFocus = remember { FocusRequester() }
@@ -159,6 +161,7 @@ internal fun LiveChannelRow(
                 line = now?.title,
                 mark = mark,
                 number = number,
+                channelStep = channelStep,
                 catchup = channel.catchup,
                 end = trailing ?: now?.let { timeLeftInRowText(minutesLeft(it, atMs)) },
                 progress = if (trailing == null && now != null) progressOf(now, atMs) else null,
@@ -200,8 +203,11 @@ internal fun LiveChannelRowBody(
     progress: Float? = null,
     marked: Boolean = false,
     endMarked: Boolean = false,
+    channelStep: ChannelStep? = null,
 ) {
     ChannelWords(
+        channelStep = channelStep,
+        channelId = channel.id,
         number = number,
         name = name,
         catchup = catchup,
@@ -212,7 +218,8 @@ internal fun LiveChannelRowBody(
         marked = marked,
         endMarked = endMarked,
     )
-    Box(Modifier.padding(start = numberRoom(number).mpx)) {
+    val plate = Modifier.padding(start = numberRoom(number).mpx)
+    Box(if (channelStep == null) plate else plate.drawnAt { Offset(0f, channelStep.offset(channel.id) * 9.mpx.toPx()) }) {
         LivePlate(channel.displayLogoUrl, PLATE_WIDTH.mpx, PLATE_HEIGHT.mpx, StageRadii.Plate, channel.name)
     }
 }
@@ -231,6 +238,8 @@ private fun numberRoom(number: String?): Int = when {
  */
 @Composable
 private fun ChannelWords(
+    channelStep: ChannelStep?,
+    channelId: Long,
     number: String?,
     name: ProviderName,
     catchup: Boolean,
@@ -293,7 +302,8 @@ private fun ChannelWords(
                     val accent = if (focused.value) palette.focusInk else pageAccent
                     if (numberText != null) {
                         val at = fromStart(middle(numberPlace, numberText.size.width), rowTop + middle(rowHeight, numberText.size.height), numberText.size.width)
-                        drawText(numberText, if (marked) accent else palette.dim, at)
+                        val shift = (channelStep?.offset(channelId) ?: 0f) * 13.mpx.toPx()
+                        drawText(numberText, if (marked) accent else palette.dim, at + Offset(0f, shift))
                     }
                     drawText(nameText, if (marked) accent else palette.text, inLine(start, nameText.size.width, nameText.size.height))
                     var next = start + nameText.size.width + gap

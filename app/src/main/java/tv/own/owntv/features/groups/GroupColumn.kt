@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -40,6 +41,11 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onGloballyPositioned
+import tv.own.owntv.features.live.FavoriteFlight
+import tv.own.owntv.features.live.HeartAnchor
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -174,6 +180,7 @@ internal fun GroupColumn(
     /** The search for a group, kept by the screen's view model. Without [onQueryChange] there is no search row. */
     query: String = "",
     onQueryChange: ((String) -> Unit)? = null,
+    favoriteFlight: FavoriteFlight? = null,
 ) {
     val parts = remember(groups) { ColumnGroups(groups) }
     val resources = LocalResources.current
@@ -251,6 +258,7 @@ internal fun GroupColumn(
                     val canHold = holdOn(row) != null
                     GroupColumnLine(
                         row = row,
+                        flight = favoriteFlight?.takeIf { (row as? GroupColumnRow.Group)?.group?.item?.key == LiveKey.Favorites },
                         text = text,
                         state = state,
                         open = i == openRow,
@@ -421,6 +429,7 @@ private fun GroupSearchField(state: GroupColumnState, query: String, onQueryChan
 /** One row. The focus is drawn here by the state, because the column itself is what holds it. */
 @Composable
 private fun GroupColumnLine(
+    flight: FavoriteFlight?,
     row: GroupColumnRow,
     text: GroupColumnText,
     state: GroupColumnState,
@@ -454,13 +463,13 @@ private fun GroupColumnLine(
             is GroupColumnRow.Heading -> headingCount(title, row, text)
             else -> null
         }
-        GroupColumnWords(row, title, number, icon = groupColumnIcon(row, count, state.type), open, mark?.shownColor)
+        GroupColumnWords(row, title, number, icon = groupColumnIcon(row, count, state.type), open, mark?.shownColor, flight)
     }
 }
 
 /** What stands in a row: the icon, the name with its tags, the count, the chevron of a heading and the dot of the playlist. */
 @Composable
-private fun GroupColumnWords(row: GroupColumnRow, title: String, number: String?, icon: RowIcon?, open: Boolean, dot: Color?) {
+private fun GroupColumnWords(row: GroupColumnRow, title: String, number: String?, icon: RowIcon?, open: Boolean, dot: Color?, flight: FavoriteFlight?) {
     val measurer = rememberKeptMeasurer()
     val heading = row as? GroupColumnRow.Heading
     val tags = (row as? GroupColumnRow.Group)?.group?.tags?.takeIf { it.isNotEmpty() }
@@ -474,9 +483,24 @@ private fun GroupColumnWords(row: GroupColumnRow, title: String, number: String?
         true -> if (icon.isFilled) StageColors.Favorite else StageColors.Text
         else -> quiet
     }
+    val heartColor = StageColors.Favorite
+    val anchor = if (flight == null) Modifier else {
+        val heart = remember(flight) { HeartAnchor() }
+        DisposableEffect(heart) {
+            onDispose { if (flight.target === heart) flight.target = null }
+        }
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val inset = with(LocalDensity.current) { (14 + (icon?.size ?: 0) / 2).mpx.toPx() }
+        Modifier.onGloballyPositioned {
+            flight.target = heart
+            heart.coordinates = it
+            heart.iconOffset = (inset - it.size.width / 2f) * (if (rtl) -1 else 1)
+        }
+    }
     Spacer(
         Modifier
             .fillMaxSize()
+            .then(anchor)
             .spokenAs(listOf(title, tags, number))
             .drawWithCache {
                 val height = size.height.toInt()
@@ -506,7 +530,15 @@ private fun GroupColumnWords(row: GroupColumnRow, title: String, number: String?
                     }
                     drawText(titleText, titleColor, place(start, titleText))
                     if (tagText != null) drawText(tagText, tagColor, place(tagStart, tagText))
-                    if (numberText != null) drawText(numberText, quiet, place(numberStart, numberText))
+                    if (numberText != null) {
+                        val at = place(numberStart, numberText)
+                        val pulse = flight?.pulse ?: 0f
+                        if (pulse == 0f) drawText(numberText, quiet, at)
+                        else {
+                            val pivot = at + Offset(numberText.size.width / 2f, numberText.size.height / 2f)
+                            scale(1f + 0.18f * pulse, pivot) { drawText(numberText, lerp(quiet, heartColor, pulse), at) }
+                        }
+                    }
                     if (heading != null) {
                         val at = place(chevronStart, chevronSize, chevronSize)
                         val chevron = when {

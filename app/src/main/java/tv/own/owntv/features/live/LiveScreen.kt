@@ -38,6 +38,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -401,9 +402,23 @@ fun LiveScreen(
     // still has focus, and the newest press cancels the step still in flight.
     var stepTarget by remember { mutableStateOf<Int?>(null) }
     var stepJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val channelStep = remember(listKey) { ChannelStep() }
+    val flight = remember(listKey, lockedKey) { FavoriteFlight() }
+    val flightMs = pageMotionMs(420)
+    val channelMs = pageMotionMs(155)
     val stepMs = pageMotionMs(ROW_GLIDE_MS)
     val listScroll = remember { StepScrollSpec() }
     fun stepTo(i: Int) {
+        val previous = place
+        fun focusStep(): Boolean {
+            val requester = if (place?.part == RowPart.HEART) heartFocus(i) else rowFocus(i)
+            val success = runCatching { requester.requestFocus() }.getOrDefault(false)
+            val current = place
+            if (success && channelMs > 0 && !HeldKeys.isHeld && previous != null && current != null &&
+                current.index == i && previous.id != current.id
+            ) channelStep.move(scope, current.id, i.compareTo(previous.index), channelMs)
+            return success
+        }
         stepTarget = i
         stepJob?.cancel()
         stepJob = scope.launch {
@@ -420,7 +435,7 @@ fun LiveScreen(
             // from where the list is then. A held key is ahead of any glide and jumps.
             if (row != null && stepMs > 0 && !HeldKeys.isHeld && abs(delta) <= 2 * step && channels.itemSnapshotList.getOrNull(i) != null) {
                 listScroll.isGliding = true
-                if (runCatching { (if (place?.part == RowPart.HEART) heartFocus(i) else rowFocus(i)).requestFocus() }.getOrDefault(false)) {
+                if (focusStep()) {
                     stepTarget = null
                     if (delta != 0f) effectiveListState.glideBy(delta, stepMs)
                     listScroll.isGliding = false
@@ -434,7 +449,7 @@ fun LiveScreen(
             // Past the rows that are loaded: the step ends when the next page is in.
             if (channels.itemSnapshotList.getOrNull(i) == null) focusNear(i)
             // From a heart to the next heart, so several channels can be marked in one go.
-            else runCatching { (if (place?.part == RowPart.HEART) heartFocus(i) else rowFocus(i)).requestFocus() }
+            else focusStep()
             stepTarget = null
         }
     }
@@ -721,6 +736,7 @@ fun LiveScreen(
                 groups = railItems,
                 openKey = selectedKey,
                 counts = railCounts,
+                favoriteFlight = flight,
                 state = column,
                 onOpen = { enterJob?.cancel(); vm.select(it.key) },
                 onEnter = ::enterGroup,
@@ -837,6 +853,7 @@ fun LiveScreen(
                                     if (previewChannel?.id == channel.id) previewGuide?.now ?: known else known
                                 }
                             }
+                            val heart = remember(channel.id) { HeartAnchor() }
                             val favorite by remember(channel.id) { derivedStateOf { channel.id in favoriteIds } }
                             val isTarget by remember(channel.id) {
                                 derivedStateOf { targetChannelIdState.value == channel.id }
@@ -845,6 +862,7 @@ fun LiveScreen(
                             fun details() { contextChannelId = channel.id; if (channel.catchup) onWatchback(channel) else programmeDetails = channel }
                             LiveChannelRow(
                                 clock = rowClock,
+                                channelStep = channelStep,
                                 channel = channel,
                                 name = parsed,
                                 now = now,
@@ -877,12 +895,16 @@ fun LiveScreen(
                                     selectedId = if (isTarget) channel.id else null, selectedFocus = selFocus,
                                     firstItemFocus = firstItemFocus,
                                 ).focusRequester(rowFocus(index)),
-                                heartModifier = Modifier.focusRequester(heartFocus(index)),
+                                heartModifier = Modifier.focusRequester(heartFocus(index)).onGloballyPositioned { heart.coordinates = it },
                                 onStart = { if (lockedKey == null) column.focus() },
                                 // Past the heart are the channel's programs: what has been on where it can go back, else what comes.
                                 onEnd = ::details,
                                 onToggleFavorite = {
                                     multiviewToast.showFavourite(multiviewRes, shownChannelName(channel.name), added = channel.id !in favoriteIds)
+                                    flight.toggle(scope, if (favorite || channel.id in vm.favoriteIds.value) null else heart.center(), flightMs) {
+                                        vm.favoriteIds.first { channel.id in it }
+                                        true
+                                    }
                                     vm.toggleFavorite(channel)
                                 },
                                 onFocus = { part ->
@@ -931,6 +953,7 @@ fun LiveScreen(
             ) {
                 LiveStagePane(
                     channel = videoChannel,
+                    channelStep = channelStep,
                     channelName = videoChannel?.let { remember(it.name) { providerName(it.name).name } },
                     // The row knows what is on before the whole answer for this channel is in.
                     nowNext = previewGuide ?: shown?.let { nowProgrammes[it.id] }?.let { EpgNowNext(now = it, next = null) },
@@ -945,6 +968,7 @@ fun LiveScreen(
                 )
             }
         }
+        flight.Overlay(Modifier.matchParentSize())
     }
 
     programmeDetails?.let { ch ->
