@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="provider_online_count">Online · %1$d</string>
+    <string name="provider_home_count">Thuis · %1$d</string>
+    <string name="provider_local_backup">Lokale back-up</string>
+</resources>

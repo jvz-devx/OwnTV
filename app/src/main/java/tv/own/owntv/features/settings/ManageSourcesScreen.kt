@@ -3,6 +3,7 @@ package tv.own.owntv.features.settings
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.key
 import tv.own.owntv.ui.stage.ArrivingPage
+import tv.own.owntv.ui.stage.StageTag
 import tv.own.owntv.ui.stage.stageGlass
 import tv.own.owntv.ui.theme.stageText
 import tv.own.owntv.ui.theme.StageColors
@@ -332,6 +333,12 @@ fun ManageSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier, start
                         icon = tv.own.owntv.ui.components.OwnTVIcon.ADD, boxed = true,
                         modifier = Modifier.focusRequester(addFocus),
                     )
+                    if (sources.isNotEmpty() || webdav.isNotEmpty()) {
+                        val homeCount = sources.count { it.type == SourceType.JELLYFIN }
+                        Spacer(Modifier.width(10.mpx))
+                        StageTag(stringResource(R.string.provider_online_count, sources.size - homeCount), tint = StageColors.Text)
+                        StageTag(stringResource(R.string.provider_home_count, homeCount + webdav.size), tint = StageColors.Text)
+                    }
                 },
             ) {
                 if (sources.isEmpty() && webdav.isEmpty()) StageSettingsNote(stringResource(R.string.settings_sources_empty), null)
@@ -380,11 +387,12 @@ fun ManageSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier, start
                 // WebDAV servers: the same list as Downloads › Download servers, edited in the same form.
                 if (webdav.isNotEmpty() && sources.none { it.type == SourceType.JELLYFIN }) tv.own.owntv.ui.stage.StageGroupLabel(homeLabel)
                 webdav.forEach { server ->
+                    val kind = stringResource(if (server.smb) R.string.setup_smb else R.string.setup_webdav)
+                    val title = server.title.takeUnless { it == server.root.substringAfter("://") }
                     StageSettingRow(
                         icon = OwnTVIcon.NETWORK,
-                        title = server.title,
-                        desc = listOfNotNull(stringResource(if (server.smb) R.string.setup_smb else R.string.setup_webdav),
-                            server.root.substringAfter("://").takeIf { it != server.title },
+                        title = providerLabel(title.orEmpty(), kind),
+                        desc = listOfNotNull(kind,
                             stringResource(if (server.readOnly) R.string.server_read_only else R.string.settings_sources_webdav_use))
                             .joinToString(stringResource(R.string.settings_sources_details_separator)),
                         value = SettingValue.Action(stringResource(R.string.common_edit)),
@@ -398,7 +406,7 @@ fun ManageSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier, start
 
         resyncChoice?.let { src ->
             ResyncChoiceDialog(
-                sourceName = src.name,
+                sourceName = providerLabel(src.name, defaultPlaylistName),
                 onNormal = { vm.resync(src); resyncChoice = null },
                 onClean = { vm.resync(src, clean = true); resyncChoice = null },
                 onDismiss = { resyncChoice = null },
@@ -432,7 +440,7 @@ fun ManageSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier, start
 
         confirmDelete?.let { src ->
             ConfirmDialog(
-                title = stringResource(R.string.settings_sources_delete_title, src.name),
+                title = stringResource(R.string.settings_sources_delete_title, providerLabel(src.name, defaultPlaylistName)),
                 message = stringResource(R.string.settings_sources_delete_message),
                 onConfirm = { vm.delete(src); confirmDelete = null },
                 onDismiss = { confirmDelete = null },
@@ -440,6 +448,10 @@ fun ManageSourcesScreen(onBack: () -> Unit, modifier: Modifier = Modifier, start
         }
     }
 }
+
+// A server without a custom display name can inherit its address.
+private fun providerLabel(name: String, fallback: String): String =
+    name.takeUnless { it.isBlank() || "://" in it || '/' in it || '@' in it || '?' in it || '=' in it } ?: fallback
 
 @Composable
 private fun SourceRow(
@@ -466,21 +478,18 @@ private fun SourceRow(
 ) {
     val activeSync = syncState as? CatalogSyncState.Syncing
     val activeCounts = activeSync?.countsLabel(source.type, counts)
-    val typeName = stringResource(
-        when (source.type) {
-            SourceType.XTREAM -> R.string.settings_sources_type_xtream
-            SourceType.M3U -> R.string.settings_sources_type_m3u
-            SourceType.STALKER -> R.string.settings_sources_type_stalker
-            SourceType.JELLYFIN -> R.string.setup_jellyfin
-            SourceType.LOCAL_BACKUP -> R.string.settings_sources_backup
-        },
-        // Never the account in it: the user name and password of an M3U address are the login.
-        tv.own.owntv.core.network.HttpClient.redactUrl(source.url),
-    )
+    val typeName = when (source.type) {
+        SourceType.XTREAM -> "Xtream"
+        SourceType.M3U -> "M3U"
+        SourceType.STALKER -> "Stalker"
+        SourceType.JELLYFIN -> stringResource(R.string.setup_jellyfin)
+        SourceType.LOCAL_BACKUP -> stringResource(R.string.provider_local_backup)
+    }
+    val label = providerLabel(source.name, typeName)
     val visibleCounts = if (activeSync == null) counts?.breakdownText() else activeCounts?.displayText()
     val sep = stringResource(R.string.settings_sources_details_separator)
-    // The row's line: counts, refresh and expiry; the URL itself goes to the panel.
     val line = buildList {
+        add(typeName)
         if (!visibleCounts.isNullOrBlank()) add(visibleCounts)
         else if (activeSync != null) add(stringResource(R.string.settings_sources_preparing_detail))
         if (autoRefresh.mode != PlaylistAutoRefresh.OFF) add(stringResource(R.string.settings_sources_auto_refresh, playlistAutoRefreshLabel(autoRefresh)))
@@ -490,6 +499,7 @@ private fun SourceRow(
         isDeleting -> stringResource(R.string.settings_sources_deleting)
         activeSync != null -> resyncProgressPercent(activeSync.baseItemCount, activeSync.totalProcessed)
             ?.let { stringResource(R.string.sync_progress_percent, it) } ?: stringResource(R.string.sync_progress_syncing)
+        syncState.isActive -> stringResource(R.string.settings_sources_preparing_detail)
         isDefault -> stringResource(R.string.settings_sources_default)
         else -> null
     }
@@ -509,15 +519,18 @@ private fun SourceRow(
     ) + orderActions + StageAction(OwnTVIcon.TRASH, stringResource(R.string.settings_sources_delete), onDelete, danger = true)
     StageSettingRow(
         icon = OwnTVIcon.PLAYLIST,
-        title = source.name,
-        desc = line.ifBlank { typeName },
-        value = status?.let { SettingValue.Action(it) },
+        title = label,
+        desc = line,
+        value = status?.let { SettingValue.Custom { StageTag(it, tint = StageColors.Text) } },
         onClick = { runCatching { actionsFocus.requestFocus() } },
         keepPanel = keepPanel,
         help = SettingHelp(
-            title = source.name,
-            // The address on one line, the counts on the next, then its place among the playlists.
-            text = listOfNotNull(typeName, visibleCounts, place).joinToString("\n"),
+            title = label,
+            text = listOfNotNull(
+                listOfNotNull(typeName, status).joinToString(sep),
+                visibleCounts?.takeIf { it.isNotBlank() },
+                place,
+            ).joinToString("\n"),
             hints = listOf(
                 HorizontalDirection.END.arrow(LocalLayoutDirection.current) to stringResource(R.string.settings_key_actions),
                 stringResource(R.string.common_back) to stringResource(R.string.common_nav_settings),
@@ -657,7 +670,7 @@ internal fun SourceTestDialog(
     tv.own.owntv.ui.stage.StagePopup(
         onDismiss = onDismiss,
         title = stringResource(R.string.settings_sources_test_title),
-        body = state.sourceName,
+        body = providerLabel(state.sourceName, stringResource(R.string.setup_name_default_playlist)),
         buttons = {
             // Only once the quick check has finished: a measurement on top of a running request would
             // race it for the same connection.

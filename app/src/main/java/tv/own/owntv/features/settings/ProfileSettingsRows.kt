@@ -2,7 +2,27 @@ package tv.own.owntv.features.settings
 
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.tv.material3.Text
+import tv.own.owntv.features.profiles.ProfilePicture
+import tv.own.owntv.ui.stage.StageFrame
+import tv.own.owntv.ui.stage.StageSurface
+import tv.own.owntv.ui.theme.StageRadii
+import tv.own.owntv.ui.theme.stageAccent
+import tv.own.owntv.ui.theme.stageText
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,43 +106,48 @@ internal fun ProfileSettingsRows() {
         ),
     )
     val sep = stringResource(R.string.content_epg_bits_separator)
-    profiles.forEach { p ->
-        val inUse = p.id == activeProfileId
-        val line = listOfNotNull(
-            if (inUse) stringResource(R.string.settings_profile_in_use) else null,
-            if (p.isKids) stringResource(R.string.settings_profile_kids) else null,
-            stringResource(if (p.pinHash != null) R.string.settings_profile_pin_lock else R.string.settings_profile_no_lock),
-        ).joinToString(sep)
-        val inUseTag = stringResource(R.string.settings_profile_in_use).uppercase()
-        val kidsTag = stringResource(R.string.profiles_kids_tag).uppercase()
-        val pinTag = stringResource(R.string.profiles_pin).uppercase()
-        StageSettingRow(
-            icon = OwnTVIcon.PERSON,
-            title = p.name,
-            desc = line,
-            value = SettingValue.Custom {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
-                    if (inUse) StageTag(inUseTag, tint = StageColors.Text)
-                    if (p.isKids) StageTag(kidsTag)
-                    if (p.pinHash != null) StageTag(pinTag)
-                    if (!inUse) OwnTVIcon(OwnTVIcon.CHEVRON, StageColors.Muted, Modifier.size(20.mpx))
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = StageFrame.RowInset, vertical = 10.mpx)) {
+        val gap = 18.mpx
+        val columns = ((maxWidth + gap) / (280.mpx + gap)).toInt().coerceIn(1, 4)
+        // Leave room for pixel rounding so the last tile stays on its row.
+        val tile = Modifier.width((maxWidth - gap * (columns - 1)) / columns - 1.mpx)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalArrangement = Arrangement.spacedBy(gap),
+            maxItemsInEachRow = columns,
+        ) {
+            profiles.forEach { p ->
+                key(p.id) {
+                    val status = listOfNotNull(
+                        if (p.isKids) stringResource(R.string.settings_profile_kids) else null,
+                        stringResource(if (p.pinHash != null) R.string.settings_profile_pin_lock else R.string.settings_profile_no_lock),
+                    ).joinToString(sep)
+                    ProfileTile(
+                        name = p.name,
+                        detail = status,
+                        active = p.id == activeProfileId,
+                        focus = rowFocus.getOrPut(p.id) { FocusRequester() },
+                        help = help,
+                        modifier = tile,
+                        onClick = { returnTo = p.id; guarded(p) { editing = p } },
+                        onLongClick = if (profiles.size > 1) ({ returnTo = p.id; guarded(p) { confirmDelete = p } }) else null,
+                    ) { ProfilePicture(p.avatarId, p.avatarPath.orEmpty(), p.name, 94) }
                 }
-            },
-            onClick = { returnTo = p.id; guarded(p) { editing = p } },
-            onLongClick = if (profiles.size > 1) ({ returnTo = p.id; guarded(p) { confirmDelete = p } }) else null,
-            help = help,
-            modifier = Modifier.focusRequester(remember(p.id) { rowFocus.getOrPut(p.id) { FocusRequester() } }),
-        )
+            }
+            ProfileTile(
+                name = stringResource(R.string.settings_profile_add),
+                detail = stringResource(R.string.settings_profile_add_line),
+                active = false,
+                focus = addFocus,
+                help = help.copy(hints = listOf(
+                    stringResource(R.string.common_ok) to stringResource(R.string.settings_profile_add),
+                    stringResource(R.string.common_back) to stringResource(R.string.common_nav_settings),
+                )),
+                modifier = tile,
+                onClick = { returnTo = ADD_ROW; creating = true },
+            ) { OwnTVIcon(OwnTVIcon.ADD, StageColors.Text, Modifier.size(72.mpx)) }
+        }
     }
-    StageSettingRow(
-        icon = OwnTVIcon.SPARKLE,
-        title = stringResource(R.string.settings_profile_add),
-        desc = stringResource(R.string.settings_profile_add_line),
-        value = null,
-        onClick = { returnTo = ADD_ROW; creating = true },
-        help = help,
-        modifier = Modifier.focusRequester(addFocus),
-    )
 
     if (creating) {
         ProfileEditorDialog(
@@ -162,6 +187,9 @@ internal fun ProfileSettingsRows() {
             onConfirm = {
                 // Only an active-profile deletion changes the identity this Activity authenticated.
                 gateSession.invalidateIfDeletingActiveProfile(p.id, activeProfileId)
+                // The database can emit the removal after the dialog has already closed.
+                val index = profiles.indexOfFirst { it.id == p.id }
+                returnTo = (profiles.getOrNull(index + 1) ?: profiles.getOrNull(index - 1))?.id ?: ADD_ROW
                 vm.delete(p)
                 confirmDelete = null
             },
@@ -170,5 +198,52 @@ internal fun ProfileSettingsRows() {
             // closed the moment it appeared and a profile could never be deleted.
             modifier = Modifier.longPressMenuGuard(),
         )
+    }
+}
+
+@Composable
+private fun ProfileTile(
+    name: String,
+    detail: String,
+    active: Boolean,
+    focus: FocusRequester,
+    help: SettingHelp,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    picture: @Composable () -> Unit,
+) {
+    val panel = LocalSettingsPanel.current
+    val accent = stageAccent.accent
+    var longAt by remember { mutableLongStateOf(0L) }
+    StageSurface(
+        modifier = modifier.height(258.mpx).focusRequester(focus),
+        radius = StageRadii.Row,
+        idle = Modifier.background(if (active) accent.copy(alpha = 0.14f) else StageColors.Raised, RoundedCornerShape(StageRadii.Row)),
+        contentAlignment = Alignment.Center,
+        onClick = {
+            // A held OK must not also open the editor on release.
+            if (android.os.SystemClock.uptimeMillis() - longAt > 800) {
+                panel?.opener = focus
+                onClick()
+            }
+        },
+        onLongClick = onLongClick?.let { delete -> { longAt = android.os.SystemClock.uptimeMillis(); delete() } },
+    ) { focused ->
+        if (focused && panel != null) SideEffect { panel.show(help, detail, focus) }
+        if (active) {
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 10.mpx)) {
+                StageTag(stringResource(R.string.settings_profile_in_use), tint = if (focused) StageColors.Text else accent)
+            }
+        }
+        Column(
+            Modifier.padding(start = 12.mpx, end = 12.mpx, top = 32.mpx),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.mpx),
+        ) {
+            picture()
+            Text(name, style = stageText(28, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = stageText(20, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

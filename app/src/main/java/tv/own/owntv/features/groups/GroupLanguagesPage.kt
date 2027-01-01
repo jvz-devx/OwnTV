@@ -35,6 +35,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import tv.own.owntv.ui.stage.listChange
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -230,8 +231,10 @@ private val PreviewGap = 92.mpx
 /** One language: its place in the order in a box, its name, and how much of it there is. */
 @Composable
 private fun LanguageRow(language: LanguageFound, locale: Locale, place: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val surface = if (place > 0) stageAccent.accent.copy(alpha = 0.11f) else StageColors.ControlFill
     StageSurface(
         onClick = onClick,
+        idle = Modifier.background(surface, RoundedCornerShape(StageRadii.Row)),
         radius = StageRadii.Row,
         focusStyle = StageFocus.FX,
         modifier = modifier.fillMaxWidth().heightIn(min = SetupRowHeight),
@@ -241,7 +244,7 @@ private fun LanguageRow(language: LanguageFound, locale: Locale, place: Int, onC
         Row(Modifier.fillMaxWidth().padding(start = 12.mpx, end = 24.mpx), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(52.mpx)
+                    .size(52.mpx).listChange(place)
                     .then(
                         if (on) Modifier.background(a.accent, RoundedCornerShape(StageRadii.Row))
                         else Modifier.border(2.mpx, if (focused) LocalStagePalette.current.focusInk else StageColors.LineStrong, RoundedCornerShape(StageRadii.Row)),
@@ -277,6 +280,7 @@ private fun GroupListPreviewPanel(preview: GroupListPreview, locale: Locale) {
     Column(
         Modifier
             .width(PreviewWidth)
+            .listChange(preview.shown.map { it.code })
             .background(StageColors.Panel, RoundedCornerShape(16.mpx))
             .padding(start = 28.mpx, end = 28.mpx, top = 26.mpx, bottom = 30.mpx),
     ) {
@@ -286,9 +290,9 @@ private fun GroupListPreviewPanel(preview: GroupListPreview, locale: Locale) {
             Text(stringResource(R.string.groups_languages_none), style = small, color = StageColors.Muted, modifier = Modifier.padding(top = 14.mpx))
             return@Column
         }
-        preview.shown.forEach { language ->
+        preview.shown.forEachIndexed { index, language ->
             Text(
-                GroupLanguage.label(language.code, locale), style = stageText(26, 700).copy(lineHeight = 40.mpxSp), color = StageColors.Muted,
+                formatCount(index + 1) + "   " + GroupLanguage.label(language.code, locale), style = stageText(26, 700).copy(lineHeight = 40.mpxSp), color = stageAccent.accent,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.mpx),
             )
             language.examples.forEach { name ->
