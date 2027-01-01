@@ -59,6 +59,8 @@ import tv.own.owntv.ui.stage.StageFocusPalette
 import tv.own.owntv.ui.stage.StageHeart
 import tv.own.owntv.ui.stage.StageProgress
 import tv.own.owntv.ui.stage.StageSurface
+import tv.own.owntv.ui.stage.posterFrame
+import tv.own.owntv.ui.stage.rememberPictureLift
 import tv.own.owntv.ui.stage.stageStillBack
 import tv.own.owntv.ui.stage.stageStillBackground
 import tv.own.owntv.ui.theme.LocalStagePalette
@@ -156,7 +158,12 @@ internal fun HomeTile(
 @Composable
 internal fun HomeTileFace(name: String, progress: Float?, nameModifier: Modifier = Modifier, focused: Boolean = false, picture: @Composable BoxScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = 12.mpx, end = 12.mpx, top = 10.mpx, bottom = 6.mpx)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(StageRadii.Poster))) {
+        val lift = rememberPictureLift(focused)
+        val shape = RoundedCornerShape(StageRadii.Poster)
+        val frame = if (!lift.isTouched) Modifier.clip(shape) else remember(lift, shape) {
+            Modifier.posterFrame(lift, shape, growth = 0.03f)
+        }
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(frame)) {
             picture()
             if (progress != null && progress > 0f) PictureProgress(progress)
         }

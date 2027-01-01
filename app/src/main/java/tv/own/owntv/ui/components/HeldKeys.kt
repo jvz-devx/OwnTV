@@ -11,7 +11,8 @@ object HeldKeys {
     private const val QUICK_MS = 120L
 
     private var lastDown = 0L
-    private var lastKey = KeyEvent.KEYCODE_UNKNOWN
+    var lastKey = KeyEvent.KEYCODE_UNKNOWN
+        private set
 
     /** True from the second step in a row on, and until the next press that stands alone. */
     var isHeld = false

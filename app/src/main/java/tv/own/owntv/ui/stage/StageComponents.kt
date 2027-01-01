@@ -49,7 +49,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -198,7 +197,8 @@ private fun Modifier.stageClickable(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
 ) = if (onLongClick != null) {
-    combinedClickable(null, null, enabled, onLongClick = onLongClick, onClick = onClick)
+    then(if (enabled) HoldProgress else Modifier)
+        .combinedClickable(null, null, enabled, onLongClick = onLongClick, onClick = onClick)
 } else {
     clickable(null, null, enabled, onClick = onClick)
 }
@@ -807,14 +807,7 @@ private fun PictureCard(
     val lift = rememberPictureLift(focused)
     // One layer for both, and round the picture as a whole: the rating, the heart and the bar come along.
     val frame = if (!lift.isTouched) IdlePosterFrame else remember(lift) {
-        Modifier.graphicsLayer {
-            val scale = 1f + PictureLift.GROWS * lift.up
-            scaleX = scale
-            scaleY = scale
-            transformOrigin = TransformOrigin(0.5f, PictureLift.STILL)
-            shape = PosterShape
-            clip = true
-        }
+        Modifier.posterFrame(lift, PosterShape)
     }
     val palette = LocalStagePalette.current
     Column(

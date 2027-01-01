@@ -1,6 +1,7 @@
 package tv.own.owntv.ui.stage
 
 import android.animation.ValueAnimator
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,6 +10,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -157,6 +159,8 @@ internal class FocusFillNode(private var look: FocusFillElement) :
 internal class PictureLift {
     /** From 0, in its place, to 1. */
     var up by mutableFloatStateOf(0f)
+    var direction by mutableIntStateOf(0)
+    var glint by mutableFloatStateOf(0f)
 
     /** The card has the focus or had it. The others need nothing that moves. */
     var isTouched = false
@@ -167,6 +171,7 @@ internal class PictureLift {
         const val GROWS = 0.05f
         const val STILL = 0.7f
         const val MS = 160
+        const val GLINT_MS = 340
         const val BACK_MS = 120
         const val QUIET_MS = 120L
     }
@@ -178,15 +183,27 @@ internal fun rememberPictureLift(focused: Boolean): PictureLift {
     if (focused) lift.isTouched = true
     if (!lift.isTouched) return lift
     val ms = pageMotionMs(PictureLift.MS)
-    if (ms > 0) {
-        val backMs = pageMotionMs(PictureLift.BACK_MS)
-        LaunchedEffect(lift, focused) {
-            // While a key is held the frame runs over the posters as it is. The one it stops at comes forward then.
-            if (focused) while (HeldKeys.isHeld && HeldKeys.quietMs < PictureLift.QUIET_MS) delay(PictureLift.QUIET_MS / 3)
-            val from = lift.up
-            val to = if (focused) 1f else 0f
-            if (!focused && HeldKeys.isHeld) lift.up = 0f
-            else if (from != to) glide(if (focused) ms else backMs) { lift.up = lerp(from, to, it) }
+    val backMs = pageMotionMs(PictureLift.BACK_MS)
+    val glintMs = pageMotionMs(PictureLift.GLINT_MS)
+    LaunchedEffect(lift, focused, ms) {
+        lift.glint = 0f
+        lift.direction = 0
+        if (ms == 0) {
+            lift.up = 0f
+            return@LaunchedEffect
+        }
+        // Keep the existing lift after scrolling settles, but skip the tilt and light on repeated steps.
+        val held = HeldKeys.isHeld
+        if (focused && !held && HeldKeys.quietMs < PictureLift.QUIET_MS) lift.direction = HeldKeys.lastKey
+        if (focused) while (HeldKeys.isHeld && HeldKeys.quietMs < PictureLift.QUIET_MS) delay(PictureLift.QUIET_MS / 3)
+        val from = lift.up
+        val to = if (focused) 1f else 0f
+        if (!focused && held) lift.up = 0f
+        else if (from != to) glide(if (focused) ms else backMs) { lift.up = lerp(from, to, it) }
+        if (focused && !held && !HeldKeys.isHeld) {
+            glide(glintMs, LinearEasing) {
+                lift.glint = if (HeldKeys.isHeld) 0f else it
+            }
         }
     }
     return lift

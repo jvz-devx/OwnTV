@@ -11,12 +11,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -37,6 +40,8 @@ import tv.own.owntv.core.i18n.horizontalDirection
 import tv.own.owntv.features.groups.stepRow
 import tv.own.owntv.ui.components.HeldKeys
 import tv.own.owntv.ui.stage.glideBy
+import tv.own.owntv.ui.stage.glide
+import tv.own.owntv.ui.theme.mpx
 
 /** How long a move waits for its item to be loaded, in frames: about four seconds. */
 private const val WAIT_FRAMES = 240
@@ -64,6 +69,35 @@ internal fun ScrolledByFocus(content: @Composable () -> Unit) = CompositionLocal
 internal class VodListFocus(private val scope: CoroutineScope, private val count: () -> Int, private val loaded: (Int) -> Boolean) {
     private val requesters = HashMap<Int, FocusRequester>()
     private var job: Job? = null
+
+    // Only the blocked card moves. Never change scroll position or move the focus target.
+    private var rebound: Job? = null
+    private var edgeIndex by mutableStateOf(-1)
+    private var edgeX by mutableFloatStateOf(0f)
+    private var edgeY by mutableFloatStateOf(0f)
+
+    fun bump(item: Int, move: GridMove, left: Boolean) {
+        if (glideMs <= 0 || HeldKeys.isHeld || target != null) return
+        rebound?.cancel()
+        edgeIndex = item
+        val ms = glideMs
+        rebound = scope.launch {
+            glide(ms, androidx.compose.animation.core.LinearEasing) { t ->
+                val travel = kotlin.math.sin(t * kotlin.math.PI).toFloat() * (1f - 0.6f * t)
+                edgeX = if (move == GridMove.End) (if (left) -travel else travel) else 0f
+                edgeY = if (move == GridMove.Down) travel else 0f
+            }
+            edgeIndex = -1
+        }
+    }
+
+    fun edgeMotion(item: Int): Modifier = Modifier.drawWithContent {
+        if (edgeIndex != item || index != item) drawContent()
+        else {
+            val distance = 14.mpx.toPx()
+            translate(edgeX * distance, edgeY * distance) { this@drawWithContent.drawContent() }
+        }
+    }
 
     /** The glide to the row in focus. It goes on when the focus leaves the grid, or a row would stay cut in half. */
     private var gliding: Job? = null
@@ -192,10 +226,12 @@ internal fun Modifier.gridItem(
     onMenu: () -> Unit = {},
     onInfo: () -> Unit = {},
     /** The arrow to the end on the last item of a row. */
-    onEnd: () -> Unit = {},
+    onEnd: (() -> Unit)? = null,
 ): Modifier {
     val direction = LocalLayoutDirection.current
-    return focusRequester(focus.requester(index))
+    val atEdge = index + focus.columns >= count || index % focus.columns == focus.columns - 1
+    return then(if (atEdge) focus.edgeMotion(index) else Modifier)
+        .focusRequester(focus.requester(index))
         .onFocusChanged { if (it.isFocused) { focus.index = index; onFocused() } }
         .onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -218,7 +254,9 @@ internal fun Modifier.gridItem(
             when {
                 to == null -> { if (again) return@onPreviewKeyEvent true; focus.stop(); return@onPreviewKeyEvent onLeave(move) }
                 to != from -> focus.moveTo(to)
-                move == GridMove.End && !again -> onEnd()
+                move == GridMove.End && !again && onEnd != null -> onEnd()
+                !again && from == index && (move == GridMove.End || move == GridMove.Down) ->
+                    focus.bump(index, move, e.key == Key.DirectionLeft)
             }
             true
         }
