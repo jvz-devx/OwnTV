@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.tv.material3.Text
 import tv.own.owntv.R
-import tv.own.owntv.features.groups.GroupLanguage
 import tv.own.owntv.features.shell.MainSection
 import tv.own.owntv.features.shell.components.RailBottom
 import tv.own.owntv.features.shell.components.RailItemFace
@@ -228,20 +227,20 @@ private enum class GroupKind { GROUP, OPEN, HEADING, SHUT, QUIET }
 /** The column with the groups of Live TV. A favorite group stands at the top, also when it is [open]. */
 @Composable
 internal fun ExampleGroups(title: String, open: Boolean, cut: ExampleCut?, modifier: Modifier = Modifier) {
-    val dutch = GroupLanguage.label("nl", LocalConfiguration.current.locales[0])
+    val locale = LocalConfiguration.current.locales[0]
     StageColumn(title, modifier) {
         // What does not fit goes off the bottom, as in a list.
         Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true), verticalArrangement = Arrangement.spacedBy(2.mpx)) {
             GroupLine(stringResource(R.string.content_category_favorites), formatCount(FAVORITE_COUNT)) { StageHeart(true, 32) }
-            GroupLine(EXAMPLE_GROUP, formatCount(10), if (open) GroupKind.OPEN else GroupKind.GROUP) { StageHeart(true, 24, Modifier.padding(start = 3.mpx)) }
+            GroupLine(exampleGroup(), formatCount(10), if (open) GroupKind.OPEN else GroupKind.GROUP) { StageHeart(true, 24, Modifier.padding(start = 3.mpx)) }
             GroupLine(stringResource(R.string.content_category_recently_watched), formatCount(6), icon = OwnTVIcon.CLOCK)
             GroupLine(stringResource(R.string.content_category_all_channels), formatCount(91), icon = OwnTVIcon.LIVE_TV)
-            GroupLine(dutch, groups(3), GroupKind.HEADING)
-            GroupLine("REGIONAAL", formatCount(4))
-            GroupLine("SPORT", formatCount(4))
-            GroupLine("KINDEREN", formatCount(2))
+            GroupLine(locale.getDisplayLanguage(locale), groups(3), GroupKind.HEADING)
+            GroupLine(stringResource(R.string.content_genre_news).uppercase(locale), formatCount(4))
+            GroupLine(stringResource(R.string.content_genre_sport).uppercase(locale), formatCount(4))
+            GroupLine(stringResource(R.string.content_genre_kids).uppercase(locale), formatCount(2))
             GroupLine(stringResource(R.string.groups_general), groups(1), GroupKind.HEADING)
-            GroupLine("24/7 MUZIEK", formatCount(4))
+            GroupLine(stringResource(R.string.content_genre_music).uppercase(locale), formatCount(4))
             GroupLine(stringResource(R.string.groups_search), null, GroupKind.QUIET, OwnTVIcon.SEARCH)
             GroupLine(stringResource(R.string.groups_languages_change), null, GroupKind.QUIET, OwnTVIcon.LANGUAGE)
             GroupLine(stringResource(R.string.groups_others), groups(10), GroupKind.SHUT, modifier = Modifier.givesWay(cut, GROUPS_BOTTOM))
@@ -296,4 +295,11 @@ internal fun ExampleButton(icon: OwnTVIcon, text: String, on: Boolean, modifier:
     }
 }
 
-internal const val EXAMPLE_GROUP = "NEDERLAND"
+@Composable
+internal fun exampleGroup(): String {
+    val locale = LocalConfiguration.current.locales[0]
+    return androidx.compose.runtime.remember(locale) {
+        val region = android.icu.util.ULocale.addLikelySubtags(android.icu.util.ULocale.forLocale(locale))
+        region.toLocale().getDisplayCountry(locale).ifBlank { locale.getDisplayLanguage(locale) }.uppercase(locale)
+    }
+}

@@ -150,7 +150,7 @@ internal class SettingsUi(
         show(to)
         if (to == SettingsGroup.APPEARANCE) {
             appearance = AppearanceSection.PRESETS
-            appearanceIndex = 0
+            appearanceIndex = -1
         }
         focus = SettingsFocus.Rows
     }

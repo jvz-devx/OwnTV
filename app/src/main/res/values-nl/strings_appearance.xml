@@ -1,10 +1,4 @@
 <resources>
-    <string name="ap_north">Noorderlicht</string>
-    <string name="ap_velvet">Fluweel</string>
-    <string name="ap_sunset">Avondzon</string>
-    <string name="ap_ice">IJslicht</string>
-    <string name="ap_copper">Koper</string>
-    <string name="ap_black">OLED zwart</string>
     <string name="ap_presets">Presets</string>
     <string name="ap_colors">Kleuren</string>
     <string name="ap_motion">Beweging</string>
@@ -19,9 +13,6 @@
     <string name="ap_reset_body">Noorderlicht, automatisch accent, systeemthema, animaties, letters en zoom herstellen? Je opgeslagen achtergronden blijven bewaard.</string>
     <string name="ap_replace_body">De huidige achtergrond met kleuren en beweging op deze plek bewaren?</string>
     <string name="ap_store">Huidige opslaan</string>
-    <string name="ap_live">LIVE   /   NEDERLAND</string>
-    <string name="ap_title">Langs de kust</string>
-    <string name="ap_watch">Kijken</string>
     <string name="ap_editor">Schermvullend bewerken</string>
     <string name="ap_follow">Volgt achtergrond</string>
     <string name="ap_manual">Handmatig</string>

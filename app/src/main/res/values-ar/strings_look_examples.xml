@@ -1,0 +1,26 @@
+<resources>
+    <string name="ap_title">على طول الساحل</string>
+    <string name="ap_cook">الطبخ مع سانه</string>
+    <string name="ap_football">كرة القدم الليلة</string>
+    <string name="ap_nature">الطبيعة البرية</string>
+    <string name="ap_quiz">مسابقة الأسبوع</string>
+    <string name="ap_harbour">الميناء</string>
+    <string name="ap_evening">سهرة المساء</string>
+    <string name="ap_film">السد الأخير</string>
+    <string name="look_example_plot">تحاول عائلة إنقاذ مزرعتها مع ارتفاع منسوب المياه.</string>
+    <string name="look_example_programme_about">نبحر على متن قارب صيد بين الجزر والقرى الساحلية.</string>
+    <string name="settings_look_other">مثال آخر</string>
+    <string name="ap_north">الشفق القطبي</string>
+    <string name="ap_velvet">المخمل</string>
+    <string name="ap_sunset">الغروب</string>
+    <string name="ap_ice">ضوء الجليد</string>
+    <string name="ap_copper">النحاس</string>
+    <string name="ap_black">أسود OLED</string>
+    <string name="look_example_home">@string/common_nav_home</string>
+    <string name="look_example_live">@string/common_nav_live_tv</string>
+    <string name="look_example_details">@string/content_movie_details</string>
+    <string name="look_example_player">@string/settings_vp_cat_player</string>
+    <string name="look_example_profiles">@string/profiles_gate_title</string>
+    <string name="settings_look_place">%1$s · %2$s/%3$s</string>
+    <string name="settings_look_continue">@string/common_back</string>
+</resources>

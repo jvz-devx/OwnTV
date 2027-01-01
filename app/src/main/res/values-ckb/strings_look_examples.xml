@@ -1,0 +1,26 @@
+<resources>
+    <string name="ap_title">بە درێژایی کەناراو</string>
+    <string name="ap_cook">چێشتلێنان لەگەڵ سانە</string>
+    <string name="ap_football">تۆپی پێی ئەمشەو</string>
+    <string name="ap_nature">سروشتی کێوی</string>
+    <string name="ap_quiz">پێشبڕکێی هەفتە</string>
+    <string name="ap_harbour">بەندەر</string>
+    <string name="ap_evening">بەرنامەی ئێوارە</string>
+    <string name="ap_film">کۆتا بەنداو</string>
+    <string name="look_example_plot">خێزانێک هەوڵ دەدات کێڵگەکەی لە لافاو ڕزگار بکات.</string>
+    <string name="look_example_programme_about">بە بەلەمی ماسیگرتن بە تەنیشت دوورگە و گوندەکانی کەناراو تێدەپەڕین.</string>
+    <string name="settings_look_other">نموونەیەکی تر</string>
+    <string name="ap_north">ڕووناکی باکوور</string>
+    <string name="ap_velvet">مەخمەل</string>
+    <string name="ap_sunset">خۆرئاوابوون</string>
+    <string name="ap_ice">ڕووناکی سەهۆڵ</string>
+    <string name="ap_copper">مس</string>
+    <string name="ap_black">ڕەشی OLED</string>
+    <string name="look_example_home">@string/common_nav_home</string>
+    <string name="look_example_live">@string/common_nav_live_tv</string>
+    <string name="look_example_details">@string/content_movie_details</string>
+    <string name="look_example_player">@string/settings_vp_cat_player</string>
+    <string name="look_example_profiles">@string/profiles_gate_title</string>
+    <string name="settings_look_place">%1$s · %2$s/%3$s</string>
+    <string name="settings_look_continue">@string/common_back</string>
+</resources>

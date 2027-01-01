@@ -1,10 +1,4 @@
 <resources>
-    <string name="ap_north">Northern lights</string>
-    <string name="ap_velvet">Velvet</string>
-    <string name="ap_sunset">Sunset</string>
-    <string name="ap_ice">Ice light</string>
-    <string name="ap_copper">Copper</string>
-    <string name="ap_black">OLED black</string>
     <string name="ap_presets">Presets</string>
     <string name="ap_colors">Colors</string>
     <string name="ap_motion">Motion</string>
@@ -19,9 +13,6 @@
     <string name="ap_reset_body">Restore Northern lights, automatic accent, system theme, animations, font and zoom defaults? Your saved backgrounds will stay.</string>
     <string name="ap_replace_body">Replace this slot with the current background and its colors and motion?</string>
     <string name="ap_store">Save current</string>
-    <string name="ap_live">LIVE   /   NETHERLANDS</string>
-    <string name="ap_title">Along the coast</string>
-    <string name="ap_watch">Watch</string>
     <string name="ap_editor">Edit in full screen</string>
     <string name="ap_follow">Match background</string>
     <string name="ap_manual">Manual</string>

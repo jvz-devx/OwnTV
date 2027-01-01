@@ -1,0 +1,26 @@
+<resources>
+    <string name="ap_title">Wzdłuż wybrzeża</string>
+    <string name="ap_cook">Gotuj z Sanne</string>
+    <string name="ap_football">Dziś futbol</string>
+    <string name="ap_nature">Dzika przyroda</string>
+    <string name="ap_quiz">Quiz tygodnia</string>
+    <string name="ap_harbour">Port</string>
+    <string name="ap_evening">Wieczorny program</string>
+    <string name="ap_film">Ostatni polder</string>
+    <string name="look_example_plot">Rodzina walczy o uratowanie gospodarstwa przed powodzią.</string>
+    <string name="look_example_programme_about">Płyniemy kutrem wzdłuż wysp i nadmorskich wiosek.</string>
+    <string name="settings_look_other">Inny przykład</string>
+    <string name="ap_north">Zorza polarna</string>
+    <string name="ap_velvet">Aksamit</string>
+    <string name="ap_sunset">Zachód słońca</string>
+    <string name="ap_ice">Lodowy blask</string>
+    <string name="ap_copper">Miedź</string>
+    <string name="ap_black">Czerń OLED</string>
+    <string name="look_example_home">@string/common_nav_home</string>
+    <string name="look_example_live">@string/common_nav_live_tv</string>
+    <string name="look_example_details">@string/content_movie_details</string>
+    <string name="look_example_player">@string/settings_vp_cat_player</string>
+    <string name="look_example_profiles">@string/profiles_gate_title</string>
+    <string name="settings_look_place">%1$s · %2$s/%3$s</string>
+    <string name="settings_look_continue">@string/common_back</string>
+</resources>

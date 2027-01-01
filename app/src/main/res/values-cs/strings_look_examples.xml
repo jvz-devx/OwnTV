@@ -1,0 +1,26 @@
+<resources>
+    <string name="ap_title">Podél pobřeží</string>
+    <string name="ap_cook">Vaření se Sanne</string>
+    <string name="ap_football">Fotbal dnes</string>
+    <string name="ap_nature">Divoká příroda</string>
+    <string name="ap_quiz">Kvíz týdne</string>
+    <string name="ap_harbour">Přístav</string>
+    <string name="ap_evening">Večerní show</string>
+    <string name="ap_film">Poslední polder</string>
+    <string name="look_example_plot">Rodina se snaží zachránit farmu před povodní.</string>
+    <string name="look_example_programme_about">Na rybářské lodi míjíme ostrovy a pobřežní vesnice.</string>
+    <string name="settings_look_other">Další ukázka</string>
+    <string name="ap_north">Polární záře</string>
+    <string name="ap_velvet">Samet</string>
+    <string name="ap_sunset">Západ slunce</string>
+    <string name="ap_ice">Ledový svit</string>
+    <string name="ap_copper">Měď</string>
+    <string name="ap_black">Černá OLED</string>
+    <string name="look_example_home">@string/common_nav_home</string>
+    <string name="look_example_live">@string/common_nav_live_tv</string>
+    <string name="look_example_details">@string/content_movie_details</string>
+    <string name="look_example_player">@string/settings_vp_cat_player</string>
+    <string name="look_example_profiles">@string/profiles_gate_title</string>
+    <string name="settings_look_place">%1$s · %2$s/%3$s</string>
+    <string name="settings_look_continue">@string/common_back</string>
+</resources>

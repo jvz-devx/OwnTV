@@ -1,0 +1,26 @@
+<resources>
+    <string name="ap_title">A part mentén</string>
+    <string name="ap_cook">Főzés Sannéval</string>
+    <string name="ap_football">Esti foci</string>
+    <string name="ap_nature">Vad természet</string>
+    <string name="ap_quiz">Heti kvíz</string>
+    <string name="ap_harbour">A kikötő</string>
+    <string name="ap_evening">Esti műsor</string>
+    <string name="ap_film">Az utolsó gát</string>
+    <string name="look_example_plot">Egy család az áradás elől próbálja megmenteni a farmját.</string>
+    <string name="look_example_programme_about">Egy halászhajóval szigetek és parti falvak mellett haladunk el.</string>
+    <string name="settings_look_other">Másik példa</string>
+    <string name="ap_north">Sarki fény</string>
+    <string name="ap_velvet">Bársony</string>
+    <string name="ap_sunset">Naplemente</string>
+    <string name="ap_ice">Jégfény</string>
+    <string name="ap_copper">Réz</string>
+    <string name="ap_black">OLED-fekete</string>
+    <string name="look_example_home">@string/common_nav_home</string>
+    <string name="look_example_live">@string/common_nav_live_tv</string>
+    <string name="look_example_details">@string/content_movie_details</string>
+    <string name="look_example_player">@string/settings_vp_cat_player</string>
+    <string name="look_example_profiles">@string/profiles_gate_title</string>
+    <string name="settings_look_place">%1$s · %2$s/%3$s</string>
+    <string name="settings_look_continue">@string/common_back</string>
+</resources>

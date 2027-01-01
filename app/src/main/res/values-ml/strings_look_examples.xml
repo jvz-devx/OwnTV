@@ -1,0 +1,26 @@
+<resources>
+    <string name="ap_title">തീരത്തൂടെ</string>
+    <string name="ap_cook">സാനെയോടൊപ്പം പാചകം</string>
+    <string name="ap_football">ഇന്നത്തെ ഫുട്ബോൾ</string>
+    <string name="ap_nature">വന്യപ്രകൃതി</string>
+    <string name="ap_quiz">ആഴ്ചയിലെ ക്വിസ്</string>
+    <string name="ap_harbour">തുറമുഖം</string>
+    <string name="ap_evening">സായാഹ്ന പരിപാടി</string>
+    <string name="ap_film">അവസാന അണക്കെട്ട്</string>
+    <string name="look_example_plot">വെള്ളം ഉയരുമ്പോൾ ഒരു കുടുംബം കൃഷിയിടം രക്ഷിക്കാൻ ശ്രമിക്കുന്നു.</string>
+    <string name="look_example_programme_about">മീൻപിടിത്ത ബോട്ടിൽ ദ്വീപുകളും തീരഗ്രാമങ്ങളും ചുറ്റിക്കാണാം.</string>
+    <string name="settings_look_other">മറ്റൊരു ഉദാഹരണം</string>
+    <string name="ap_north">ധ്രുവദീപ്തി</string>
+    <string name="ap_velvet">വെൽവെറ്റ്</string>
+    <string name="ap_sunset">അസ്തമയം</string>
+    <string name="ap_ice">മഞ്ഞുവെളിച്ചം</string>
+    <string name="ap_copper">ചെമ്പ്</string>
+    <string name="ap_black">OLED കറുപ്പ്</string>
+    <string name="look_example_home">@string/common_nav_home</string>
+    <string name="look_example_live">@string/common_nav_live_tv</string>
+    <string name="look_example_details">@string/content_movie_details</string>
+    <string name="look_example_player">@string/settings_vp_cat_player</string>
+    <string name="look_example_profiles">@string/profiles_gate_title</string>
+    <string name="settings_look_place">%1$s · %2$s/%3$s</string>
+    <string name="settings_look_continue">@string/common_back</string>
+</resources>

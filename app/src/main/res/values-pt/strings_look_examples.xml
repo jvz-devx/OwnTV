@@ -1,0 +1,26 @@
+<resources>
+    <string name="ap_title">Pela costa</string>
+    <string name="ap_cook">Cozinha com Sanne</string>
+    <string name="ap_football">Futebol hoje</string>
+    <string name="ap_nature">Natureza selvagem</string>
+    <string name="ap_quiz">Quiz da semana</string>
+    <string name="ap_harbour">O porto</string>
+    <string name="ap_evening">Programa da noite</string>
+    <string name="ap_film">O último pôlder</string>
+    <string name="look_example_plot">Uma família luta para salvar a sua quinta das inundações.</string>
+    <string name="look_example_programme_about">Um barco de pesca passa por ilhas e aldeias costeiras.</string>
+    <string name="settings_look_other">Outro exemplo</string>
+    <string name="ap_north">Aurora boreal</string>
+    <string name="ap_velvet">Veludo</string>
+    <string name="ap_sunset">Pôr do sol</string>
+    <string name="ap_ice">Luz de gelo</string>
+    <string name="ap_copper">Cobre</string>
+    <string name="ap_black">Preto OLED</string>
+    <string name="look_example_home">@string/common_nav_home</string>
+    <string name="look_example_live">@string/common_nav_live_tv</string>
+    <string name="look_example_details">@string/content_movie_details</string>
+    <string name="look_example_player">@string/settings_vp_cat_player</string>
+    <string name="look_example_profiles">@string/profiles_gate_title</string>
+    <string name="settings_look_place">%1$s · %2$s/%3$s</string>
+    <string name="settings_look_continue">@string/common_back</string>
+</resources>

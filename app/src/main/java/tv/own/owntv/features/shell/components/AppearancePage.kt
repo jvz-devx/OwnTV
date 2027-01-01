@@ -33,6 +33,7 @@ import tv.own.owntv.core.theme.AnimationLevel
 import tv.own.owntv.core.theme.FontCustomization
 import tv.own.owntv.core.theme.ThemeMode
 import tv.own.owntv.core.theme.UiZoom
+import tv.own.owntv.features.look.exampleGroup
 import tv.own.owntv.features.look.LookOption
 import tv.own.owntv.features.look.labelRes as lookLabel
 import tv.own.owntv.features.look.valueRes
@@ -72,7 +73,7 @@ internal fun AppearancePage(
     val out = if (rtl) Key.DirectionRight else Key.DirectionLeft
     val enter = if (rtl) Key.DirectionLeft else Key.DirectionRight
     var inRail by remember { mutableStateOf(false) }
-    var selected by remember { mutableIntStateOf(ui.appearanceIndex) }
+    var selected by remember { mutableIntStateOf(if (ui.appearanceIndex < 0) active.coerceAtLeast(0) else ui.appearanceIndex) }
     var prompt by remember { mutableIntStateOf(-1) }
     val candidate = when {
         inRail -> current
@@ -155,10 +156,10 @@ internal fun AppearancePage(
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 44.mpx, vertical = 28.mpx)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(end = headLineEnd()).height(StageFrame.HeadHeight), verticalAlignment = Alignment.CenterVertically) {
                     Label(stringResource(section.title), 36, StageColors.Text, Modifier.weight(1f))
                     val name = choices.getOrNull(active)?.let { stringResource(it.title) } ?: stringResource(R.string.ap_custom)
-                    Label(name, 23, stageAccent.accent, Modifier.padding(end = 22.mpx))
+                    if (!short) Label(name, 23, stageAccent.accent, Modifier.widthIn(max = 244.mpx).padding(end = 22.mpx))
                     StageTool(stringResource(R.string.ap_preview), { preview() }, icon = OwnTVIcon.PLAY, boxed = true,
                         modifier = Modifier.focusRequester(full).onFocusChanged { if (it.isFocused) inRail = false }
                             .onPreviewKeyEvent { e ->
@@ -265,7 +266,10 @@ private fun PresetTile(preset: AppearancePreset, active: Boolean, modifier: Modi
 private fun AppearanceSample(choice: LookChoice, modifier: Modifier) {
     val dark = !LocalStagePalette.current.isLight
     val auto = LocalAutomaticAccent.current
-    val accent = if (auto && choice.accentSeed() != null) choice.previewColor() else stageAccent.accent
+    val applied = stageAccent.accent
+    val accent = remember(auto, choice, applied) {
+        if (auto && choice.accentSeed() != null) choice.previewColor() else applied
+    }
     val surface = if (dark) Color(0xff080e16) else Color(0xffeff5fb)
     val focus = lerp(accent, if (dark) Color.White else Color.Black, 0.38f)
     Box(modifier.clip(RoundedCornerShape(24.mpx))) {
@@ -275,13 +279,13 @@ private fun AppearanceSample(choice: LookChoice, modifier: Modifier) {
             surface.copy(alpha = .8f), surface.copy(alpha = if (dark) 0f else .32f),
         ))))
         Column(Modifier.align(Alignment.CenterStart).padding(start = 40.mpx)) {
-            Label(stringResource(R.string.ap_live), 22, if (dark) accent else focus)
+            Label(stringResource(R.string.common_nav_live_tv) + "   /   " + exampleGroup(), 22, if (dark) accent else focus)
             Label(stringResource(R.string.ap_title), 48, StageColors.Text, Modifier.padding(vertical = 10.mpx))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.background(focus, RoundedCornerShape(14.mpx)).padding(horizontal = 24.mpx, vertical = 10.mpx),
                     verticalAlignment = Alignment.CenterVertically) {
                     OwnTVIcon(OwnTVIcon.PLAY, LocalStagePalette.current.focusInk, Modifier.size(23.mpx), filled = true)
-                    Label(stringResource(R.string.ap_watch), 24, LocalStagePalette.current.focusInk, Modifier.padding(start = 10.mpx))
+                    Label(stringResource(R.string.content_key_watch), 24, LocalStagePalette.current.focusInk, Modifier.padding(start = 10.mpx))
                 }
                 OwnTVIcon(OwnTVIcon.FAVORITE, StageColors.Favorite, Modifier.padding(start = 22.mpx).size(36.mpx), filled = true)
             }

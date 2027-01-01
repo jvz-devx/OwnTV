@@ -175,30 +175,41 @@ private class Coming(val hour: Int, val minute: Int, val title: String)
 
 private class Channel(val name: String, val programme: String, val logo: ExampleDrawing, val left: Int, val at: Float, val isFavorite: Boolean = false)
 
-private val CHANNELS = listOf(
-    Channel("Kanaal 1", "Reis door Friesland", ExampleDrawings.kanaal1, 24, 0.47f, isFavorite = true),
-    Channel("Kanaal 2", "Koken met Sanne", ExampleDrawings.kanaal2, 9, 0.78f),
-    Channel("Kanaal 3", "Studio Voetbal", ExampleDrawings.kanaal3, 34, 0.43f),
-    Channel("Polder 4", "Natuur in Beeld", ExampleDrawings.polder4, 19, 0.62f, isFavorite = true),
-    Channel("Polder 5", "Quiz van de Week", ExampleDrawings.polder5, 49, 0.18f),
-    Channel("Noordzee 6", "Late Film: De Haven", ExampleDrawings.noordzee6, 74, 0.27f),
-    Channel("Dijk 7", "De Avondshow", ExampleDrawings.dijk7, 14, 0.80f, isFavorite = true),
-    Channel("Molen 8", "Het Journaal", ExampleDrawings.molen8, 4, 0.86f),
-    Channel("Tulp TV", "Boer en Dijk", ExampleDrawings.tulpTv, 29, 0.52f, isFavorite = true),
-    Channel("Gracht TV", "Klusjesman", ExampleDrawings.grachtTv, 4, 0.90f),
-)
 private const val FIRST_NUMBER = 58
+internal const val FAVORITE_COUNT = 5
 
-/** The favorites: those of the group on Live TV, and one of another group. */
-private val FAVORITES = CHANNELS.filter { it.isFavorite } + Channel("Duin TV", "Langs de Kust", ExampleDrawings.duinTv, 41, 0.32f, isFavorite = true)
-internal val FAVORITE_COUNT = FAVORITES.size
+/** Recreate the sample catalogue only when the app locale changes. */
+@Composable
+private fun exampleChannels(): List<Channel> {
+    val resources = LocalResources.current
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    return androidx.compose.runtime.remember(resources, locale) {
+        fun channel(number: Int, @StringRes programme: Int, logo: ExampleDrawing, left: Int, at: Float, favourite: Boolean = false) =
+            Channel(resources.getString(R.string.content_menu_group_channel) + " " + String.format(locale, "%d", number),
+                resources.getString(programme), logo, left, at, favourite)
+        listOf(
+            channel(1, R.string.ap_title, ExampleDrawings.kanaal1, 24, 0.47f, true),
+            channel(2, R.string.ap_cook, ExampleDrawings.kanaal2, 9, 0.78f),
+            channel(3, R.string.ap_football, ExampleDrawings.kanaal3, 34, 0.43f),
+            channel(4, R.string.ap_nature, ExampleDrawings.polder4, 19, 0.62f, true),
+            channel(5, R.string.ap_quiz, ExampleDrawings.polder5, 49, 0.18f),
+            channel(6, R.string.ap_harbour, ExampleDrawings.noordzee6, 74, 0.27f),
+            channel(7, R.string.ap_evening, ExampleDrawings.dijk7, 14, 0.80f, true),
+            channel(8, R.string.content_genre_news, ExampleDrawings.molen8, 4, 0.86f),
+            channel(9, R.string.ap_film, ExampleDrawings.tulpTv, 29, 0.52f, true),
+            channel(10, R.string.content_genre_comedy, ExampleDrawings.grachtTv, 4, 0.90f),
+            channel(11, R.string.content_genre_music, ExampleDrawings.duinTv, 41, 0.32f, true),
+        )
+    }
+}
 
 /** The two who watch. The first one is watching now. */
 internal const val EXAMPLE_PROFILE = "Fleur"
 private const val OTHER_PROFILE = "Daan"
 
 /** The film that is half seen, on its own page and in the player. */
-private const val FILM = "De Laatste Polder (2025)"
+@Composable
+private fun exampleFilm() = stringResource(R.string.ap_film) + " (2025)"
 private const val FILM_AT = 0.34f
 
 @Composable
@@ -212,13 +223,14 @@ private fun towards(direction: HorizontalDirection) = direction.arrow(LocalLayou
 
 @Composable
 private fun BoxScope.Home(focus: Boolean, keys: Boolean, art: LookExampleArt, arrive: () -> Float, cut: ExampleCut?, layers: ExampleLayers) {
+    val channels = exampleChannels()
     if (layers.hasMenu) ExampleMenu(MainSection.HOME, Modifier.arrives(ExamplePart.MENU, arrive))
     ExampleGroups(stringResource(R.string.common_nav_home), open = false, cut, Modifier.padding(start = StageFrame.Nav).then(layers.column).arrives(ExamplePart.COLUMN, arrive))
     Box(Modifier.padding(start = StageFrame.Nav + StageFrame.Main).fillMaxSize().then(layers.row(0)).arrives(ExamplePart.CONTENT, arrive)) {
         StageHeader(rememberBestDateFormatter("EEEEdMMMM")(remember { exampleMoment(20, 41) }))
         ExampleClock()
         // A channel and not a film: the picture of a film would lie over what is chosen here, the one behind the page.
-        val channel = CHANNELS[0]
+        val channel = channels[0]
         StagePlace {
             ChannelStageFace(channel.name, channel.programme, timeLeft(channel.left)) { ExamplePicture(art, channel.logo, it.clip(RoundedCornerShape(StageRadii.Plate))) }
         }
@@ -242,18 +254,18 @@ private fun BoxScope.Home(focus: Boolean, keys: Boolean, art: LookExampleArt, ar
         Column(layers.row(1).givesWay(cut, seenBottom)) {
             HomeHeading(stringResource(R.string.home_row_keep_watching))
             Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.TILE_GAP.mpx)) {
-                val last = CHANNELS[0]
+                val last = channels[0]
                 SeenTile(focus || layers.isFirstOn, last.name, null, layers.first, hasFill = focus) {
                     Box(Modifier.fillMaxSize().background(stageStillBack), contentAlignment = Alignment.Center) {
                         ExamplePicture(art, last.logo, Modifier.size(176.mpx, 110.mpx).clip(RoundedCornerShape(StageRadii.Plate)))
                     }
                 }
                 @Composable fun seen(picture: ExampleDrawing, name: String, at: Float) = SeenTile(false, name, at) { ExamplePicture(art, picture, Modifier.fillMaxSize()) }
-                seen(ExampleDrawings.haven, "De Haven", 0.56f)
-                seen(ExampleDrawings.polder, "De Laatste Polder", FILM_AT)
-                seen(ExampleDrawings.koken, "Koken met Sanne", 0.38f)
-                seen(ExampleDrawings.natuur, "Natuur in Beeld", 0.42f)
-                seen(ExampleDrawings.quiz, "Quiz van de Week", 0.82f)
+                seen(ExampleDrawings.haven, stringResource(R.string.ap_harbour), 0.56f)
+                seen(ExampleDrawings.polder, stringResource(R.string.ap_film), FILM_AT)
+                seen(ExampleDrawings.koken, stringResource(R.string.ap_cook), 0.38f)
+                seen(ExampleDrawings.natuur, stringResource(R.string.ap_nature), 0.42f)
+                seen(ExampleDrawings.quiz, stringResource(R.string.ap_quiz), 0.82f)
             }
             Spacer(Modifier.height(HomeSize.SECTION_GAP.mpx))
         }
@@ -261,7 +273,7 @@ private fun BoxScope.Home(focus: Boolean, keys: Boolean, art: LookExampleArt, ar
             if (layers.hasFavorites) {
                 HomeHeading(stringResource(R.string.home_favorites_on_now))
                 Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.TILE_GAP.mpx)) {
-                    FAVORITES.forEach { channel ->
+                    channels.filter { it.isFavorite }.forEach { channel ->
                         Box(Modifier.width(HomeSize.TILE.mpx)) {
                             ChannelTileFace(channel.name, channel.programme, channel.at, favorite = null) {
                                 ExamplePicture(art, channel.logo, it.clip(RoundedCornerShape(StageRadii.Plate)))
@@ -270,9 +282,9 @@ private fun BoxScope.Home(focus: Boolean, keys: Boolean, art: LookExampleArt, ar
                     }
                 }
             } else {
-                HomeHeading(stringResource(R.string.home_group_on_now, EXAMPLE_GROUP))
+                HomeHeading(stringResource(R.string.home_group_on_now, exampleGroup()))
                 Row(horizontalArrangement = Arrangement.spacedBy(HomeSize.CELL_GAP.mpx)) {
-                    CHANNELS.filter { !it.isFavorite }.take(4).forEach { channel ->
+                    channels.filter { !it.isFavorite }.take(4).forEach { channel ->
                         Box(Modifier.size(HomeSize.CELL.mpx, HomeSize.CELL_HEIGHT.mpx)) {
                             ChannelCellFace(channel.name, channel.programme, favorite = null) {
                                 ExamplePicture(art, channel.logo, it.clip(RoundedCornerShape(StageRadii.Plate)))
@@ -294,10 +306,11 @@ private fun SeenTile(on: Boolean, name: String, at: Float?, modifier: Modifier =
 
 @Composable
 private fun BoxScope.Live(focus: Boolean, keys: Boolean, art: LookExampleArt, arrive: () -> Float, cut: ExampleCut?, layers: ExampleLayers) {
+    val channels = exampleChannels().take(10)
     if (layers.hasMenu) ExampleMenu(MainSection.LIVE_TV, Modifier.arrives(ExamplePart.MENU, arrive))
     ExampleGroups(stringResource(R.string.common_nav_live_tv), open = true, cut, Modifier.padding(start = StageFrame.Nav).then(layers.column).arrives(ExamplePart.COLUMN, arrive))
     Box(Modifier.padding(start = StageFrame.Nav + StageFrame.Main).fillMaxSize().then(layers.row(0)).arrives(ExamplePart.CONTENT, arrive)) {
-        StageHeader(EXAMPLE_GROUP, count = LocalResources.current.channelCount(CHANNELS.size), tools = {
+        StageHeader(exampleGroup(), count = LocalResources.current.channelCount(channels.size), tools = {
             Tool(OwnTVIcon.SEARCH)
             Tool(OwnTVIcon.SORT, stringResource(R.string.content_epg_sort_provider), isValue = true)
             Tool(OwnTVIcon.GRID, stringResource(R.string.content_live_guide_view))
@@ -320,7 +333,7 @@ private fun BoxScope.Live(focus: Boolean, keys: Boolean, art: LookExampleArt, ar
         val hasPreview = maxWidth > 900.mpx
         Row(horizontalArrangement = Arrangement.spacedBy(44.mpx)) {
             Column(Modifier.weight(1f).fillMaxHeight().then(layers.row(1)).clipToBounds().wrapContentHeight(Alignment.Top, unbounded = true), verticalArrangement = Arrangement.spacedBy(ROW_GAP.mpx)) {
-                CHANNELS.forEachIndexed { i, channel ->
+                channels.forEachIndexed { i, channel ->
                     val isFirst = i == 0
                     ChannelRow(
                         FIRST_NUMBER + i, channel, isFirst && (focus || layers.isFirstOn), art, Modifier.givesWay(cut, LIVE_TOP + i * (ROW_HEIGHT + ROW_GAP) + ROW_HEIGHT - ROW_FREE),
@@ -328,7 +341,7 @@ private fun BoxScope.Live(focus: Boolean, keys: Boolean, art: LookExampleArt, ar
                     )
                 }
             }
-            if (hasPreview) Preview(CHANNELS[0], art, Modifier.width(364.mpx).then(layers.row(2)))
+            if (hasPreview) Preview(channels[0], art, Modifier.width(364.mpx).then(layers.row(2)))
         }
     }
 }
@@ -358,7 +371,7 @@ private fun ChannelRow(number: Int, channel: Channel, on: Boolean, art: LookExam
         ExampleItem(on, StageRadii.Row, Modifier.weight(1f).fillMaxHeight().then(item), hasFill = hasFill) {
             Row(Modifier.fillMaxWidth().padding(end = 20.mpx), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    number.toString(), style = stageText(24, 500).copy(fontFeatureSettings = "tnum"), color = StageColors.Dim, textAlign = TextAlign.Center,
+                    tv.own.owntv.ui.components.formatCount(number), style = stageText(24, 500).copy(fontFeatureSettings = "tnum"), color = StageColors.Dim, textAlign = TextAlign.Center,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(56.mpx),
                 )
                 ExamplePicture(art, channel.logo, Modifier.size(96.mpx, 60.mpx).clip(RoundedCornerShape(StageRadii.Plate)))
@@ -403,7 +416,7 @@ private fun Preview(channel: Channel, art: LookExampleArt, modifier: Modifier) {
             Modifier.padding(top = 24.mpx).fillMaxWidth().drawBehind { drawRect(line, size = Size(size.width, 2.mpx.toPx())) }.padding(top = 20.mpx),
             verticalArrangement = Arrangement.spacedBy(12.mpx),
         ) {
-            listOf(Coming(21, 5, "Het Journaal"), Coming(21, 30, "De Avondshow")).forEach {
+            listOf(Coming(21, 5, stringResource(R.string.content_genre_news)), Coming(21, 30, stringResource(R.string.ap_evening))).forEach {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.mpx)) {
                     Text(
                         exampleTime(it.hour, it.minute), style = stageText(24, 500).copy(fontFeatureSettings = "tnum"), color = StageColors.Muted,
@@ -433,7 +446,7 @@ private fun BoxScope.Details(focus: Boolean, keys: Boolean, art: LookExampleArt,
     val content = Modifier.arrives(ExamplePart.CONTENT, arrive)
     Column(Modifier.padding(start = StageFrame.Nav + StageFrame.Main, end = StageFrame.End, top = StageFrame.HeadTop, bottom = StageFrame.BodyBottom).fillMaxSize().then(content)) {
         Text(
-            FILM, style = stageText(48, 700, (-0.9).mpxSp), color = StageColors.Text,
+            exampleFilm(), style = stageText(48, 700, (-0.9).mpxSp), color = StageColors.Text,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = layers.film(FilmPart.TITLE),
         )
         Text(
@@ -441,7 +454,7 @@ private fun BoxScope.Details(focus: Boolean, keys: Boolean, art: LookExampleArt,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = layers.film(FilmPart.YEAR).padding(top = 12.mpx),
         )
         Text(
-            "Drama", style = stageText(26, 500), color = StageColors.Muted,
+            stringResource(R.string.content_genre_drama), style = stageText(26, 500), color = StageColors.Muted,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = layers.film(FilmPart.GENRE).padding(top = 6.mpx),
         )
         Row(Modifier.padding(top = 30.mpx).wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(16.mpx)) {
@@ -497,7 +510,7 @@ private fun BoxScope.Player(focus: Boolean, keys: Boolean, art: LookExampleArt, 
         }
         Column(Modifier.padding(start = 636.mpx, end = StageFrame.End, top = 20.mpx).fillMaxWidth().then(content)) {
             Row(Modifier.fillMaxWidth().height(60.mpx), horizontalArrangement = Arrangement.spacedBy(28.mpx), verticalAlignment = Alignment.CenterVertically) {
-                Text(FILM, style = stageText(48, 700, (-0.96).mpxSp), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(exampleFilm(), style = stageText(48, 700, (-0.96).mpxSp), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 ExampleClockText()
             }
             Row(

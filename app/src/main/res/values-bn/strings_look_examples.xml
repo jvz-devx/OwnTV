@@ -1,0 +1,26 @@
+<resources>
+    <string name="ap_title">উপকূল ধরে</string>
+    <string name="ap_cook">সানের রান্নাঘর</string>
+    <string name="ap_football">আজকের ফুটবল</string>
+    <string name="ap_nature">বন্য প্রকৃতি</string>
+    <string name="ap_quiz">সাপ্তাহিক কুইজ</string>
+    <string name="ap_harbour">বন্দর</string>
+    <string name="ap_evening">সন্ধ্যার অনুষ্ঠান</string>
+    <string name="ap_film">শেষ বাঁধ</string>
+    <string name="look_example_plot">পানি বাড়ার সঙ্গে সঙ্গে একটি পরিবার তাদের খামার বাঁচানোর চেষ্টা করে।</string>
+    <string name="look_example_programme_about">মাছ ধরার নৌকায় দ্বীপ আর উপকূলের গ্রাম ঘুরে দেখি।</string>
+    <string name="settings_look_other">অন্য উদাহরণ</string>
+    <string name="ap_north">মেরুজ্যোতি</string>
+    <string name="ap_velvet">মখমল</string>
+    <string name="ap_sunset">সূর্যাস্ত</string>
+    <string name="ap_ice">বরফের আলো</string>
+    <string name="ap_copper">তামা</string>
+    <string name="ap_black">OLED কালো</string>
+    <string name="look_example_home">@string/common_nav_home</string>
+    <string name="look_example_live">@string/common_nav_live_tv</string>
+    <string name="look_example_details">@string/content_movie_details</string>
+    <string name="look_example_player">@string/settings_vp_cat_player</string>
+    <string name="look_example_profiles">@string/profiles_gate_title</string>
+    <string name="settings_look_place">%1$s · %2$s/%3$s</string>
+    <string name="settings_look_continue">@string/common_back</string>
+</resources>

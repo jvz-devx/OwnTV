@@ -1,0 +1,26 @@
+<resources>
+    <string name="ap_title">해안을 따라서</string>
+    <string name="ap_cook">산네의 요리 교실</string>
+    <string name="ap_football">오늘의 축구</string>
+    <string name="ap_nature">야생의 세계</string>
+    <string name="ap_quiz">주간 퀴즈</string>
+    <string name="ap_harbour">항구</string>
+    <string name="ap_evening">저녁 쇼</string>
+    <string name="ap_film">마지막 간척지</string>
+    <string name="look_example_plot">물이 불어나자 한 가족이 농장을 지키기 위해 애쓴다.</string>
+    <string name="look_example_programme_about">어선을 타고 섬과 해안 마을을 둘러봅니다.</string>
+    <string name="settings_look_other">다른 예시</string>
+    <string name="ap_north">오로라</string>
+    <string name="ap_velvet">벨벳</string>
+    <string name="ap_sunset">노을</string>
+    <string name="ap_ice">얼음빛</string>
+    <string name="ap_copper">구리색</string>
+    <string name="ap_black">OLED 블랙</string>
+    <string name="look_example_home">@string/common_nav_home</string>
+    <string name="look_example_live">@string/common_nav_live_tv</string>
+    <string name="look_example_details">@string/content_movie_details</string>
+    <string name="look_example_player">@string/settings_vp_cat_player</string>
+    <string name="look_example_profiles">@string/profiles_gate_title</string>
+    <string name="settings_look_place">%1$s · %2$s/%3$s</string>
+    <string name="settings_look_continue">@string/common_back</string>
+</resources>

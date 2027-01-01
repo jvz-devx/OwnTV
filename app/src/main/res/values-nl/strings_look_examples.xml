@@ -1,0 +1,19 @@
+<resources>
+    <string name="ap_title">Langs de kust</string>
+    <string name="ap_cook">Koken met Sanne</string>
+    <string name="ap_football">Studio Voetbal</string>
+    <string name="ap_nature">Natuur in beeld</string>
+    <string name="ap_quiz">Quiz van de week</string>
+    <string name="ap_harbour">De haven</string>
+    <string name="ap_evening">De avondshow</string>
+    <string name="ap_film">De laatste polder</string>
+    <string name="look_example_plot">Een familie vecht voor haar boerderij terwijl het water stijgt.</string>
+    <string name="look_example_programme_about">We varen met een vissersboot langs eilanden en kustdorpen.</string>
+    <string name="settings_look_other">Ander voorbeeld</string>
+    <string name="ap_north">Noorderlicht</string>
+    <string name="ap_velvet">Fluweel</string>
+    <string name="ap_sunset">Avondzon</string>
+    <string name="ap_ice">IJslicht</string>
+    <string name="ap_copper">Koper</string>
+    <string name="ap_black">OLED zwart</string>
+</resources>

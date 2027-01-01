@@ -1,0 +1,26 @@
+<resources>
+    <string name="ap_title">समुद्र तट के साथ</string>
+    <string name="ap_cook">साने के साथ रसोई</string>
+    <string name="ap_football">आज का फ़ुटबॉल</string>
+    <string name="ap_nature">जंगली प्रकृति</string>
+    <string name="ap_quiz">सप्ताह की प्रश्नोत्तरी</string>
+    <string name="ap_harbour">बंदरगाह</string>
+    <string name="ap_evening">शाम का शो</string>
+    <string name="ap_film">आखिरी बाँध</string>
+    <string name="look_example_plot">बढ़ते पानी से अपने खेत को बचाने के लिए एक परिवार संघर्ष करता है।</string>
+    <string name="look_example_programme_about">मछली पकड़ने की नाव से द्वीपों और तटीय गाँवों की सैर।</string>
+    <string name="settings_look_other">दूसरा उदाहरण</string>
+    <string name="ap_north">उत्तरी रोशनी</string>
+    <string name="ap_velvet">मखमल</string>
+    <string name="ap_sunset">सूर्यास्त</string>
+    <string name="ap_ice">बर्फ की चमक</string>
+    <string name="ap_copper">ताँबा</string>
+    <string name="ap_black">OLED काला</string>
+    <string name="look_example_home">@string/common_nav_home</string>
+    <string name="look_example_live">@string/common_nav_live_tv</string>
+    <string name="look_example_details">@string/content_movie_details</string>
+    <string name="look_example_player">@string/settings_vp_cat_player</string>
+    <string name="look_example_profiles">@string/profiles_gate_title</string>
+    <string name="settings_look_place">%1$s · %2$s/%3$s</string>
+    <string name="settings_look_continue">@string/common_back</string>
+</resources>

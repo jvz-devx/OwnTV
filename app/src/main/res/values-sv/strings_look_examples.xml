@@ -1,0 +1,26 @@
+<resources>
+    <string name="ap_title">Längs kusten</string>
+    <string name="ap_cook">Mat med Sanne</string>
+    <string name="ap_football">Fotboll i kväll</string>
+    <string name="ap_nature">Vild natur</string>
+    <string name="ap_quiz">Veckans frågesport</string>
+    <string name="ap_harbour">Hamnen</string>
+    <string name="ap_evening">Kvällsshowen</string>
+    <string name="ap_film">Den sista gården</string>
+    <string name="look_example_plot">En familj kämpar för att rädda gården när vattnet stiger.</string>
+    <string name="look_example_programme_about">Vi följer en fiskebåt förbi öar och kustbyar.</string>
+    <string name="settings_look_other">Annat exempel</string>
+    <string name="ap_north">Norrsken</string>
+    <string name="ap_velvet">Sammet</string>
+    <string name="ap_sunset">Kvällssol</string>
+    <string name="ap_ice">Isljus</string>
+    <string name="ap_copper">Koppar</string>
+    <string name="ap_black">OLED-svart</string>
+    <string name="look_example_home">@string/common_nav_home</string>
+    <string name="look_example_live">@string/common_nav_live_tv</string>
+    <string name="look_example_details">@string/content_movie_details</string>
+    <string name="look_example_player">@string/settings_vp_cat_player</string>
+    <string name="look_example_profiles">@string/profiles_gate_title</string>
+    <string name="settings_look_place">%1$s · %2$s/%3$s</string>
+    <string name="settings_look_continue">@string/common_back</string>
+</resources>

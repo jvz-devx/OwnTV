@@ -1,0 +1,26 @@
+<resources>
+    <string name="ap_title">沿着海岸</string>
+    <string name="ap_cook">跟桑娜学做菜</string>
+    <string name="ap_football">今晚足球</string>
+    <string name="ap_nature">野生自然</string>
+    <string name="ap_quiz">每周问答</string>
+    <string name="ap_harbour">海港</string>
+    <string name="ap_evening">晚间秀</string>
+    <string name="ap_film">最后的圩田</string>
+    <string name="look_example_plot">水位上涨，一家人努力挽救自己的农场。</string>
+    <string name="look_example_programme_about">我们乘渔船经过岛屿和海滨村庄。</string>
+    <string name="settings_look_other">其他示例</string>
+    <string name="ap_north">极光</string>
+    <string name="ap_velvet">天鹅绒</string>
+    <string name="ap_sunset">落日</string>
+    <string name="ap_ice">冰光</string>
+    <string name="ap_copper">铜色</string>
+    <string name="ap_black">OLED 纯黑</string>
+    <string name="look_example_home">@string/common_nav_home</string>
+    <string name="look_example_live">@string/common_nav_live_tv</string>
+    <string name="look_example_details">@string/content_movie_details</string>
+    <string name="look_example_player">@string/settings_vp_cat_player</string>
+    <string name="look_example_profiles">@string/profiles_gate_title</string>
+    <string name="settings_look_place">%1$s · %2$s/%3$s</string>
+    <string name="settings_look_continue">@string/common_back</string>
+</resources>

@@ -1,0 +1,26 @@
+<resources>
+    <string name="ap_title">Le long de la côte</string>
+    <string name="ap_cook">En cuisine avec Sanne</string>
+    <string name="ap_football">Foot ce soir</string>
+    <string name="ap_nature">Nature sauvage</string>
+    <string name="ap_quiz">Le quiz de la semaine</string>
+    <string name="ap_harbour">Le port</string>
+    <string name="ap_evening">Le spectacle du soir</string>
+    <string name="ap_film">Le dernier polder</string>
+    <string name="look_example_plot">Une famille tente de sauver sa ferme face à la montée des eaux.</string>
+    <string name="look_example_programme_about">Un bateau de pêche longe les îles et les villages côtiers.</string>
+    <string name="settings_look_other">Autre exemple</string>
+    <string name="ap_north">Aurore boréale</string>
+    <string name="ap_velvet">Velours</string>
+    <string name="ap_sunset">Soleil couchant</string>
+    <string name="ap_ice">Reflet de glace</string>
+    <string name="ap_copper">Cuivre</string>
+    <string name="ap_black">Noir OLED</string>
+    <string name="look_example_home">@string/common_nav_home</string>
+    <string name="look_example_live">@string/common_nav_live_tv</string>
+    <string name="look_example_details">@string/content_movie_details</string>
+    <string name="look_example_player">@string/settings_vp_cat_player</string>
+    <string name="look_example_profiles">@string/profiles_gate_title</string>
+    <string name="settings_look_place">%1$s · %2$s/%3$s</string>
+    <string name="settings_look_continue">@string/common_back</string>
+</resources>

@@ -1,0 +1,26 @@
+<resources>
+    <string name="ap_title">Kostaldean zehar</string>
+    <string name="ap_cook">Sannerekin sukaldean</string>
+    <string name="ap_football">Gaurko futbola</string>
+    <string name="ap_nature">Natura basatia</string>
+    <string name="ap_quiz">Asteko lehiaketa</string>
+    <string name="ap_harbour">Portua</string>
+    <string name="ap_evening">Gaueko saioa</string>
+    <string name="ap_film">Azken polderra</string>
+    <string name="look_example_plot">Familia bat baserria uholdeetatik salbatzen saiatzen da.</string>
+    <string name="look_example_programme_about">Arrantzontzi batean uharte eta kostaldeko herrien ondotik igaroko gara.</string>
+    <string name="settings_look_other">Beste adibide bat</string>
+    <string name="ap_north">Ipar argiak</string>
+    <string name="ap_velvet">Belusa</string>
+    <string name="ap_sunset">Ilunabarra</string>
+    <string name="ap_ice">Izotz argia</string>
+    <string name="ap_copper">Kobrea</string>
+    <string name="ap_black">OLED beltza</string>
+    <string name="look_example_home">@string/common_nav_home</string>
+    <string name="look_example_live">@string/common_nav_live_tv</string>
+    <string name="look_example_details">@string/content_movie_details</string>
+    <string name="look_example_player">@string/settings_vp_cat_player</string>
+    <string name="look_example_profiles">@string/profiles_gate_title</string>
+    <string name="settings_look_place">%1$s · %2$s/%3$s</string>
+    <string name="settings_look_continue">@string/common_back</string>
+</resources>

@@ -48,7 +48,6 @@
     <string name="settings_look_still_now">Staat nu stil</string>
     <string name="settings_look_full">Hele scherm</string>
     <string name="settings_look_close">Sluiten</string>
-    <string name="settings_look_other">Ander voorbeeld</string>
     <string name="settings_look_continue">Verder kiezen</string>
     <string name="settings_look_place"><xliff:g id="choice" example="Oranje">%1$s</xliff:g>, <xliff:g id="place" example="3">%2$s</xliff:g> van <xliff:g id="count" example="13">%3$s</xliff:g></string>
     <string name="settings_switch_source">Zelf overschakelen naar een bron die werkt</string>

@@ -1,0 +1,19 @@
+<resources>
+    <string name="ap_title">Along the Coast</string>
+    <string name="ap_cook">Cooking with Sanne</string>
+    <string name="ap_football">Football Tonight</string>
+    <string name="ap_nature">Wild Nature</string>
+    <string name="ap_quiz">Quiz of the Week</string>
+    <string name="ap_harbour">The Harbour</string>
+    <string name="ap_evening">The Evening Show</string>
+    <string name="ap_film">The Last Polder</string>
+    <string name="look_example_plot">A family fights to save its farm as the water rises.</string>
+    <string name="look_example_programme_about">We follow a fishing boat past islands and coastal villages.</string>
+    <string name="settings_look_other">Another example</string>
+    <string name="ap_north">Northern lights</string>
+    <string name="ap_velvet">Velvet</string>
+    <string name="ap_sunset">Sunset</string>
+    <string name="ap_ice">Ice light</string>
+    <string name="ap_copper">Copper</string>
+    <string name="ap_black">OLED black</string>
+</resources>

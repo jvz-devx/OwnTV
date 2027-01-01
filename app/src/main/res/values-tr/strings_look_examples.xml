@@ -1,0 +1,26 @@
+<resources>
+    <string name="ap_title">Kıyı boyunca</string>
+    <string name="ap_cook">Sanne ile mutfakta</string>
+    <string name="ap_football">Bu akşam futbol</string>
+    <string name="ap_nature">Vahşi doğa</string>
+    <string name="ap_quiz">Haftanın yarışması</string>
+    <string name="ap_harbour">Liman</string>
+    <string name="ap_evening">Akşam programı</string>
+    <string name="ap_film">Son set</string>
+    <string name="look_example_plot">Sular yükselirken bir aile çiftliğini kurtarmaya çalışır.</string>
+    <string name="look_example_programme_about">Bir balıkçı teknesiyle adaları ve sahil köylerini geziyoruz.</string>
+    <string name="settings_look_other">Başka örnek</string>
+    <string name="ap_north">Kuzey ışıkları</string>
+    <string name="ap_velvet">Kadife</string>
+    <string name="ap_sunset">Gün batımı</string>
+    <string name="ap_ice">Buz ışığı</string>
+    <string name="ap_copper">Bakır</string>
+    <string name="ap_black">OLED siyahı</string>
+    <string name="look_example_home">@string/common_nav_home</string>
+    <string name="look_example_live">@string/common_nav_live_tv</string>
+    <string name="look_example_details">@string/content_movie_details</string>
+    <string name="look_example_player">@string/settings_vp_cat_player</string>
+    <string name="look_example_profiles">@string/profiles_gate_title</string>
+    <string name="settings_look_place">%1$s · %2$s/%3$s</string>
+    <string name="settings_look_continue">@string/common_back</string>
+</resources>
