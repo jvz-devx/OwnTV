@@ -107,7 +107,12 @@ fun OwnTVPopup(
                 if (previousMode != null) dialogWindow.setSoftInputMode(previousMode)
             }
         }
+        val stageWindow = stageLayout && stageScaled
+        val exitStyle = if (tv.own.owntv.ui.stage.pageMotionMs(140) > 0) tv.own.owntv.R.style.StagePopupMotion else 0
         SideEffect {
+            if (stageWindow && dialogWindow != null && dialogWindow.attributes.windowAnimations != exitStyle) {
+                dialogWindow.setWindowAnimations(exitStyle)
+            }
             // Compose/OEM code can update dialog attributes after initial attachment.
             dialogWindow?.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
             dialogWindow?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)

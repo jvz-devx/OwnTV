@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,8 +44,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -373,25 +372,25 @@ fun StageTool(
  */
 @Composable
 fun StageTab(label: String, count: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val underline = selectionProgress(selected)
     val a = stageAccent
     StageSurface(onClick = onClick, radius = 12.mpx, modifier = modifier) { focused ->
         Row(
             Modifier
                 .padding(horizontal = 12.mpx)
                 .padding(top = 6.mpx)
-                .then(
-                    if (selected) {
-                        Modifier.drawBehind {
-                            val h = 4.mpx.toPx()
-                            val bar = Rect(0f, size.height - h, size.width, size.height)
-                            val r = 2.mpx.toPx()
-                            drawRoundRect(
-                                if (focused) a.onAccent else a.accent, topLeft = bar.topLeft, size = bar.size,
-                                cornerRadius = CornerRadius(r),
-                            )
-                        }
-                    } else Modifier,
-                )
+                .drawBehind {
+                    val amount = underline.value
+                    if (amount > 0f) {
+                        val h = 4.mpx.toPx()
+                        val inset = (1f - amount) * size.width * 0.5f
+                        drawRoundRect(
+                            if (focused) a.onAccent else a.accent,
+                            topLeft = Offset(inset, size.height - h), size = Size(size.width * amount, h),
+                            cornerRadius = CornerRadius(h / 2f), alpha = amount,
+                        )
+                    }
+                }
                 .padding(bottom = 12.mpx),
             horizontalArrangement = Arrangement.spacedBy(10.mpx),
             verticalAlignment = Alignment.Bottom,
@@ -1090,21 +1089,32 @@ fun StageStepper(value: String, onStep: ((Int) -> Unit)? = null) {
 /** `.sw2`: 56×32 switch, display only like [StageStepper]. */
 @Composable
 fun StageSwitch(on: Boolean) {
-    val a = stageAccent
-    Box(
-        Modifier
-            .size(56.mpx, 32.mpx)
-            .background(if (on) a.accent else StageColors.Ink.copy(alpha = 0.14f), RoundedCornerShape(16.mpx)),
-    ) {
-        Box(
-            Modifier
-                .offset(x = if (on) 28.mpx else 4.mpx, y = 4.mpx)
-                .size(24.mpx)
-                .background(if (LocalStagePalette.current.focused) LocalStagePalette.current.focusFill else if (on) Color.White else LocalStagePalette.current.knobOff, CircleShape),
-        )
-    }
+    val progress = selectionProgress(on)
+    val accent = stageAccent.accent
+    val off = StageColors.Ink.copy(alpha = 0.14f)
+    val palette = LocalStagePalette.current
+    Box(Modifier.size(56.mpx, 32.mpx).drawBehind {
+        val t = progress.value
+        val r = size.height / 2f
+        drawRoundRect(lerp(off, accent, t), cornerRadius = CornerRadius(r))
+        val travel = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) 1f - t else t
+        val x = r + (size.width - 2f * r) * travel
+        // Stretch the knob in the direction of travel, then round it off at either stop.
+        val ry = 12.mpx.toPx()
+        val rx = ry + 3.mpx.toPx() * (4f * t * (1f - t))
+        val knob = if (palette.focused) palette.focusFill else lerp(palette.knobOff, Color.White, t)
+        drawRoundRect(knob, Offset(x - rx, r - ry), Size(2f * rx, 2f * ry), CornerRadius(ry))
+    })
 }
 
+/** Only a change of value moves. A row first entering the viewport is already settled. */
+@Composable
+internal fun selectionProgress(on: Boolean): State<Float> =
+    androidx.compose.animation.core.animateFloatAsState(
+        if (on) 1f else 0f,
+        androidx.compose.animation.core.tween(pageMotionMs(195), easing = PageMotion.Ease),
+        label = "selection",
+    )
 
 /** The tile behind a channel logo or a missing picture (`#0f1518`); ink 6% on the light page. */
 val stageStillBack: Color

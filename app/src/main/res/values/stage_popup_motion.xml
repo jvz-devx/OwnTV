@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose owns the entrance. The window can leave after the menu has released focus. -->
+    <style name="StagePopupMotion">
+        <item name="android:windowEnterAnimation">@null</item>
+        <item name="android:windowExitAnimation">@anim/stage_popup_leave</item>
+    </style>
+</resources>

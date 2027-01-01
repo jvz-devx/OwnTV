@@ -72,7 +72,7 @@ private object Washes {
     val isThere: Boolean get() = count > 0 || SystemClock.uptimeMillis() - goneAt < SAME_MS
 }
 
-private const val WASH_MS = 120
+private const val WASH_MS = 185
 
 /**
  * For the whole screen under a menu or a question: the wash comes up, and what is on it comes a little way up with it.
@@ -93,6 +93,8 @@ fun Modifier.stageWash(): Modifier {
         .drawnAt { Offset(0f, (1f - come) * PageMotion.Shift.toPx()) }
         .graphicsLayer {
             alpha = come
+            scaleX = 0.972f + 0.028f * come
+            scaleY = scaleX
             compositingStrategy = CompositingStrategy.ModulateAlpha
         }
 }
@@ -294,10 +296,11 @@ fun StagePopupOption(
 fun StagePopupRadio(on: Boolean, @Suppress("UNUSED_PARAMETER") focused: Boolean) {
     val accent = stageAccent.accent
     val ring = StageColors.Dim
+    val amount = selectionProgress(on)
     Box(
         Modifier.size(28.mpx).drawBehind {
             val r = size.minDimension / 2f
-            if (on) drawInnerRing(accent, 8.mpx.toPx(), r) else drawInnerRing(ring, 2.mpx.toPx(), r)
+            drawInnerRing(androidx.compose.ui.graphics.lerp(ring, accent, amount.value), (2f + 6f * amount.value).mpx.toPx(), r)
         },
     )
 }
@@ -307,14 +310,20 @@ fun StagePopupRadio(on: Boolean, @Suppress("UNUSED_PARAMETER") focused: Boolean)
 fun StagePopupCheck(on: Boolean, @Suppress("UNUSED_PARAMETER") focused: Boolean) {
     val a = stageAccent
     val ring = StageColors.Dim
+    val amount = selectionProgress(on)
     Box(
         Modifier.size(30.mpx).drawBehind {
             val r = 8.mpx.toPx()
-            if (on) drawRoundRect(a.accent, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r)) else drawInnerRing(ring, 2.mpx.toPx(), r)
+            if (amount.value < 1f) drawInnerRing(ring, 2.mpx.toPx(), r)
+            drawRoundRect(a.accent, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r), alpha = amount.value)
         },
         contentAlignment = Alignment.Center,
     ) {
-        if (on) OwnTVIcon(OwnTVIcon.CHECK, a.onFill, Modifier.size(22.mpx))
+        OwnTVIcon(OwnTVIcon.CHECK, a.onFill, Modifier.size(22.mpx).graphicsLayer {
+            alpha = amount.value
+            scaleX = 0.45f + 0.55f * amount.value
+            scaleY = scaleX
+        })
     }
 }
 
