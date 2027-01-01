@@ -1035,13 +1035,26 @@ internal class RingsState {
         val distance = d.sg * (300.0 + 48.0 * d.r1) * (1.0 - 0.66 * abs(tx))
         val dx = (tx * cos(roll) - ty * sin(roll)) * distance
         val dy = (tx * sin(roll) + ty * cos(roll)) * distance
-        d.travelX = -dx * speed
-        d.travelY = -dy * speed
+        // A tangent alone barely moves a long arc. Bow it into the picture while crossing
+        // the edge, with the same zero end velocity as the tangent. Keep the footer and rail masked.
+        val insetX = when (scene) {
+            RingsSceneId.LIVE -> 230.0
+            RingsSceneId.LIST, RingsSceneId.SETTINGS -> 155.0
+            else -> 0.0
+        }
+        val insetY = if (scene == RingsSceneId.LIVE) 265.0 else 0.0
+        val bowSpeed = PI * cos(PI * progress) * speed
+        d.travelX = -dx * speed - insetX * bowSpeed
+        d.travelY = -dy * speed - insetY * bowSpeed
         d.t.copyInto(d.x)
         val radius = d.radTarget * (1.0 - 0.24 * wave)
+        if (insetX > 0.0) {
+            val reveal = if (scene == RingsSceneId.LIVE) 0.38 else 0.22
+            d.x[RingsIdx.CALM] *= 1.0 - reveal * wave
+        }
         d.hang(
-            d.t[RingsIdx.X] + dx * (1.0 - progress),
-            d.t[RingsIdx.Y] + dy * (1.0 - progress),
+            d.t[RingsIdx.X] + dx * (1.0 - progress) - insetX * wave,
+            d.t[RingsIdx.Y] + dy * (1.0 - progress) - insetY * wave,
             dir, radius, squash, roll, dir,
         )
         d.rim = radius + d.t[RingsIdx.START] + d.t[RingsIdx.HOT_AT]
