@@ -16,9 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -78,7 +76,8 @@ internal fun AppearancePage(
     var inRail by remember { mutableStateOf(false) }
     var selected by remember { mutableIntStateOf(if (ui.appearanceIndex < 0) active.coerceAtLeast(0) else ui.appearanceIndex) }
     var prompt by remember { mutableIntStateOf(-1) }
-    val candidate = when {
+    // Read where it is shown and not here: a step of the focus composes the sample again, and not this page.
+    fun candidate(): LookChoice = when {
         inRail -> current
         section == AppearanceSection.PRESETS -> choices.getOrNull(selected)?.look ?: current
         section == AppearanceSection.SAVED -> saved.getOrNull(selected) ?: current
@@ -93,7 +92,7 @@ internal fun AppearancePage(
         if (inRail) ui.leaveAppearance() else rail[section.ordinal].requestFocus()
     }
     fun preview() {
-        look.onChooseBackground(SettingsPlace(ui.group, "", null, "look_pattern", 0, section, selected, candidate))
+        look.onChooseBackground(SettingsPlace(ui.group, "", null, "look_pattern", 0, section, selected, candidate()))
     }
     var focusNext by remember { mutableStateOf(true) }
     fun open(to: AppearanceSection) {
@@ -119,6 +118,10 @@ internal fun AppearancePage(
         }
     }
     LaunchedEffect(Unit) { look.onNearBackground() }
+    // The background changes here on purpose: it waits less for the remote, and the changes are not measured as slowness.
+    LookNotMeasured()
+    val fixedAccent by vm.accent.collectAsStateWithLifecycle()
+    val customAccent by vm.customAccent.collectAsStateWithLifecycle()
     var focused by remember { mutableStateOf(false) }
     SettingsBackHandler(focused && prompt < 0 && ui.dialog == null) { leave() }
     BoxWithConstraints(modifier.fillMaxSize().background(StageColors.Page)
@@ -175,7 +178,7 @@ internal fun AppearancePage(
                             })
                 }
                 Spacer(Modifier.height(18.mpx))
-                AppearanceSample(candidate, Modifier.fillMaxWidth().weight(if (short) 0.63f else 0.81f))
+                AppearanceSample(::candidate, fixedAccent, customAccent, Modifier.fillMaxWidth().weight(if (short) 0.63f else 0.81f))
                 Spacer(Modifier.height(28.mpx))
                 fun field(index: Int): Modifier = Modifier.focusRequester(fields[index])
                     .onFocusChanged { if (it.isFocused) point(index) }
@@ -202,7 +205,7 @@ internal fun AppearancePage(
                                     repeat(3) { col ->
                                         val n = 3 * row + col
                                         val preset = choices[n]
-                                        PresetTile(preset, active == n, Modifier.weight(1f).fillMaxHeight().then(field(n))) {
+                                        PresetTile(preset, rememberAppliedLook(preset.look, fixedAccent, customAccent), active == n, Modifier.weight(1f).fillMaxHeight().then(field(n))) {
                                             preferences.set(preset.look)
                                         }
                                     }
@@ -250,48 +253,44 @@ private fun Label(value: String, size: Int, color: Color, modifier: Modifier = M
 }
 
 @Composable
-private fun PresetTile(preset: AppearancePreset, active: Boolean, modifier: Modifier, apply: () -> Unit) {
-    val accent = stageAccent
+private fun PresetTile(preset: AppearancePreset, applied: AppliedLook, active: Boolean, modifier: Modifier, apply: () -> Unit) {
+    val colors = applied.colors
     StageSurface(apply, 23.mpx, modifier.semantics { selected = active }, providePalette = false) { focused ->
-        Box(Modifier.fillMaxSize().padding(5.mpx).clip(RoundedCornerShape(18.mpx)).background(Color(0xff0a121b))) {
-            AppearanceArt(preset.look, accent.accent, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)))))
-            Label(stringResource(preset.title), 30, Color.White, Modifier.align(Alignment.BottomStart).padding(18.mpx))
-            if (active) Box(Modifier.align(Alignment.TopEnd).padding(13.mpx).size(42.mpx).background(accent.accent, CircleShape), contentAlignment = Alignment.Center) {
-                OwnTVIcon(OwnTVIcon.CHECK, accent.onFill, Modifier.size(26.mpx))
+        Box(Modifier.fillMaxSize().padding(5.mpx).clip(RoundedCornerShape(18.mpx))) {
+            AppearanceArt(applied, Modifier.fillMaxSize())
+            // At the top, where a page has its title: the background is at its calmest there, and no shade has to cover it.
+            Label(stringResource(preset.title), 28, applied.palette.text,
+                Modifier.align(Alignment.TopStart).padding(start = 18.mpx, top = 14.mpx, end = if (active) 62.mpx else 18.mpx))
+            if (active) Box(Modifier.align(Alignment.TopEnd).padding(12.mpx).size(38.mpx).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
+                OwnTVIcon(OwnTVIcon.CHECK, colors.onPrimary, Modifier.size(24.mpx))
             }
-            if (!focused) Box(Modifier.matchParentSize().border(1.mpx, Color.White.copy(alpha = 0.18f), RoundedCornerShape(18.mpx)))
+            if (!focused) Box(Modifier.matchParentSize().border(1.mpx, applied.palette.ink.copy(alpha = 0.16f), RoundedCornerShape(18.mpx)))
         }
     }
 }
 
+/** The look that has the focus: the whole of Home on the left, and its text, accent and focus at their real size beside it. */
 @Composable
-private fun AppearanceSample(choice: LookChoice, modifier: Modifier) {
-    val dark = !LocalStagePalette.current.isLight
-    val auto = LocalAutomaticAccent.current
-    val applied = stageAccent.accent
-    val surface = if (dark) Color(0xff080e16) else Color(0xffeff5fb)
-    val sampleColor = remember(auto, choice, dark, applied) {
-        val seed = choice.accentSeed()
-        if (auto && seed != null) ownTvColors(dark, AccentColor.TEAL, seed).primary else applied
-    }
-    val focus = lerp(sampleColor, if (dark) Color.White else Color.Black, 0.40f)
-    Box(modifier.clip(RoundedCornerShape(24.mpx))) {
-        AppearanceArt(choice, sampleColor, Modifier.fillMaxSize(), animate = true)
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(
-            if (dark && choice.pattern == LookPattern.NONE) Color.Black else surface,
-            surface.copy(alpha = .8f), surface.copy(alpha = if (dark) 0f else .32f),
-        ))))
-        Column(Modifier.align(Alignment.CenterStart).padding(start = 40.mpx)) {
-            Label(stringResource(R.string.common_nav_live_tv) + "   /   " + exampleGroup(), 22, sampleColor)
-            Label(stringResource(R.string.ap_title), 44, StageColors.Text, Modifier.padding(vertical = 8.mpx))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.background(focus, RoundedCornerShape(14.mpx)).padding(horizontal = 24.mpx, vertical = 10.mpx),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    OwnTVIcon(OwnTVIcon.PLAY, LocalStagePalette.current.focusInk, Modifier.size(23.mpx), filled = true)
-                    Label(stringResource(R.string.content_key_watch), 24, LocalStagePalette.current.focusInk, Modifier.padding(start = 10.mpx))
+private fun AppearanceSample(choice: () -> LookChoice, accent: AccentColor, customAccent: String, modifier: Modifier) {
+    val applied = rememberAppliedLook(choice(), accent, customAccent)
+    InAppliedLook(applied) {
+        val shape = RoundedCornerShape(24.mpx)
+        val edge = Modifier.border(1.mpx, StageColors.Ink.copy(alpha = 0.16f), shape)
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(20.mpx)) {
+            AppearanceArt(applied, Modifier.fillMaxHeight().aspectRatio(16f / 9f, matchHeightConstraintsFirst = true).clip(shape).then(edge), hasHeading = true)
+            Column(Modifier.weight(1f).fillMaxHeight().background(StageColors.Page, shape).then(edge).padding(horizontal = 36.mpx), verticalArrangement = Arrangement.Center) {
+                Label(stringResource(R.string.common_nav_live_tv) + "   /   " + exampleGroup(), 22, stageAccent.accent)
+                Label(stringResource(R.string.ap_title), 40, StageColors.Text, Modifier.padding(top = 8.mpx, bottom = 14.mpx))
+                StageProgress(0.47f, Modifier.fillMaxWidth(0.7f))
+                Row(Modifier.padding(top = 22.mpx), verticalAlignment = Alignment.CenterVertically) {
+                    val ink = stageAccent.onAccent
+                    Row(Modifier.weight(1f, fill = false).background(stageAccent.focus, RoundedCornerShape(StageRadii.Button)).padding(horizontal = 24.mpx, vertical = 10.mpx),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        OwnTVIcon(OwnTVIcon.PLAY, ink, Modifier.size(23.mpx), filled = true)
+                        Label(stringResource(R.string.content_key_watch), 24, ink, Modifier.padding(start = 10.mpx))
+                    }
+                    OwnTVIcon(OwnTVIcon.FAVORITE, StageColors.Favorite, Modifier.padding(start = 22.mpx).size(36.mpx), filled = true)
                 }
-                OwnTVIcon(OwnTVIcon.FAVORITE, StageColors.Favorite, Modifier.padding(start = 22.mpx).size(36.mpx), filled = true)
             }
         }
     }

@@ -123,7 +123,7 @@ import tv.own.owntv.ui.look.LocalLook
 import tv.own.owntv.ui.look.LocalLookScreen
 import tv.own.owntv.ui.look.coversColumn
 import tv.own.owntv.ui.look.LookChoice
-import tv.own.owntv.ui.look.accentSeed
+import tv.own.owntv.features.shell.components.rememberAppliedLook
 import tv.own.owntv.ui.look.LookPage
 import tv.own.owntv.ui.look.LookScreen
 import tv.own.owntv.ui.look.LookPreferences
@@ -1358,15 +1358,12 @@ fun OwnTVShell(
     val previewLook = lookChooser?.takeIf { it.previewOnly }?.look
     val look = previewLook ?: LocalLook.current
     val baseColors = tv.own.owntv.ui.theme.OwnTVTheme.colors
-    val followAccent = tv.own.owntv.ui.theme.LocalAutomaticAccent.current
-    val previewColors = remember(previewLook, baseColors, followAccent) {
-        if (followAccent) previewLook?.accentSeed()?.let {
-            tv.own.owntv.ui.theme.ownTvColors(baseColors.isDark, tv.own.owntv.core.theme.AccentColor.TEAL, it)
-        } else null
-    }
-    val previewPalette = remember(previewLook, previewColors, baseColors) {
-        previewLook?.let { tv.own.owntv.ui.theme.appearancePalette(previewColors ?: baseColors, it) }
-    }
+    val preview = if (previewLook != null && activity != null) {
+        val settings = remember(activity) { activity.getViewModel<SettingsViewModel>() }
+        val accent by settings.accent.collectAsStateWithLifecycle()
+        val customAccent by settings.customAccent.collectAsStateWithLifecycle()
+        rememberAppliedLook(previewLook, accent, customAccent)
+    } else null
     fun lookScreen(): LookScreen? = when {
         playerFillsScreen || pageComes -> null
         lookChooser != null -> lookChooser.example.screen.takeIf { it != LookScreen.PLAYER }
@@ -1419,8 +1416,8 @@ fun OwnTVShell(
     val pageTurns = tv.own.owntv.ui.stage.rememberPageTurns()
     CompositionLocalProvider(
         LocalLook provides look,
-        tv.own.owntv.ui.theme.LocalOwnTVColors provides (previewColors ?: baseColors),
-        tv.own.owntv.ui.theme.LocalStagePalette provides (previewPalette ?: tv.own.owntv.ui.theme.LocalStagePalette.current),
+        tv.own.owntv.ui.theme.LocalOwnTVColors provides (preview?.colors ?: baseColors),
+        tv.own.owntv.ui.theme.LocalStagePalette provides (preview?.palette ?: tv.own.owntv.ui.theme.LocalStagePalette.current),
         tv.own.owntv.ui.stage.LocalPageTurns provides pageTurns,
         LocalRemoteShortcuts provides remoteShortcutEnvironment,
         LocalShowChannelNumbers provides directTuneEnabled,

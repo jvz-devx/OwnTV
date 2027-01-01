@@ -40,12 +40,17 @@ internal object FlowStillPainter {
         else -> FlowScene.LIST
     }
 
-    /** Renders a still Flow [Bitmap] (HARDWARE-backed) for [request] off the main thread. */
-    fun make(request: LookRequest, small: Boolean, check: () -> Unit): List<Bitmap> {
+    /**
+     * Renders a still Flow [Bitmap] (HARDWARE-backed) for [request] off the main thread.
+     * [step]: one pixel for every square of this size, for a small preview.
+     */
+    fun make(
+        request: LookRequest, small: Boolean, check: () -> Unit,
+        step: Int = if (small && request.picture.width > 960) 2 else 1,
+    ): List<Bitmap> {
         val picture = request.picture
-        val half = small && picture.width > 960
-        val outW = if (half) picture.width / 2 else picture.width
-        val outH = if (half) picture.height / 2 else picture.height
+        val outW = picture.width / step
+        val outH = picture.height / step
         val pixels = IntArray(outW * outH)
         paintToPixels(
             scene = sceneOf(picture),
@@ -55,9 +60,10 @@ internal object FlowStillPainter {
             top = picture.top + request.lower,
             width = picture.width,
             height = picture.height,
-            half = half,
+            half = step > 1,
             outPixels = pixels,
             check = check,
+            step = step,
         )
         val soft = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         soft.setHasAlpha(false)
@@ -85,9 +91,10 @@ internal object FlowStillPainter {
         half: Boolean,
         outPixels: IntArray,
         check: () -> Unit = {},
+        step: Int = if (half) 2 else 1,
     ) {
-        val outW = if (half) width / 2 else width
-        val outH = if (half) height / 2 else height
+        val outW = width / step
+        val outH = height / step
         val scale = outW.toFloat() / SCREEN_WIDTH
         val px = SCREEN_WIDTH.toFloat() / outW
 

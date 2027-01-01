@@ -133,7 +133,7 @@ internal class LookPainter {
     class Part(val from: Int, val to: Int, val table: LookTable)
 
     /**
-     * Paints [pattern], or every second pixel of it with [half]. [rows] gets the pixels in blocks of a few rows:
+     * Paints [pattern], or every second pixel of it with [half]; [shift] halves it that many times. [rows] gets the pixels in blocks of a few rows:
      * the first row, how many there are, and the pixels as ARGB. [check] is called in between and may throw to stop.
      *
      * @param noise the grain (assets/look/grain.tile) and [gain] how far it moves a pixel at each place in the list;
@@ -150,9 +150,9 @@ internal class LookPainter {
         left: Int = 0,
         top: Int = 0,
         check: () -> Unit,
+        shift: Int = if (half) 1 else 0,
         rows: (first: Int, count: Int, pixels: IntArray) -> Unit,
     ) {
-        val shift = if (half) 1 else 0
         val width = pattern.width shr shift
         val height = pattern.height shr shift
         if (block.size < width * BLOCK) block = IntArray(width * BLOCK)

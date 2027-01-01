@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Process
 import android.util.Log
+import java.util.concurrent.atomic.AtomicInteger
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CancellationException
@@ -67,6 +68,14 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
 
     val small: Boolean by lazy { isSmallDevice(app) }
 
+    /** Small ones of the looks to choose from, the one that was used last at the end. Only while, and shortly after, a page shows them. */
+    private val previews = LinkedHashMap<LookRequest, LookImage>(16, 0.75f, true)
+    private var previewUsers = 0
+    private var dropping: Job? = null
+
+    /** So many screens wait for their own picture: a preview that is being made gives way to them. */
+    private val waiting = AtomicInteger()
+
     init {
         app.registerComponentCallbacks(this)
         scope.launch { whenMemoryIsCritical(::letGo) }
@@ -82,14 +91,68 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
     suspend fun use(request: LookRequest, have: LookImage?, show: suspend (LookImage?) -> Unit) {
         synchronized(this) { ready.take(request, have) }
         try {
-            show(ready(request) ?: making.withLock { ready(request) ?: make(request) })
+            show(ready(request) ?: makeNow(request))
             awaitCancellation()
         } finally {
             synchronized(this) { ready.leave(request) }
         }
     }
 
-    private suspend fun make(request: LookRequest): LookImage? = withContext(Dispatchers.Default) {
+    private suspend fun makeNow(request: LookRequest): LookImage? {
+        waiting.incrementAndGet()
+        try {
+            return making.withLock { ready(request) ?: make(request) }
+        } finally {
+            waiting.decrementAndGet()
+        }
+    }
+
+    /** The small picture of [request] when it is there already. */
+    fun preview(request: LookRequest): LookImage? = synchronized(this) { previews[request] }
+
+    /**
+     * Makes the small picture of [request]: the same painters and colors as the whole one, with a quarter of the pixels or
+     * less. One at a time, and never before the picture of a screen. Null when it cannot be made.
+     */
+    suspend fun makePreview(request: LookRequest): LookImage? {
+        while (true) {
+            while (waiting.get() > 0) delay(GIVE_WAY_MS)
+            try {
+                return making.withLock { preview(request) ?: make(request, if (small) 4 else 2) }
+            } catch (e: GivesWay) {
+                // A screen came in between. This one starts again after it.
+            }
+        }
+    }
+
+    /** A preview is on screen until [closePreviews]. */
+    fun openPreviews(): Unit = synchronized(this) {
+        previewUsers++
+        dropping?.cancel()
+        dropping = null
+    }
+
+    fun closePreviews(): Unit = synchronized(this) {
+        if (--previewUsers > 0) return
+        // Who looks at the full example comes back to them.
+        dropping = scope.launch {
+            delay(PREVIEWS_STAY_MS)
+            synchronized(this@LookPictures) { if (previewUsers == 0) previews.clear() }
+        }
+    }
+
+    private fun keepPreview(request: LookRequest, image: LookImage) {
+        previews[request] = image
+        var bytes = previews.values.sumOf { it.bytes }
+        val oldest = previews.entries.iterator()
+        while (bytes > PREVIEW_BYTES && previews.size > 1) {
+            bytes -= oldest.next().value.bytes
+            oldest.remove()
+        }
+    }
+
+    /** [step]: 0 for the whole picture, otherwise how many pixels of the screen one of the preview is wide. */
+    private suspend fun make(request: LookRequest, step: Int = 0): LookImage? = withContext(Dispatchers.Default) {
         closing?.cancel()
         // The screen goes first: it is opening at this very moment. Not the background group of Android, which gets
         // next to nothing while the app starts.
@@ -98,8 +161,16 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
         Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 5)
         try {
             val shop = workshop ?: Workshop(app, small).also { workshop = it }
-            LookImage(shop.make(request) { ensureActive() }.map { it.asImageBitmap() }).also { synchronized(this@LookPictures) { ready[request] = it } }
+            val pieces = shop.make(request, step) {
+                ensureActive()
+                if (step > 0 && waiting.get() > 0) throw GivesWay()
+            }
+            LookImage(pieces.map { it.asImageBitmap() }).also {
+                synchronized(this@LookPictures) { if (step == 0) ready.set(request, it) else keepPreview(request, it) }
+            }
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: GivesWay) {
             throw e
         } catch (e: Exception) {
             Log.w(LOOK_TAG, "no picture", e)
@@ -124,7 +195,10 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
     }
 
     private fun letGo() {
-        synchronized(this) { ready.clear() }
+        synchronized(this) {
+            ready.clear()
+            previews.clear()
+        }
         RingsBakeCache.clear()
         if (making.tryLock()) try { workshop = null } finally { making.unlock() }
     }
@@ -135,6 +209,8 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
 
     override fun onConfigurationChanged(newConfig: Configuration) = Unit
 
+    private class GivesWay : RuntimeException()
+
     /** The pattern and the buffers of the last picture, for the next one: someone going through the colors makes many. */
     private class Workshop(private val app: Context, private val small: Boolean) {
         private val painter = LookPainter()
@@ -142,10 +218,14 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
         private var patterns = emptyMap<String, LookShape>()
         private var noise: ByteArray? = null
 
-        fun make(request: LookRequest, check: () -> Unit): List<Bitmap> {
-            if (request.choice.pattern == LookPattern.FLOW) return FlowStillPainter.make(request, small, check)
+        /** [step]: 0 for the whole picture, see [LookPictures.make]. */
+        fun make(request: LookRequest, step: Int, check: () -> Unit): List<Bitmap> {
+            if (request.choice.pattern == LookPattern.FLOW) {
+                return if (step == 0) FlowStillPainter.make(request, small, check) else FlowStillPainter.make(request, small, check, step)
+            }
             if (request.choice.pattern == LookPattern.RINGS) {
-                return (rings ?: RingsStill().also { rings = it }).make(request, small, check)
+                val painter = rings ?: RingsStill().also { rings = it }
+                return if (step == 0) painter.make(request, small, check) else painter.make(request, small, check, step)
             }
             val plain = LookTable.of(request.choice, request.tokens, request.picture, column = false)
             val names = request.picture.pieces.associateWith { if (request.tokens.isLight) it.light else it.dark }
@@ -153,23 +233,30 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
             return names.map { (picture, name) ->
                 check()
                 val pattern = patterns[name] ?: LookShape.read(asset(name)).also { patterns += name to it }
-                make(request, picture, pattern, plain, check)
+                make(request, picture, pattern, plain, step, check)
             }
         }
 
-        private fun make(request: LookRequest, picture: LookPicture, pattern: LookShape, plain: LookTable, check: () -> Unit): Bitmap {
+        private fun make(request: LookRequest, picture: LookPicture, pattern: LookShape, plain: LookTable, step: Int, check: () -> Unit): Bitmap {
             val isLight = request.tokens.isLight
             val grain = if (isLight) picture.lightGrain else picture.darkGrain
             val tile = grain?.let { noise ?: asset(LOOK_NOISE).also { if (it.size != LOOK_NOISE_BYTES) throw java.io.IOException("damaged noise"); noise = it } }
             check()
             val parts = lookParts(request, pattern.width, plain)
             check()
-            val half = small && pattern.width == picture.width && picture.width > SMALL_PICTURE
-            val shift = if (half) 1 else 0
+            val shift = when {
+                // Some patterns are stored at half size already.
+                step > 0 -> previewShift(picture.width, pattern.width, step)
+                small && pattern.width == picture.width && picture.width > SMALL_PICTURE -> 1
+                else -> 0
+            }
+            val gain = grain?.let(LookPainter::gainOf)
+            // Grain that is made smaller evens out.
+            if (step > 0 && gain != null) for (i in gain.indices) gain[i] = gain[i] shr shift
             val soft = Bitmap.createBitmap(pattern.width shr shift, pattern.height shr shift, Bitmap.Config.ARGB_8888)
             soft.setHasAlpha(false)
             try {
-                painter.paint(pattern, parts, tile, grain?.let(LookPainter::gainOf), half, picture.left, picture.top + request.lower, check) { first, count, pixels ->
+                painter.paint(pattern, parts, tile, gain, shift > 0, picture.left, picture.top + request.lower, check, shift) { first, count, pixels ->
                     soft.setPixels(pixels, 0, soft.width, 0, first, soft.width, count)
                 }
                 val hard = soft.copy(Bitmap.Config.HARDWARE, false) ?: throw java.io.IOException("no graphics memory")
@@ -184,6 +271,11 @@ internal class LookPictures(context: Context, private val scope: CoroutineScope)
 
     private companion object {
         const val IDLE_MS = 10_000L
+        const val GIVE_WAY_MS = 16L
+        const val PREVIEWS_STAY_MS = 60_000L
+
+        /** The five presets with a pattern are about 7 MB together, and a quarter of that on a small device. */
+        const val PREVIEW_BYTES = 11_000_000
 
         /** One of glow over the whole screen is 8 MB, one of silk 1 to 4. */
         const val KEPT_BYTES = 12_000_000
@@ -242,6 +334,13 @@ internal fun isSmallDevice(context: Context): Boolean {
     val manager = context.getSystemService(ActivityManager::class.java) ?: return false
     val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
     return manager.isLowRamDevice || memory.totalMem < SMALL_DEVICE_BYTES
+}
+
+/** How often a pattern of [pattern] pixels is halved for a picture of [picture] to have one pixel for every [step]. */
+internal fun previewShift(picture: Int, pattern: Int, step: Int): Int {
+    var shift = 0
+    while (pattern shr shift > picture / step) shift++
+    return shift
 }
 
 /** The tables of a picture that is [width] pixels wide: one, or three parts when the column has its panel in it. */

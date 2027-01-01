@@ -50,6 +50,13 @@ class LookPainterTest {
     }
 
     @Test
+    fun `a preview has one pixel for every step of the screen, also of a pattern stored at half size`() {
+        for (step in listOf(2, 4)) for (stored in listOf(1920, 960)) {
+            assertEquals("$stored by $step", 1920 / step, stored shr previewShift(1920, stored, step))
+        }
+    }
+
+    @Test
     fun `painting stops when it is no longer wanted`() {
         val picture = LookPattern.SILK.spotOn(LookScreen.LISTS)!!.picture
         val request = LookRequest(picture, LookChoice(LookPattern.SILK), DARK, 0, 0)

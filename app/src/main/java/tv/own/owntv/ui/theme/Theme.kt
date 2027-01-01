@@ -101,7 +101,7 @@ fun OwnTVTheme(
     }
 
     val follows = automaticAccent ?: (customAccent.isBlank() && accent == AccentColor.TEAL)
-    val seed = remember(follows, look, customAccent) { if (follows) look.accentSeed() ?: customAccent else customAccent }
+    val seed = remember(follows, look, customAccent) { appliedSeed(look, customAccent, follows) }
     val colors = remember(useDark, accent, seed) { ownTvColors(useDark, accent, seed) }
     val palette = remember(colors, look) { appearancePalette(colors, look) }
 
@@ -133,6 +133,10 @@ object OwnTVTheme {
 }
 
 internal val LocalAutomaticAccent = staticCompositionLocalOf { true }
+
+/** The color the accent comes from with [look]; blank is the accent that was chosen by name. The previews of looks use it too. */
+internal fun appliedSeed(look: LookChoice, customAccent: String, follows: Boolean): String =
+    if (follows) look.accentSeed() ?: customAccent else customAccent
 
 internal fun appearancePalette(colors: OwnTVColors, look: LookChoice): StagePalette {
     val base = (if (colors.isDark) StagePalette.Dark else StagePalette.Light).on(look.pattern)

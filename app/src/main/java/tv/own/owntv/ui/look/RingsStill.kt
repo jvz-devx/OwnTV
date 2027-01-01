@@ -24,12 +24,14 @@ internal class RingsStill {
     private val sv = DoubleArray(15)
     private val sm = DoubleArray(15)
 
-    fun make(request: LookRequest, small: Boolean, check: () -> Unit): List<Bitmap> {
+    /** [step]: one pixel for every square of this size, for a small preview. */
+    fun make(
+        request: LookRequest, small: Boolean, check: () -> Unit,
+        step: Int = if (small && request.picture.width > SMALL_PICTURE) 2 else 1,
+    ): List<Bitmap> {
         val picture = request.picture
-        val half = small && picture.width > SMALL_PICTURE
-        val shift = if (half) 1 else 0
-        val outW = picture.width shr shift
-        val outH = picture.height shr shift
+        val outW = picture.width / step
+        val outH = picture.height / step
         val disc0 = RingsBakeCache.disc0(check)
         val paper = RingsBakeCache.paper(check)
         check()
@@ -43,11 +45,12 @@ internal class RingsStill {
             top = picture.top + request.lower,
             width = picture.width,
             height = picture.height,
-            half = half,
+            half = step > 1,
             disc0 = disc0,
             paper = paper,
             outPixels = pixels,
             check = check,
+            step = step,
         )
         val soft = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         soft.setHasAlpha(false)
@@ -76,13 +79,13 @@ internal class RingsStill {
         paper: ByteArray,
         outPixels: IntArray,
         check: () -> Unit = {},
+        step: Int = if (half) 2 else 1,
     ) {
         RingsScenes.compile(params, scene, tokens.isLight, seed = 0, strength = choice.strength)
         RingsLut.pigments(choice, tokens, pigments)
         RingsLut.fillRows(pigments, tokens.page, null, lutFloats, 0, RingsLut.HEIGHT, sv, sm)
 
         val x = params
-        val step = if (half) 2 else 1
         val outW = width / step
         val outH = height / step
         val dev = step.toDouble()
