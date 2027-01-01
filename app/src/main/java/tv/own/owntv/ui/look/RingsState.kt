@@ -94,7 +94,13 @@ internal class RingsDisc {
     var glintBack = 1.0
     var glintLong = 200.0
 
+    var departureAlpha = 1.0
+    var travelX = 0.0
+    var travelY = 0.0
+
     fun reset(): RingsDisc {
+        travelX = 0.0
+        travelY = 0.0
         side = 1
         oside = 1
         bed = 0.0
@@ -336,6 +342,8 @@ internal class RingsDisc {
     }
 
     fun rest() {
+        travelX = 0.0
+        travelY = 0.0
         side = 1
         bed = 0.0
         cut = 0.0
@@ -510,7 +518,7 @@ internal class RingsDisc {
         const val PLAN_HEART = 9
         const val PLAN_PART = 10
 
-        val SLOW_PERIODS = doubleArrayOf(109.0, 203.0, 149.0, 181.0, 167.0, 131.0, 89.0)
+        val SLOW_PERIODS = doubleArrayOf(23.0, 31.0, 37.0, 53.0, 29.0, 19.0, 41.0)
         const val GLINT_EVERY = 11.0
         const val GLINT_DUR = 3.4
 
@@ -813,6 +821,7 @@ internal class RingsState {
                     h.outEdge = prevOut
                 } else if (old.on) {
                     old.x.copyInto(old.a)
+                    old.departureAlpha = old.much
                     old.plan = RingsDisc.PLAN_LEAVE
                     old.q = 0.0
                     old.loose = false
@@ -966,8 +975,7 @@ internal class RingsState {
     private fun runPlan(d: RingsDisc, q: Double) {
         when (d.plan) {
             RingsDisc.PLAN_LEAVE -> planLeave(d, q)
-            RingsDisc.PLAN_ROLL -> planRoll(d, q)
-            RingsDisc.PLAN_FLY -> planFly(d, q)
+            RingsDisc.PLAN_ROLL, RingsDisc.PLAN_FLY -> planSweep(d, q)
             RingsDisc.PLAN_FILM -> planFilm(d, q)
             RingsDisc.PLAN_BACK -> planBack(d, q)
             RingsDisc.PLAN_LIFT -> planLift(d, q)
@@ -982,21 +990,14 @@ internal class RingsState {
         val q = tSec * d.quick
         d.a.copyInto(d.x)
         if (d.linger > 0.0) {
-            // Soft ember decay so menu-up never leaves an empty screen at 0.08..0.11 s while the new ring launches.
-            val e = RingsDisc.sm(0.012, 0.095, q)
-            val z = 1.0 - RingsDisc.sm(0.095, 0.25, q)
-            for (b in 0 until RingsIdx.BANDS) {
-                d.x[RingsIdx.B0 + b * RingsIdx.BN + RingsIdx.JMUCH] *= (1.0 - 0.62 * e) * z
-            }
-            d.x[RingsIdx.LIT] *= 1.0 - e
-            d.x[RingsIdx.HOT] *= 1.0 - e
-            d.x[RingsIdx.TRACKS] *= 1.0 - 0.85 * e
-            d.x[RingsIdx.BODY] *= 1.0 - 0.40 * e
-            d.x[RingsIdx.BITE] = RingsDisc.mix(d.x[RingsIdx.BITE], 1.0, e)
-            d.gl = 1.0 - RingsDisc.sm(0.0, 0.04, q)
-            d.ease = 1.0
-            d.v = 500.0 * e
-            if (q > 0.25) d.on = false
+            // Coast from the interrupted pose while the next arc picks up speed.
+            val decay = exp(-9.0 * q)
+            val coast = (1.0 - decay) / 9.0
+            d.x[RingsIdx.X] += d.travelX * coast
+            d.x[RingsIdx.Y] += d.travelY * coast
+            d.much = d.departureAlpha * (1.0 - RingsDisc.sm(0.06, 0.32, q))
+            d.v = -hypot(d.travelX, d.travelY) * decay
+            if (q >= 0.32) d.on = false
             return
         }
         val e = RingsDisc.sm(0.0, 0.15, q)
@@ -1014,109 +1015,46 @@ internal class RingsState {
         if (q > 0.17) d.on = false
     }
 
-    private fun planRoll(d: RingsDisc, q: Double) {
-        val b = if (d.r2 > 0.0) 1.0 else -1.0
-        toss(
-            d = d,
-            q = q,
-            mid = 500.0 + 60.0 * d.r0,
-            goRate = 13.0 + 0.6 * d.r1,
-            grow = 15.0 + 0.8 * d.r1,
-            stay = 0.17,
-            endRate = 10.0,
-            flat = if (b > 0.0) 0.80 + 0.08 * d.r1 else 0.60 + 0.08 * d.r1,
-            tip = 9.0,
-            rollTarget = -d.sg * b * (0.34 + 0.14 * d.r0),
-            dip = d.sg * (if (b > 0.0) 10.0 else -130.0) + 25.0 * d.r1,
-            turnCount = (if (b > 0.0) 1.42 else 1.16) + 0.2 * d.r1,
-            launchDelay = 0.03,
-        )
-    }
-
-    // Menu up: earlier launch (launchDelay 0.008 vs 0.03), fuller early radius (grow 23.5, mid 460) and gentler early tilt
-    // (tip 9.5, flat 0.38) so at t+0.10 s (7.20 s) the ring is already past the column sweeping across the page. Zero extra GPU cost.
-    private fun planFly(d: RingsDisc, q: Double) {
-        val dip = RingsDisc.mix(
-            62.0,
-            -180.0 - 60.0 * d.r1,
-            RingsDisc.sm(200.0, 480.0, (d.py + max(0.0, d.t[RingsIdx.Y])) * 0.5),
-        )
-        toss(
-            d = d,
-            q = q,
-            mid = 460.0 + 45.0 * d.r2,
-            goRate = 14.2 + 0.5 * d.r1,
-            grow = 23.5,
-            stay = 0.17,
-            endRate = 9.8,
-            flat = 0.38 + 0.06 * d.r0,
-            tip = 9.5,
-            rollTarget = -0.50 - 0.12 * d.r2,
-            dip = dip,
-            turnCount = 1.1 + 0.2 * d.r2,
-            launchDelay = 0.008,
-        )
-    }
-
-    private fun toss(
-        d: RingsDisc,
-        q: Double,
-        mid: Double,
-        goRate: Double,
-        grow: Double,
-        stay: Double,
-        endRate: Double,
-        flat: Double,
-        tip: Double,
-        rollTarget: Double,
-        dip: Double,
-        turnCount: Double,
-        launchDelay: Double,
-    ) {
-        val r = q - BIRTH
-        if (r <= 0.0) {
-            d.much = 0.0
+    // Move the tangent along the free edge. A full-size arc stays visible even
+    // when the destination leaves only a narrow strip beside the programme grid.
+    private fun planSweep(d: RingsDisc, q: Double) {
+        val duration = 0.76 + 0.08 * d.r0
+        if (q >= duration) {
+            d.rest()
             return
         }
-        d.much = 1.0
+        val t = (q / duration).coerceIn(0.0, 1.0)
+        val progress = t * t * (3.0 - 2.0 * t)
+        val speed = 6.0 * t * (1.0 - t) / duration
+        val wave = RingsDisc.bump(progress)
+        val dir = d.t[RingsIdx.DIR]
+        val roll = d.t[RingsIdx.ROLL]
+        val squash = d.t[RingsIdx.SQUASH]
+        val tx = -sin(dir)
+        val ty = cos(dir) * squash
+        val distance = d.sg * (300.0 + 48.0 * d.r1) * (1.0 - 0.66 * abs(tx))
+        val dx = (tx * cos(roll) - ty * sin(roll)) * distance
+        val dy = (tx * sin(roll) + ty * cos(roll)) * distance
+        d.travelX = -dx * speed
+        d.travelY = -dy * speed
         d.t.copyInto(d.x)
-        val p = r - 0.05 * RingsDisc.sm(0.105, 0.25, r) * (1.0 - RingsDisc.sm(0.36, 0.95, r))
-        d.bands(p, 0.22, 8.5)
-        val m = RingsDisc.heavyS(p - launchDelay, goRate)
-        val h = RingsDisc.bump(m)
-        val radNow = exp(
-            RingsDisc.mix(
-                RingsDisc.mix(ln(20.0), ln(mid), RingsDisc.heavyS(p, grow)),
-                d.t[RingsIdx.SIZE],
-                RingsDisc.heavyS(p - stay, endRate),
-            ),
-        )
-        val e = RingsDisc.heavyS(p - 0.24, 9.0)
-        val sq = RingsDisc.mix(
-            RingsDisc.mix(0.97, flat, RingsDisc.heavyS(p - 0.03, tip)),
-            d.t[RingsIdx.SQUASH],
-            RingsDisc.heavyS(p - stay, 8.6),
-        )
-        val roll = RingsDisc.mix(rollTarget, d.t[RingsIdx.ROLL], RingsDisc.heavyS(p - 0.09, 8.6)) * RingsDisc.heavyS(p, 24.0)
-        val th = PI + RingsDisc.turnTo(PI, d.t[RingsIdx.DIR]) * RingsDisc.heavyS(p - 0.04, 10.0)
-        val a0 = RingsDisc.turnTo(d.t[RingsIdx.DIR] - d.sg * RingsDisc.TAU * (0.8 + turnCount), PI) * (1.0 - RingsDisc.heavyS(p, 24.0))
-        d.cut = 1.0 - e
-        val spinFactor = min(1.0, 520.0 / radNow)
+        val radius = d.radTarget * (1.0 - 0.24 * wave)
         d.hang(
-            RingsDisc.mix(d.px, d.t[RingsIdx.X], m),
-            RingsDisc.mix(d.py, d.t[RingsIdx.Y], RingsDisc.heavyS(p - launchDelay * 0.7, goRate * 0.95)) + h * dip,
-            th,
-            radNow,
-            sq,
-            roll,
-            d.t[RingsIdx.DIR] - d.sg * RingsDisc.TAU * spinFactor * (0.80 * (1.0 - draws(p)) + turnCount * (1.0 - RingsDisc.heavyS(p, 11.5))) + a0,
+            d.t[RingsIdx.X] + dx * (1.0 - progress),
+            d.t[RingsIdx.Y] + dy * (1.0 - progress),
+            dir, radius, squash, roll, dir,
         )
-        throwOut(d, p, 0.46, 0.045, 13.0)
-        d.open(1.0, 1.0 + 0.35 * h)
-        dress(d, p, e, near = 0.17, seen = 1.0, round = 0.46)
-        d.calm(q)
-        d.v = 2500.0 * exp(-3.5 * p) * RingsDisc.sm(0.0, 0.05, p)
-        if (q > 1.45) d.rest()
+        d.rim = radius + d.t[RingsIdx.START] + d.t[RingsIdx.HOT_AT]
+        d.much = RingsDisc.sm(BIRTH, 0.095, q)
+        d.ease = RingsDisc.sm(0.24, duration, q)
+        d.x[RingsIdx.TRAIL] = d.sg * 36.0 * wave
+        d.x[RingsIdx.LAMP] += d.sg * 340.0 * (1.0 - progress)
+        d.glintOn = 0.95 * wave
+        d.glintR = d.rim
+        d.glintAlong = d.sg * (0.5 - progress) * 640.0
+        d.glintBack = -d.sg
+        d.glintLong = 230.0
+        d.v = -abs(distance) * speed
     }
 
     private fun planFilm(d: RingsDisc, q: Double) {
@@ -1731,12 +1669,15 @@ internal class RingsState {
         val ey = sin(a) * d.rim * d.sq
         out[0] = (d.xPos + ex * c - ey * s).toFloat()
         out[1] = (d.yPos + ex * s + ey * c).toFloat()
-        val h = -sin(a) * d.sg
-        val v = cos(a) * d.sq * d.sg
+        // The spark is a separate quad and does not inherit the mesh text mask.
+        if (scene == RingsSceneId.LIST && out[1] < 160f) return
+        if (scene == RingsSceneId.LIVE && out[0] < 1650f) return
+        val h = sin(a) * d.sg
+        val v = -cos(a) * d.sq * d.sg
         val len = hypot(h, v).let { if (it < 1e-6) 1.0 else it }
         out[4] = ((h * c - v * s) / len).toFloat()
         out[5] = ((h * s + v * c) / len).toFloat()
-        out[2] = (2.6 + d.rad * 0.012).toFloat()
+        out[2] = (2.6 + min(d.rad, 180.0) * 0.012).toFloat()
         out[3] = (RingsDisc.sm(0.0, 0.025, p) * (1.0 - RingsDisc.sm(0.05, 0.10, p))).toFloat()
     }
 
