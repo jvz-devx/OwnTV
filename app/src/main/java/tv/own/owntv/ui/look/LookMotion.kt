@@ -198,7 +198,6 @@ internal class LookMotion(val preferences: LookPreferences) {
         claims.forEach { it.open = new.open }
         claims += new
         if (new.open == 1f) glides.go(new) else glides.stop()
-        flows = glides.isGliding
         pace()
     }
 
@@ -231,11 +230,9 @@ internal class LookMotion(val preferences: LookPreferences) {
     var hasMoved = false
         private set
 
-    /** The picture went to another screen and no key was pressed since: it goes on from there without a stop. */
-    private var flows = false
-
     private fun pace() {
-        val go = (!keys.value || flows) && hasFocus && rests == 0 && claim?.open == 1f && claim?.stays == true
+        // Keys defer setup and measurement, but a warm background keeps its rhythm through focus changes.
+        val go = hasFocus && rests == 0 && claim?.open == 1f && claim?.stays == true
         if (go) hasMoved = true
         renderer?.move(go)
         val light = light ?: return
@@ -320,13 +317,10 @@ internal class LookMotion(val preferences: LookPreferences) {
 
     fun keyPressed(window: Window?) {
         lastKey = SystemClock.uptimeMillis()
-        val flowed = flows
-        flows = false
-        if (flowed) pace()
         if (keys.value) return
         measure(window)
         keys.value = true
-        pace()
+        if (light != null) pace()
         main.postDelayed(::checkQuiet, quietMs)
     }
 
@@ -339,7 +333,7 @@ internal class LookMotion(val preferences: LookPreferences) {
         keys.value = false
         // Not over a popup that the last key opened: then it waits for the next quiet moment.
         if (hasFocus && rests == 0 && trials == 0) inquiry.quiet()
-        pace()
+        if (light != null) pace()
     }
 
     // -- is it too much for this device ---------------------------------------------------------------------------
@@ -459,7 +453,7 @@ private fun LookMemory(motion: LookMotion) {
 
 private const val KEPT_MS = 300_000L
 
-/** Tells the movement that keys are pressed: it comes to rest until a second after the last one. Goes on the root. */
+/** Track input bursts for warm-up and frame measurements at the root. */
 @Composable
 fun Modifier.lookKeys(): Modifier {
     val motion = koinInject<LookMotion>()

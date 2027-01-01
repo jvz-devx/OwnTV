@@ -310,7 +310,10 @@ internal class LookRenderer(
     private fun startLiveLoop() {
         screen.removeFrameCallback(nextLive)
         if (!isShown || live == null) return
-        lastLiveNanos = System.nanoTime()
+        // A new destination can interrupt an active glide. Keep the previous frame time in that
+        // case so a second key does not restart the half-rate clock before it can draw a frame.
+        val now = System.nanoTime()
+        if (now - lastLiveNanos > 50_000_000L) lastLiveNanos = now
         screen.postFrameCallback(nextLive)
     }
 
