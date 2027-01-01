@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,9 +104,9 @@ object StageFrame {
 private fun Modifier.fromMenu(): Modifier {
     if (LocalPageColumn.current == null) return this
     val page = LocalPageArrival.current ?: return this
+    val start = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
     return graphicsLayer {
         val remaining = 1f - page.wholeAlpha
-        val start = if (layoutDirection == LayoutDirection.Rtl) 1f else -1f
         translationX = start * remaining * 26.mpx.toPx()
     }
 }

@@ -205,7 +205,7 @@ fun StageRail(
                         if (section != open) motion.select(section, selectionMs)
                         onSelect(section)
                     },
-                    iconMotion = if (motion.section == section) Modifier.railKick(motion) else Modifier,
+                    iconMotion = if (motion.section == section) Modifier.railKick(motion, rtl) else Modifier,
                     modifier = Modifier.height(itemHeight).onFocusChanged { onItemFocus(section, it.isFocused) }.then(if (section == open) Modifier.focusRequester(selectedItemFocusRequester) else Modifier),
                 )
             } }

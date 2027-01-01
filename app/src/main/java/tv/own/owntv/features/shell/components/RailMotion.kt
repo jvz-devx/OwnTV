@@ -90,11 +90,11 @@ internal fun RailStroke(motion: RailMotion, center: Dp, modifier: Modifier) {
 }
 
 /** Only the icon moves. The label, focus target and remote hit area remain anchored. */
-internal fun Modifier.railKick(motion: RailMotion): Modifier = graphicsLayer {
+internal fun Modifier.railKick(motion: RailMotion, rtl: Boolean): Modifier = graphicsLayer {
     val t = motion.progress
     val push = if (t < 0.32f) t / 0.32f else ((0.86f - t) / 0.54f).coerceAtLeast(0f)
     val weight = push * push * (3f - 2f * push)
-    translationX = (if (layoutDirection == LayoutDirection.Rtl) -1f else 1f) * weight * 9.mpx.toPx()
+    translationX = (if (rtl) -1f else 1f) * weight * 9.mpx.toPx()
     scaleX = 1f + weight * 0.15f
     scaleY = scaleX
 }
