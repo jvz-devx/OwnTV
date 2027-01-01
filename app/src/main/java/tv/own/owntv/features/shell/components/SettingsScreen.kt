@@ -414,6 +414,12 @@ private fun SettingsGroupPage(vm: SettingsViewModel, ui: SettingsUi, look: Setti
             scroll = ui.scroll,
             rowsFocus = ui.rows,
             panel = panel,
+            preview = if (ui.searching || isQuick || group == SettingsGroup.PROFILE || group == SettingsGroup.APPEARANCE) null
+                else { key, space ->
+                    val video = group.video
+                    if (video != null) tv.own.owntv.features.settings.PlaybackPreview(video, vm, space)
+                    else LibrarySettingsPreview(group, vm, key, space)
+                },
         ) {
             if (ui.searching) SearchResults(ui, results)
             // Keyed, so the focus and scroll memory of one group's rows never ends up on another's.
@@ -479,22 +485,8 @@ private fun QuickGroupRows(
         val rows = quickRows(pinned, vm, ui, look, app)
         val extras = rowExtras(vm, look, rows.mapTo(HashSet()) { it.key })
         androidx.compose.runtime.SideEffect { onCount(rows.size) }
-        Column(verticalArrangement = Arrangement.spacedBy(4.mpx)) {
-            if (rows.isEmpty()) StageSettingsNote(stringResource(R.string.settings_quick_empty_title), stringResource(R.string.settings_quick_empty_hint))
-            rows.forEach { row ->
-                androidx.compose.runtime.key(row.key) {
-                    RootRowStage(
-                        row,
-                        // Inside Quick every row is pinned: the dot would say nothing.
-                        pinned = false,
-                        inQuick = true,
-                        extra = extras[row.key],
-                        onLongClick = { onMenu(row) },
-                        focus = ui.rowFocus(row.key),
-                    )
-                }
-            }
-        }
+        if (rows.isEmpty()) StageSettingsNote(stringResource(R.string.settings_quick_empty_title), stringResource(R.string.settings_quick_empty_hint))
+        else QuickTiles(rows, extras, ui, onMenu)
     }
 }
 
@@ -517,9 +509,14 @@ private fun ColumnScope.GroupRows(
         return
     }
     if (group == SettingsGroup.PROFILE) return ProfileSettingsRows()
+    val advancedAt = if (group == SettingsGroup.APP) rows.indexOfFirst { it.key == SettingsTab.NETWORK.rowKey } else -1
+    val advanced = stringResource(R.string.settings_open_subtitles_advanced)
+    val shown = if (advancedAt >= 0 && !ui.advancedApp) rows.take(advancedAt) else rows
     rows.forEachIndexed { i, row ->
+        if (i == advancedAt) AdvancedRow(ui, advanced)
+        if (i >= shown.size) return@forEachIndexed
         row.heading?.let { heading ->
-            StageSettingsHeading(heading, 1 + rows.drop(i + 1).takeWhile { it.heading == null }.size, first = i == 0)
+            StageSettingsHeading(heading, 1 + shown.drop(i + 1).takeWhile { it.heading == null }.size, first = i == 0)
         }
         androidx.compose.runtime.key(row.key) {
             RootRowStage(
@@ -532,7 +529,21 @@ private fun ColumnScope.GroupRows(
             )
         }
     }
-    if (group == SettingsGroup.APP) VideoPlayerGroupRows(VideoGroup.DIAGNOSTICS, ui.scroll, firstHeading = false)
+    if (group == SettingsGroup.APP) {
+        if (advancedAt < 0 || ui.advancedApp) VideoPlayerGroupRows(VideoGroup.DIAGNOSTICS, ui.scroll, focusRowKey = ui.videoRowKey, firstHeading = false)
+    }
+}
+
+@Composable
+private fun AdvancedRow(ui: SettingsUi, title: String) {
+    val description = stringResource(R.string.settings_group_network) + " · " + stringResource(R.string.settings_diagnostics)
+    val value = SettingValue.Action(stringResource(if (ui.advancedApp) R.string.content_close else R.string.settings_key_open))
+    StageSettingRow(
+        icon = if (ui.advancedApp) OwnTVIcon.CHEVRON_UP else OwnTVIcon.CHEVRON_DOWN,
+        title = title, desc = description, value = value,
+        help = settingHelp(null, title, description, value, pinnable = false),
+        onClick = { ui.advancedApp = !ui.advancedApp },
+    )
 }
 
 /** Hold OK on a row. The order belongs to Quick, so moving is only offered there. */

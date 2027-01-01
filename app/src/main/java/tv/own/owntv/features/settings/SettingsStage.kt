@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.draw.clip
+import tv.own.owntv.ui.stage.listChange
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -168,6 +171,7 @@ data class SettingHelp(
     val extra: (@Composable () -> Unit)? = null,
     /** Drawn at the end of the side panel (Customize's span help). */
     val footer: (@Composable () -> Unit)? = null,
+    val rowKey: String? = null,
 )
 
 /**
@@ -248,7 +252,7 @@ fun settingHelp(
         return SettingHelp(
             title, text,
             listOf(stringResource(R.string.common_on), stringResource(R.string.common_off)),
-            if (value.on) 0 else 1, rec, settingHints(value, pinnable),
+            if (value.on) 0 else 1, rec, settingHints(value, pinnable), rowKey = key,
         )
     }
     // A choice row that was handed no index finds its current value among the choices by its label.
@@ -257,7 +261,7 @@ fun settingHelp(
         is SettingValue.Segmented -> value.selected
         else -> -1
     }
-    return SettingHelp(title, text, choices, current, recommended, settingHints(value, pinnable))
+    return SettingHelp(title, text, choices, current, recommended, settingHints(value, pinnable), rowKey = key)
 }
 
 /** A row's name and short line: the page's own wording where [SETTING_TITLE] / [SETTING_LINE] have one. */
@@ -329,6 +333,7 @@ fun StageSettingsPage(
     list: (@Composable (Modifier) -> Unit)? = null,
     /** Off: the path starts at [parents] ("Add a source › Type it here"), not at Settings. */
     settingsRoot: Boolean = true,
+    preview: (@Composable (String?, Modifier) -> Unit)? = null,
     rows: @Composable ColumnScope.() -> Unit = {},
 ) {
     val beside = LocalBesideSettingsColumn.current
@@ -340,9 +345,11 @@ fun StageSettingsPage(
     CompositionLocalProvider(LocalSettingsPanel provides panel, tv.own.owntv.ui.stage.LocalPopupEyebrow provides eyebrow) {
         BoxWithConstraints(modifier.fillMaxSize().onFocusChanged { inside = it.hasFocus }) {
             val start = if (beside) StageFrame.Main - StageFrame.Column else StageFrame.Nav
-            val side = panelTop != null || list != null || panel.sideRows > 0
-            val sideWidth = if (beside) 440.mpx else 560.mpx
             val main = maxWidth - start - StageFrame.End
+            val withPreview = preview != null && main >= 1140.mpx && maxHeight >= 880.mpx &&
+                androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.18f
+            val side = withPreview || panelTop != null || list != null || panel.sideRows > 0
+            val sideWidth = if (withPreview) 498.mpx else if (beside) 440.mpx else 560.mpx
             val rowsWidth = if (side) main - sideWidth - SIDE_GAP.mpx else main
             // The column already marks the group, so the path is only written where it says more.
             val path = from != null && tools == null && (!beside || !settingsRoot || parents.size > 1)
@@ -350,7 +357,7 @@ fun StageSettingsPage(
                 title = if (path) stringResource(R.string.settings_breadcrumb, from.orEmpty(), title) else title,
                 modifier = Modifier.padding(start = start),
                 count = count.ifEmpty { null },
-                large = !beside,
+                large = !beside || preview != null,
                 tools = tools,
             )
             if (toolbar != null) {
@@ -372,7 +379,7 @@ fun StageSettingsPage(
             if (list != null) list(body)
             else {
                 val trail = rememberFocusTrail(FocusTrail.SHORT) { scroll.isScrollInProgress }
-                CompositionLocalProvider(LocalBringIntoViewSpec provides edgeScrollSpec, LocalFocusTrail provides trail) {
+                CompositionLocalProvider(LocalBringIntoViewSpec provides edgeScrollSpec, LocalFocusTrail provides trail, LocalContextRows provides withPreview) {
                     Column(
                         body.focusTrail(trail).focusRequester(rowsFocus).focusGroup().verticalScroll(scroll).padding(bottom = 24.mpx),
                         verticalArrangement = Arrangement.spacedBy(4.mpx),
@@ -382,7 +389,13 @@ fun StageSettingsPage(
             }
             val help = panel.help
             val editor = panel.editor
-            if (side) {
+            if (withPreview && preview != null) {
+                ContextPanel(
+                    preview, help, panel.line, title,
+                    Modifier.align(Alignment.TopEnd).padding(top = StageFrame.BodyTop, end = StageFrame.End, bottom = StageFrame.BodyBottom)
+                        .width(sideWidth).fillMaxHeight(),
+                )
+            } else if (side) {
                 Column(
                     Modifier
                         .align(Alignment.TopEnd)
@@ -435,6 +448,45 @@ fun StageSettingsPage(
                     )
                 }
             }
+        }
+    }
+}
+
+private val LocalContextRows = staticCompositionLocalOf { false }
+
+/** The sample stays in place. Only the copy changes as the remote moves through the list. */
+@Composable
+private fun ContextPanel(
+    preview: @Composable (String?, Modifier) -> Unit,
+    help: SettingHelp?,
+    line: String?,
+    title: String,
+    modifier: Modifier,
+) {
+    val accent = stageAccent.accent
+    val current = help?.choices?.getOrNull(help.chosen)
+    val recommended = help?.choices?.getOrNull(help.recommended)
+    Column(
+        modifier.clip(RoundedCornerShape(StageRadii.Sheet)).background(StageColors.Panel)
+            .verticalScroll(androidx.compose.runtime.key(help?.title) { rememberScrollState() }).padding(24.mpx),
+    ) {
+        preview(help?.rowKey, Modifier.fillMaxWidth().height(260.mpx))
+        Spacer(Modifier.height(24.mpx))
+        Column(Modifier.fillMaxWidth().listChange(help?.title)) {
+            Text(help?.title?.takeIf { it.isNotBlank() } ?: title, style = stageText(30, 700),
+                color = StageColors.Text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (!current.isNullOrBlank()) {
+                Text(current, style = stageText(25, 600), color = accent, modifier = Modifier.padding(top = 8.mpx))
+            }
+            val body = help?.text?.takeIf { it.isNotBlank() } ?: line
+            if (!body.isNullOrBlank()) Text(body, style = stageText(25, 500).copy(lineHeight = 34.mpxSp),
+                color = StageColors.Body, modifier = Modifier.padding(top = 14.mpx))
+            if (recommended != null && recommended != current) Text(
+                stringResource(R.string.settings_recommended_value, recommended), style = stageText(23, 600),
+                color = accent, modifier = Modifier.padding(top = 16.mpx),
+            )
+            help?.extra?.invoke()
+            help?.footer?.invoke()
         }
     }
 }
@@ -735,6 +787,7 @@ fun StageSettingRow(
     val stepLayoutDirection = LocalLayoutDirection.current
     val self = remember { FocusRequester() }
     val steps = onStep.takeIf { !LocalBesideSettingsColumn.current }
+    val compact = LocalContextRows.current
     if (panel != null && (help?.extra != null || help?.footer != null)) {
         DisposableEffect(panel) { panel.sideRows++; onDispose { panel.sideRows-- } }
     }
@@ -750,12 +803,16 @@ fun StageSettingRow(
         focusStyle = StageFocus.FX,
         enabled = enabled,
         // A span member, the row whose actions have focus, or the row whose choices are open.
-        idle = if (marked || keepPanel || (panel?.editor != null && panel.opener === self)) Modifier.background(stageAccent.accent.copy(alpha = 0.14f), RoundedCornerShape(StageRadii.Row)) else Modifier,
+        idle = when {
+            marked || keepPanel || (panel?.editor != null && panel.opener === self) -> Modifier.background(stageAccent.accent.copy(alpha = 0.14f), RoundedCornerShape(StageRadii.Row))
+            compact -> Modifier.background(StageColors.ControlFill, RoundedCornerShape(StageRadii.Row))
+            else -> Modifier
+        },
         onLongClick = onLongClick?.let { l -> { longAt = android.os.SystemClock.uptimeMillis(); l() } },
         modifier = modifier
             .focusRequester(self)
             .fillMaxWidth()
-            .height(ROW_HEIGHT.mpx)
+            .height(if (compact) 90.mpx else ROW_HEIGHT.mpx)
             .then(
                 if (steps != null) {
                     Modifier.onPreviewKeyEvent { e ->
@@ -776,22 +833,22 @@ fun StageSettingRow(
             SideEffect { panel.show(shownHelp, desc, self) }
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = StageFrame.RowInset),
-            horizontalArrangement = Arrangement.spacedBy(20.mpx),
+            Modifier.fillMaxWidth().padding(horizontal = if (compact) 18.mpx else StageFrame.RowInset),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 14.mpx else 20.mpx),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OwnTVIcon(icon, StageColors.Muted, Modifier.size(30.mpx))
+            OwnTVIcon(icon, if (compact && !focused && enabled) stageAccent.accent else StageColors.Muted, Modifier.size(32.mpx))
             Column(Modifier.weight(1f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.mpx), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = stageText(28, 600), color = if (enabled) StageColors.Text else StageColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(title, style = stageText(28, 600), color = if (enabled) StageColors.Text else StageColors.Dim, maxLines = if (compact) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (pinned) Box(Modifier.size(9.mpx).background(if (focused) stageAccent.onAccent else stageAccent.accent, CircleShape))
                 }
-                if (!desc.isNullOrBlank()) {
+                if (!compact && !desc.isNullOrBlank()) {
                     Text(desc, style = stageText(22, 500), color = StageColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             // A disabled row's "−" / "+" must not change it either.
-            if (value != null) SettingValueView(value, onStep.takeIf { enabled }, narrow = (panel?.sideRows ?: 0) > 0)
+            if (value != null) SettingValueView(value, onStep.takeIf { enabled }, narrow = compact || (panel?.sideRows ?: 0) > 0)
         }
     }
 }

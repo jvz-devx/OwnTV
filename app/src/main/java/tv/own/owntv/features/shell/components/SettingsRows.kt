@@ -639,6 +639,7 @@ internal fun RootRowStage(
     /** On Quick the hold-OK hint says Unpin. */
     inQuick: Boolean,
     extra: RowExtra?,
+    modifier: Modifier = Modifier,
 ) {
     val value = extra?.value ?: item.value ?: when {
         item.showChevron || item.key == "catchup_sources" -> SettingValue.Opens(item.chip)
@@ -653,25 +654,24 @@ internal fun RootRowStage(
     val words = settingWords(item.key, item.title, item.desc).let {
         if (inQuick && item.key.startsWith("vp_")) SettingWords(it.title, item.desc) else it
     }
-    StageSettingRow(
-        icon = item.icon,
-        title = words.title,
-        desc = words.line,
-        value = value,
-        onClick = extra?.onClick ?: item.onClick,
-        onLongClick = onLongClick,
-        pinned = pinned,
-        helpOf = {
-            val pin = stringResource(R.string.settings_row_menu_pin)
-            val unpin = stringResource(R.string.settings_key_unpin)
-            settingHelp(item.key, words.title, item.desc, value).let { h ->
-                val hints = (extra?.hints ?: h.hints).map { if (inQuick && it.second == pin) it.first to unpin else it }
-                h.copy(text = extra?.help ?: h.text, hints = hints)
-            }
-        },
-        modifier = Modifier.focusRequester(focus).onFocusChanged { if (it.hasFocus) item.onFocus?.invoke() }
-            .then(if (item.key == INTRODUCTION_ROW) Modifier.introGoal(StageRadii.Row) else Modifier),
-    )
+    val rowModifier = modifier.focusRequester(focus).onFocusChanged { if (it.hasFocus) item.onFocus?.invoke() }
+        .then(if (item.key == INTRODUCTION_ROW) Modifier.introGoal(StageRadii.Row) else Modifier)
+    val help: @Composable () -> tv.own.owntv.features.settings.SettingHelp = {
+        val pin = stringResource(R.string.settings_row_menu_pin)
+        val unpin = stringResource(R.string.settings_key_unpin)
+        val h = settingHelp(item.key, words.title, item.desc, value)
+        val hints = (extra?.hints ?: h.hints).map { if (inQuick && it.second == pin) it.first to unpin else it }
+        h.copy(text = extra?.help ?: h.text, hints = hints)
+    }
+    if (inQuick) {
+        QuickTile(item.icon, words.title, value, focus, rowModifier, extra?.onClick ?: item.onClick, onLongClick, help)
+    } else {
+        StageSettingRow(
+            icon = item.icon, title = words.title, desc = words.line, value = value,
+            onClick = extra?.onClick ?: item.onClick, onLongClick = onLongClick,
+            pinned = pinned, helpOf = help, modifier = rowModifier,
+        )
+    }
 }
 
 /** The outline of the introduction comes back to this row. */

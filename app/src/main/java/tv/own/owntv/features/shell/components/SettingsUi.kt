@@ -82,6 +82,7 @@ internal class SettingsUi(
 ) {
     var appearance by mutableStateOf<AppearanceSection?>(null)
     var appearanceIndex = 0
+    var advancedApp by mutableStateOf(false)
 
     fun leaveAppearance() {
         appearance = null
@@ -159,6 +160,7 @@ internal class SettingsUi(
     fun openVideoRow(to: SettingsGroup, key: String, fromPin: Boolean) {
         show(to)
         pinReturnKey = key.takeIf { fromPin }
+        if (to == SettingsGroup.APP) advancedApp = true
         videoRowKey = key
     }
 
@@ -175,6 +177,7 @@ internal class SettingsUi(
 
     /** Opens the page of a row, a pin or a search result; Back returns to that one. */
     fun open(to: SettingsTab) {
+        if (to == SettingsTab.DNS || to == SettingsTab.NETWORK) advancedApp = true
         returnKey = if (searching) resultKey else to.rowKey
         savedScroll = scroll.value
         videoRowKey = null
@@ -252,12 +255,13 @@ internal class SettingsUi(
 
         /** A language change recreates the activity; the open page stays open across it. */
         val Saver: Saver<SettingsUi, Any> = listSaver(
-            save = { listOf(it.group.name, it.tab.name, it.returnKey, it.pinReturnKey, it.appearance?.name, it.appearanceIndex.toString()) },
+            save = { listOf(it.group.name, it.tab.name, it.returnKey, it.pinReturnKey, it.appearance?.name, it.appearanceIndex.toString(), it.advancedApp.toString()) },
             restore = { values ->
                 val (group, tab, returnKey, pin) = values
                 SettingsUi(SettingsGroup.valueOf(group!!), SettingsTab.valueOf(tab!!), returnKey, pin).apply {
                     appearance = values.getOrNull(4)?.let(AppearanceSection::valueOf)
                     appearanceIndex = values.getOrNull(5)?.toIntOrNull() ?: 0
+                    advancedApp = values.getOrNull(6).toBoolean()
                 }
             },
         )
