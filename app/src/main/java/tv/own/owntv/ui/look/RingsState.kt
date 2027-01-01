@@ -1049,8 +1049,10 @@ internal class RingsState {
         d.t.copyInto(d.x)
         val radius = d.radTarget * (1.0 - 0.24 * wave)
         if (insetX > 0.0) {
-            val reveal = if (scene == RingsSceneId.LIVE) 0.38 else 0.22
-            d.x[RingsIdx.CALM] *= 1.0 - reveal * wave
+            // The shader squares the mask for highlights. Open it before the arc leaves
+            // the margin, then close it only as the arc slips back under the edge.
+            val reveal = if (scene == RingsSceneId.LIVE) 0.76 else 0.52
+            d.x[RingsIdx.CALM] *= 1.0 - reveal * RingsDisc.sm(0.0, 0.45, wave)
         }
         d.hang(
             d.t[RingsIdx.X] + dx * (1.0 - progress) - insetX * wave,
