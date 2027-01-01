@@ -3,6 +3,9 @@ package tv.own.owntv.features.shell
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.own.owntv.features.shell.components.SettingsSearchEntry
+import tv.own.owntv.features.shell.components.matchSettings
+import tv.own.owntv.ui.components.OwnTVIcon
 import java.io.File
 
 /**
@@ -61,6 +64,21 @@ class SettingsSearchCoverageTest {
     fun `the languages you watch can be found by search`() {
         assertTrue("R.string.settings_languages_item" in index)
         assertTrue("SettingsDialog.LANGUAGES" in index)
+    }
+
+    @Test
+    fun `missing posters can be found by name and by service, in both languages`() {
+        for (folder in listOf("values", "values-nl")) {
+            val strings = read("src/main/res/$folder/strings_app_settings.xml")
+            fun string(name: String) = Regex("""<string name="$name">([^<]+)</string>""").find(strings)?.groupValues?.get(1).orEmpty()
+            val entry = SettingsSearchEntry(
+                "Content", string("settings_auto_posters"), OwnTVIcon.IMAGE,
+                words = string("settings_auto_posters_search_words").split(',').map(String::trim),
+            ) {}
+            for (typed in listOf("poster", "missing", "ontbrekende", "cover", "omslag", "tvmaze", "freeapi")) {
+                assertEquals("$folder: $typed", 1, matchSettings(listOf(entry), typed).size)
+            }
+        }
     }
 
     /**

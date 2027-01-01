@@ -77,6 +77,7 @@ import tv.own.owntv.features.series.seriesTitleInfo
 import tv.own.owntv.features.settings.dotSeparator
 import tv.own.owntv.player.LivePreviewEngine
 import tv.own.owntv.player.shownChannelName
+import tv.own.owntv.posters.PosterTitle
 import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.formatCount
@@ -571,10 +572,12 @@ private fun SearchFocusDetails(
         }
         item is SearchItem.Movie -> SearchTitleDetails(
             remember(item.movie, known, tmdbWins) { movieTitleInfo(item.movie, known, tmdbWins) },
+            PosterTitle.movie(item.movie),
             category = item.movie.categoryId?.let { categoryNames[it] }, mark = marks[item.movie.sourceId], series = false,
         )
         item is SearchItem.Series -> SearchTitleDetails(
             remember(item.series, known, tmdbWins) { seriesTitleInfo(item.series, known, tmdbWins) },
+            PosterTitle.series(item.series),
             category = item.series.categoryId?.let { categoryNames[it] }, mark = marks[item.series.sourceId], series = true,
         )
     }

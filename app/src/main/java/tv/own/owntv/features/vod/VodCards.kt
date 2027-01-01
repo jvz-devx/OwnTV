@@ -12,17 +12,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -30,16 +26,16 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
 import org.json.JSONArray
 import tv.own.owntv.R
 import tv.own.owntv.features.shell.components.MediaDetailsUi
 import tv.own.owntv.features.shell.components.VodTitleInfo
 import tv.own.owntv.features.shell.components.vodRating
 import tv.own.owntv.features.shell.components.vodRuntime
-import tv.own.owntv.ui.components.FailedPictures
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.TitleCover
+import tv.own.owntv.posters.PosterTitle
+import tv.own.owntv.ui.components.PosterImage
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.forOneLine
 import tv.own.owntv.ui.format.localizedInteger
@@ -71,26 +67,14 @@ internal fun vodCount(series: Boolean, count: Int): String =
  * [spot] knows what is shown here, for a poster that can fly to the page of its title.
  */
 @Composable
-internal fun VodPosterArt(url: String?, placeholder: OwnTVIcon, title: String? = null, spot: PosterSpot? = null, onFailed: () -> Unit = {}) {
-    var failed by remember(url) { mutableStateOf(url in FailedPictures.shared) }
-    if (failed) LaunchedEffect(url) { onFailed() }
-    // The cover stays under a picture that is found later, until that is there.
-    var hadCover by remember { mutableStateOf(false) }
-    var isLoaded by remember(url) { mutableStateOf(false) }
-    Box((if (spot != null) Modifier.posterSpot(spot) else Modifier).fillMaxSize().background(StageColors.Raised), contentAlignment = Alignment.Center) {
-        if (!url.isNullOrBlank() && !failed) {
-            if (hadCover && !isLoaded && !title.isNullOrBlank()) TitleCover(title)
-            AsyncImage(
-                model = url, contentDescription = null, contentScale = ContentScale.Crop,
-                onLoading = { spot?.lost() }, onSuccess = { spot?.loaded(url, it); if (hadCover) isLoaded = true }, onError = { spot?.lost(); failed = true },
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else if (!title.isNullOrBlank()) {
-            SideEffect { hadCover = true }
-            TitleCover(title)
-        } else {
-            UntitledPlaceholderIcon(placeholder)
-        }
+internal fun VodPosterArt(url: String?, placeholder: OwnTVIcon, title: String? = null, spot: PosterSpot? = null, lookup: PosterTitle? = null, onFailed: () -> Unit = {}) {
+    val frame = if (spot != null) Modifier.posterSpot(spot) else Modifier
+    PosterImage(
+        url, lookup, frame.fillMaxSize().background(StageColors.Raised),
+        onSuccess = { spot?.loaded(it.result.request.data as? String, it) },
+        onLost = { spot?.lost() }, onSourceFailed = onFailed,
+    ) {
+        if (!title.isNullOrBlank()) TitleCover(title) else UntitledPlaceholderIcon(placeholder)
     }
 }
 
@@ -119,12 +103,13 @@ internal fun factParts(year: Int?, runtimeSecs: Int?, rating: Double?): List<Str
     rating?.takeIf { it > 0 }?.let { "★ " + vodRating(it) },
 )
 
-/** The details page of [info]. */
+/** The details page of [info]. A poster it does not have is looked up for [poster]. */
 @Composable
-internal fun vodDetails(info: VodTitleInfo) = MediaDetailsUi(
+internal fun vodDetails(info: VodTitleInfo, poster: PosterTitle) = MediaDetailsUi(
     title = rememberShownTitles().of(info.title),
     backdropUrl = info.backdropUrl,
     posterUrl = info.posterUrl,
+    posterTitle = poster,
     metaLine = (factParts(info.year, info.runtimeSecs, info.rating) + info.tags).joinToString(" · "),
     genres = info.genres,
     plot = info.plot,
@@ -168,6 +153,7 @@ internal fun VodListRow(
     /** The name of [card] as it is shown. */
     name: String,
     posterUrl: String?,
+    posterTitle: PosterTitle,
     onPosterFailed: () -> Unit,
     placeholder: OwnTVIcon,
     progress: VodProgress?,
@@ -181,7 +167,7 @@ internal fun VodListRow(
 ) {
     StageRow(
         onClick = onClick, onLongClick = onLongClick, height = VodRowHeight, horizontalPadding = 12.mpx, gap = 20.mpx, modifier = modifier.fillMaxWidth(),
-        picture = { Box(Modifier.size(66.mpx, 94.mpx).clip(RoundedCornerShape(StageRadii.Plate))) { VodPosterArt(posterUrl, placeholder, title = name, onFailed = onPosterFailed) } },
+        picture = { Box(Modifier.size(66.mpx, 94.mpx).clip(RoundedCornerShape(StageRadii.Plate))) { VodPosterArt(posterUrl, placeholder, title = name, lookup = posterTitle, onFailed = onPosterFailed) } },
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.mpx)) {
             Text(name, style = stageText(28, 600), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)

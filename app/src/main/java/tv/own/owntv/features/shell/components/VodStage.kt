@@ -22,6 +22,7 @@ import tv.own.owntv.features.vod.VodPosterArt
 import tv.own.owntv.ui.components.FAVOURITE_ACTION
 import tv.own.owntv.ui.components.MenuAction
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.posters.PosterTitle
 import tv.own.owntv.ui.components.arranged
 import tv.own.owntv.ui.components.favouriteFirst
 import tv.own.owntv.ui.stage.StageGroupLabel
@@ -97,6 +98,8 @@ internal fun VodOptionsMenu(
     title: String,
     subtitle: String?,
     posterUrl: String?,
+    /** What a missing poster is looked up with; null for an episode, whose picture is a still. */
+    posterTitle: PosterTitle?,
     x: Float,
     menu: ContentMenu,
     actions: List<MenuAction>,
@@ -123,7 +126,7 @@ internal fun VodOptionsMenu(
         StageMenuHeader(
             title = title, subtitle = subtitle,
             leading = {
-                Box(Modifier.size(artWidth, artHeight).clip(RoundedCornerShape(9.mpx))) { VodPosterArt(posterUrl, OwnTVIcon.MOVIES, title = title) }
+                Box(Modifier.size(artWidth, artHeight).clip(RoundedCornerShape(9.mpx))) { VodPosterArt(posterUrl, OwnTVIcon.MOVIES, title = title, lookup = posterTitle) }
             },
         )
         var previousGroup: Int? = null

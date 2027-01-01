@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -39,7 +40,8 @@ import tv.own.owntv.core.live.ProviderTags
 import tv.own.owntv.features.home.timeLeftText
 import tv.own.owntv.features.live.LivePlate
 import tv.own.owntv.features.shell.components.vodRating
-import tv.own.owntv.features.vod.FoundPosterArt
+import tv.own.owntv.posters.PosterTitle
+import tv.own.owntv.ui.components.PosterImage
 import tv.own.owntv.ui.components.formatCount
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.PlaylistMark
@@ -213,8 +215,8 @@ internal fun SearchPosters(
     ) {
         items(entry.items, key = { it.key }) { item ->
             val poster = when (item) {
-                is SearchItem.Movie -> PosterArt(titles.of(item.movie.name), item.movie.posterUrl, item.movie.rating, item.movie.id, isSeries = false)
-                is SearchItem.Series -> PosterArt(titles.of(item.series.name), item.series.posterUrl, item.series.rating, item.series.id, isSeries = true)
+                is SearchItem.Movie -> PosterArt(titles.of(item.movie.name), item.movie.posterUrl, PosterTitle.movie(item.movie), item.movie.rating)
+                is SearchItem.Series -> PosterArt(titles.of(item.series.name), item.series.posterUrl, PosterTitle.series(item.series), item.series.rating)
                 else -> return@items
             }
             StagePoster(
@@ -229,12 +231,16 @@ internal fun SearchPosters(
                 modifier = Modifier
                     .focusRequester(requesterFor(item.key))
                     .onFocusChanged { if (it.isFocused) { last = item.key; onFocus(item) } },
-            ) { FoundPosterArt(poster.id, poster.isSeries, poster.url, poster.title) }
+            ) {
+                PosterImage(poster.url, poster.lookUp, Modifier.fillMaxSize().background(StageColors.Raised)) {
+                    tv.own.owntv.ui.components.TitleCover(poster.title)
+                }
+            }
         }
     }
 }
 
-private class PosterArt(val title: String, val url: String?, val rating: Double?, val id: Long, val isSeries: Boolean)
+private class PosterArt(val title: String, val url: String?, val lookUp: PosterTitle, val rating: Double?)
 
 private fun formatChannelNumber(number: Int): String = String.format(java.util.Locale.getDefault(), "%d", number)
 

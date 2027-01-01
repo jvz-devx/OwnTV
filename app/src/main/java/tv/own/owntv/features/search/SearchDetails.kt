@@ -44,11 +44,13 @@ import tv.own.owntv.features.shell.components.vodRating
 import tv.own.owntv.features.shell.components.vodRuntime
 import tv.own.owntv.player.ExoPreviewSurface
 import tv.own.owntv.player.LivePreviewEngine
+import tv.own.owntv.posters.PosterTitle
 import tv.own.owntv.ui.components.ChannelLogoTile
 import tv.own.owntv.ui.components.ChannelNamePlate
 import tv.own.owntv.ui.components.FailedPictures
 import tv.own.owntv.ui.components.OwnTVSpinner
 import tv.own.owntv.ui.components.TitleCover
+import tv.own.owntv.ui.components.PosterImage
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.format.localizedInteger
 import tv.own.owntv.ui.format.rememberSystemTimeFormatter
@@ -129,19 +131,25 @@ internal fun SearchChannelDetails(
 
 /** A film or a series: its picture, year, length and rating, where it comes from, the story and who is in it. */
 @Composable
-internal fun SearchTitleDetails(info: VodTitleInfo, category: String?, mark: PlaylistMark?, series: Boolean, modifier: Modifier = Modifier) {
+internal fun SearchTitleDetails(
+    info: VodTitleInfo,
+    /** What a missing poster is looked up with. */
+    posterTitle: PosterTitle,
+    category: String?,
+    mark: PlaylistMark?,
+    series: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val sep = dotSeparator()
     Column(modifier) {
         val backdrop = info.backdropUrl?.takeIf { it.isNotBlank() }
-        val picture = backdrop ?: info.posterUrl?.takeIf { it.isNotBlank() }
         Box(DetailsPicture, contentAlignment = Alignment.Center) {
-            var failed by remember(picture) { mutableStateOf(picture in FailedPictures.shared) }
-            if (picture == null || failed) TitleCover(rememberShownTitles().headline(info.title))
-            else AsyncImage(
-                model = picture, contentDescription = null, modifier = Modifier.fillMaxSize(), onError = { failed = true },
-                // A poster is taller than this place: show all of it rather than a strip from its middle.
-                contentScale = if (backdrop != null) ContentScale.Crop else ContentScale.Fit,
-            )
+            var failed by remember(backdrop) { mutableStateOf(backdrop in FailedPictures.shared) }
+            if (backdrop != null && !failed) AsyncImage(model = backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onError = { failed = true })
+            // A poster is taller than this place: show all of it rather than a strip from its middle.
+            else PosterImage(info.posterUrl, posterTitle, Modifier.fillMaxSize(), ContentScale.Fit) {
+                TitleCover(rememberShownTitles().headline(info.title))
+            }
         }
         DetailsTitle(rememberShownTitles().headline(info.title))
         val kind = stringResource(if (series) R.string.search_series else R.string.search_movie)

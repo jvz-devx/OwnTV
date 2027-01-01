@@ -118,6 +118,7 @@ private fun metadataTierLabelRes(tier: tv.own.owntv.core.metadata.MetadataConfig
 fun MetadataSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val vm: SettingsViewModel = koinViewModel()
     val mode by vm.metadataMode.collectAsStateWithLifecycle()
+    val autoPosters by vm.autoFetchPosters.collectAsStateWithLifecycle()
     val storedKey by vm.tmdbApiKey.collectAsStateWithLifecycle()
     val storedUrl by vm.metadataServerUrl.collectAsStateWithLifecycle()
     val tier by vm.metadataTier.collectAsStateWithLifecycle()
@@ -179,7 +180,7 @@ fun MetadataSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val back = stringResource(R.string.common_back)
     val content = stringResource(R.string.settings_group_content_metadata)
     val modeLabels = tv.own.owntv.core.metadata.MetadataMode.entries.map { stringResource(metadataModeLabelRes(it)) }
-    val rows = if (mode.enrich) 4 else 1
+    val rows = if (mode.enrich) 5 else 2
     StageFullPage(
         parents = listOf(content),
         title = stringResource(R.string.settings_metadata),
@@ -232,6 +233,17 @@ fun MetadataSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             onClick = { showModePicker = true },
             help = settingHelp(null, sourceTitle, stringResource(R.string.settings_metadata_source_description), sourceValue, choices = modeLabels, pinnable = false)
                 .let { h -> h.copy(hints = listOf(h.hints.first(), back to content)) },
+        )
+        // It does not ask TMDB, so it is here whatever the source is.
+        val postersValue = SettingValue.Switch(autoPosters)
+        StageSettingRow(
+            icon = OwnTVIcon.IMAGE,
+            title = stringResource(R.string.settings_auto_posters),
+            desc = stringResource(R.string.settings_auto_posters_line),
+            value = postersValue,
+            onClick = { vm.setAutoFetchPosters(!autoPosters) },
+            help = settingHelp(null, stringResource(R.string.settings_auto_posters), stringResource(R.string.settings_auto_posters_help), postersValue, pinnable = false)
+                .let { h -> h.copy(hints = listOf(h.hints.first(), back to content), extra = { PosterSources() }) },
         )
         // The language and the TMDB tier only make sense when TMDB is on (mode != Provider).
         if (mode.enrich) {
@@ -288,6 +300,16 @@ fun MetadataSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 style = stageText(22, 500),
                 color = StageColors.Muted,
                 modifier = Modifier.padding(top = 8.mpx),
+            )
+            // TVmaze asks for its name, a link and the license where its data is used. That license is not for the artwork.
+            Text(
+                stringResource(
+                    R.string.settings_auto_posters_credit,
+                    stringResource(R.string.settings_tvmaze_address), stringResource(R.string.settings_tvmaze_license), stringResource(R.string.settings_tvmaze_license_address),
+                ),
+                style = stageText(22, 500),
+                color = StageColors.Muted,
+                modifier = Modifier.padding(top = 20.mpx),
             )
         }
     }
@@ -384,6 +406,21 @@ fun MetadataSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             langPickerWasOpen = false
             kotlinx.coroutines.delay(80)
             runCatching { langRowFocus.requestFocus() }
+        }
+    }
+}
+
+/** In the side panel: the link to TVmaze and the license of its data. */
+@Composable
+private fun PosterSources() {
+    Row(Modifier.padding(top = 18.mpx), horizontalArrangement = Arrangement.spacedBy(20.mpx), verticalAlignment = Alignment.CenterVertically) {
+        PanelQr(stringResource(R.string.settings_tvmaze_url), stringResource(R.string.settings_tvmaze_qr_description))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.settings_tvmaze_address), style = stageText(22, 700), color = StageColors.Text)
+            Text(
+                stringResource(R.string.settings_tvmaze_panel, stringResource(R.string.settings_tvmaze_license)),
+                style = stageText(22, 500), color = StageColors.Muted, modifier = Modifier.padding(top = 4.mpx),
+            )
         }
     }
 }

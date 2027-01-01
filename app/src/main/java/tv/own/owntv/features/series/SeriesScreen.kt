@@ -36,6 +36,7 @@ import tv.own.owntv.features.vod.VodKind
 import tv.own.owntv.features.vod.jsonStrings
 import tv.own.owntv.features.vod.vodDetails
 import tv.own.owntv.ui.components.FailedPictures
+import tv.own.owntv.posters.PosterTitle
 import tv.own.owntv.ui.components.MenuAction
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberInAppToast
@@ -125,8 +126,9 @@ internal fun seriesKind(vm: SeriesViewModel, pageActions: @Composable (SeriesEnt
     type = MediaType.SERIES,
     menu = ContentMenu.SERIES,
     icon = OwnTVIcon.SERIES,
+    poster = { PosterTitle.series(it) },
     info = ::seriesTitleInfo,
-    details = { series, meta, tmdbWins -> vodDetails(remember(series, meta, tmdbWins) { seriesTitleInfo(series, meta, tmdbWins) }) },
+    details = { series, meta, tmdbWins -> vodDetails(remember(series, meta, tmdbWins) { seriesTitleInfo(series, meta, tmdbWins) }, PosterTitle.series(series)) },
     pageActions = pageActions,
     menuActions = { series, close ->
         listOf(

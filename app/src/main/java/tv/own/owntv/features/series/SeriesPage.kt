@@ -115,10 +115,12 @@ import tv.own.owntv.features.vod.factParts
 import tv.own.owntv.features.vod.gridItem
 import tv.own.owntv.features.vod.resumePosition
 import tv.own.owntv.features.vod.vodViewLabels
+import tv.own.owntv.posters.PosterTitle
 import tv.own.owntv.ui.components.InAppToast
 import tv.own.owntv.ui.components.MenuAction
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.OwnTVSpinner
+import tv.own.owntv.ui.components.PosterImage
 import tv.own.owntv.ui.components.ResumeDialog
 import tv.own.owntv.ui.components.ShownTitles
 import tv.own.owntv.ui.components.chNavPaging
@@ -427,7 +429,7 @@ internal fun SeriesPage(
         }
         StageColumn(stringResource(R.string.content_seasons)) {
             val free = this@BoxWithConstraints.maxHeight - StageFrame.BodyTop - StageFrame.HintBottom - ShowPosterHeight - 24.mpx
-            val hasPoster = info.posterUrl != null && free >= (SeasonRow + SeasonGap) * minOf(seasons.size, SEASONS_OVER_POSTER)
+            val hasPoster = free >= (SeasonRow + SeasonGap) * minOf(seasons.size, SEASONS_OVER_POSTER)
             SeasonList(
                 seasons = seasons,
                 episodes = episodes,
@@ -439,13 +441,13 @@ internal fun SeriesPage(
             )
             if (hasPoster) {
                 DisposableEffect(poster) { onDispose { poster.shown() } }
-                AsyncImage(
-                    model = info.posterUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                PosterImage(
+                    info.posterUrl, remember(series) { PosterTitle.series(series) },
                     onSuccess = { poster.shown() },
-                    onError = { poster.shown() },
+                    onLost = { poster.shown() },
                     modifier = Modifier.align(Alignment.BottomStart).padding(start = 28.mpx, bottom = StageFrame.HintBottom)
                         .size(248.mpx, ShowPosterHeight).then(poster.asTarget()).clip(RoundedCornerShape(StageRadii.Poster)).background(StageColors.Raised),
-                )
+                ) { tv.own.owntv.ui.components.TitleCover(seriesName) }
             }
         }
 
@@ -943,6 +945,7 @@ private fun EpisodeMenu(
         title = stringResource(R.string.content_episode_numbered, localizedInteger(episode.episodeNumber, grouping = false), name),
         subtitle = seriesName + " · " + seasonName(episode.seasonNumber),
         posterUrl = still,
+        posterTitle = null,
         x = 1320f,
         menu = ContentMenu.EPISODE,
         actions = actions,

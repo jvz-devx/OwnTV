@@ -1383,6 +1383,47 @@
 1	technical	app/src/main/java/tv/own/owntv/ui/components/ChannelNamePlate.kt	television
 1	technical	app/src/main/java/tv/own/owntv/ui/components/ChannelNamePlate.kt	the
 1	technical	app/src/main/java/tv/own/owntv/ui/components/ChannelNamePlate.kt	tv
+1	uri	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	/images/
+1	uri	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	/uploads/images/
+1	protocol	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	Accept
+1	protocol	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	Movie
+1	log	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	Movie search failed
+1	assertion	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	Only movies and series have posters
+1	protocol	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	OwnTV
+1	log	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	Poster search HTTP ${it.code}
+1	log	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	Poster search response too large
+1	protocol	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	Retry-After
+1	protocol	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	TV Movie
+1	protocol	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	User-Agent
+1	mime	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	application/json
+1	url	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	https://api.tvmaze.com/search/shows
+1	url	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	https://freeapi.pro/api/msearch
+1	json	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	image
+1	uri	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	m.media-amazon.com
+1	json	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	medium
+1	json	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	name
+1	json	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	original
+1	json	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	poster
+1	json	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	premiered
+1	uri	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	q
+1	json	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	results
+1	json	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	show
+1	uri	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	static.tvmaze.com
+1	json	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	success
+1	json	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	title
+1	json	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	type
+1	json	app/src/main/java/tv/own/owntv/posters/PosterClient.kt	year
+2	preference-key	app/src/main/java/tv/own/owntv/posters/PosterResolver.kt	enabled
+1	preference-key	app/src/main/java/tv/own/owntv/posters/PosterResolver.kt	owntv_posters
+1	file-path	app/src/main/java/tv/own/owntv/posters/PosterResolver.kt	poster_matches
+1	empty	app/src/main/java/tv/own/owntv/posters/PosterTitle.kt	\0
+1	regex	app/src/main/java/tv/own/owntv/posters/PosterTitle.kt	$1
+1	technical	app/src/main/java/tv/own/owntv/posters/PosterTitle.kt	$type|$year|${name.titleKey()}
+1	technical	app/src/main/java/tv/own/owntv/posters/PosterTitle.kt	${match.value}y
+1	regex	app/src/main/java/tv/own/owntv/posters/PosterTitle.kt	(?i)://|www\\.|^[/\\\\]|[\\u0000-\\u001f]|\\b(?:user(?:name)?|pass(?:word)?|api[_-]?key|token|auth|signature)\\s*=
+1	regex	app/src/main/java/tv/own/owntv/posters/PosterTitle.kt	[^\\p{L}\\p{N}]+
+1	regex	app/src/main/java/tv/own/owntv/posters/PosterTitle.kt	\\b((?:19|20)\\d{2})y\\b
+1	regex	app/src/main/java/tv/own/owntv/posters/PosterTitle.kt	\\b(?:19|20)\\d{2}\\b
 1	technical	app/src/main/java/tv/own/owntv/ui/components/FailedPictures.kt	http
 1	technical	app/src/main/java/tv/own/owntv/ui/components/FailedPictures.kt	this picture failed a moment ago
 1	technical	app/src/main/java/tv/own/owntv/ui/components/FavouriteToast.kt	favourite

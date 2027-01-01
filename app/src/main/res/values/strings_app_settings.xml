@@ -71,4 +71,19 @@
 
     <!-- Under a guide that failed because its address is only the server's, such as https://tv.example.org. -->
     <string name="settings_epg_server_only">This is only the server\'s address. The guide needs the full address, such as https://…/xmltv.php with the login.</string>
+    <!-- Settings, TMDB: a switch that looks up posters the playlist and TMDB do not have. -->
+    <string name="settings_auto_posters">Automatically fetch missing posters</string>
+    <string name="settings_auto_posters_line">Searches TVmaze and FreeAPI, also with TMDB off</string>
+    <string name="settings_auto_posters_help">When a movie or series has no poster, or its poster does not load, OwnTV looks for one. It sends the title, without the tags of your playlist, to TVmaze for a series and to FreeAPI for a movie. Movie posters are loaded from Amazon\'s image server. You need no account. In a kids profile this is always off.</string>
+    <!-- Words that find this switch in the search of Settings, besides its name. Separate them with commas; keep the Dutch ones. -->
+    <string name="settings_auto_posters_search_words">cover, covers, artwork, picture, pictures, image, images, TVmaze, FreeAPI, ontbrekende, omslag, afbeelding, plaatje</string>
+    <!-- Under the switch's explanation, next to the address of TVmaze and its QR code. The license is "CC BY-SA 4.0". It is for the data of TVmaze, not for the artwork on the posters: do not write that the posters have this license. -->
+    <string name="settings_tvmaze_panel">Series data from TVmaze, licensed under <xliff:g id="license" example="CC BY-SA 4.0">%1$s</xliff:g>.</string>
+    <string name="settings_tvmaze_qr_description">QR code for the TVmaze website</string>
+    <!-- At the bottom of the page, under the TMDB notice. Here too the license is for the data, not for the posters. -->
+    <string name="settings_auto_posters_credit">Missing series posters are found with data from TVmaze (<xliff:g id="address" example="www.tvmaze.com">%1$s</xliff:g>), licensed under <xliff:g id="license" example="CC BY-SA 4.0">%2$s</xliff:g> (<xliff:g id="license_address" example="creativecommons.org/licenses/by-sa/4.0">%3$s</xliff:g>), and movie posters through FreeAPI. The rights to the artwork stay with its owners.</string>
+    <string name="settings_tvmaze_url" translatable="false">https://www.tvmaze.com</string>
+    <string name="settings_tvmaze_address" translatable="false">www.tvmaze.com</string>
+    <string name="settings_tvmaze_license" translatable="false">CC BY-SA 4.0</string>
+    <string name="settings_tvmaze_license_address" translatable="false">creativecommons.org/licenses/by-sa/4.0</string>
 </resources>

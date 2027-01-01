@@ -43,9 +43,10 @@ import tv.own.owntv.features.episodes.newEpisodesLabel
 import tv.own.owntv.features.home.ChannelPlate
 import tv.own.owntv.features.home.shownName
 import tv.own.owntv.features.home.timeLeftText
-import tv.own.owntv.features.vod.FoundPosterArt
+import tv.own.owntv.posters.PosterTitle
 import tv.own.owntv.ui.components.MoveOrderOverlay
 import tv.own.owntv.ui.components.OwnTVIcon
+import tv.own.owntv.ui.components.PosterImage
 import tv.own.owntv.ui.components.ShownTitles
 import tv.own.owntv.ui.components.rememberShownTitles
 import tv.own.owntv.ui.stage.RowsAreComing
@@ -67,7 +68,7 @@ internal typealias FavouriteKey = Pair<MediaType, Long>
 private data class FavouriteSpot(val type: MediaType, val onHeart: Boolean, val removed: Boolean)
 
 /** A film or show, as one kind of card. */
-private data class PosterItem(val key: FavouriteKey, val name: String, val art: String?)
+private data class PosterItem(val key: FavouriteKey, val name: String, val art: String?, val posterTitle: PosterTitle)
 
 private val FilterTypes = listOf(null, MediaType.LIVE, MediaType.MOVIE, MediaType.SERIES)
 private const val POSTERS_PER_ROW = 5
@@ -244,7 +245,9 @@ internal fun FavoritesPage(
                         artworkUsesFocusPalette = false,
                         modifier = rows.modifier(item.key),
                     ) {
-                        FoundPosterArt(item.key.second, isSeries = item.key.first == MediaType.SERIES, item.art, item.name)
+                        PosterImage(item.art, item.posterTitle, Modifier.fillMaxSize()) {
+                            tv.own.owntv.ui.components.TitleCover(item.name)
+                        }
                     }
                 }
             }
@@ -282,8 +285,8 @@ internal fun FavoritesPage(
 
 private const val ON_NOW_REFRESH_MS = 60_000L
 
-private fun posterOf(movie: MovieEntity, titles: ShownTitles) = PosterItem(MediaType.MOVIE to movie.id, titles.of(movie.name), movie.posterUrl)
-private fun posterOf(series: SeriesEntity, titles: ShownTitles) = PosterItem(MediaType.SERIES to series.id, titles.of(series.name), series.posterUrl)
+private fun posterOf(movie: MovieEntity, titles: ShownTitles) = PosterItem(MediaType.MOVIE to movie.id, titles.of(movie.name), movie.posterUrl, PosterTitle.movie(movie))
+private fun posterOf(series: SeriesEntity, titles: ShownTitles) = PosterItem(MediaType.SERIES to series.id, titles.of(series.name), series.posterUrl, PosterTitle.series(series))
 
 /** Posters in rows of five, as items of the page's one list. */
 private fun LazyListScope.posterRows(posters: List<PosterItem>, card: @Composable (PosterItem) -> Unit) {

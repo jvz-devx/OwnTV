@@ -866,6 +866,7 @@ private fun <T : Any> VodTitles(
                 val mark by remember(card.sourceId) { derivedStateOf { marks.value[card.sourceId] } }
                 val spot = if (asList) null else remember(id) { PosterSpot() }
                 val cardModifier = if (spot != null) Modifier.posterCard(spot) else Modifier
+                val posterTitle = remember(title) { kind.poster(title) }
                 val item = Modifier
                     .gridItem(
                         focus, index, titles.itemCount,
@@ -876,7 +877,7 @@ private fun <T : Any> VodTitles(
                     )
                 if (asList) {
                     VodListRow(
-                        card = card, name = name, posterUrl = poster, onPosterFailed = { vm.onPosterFailed(title) }, placeholder = kind.icon, progress = seen, mark = mark,
+                        card = card, name = name, posterUrl = poster, posterTitle = posterTitle, onPosterFailed = { vm.onPosterFailed(title) }, placeholder = kind.icon, progress = seen, mark = mark,
                         heart = favourite.takeIf { favourite || inFavourites },
                         onClick = { onOpen(title, null) }, onLongClick = { onMenu(title) }, modifier = item, label = label,
                     )
@@ -889,7 +890,7 @@ private fun <T : Any> VodTitles(
                         artworkUsesFocusPalette = false,
                         onClick = { onOpen(title, spot) }, onLongClick = { onMenu(title) }, modifier = item.then(cardModifier),
                     ) {
-                        VodPosterArt(poster, kind.icon, title = name, spot = spot) { vm.onPosterFailed(title) }
+                        VodPosterArt(poster, kind.icon, title = name, spot = spot, lookup = posterTitle) { vm.onPosterFailed(title) }
                         if (inFavourites && !favourite) RemovedHeart()
                     }
                 }

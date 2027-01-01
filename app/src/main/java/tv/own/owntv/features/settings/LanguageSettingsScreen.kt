@@ -236,21 +236,10 @@ private fun LanguageStageRow(
 @Composable
 private fun TranslateBlock() {
     val url = SupportedLocales.CONTRIBUTION_PROJECT_URL
-    val qr = remember(url) { CompanionLink.renderQr(url) }
     Box(Modifier.padding(top = 22.mpx, bottom = 16.mpx).fillMaxWidth().height(1.mpx).background(StageColors.Ink.copy(alpha = 0.1f)))
     SettingPanelHeading(stringResource(R.string.settings_language_help_translate))
     Row(horizontalArrangement = Arrangement.spacedBy(20.mpx), verticalAlignment = Alignment.CenterVertically) {
-        if (qr != null) {
-            Box(
-                Modifier.size(150.mpx).clip(RoundedCornerShape(16.mpx)).background(Color.White).padding(8.mpx),
-            ) {
-                Image(
-                    bitmap = qr.asImageBitmap(),
-                    contentDescription = stringResource(R.string.settings_language_contribution_qr_description),
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
+        PanelQr(url, stringResource(R.string.settings_language_contribution_qr_description))
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.settings_language_contribution_description), style = stageText(22, 500), color = StageColors.Muted)
             Text(url.removePrefix("https://"), style = stageText(22, 700), color = StageColors.Text, modifier = Modifier.padding(top = 4.mpx))
@@ -261,6 +250,15 @@ private fun TranslateBlock() {
         style = stageText(22, 500), color = StageColors.Muted,
         modifier = Modifier.padding(top = 14.mpx),
     )
+}
+
+/** A link in the side panel, for the phone: a TV has no browser to open it in. */
+@Composable
+internal fun PanelQr(url: String, description: String) {
+    val qr = remember(url) { CompanionLink.renderQr(url) } ?: return
+    Box(Modifier.size(150.mpx).clip(RoundedCornerShape(16.mpx)).background(Color.White).padding(8.mpx)) {
+        Image(bitmap = qr.asImageBitmap(), contentDescription = description, modifier = Modifier.fillMaxSize())
+    }
 }
 
 /** `.opt` with a radio: the language in its own name over its English one, and its coverage when known. */

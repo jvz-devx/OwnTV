@@ -55,4 +55,12 @@
     <string name="settings_switch_source_line">Als een zender of film niet werkt</string>
     <string name="settings_switch_source_help">Als een zender niet opent of steeds stilvalt, gaat de app naar dezelfde zender in een andere kwaliteit, groep of afspeellijst. Een film die niet opent gaat naar een andere versie van dezelfde film. De taal blijft altijd gelijk. Je lijsten, favorieten en geschiedenis veranderen niet.</string>
     <string name="settings_epg_server_only">Dit is alleen het adres van de server. De gids heeft het volledige adres nodig, zoals https://…/xmltv.php met de inloggegevens.</string>
+
+    <string name="settings_auto_posters">Ontbrekende posters automatisch ophalen</string>
+    <string name="settings_auto_posters_line">Zoekt bij TVmaze en FreeAPI, ook als TMDB uit staat</string>
+    <string name="settings_auto_posters_help">Heeft een film of serie geen poster, of laadt de poster niet, dan zoekt OwnTV er een. De titel gaat zonder de labels van je afspeellijst naar TVmaze voor een serie en naar FreeAPI voor een film. Filmposters worden geladen van de afbeeldingenserver van Amazon. Je hebt geen account nodig. In een kinderprofiel staat dit altijd uit.</string>
+    <string name="settings_auto_posters_search_words">cover, covers, omslag, omslagen, afbeelding, afbeeldingen, plaatje, plaatjes, TVmaze, FreeAPI, missing, artwork, picture, image</string>
+    <string name="settings_tvmaze_panel">Seriegegevens van TVmaze, onder de licentie <xliff:g id="license" example="CC BY-SA 4.0">%1$s</xliff:g>.</string>
+    <string name="settings_tvmaze_qr_description">QR-code voor de website van TVmaze</string>
+    <string name="settings_auto_posters_credit">Ontbrekende posters van series worden gevonden met gegevens van TVmaze (<xliff:g id="address" example="www.tvmaze.com">%1$s</xliff:g>), onder de licentie <xliff:g id="license" example="CC BY-SA 4.0">%2$s</xliff:g> (<xliff:g id="license_address" example="creativecommons.org/licenses/by-sa/4.0">%3$s</xliff:g>) en posters van films via FreeAPI. De rechten op de afbeeldingen blijven bij de eigenaars.</string>
 </resources>

@@ -197,6 +197,10 @@ private fun subScreenSearchEntries(ui: SettingsUi): List<SettingsSearchEntry> = 
     SettingsSearchEntry(stringResource(R.string.settings_group_appearance), stringResource(R.string.settings_custom_location), OwnTVIcon.WEATHER) { ui.open(SettingsTab.WEATHER) },
     SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.settings_metadata_source), OwnTVIcon.IMAGE) { ui.open(SettingsTab.METADATA) },
     SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.settings_metadata_language), OwnTVIcon.IMAGE) { ui.open(SettingsTab.METADATA) },
+    SettingsSearchEntry(
+        stringResource(R.string.settings_group_content_metadata), stringResource(R.string.settings_auto_posters), OwnTVIcon.IMAGE,
+        words = stringResource(R.string.settings_auto_posters_search_words).split(',').map(String::trim),
+    ) { ui.open(SettingsTab.METADATA) },
     SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.settings_skip_group), OwnTVIcon.SKIP_NEXT) { ui.open(SettingsTab.THEINTRODB) },
     SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.settings_skip_button_show), OwnTVIcon.SKIP_NEXT) { ui.open(SettingsTab.THEINTRODB) },
     SettingsSearchEntry(stringResource(R.string.settings_group_content_metadata), stringResource(R.string.settings_theintrodb_account), OwnTVIcon.PERSON) { ui.open(SettingsTab.THEINTRODB) },

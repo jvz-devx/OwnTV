@@ -162,7 +162,7 @@ internal fun HomeTitlePages(
             })
         }
         VodOptionsMenu(
-            title = title, subtitle = null, posterUrl = item.poster, x = MENU_X,
+            title = title, subtitle = null, posterUrl = item.poster, posterTitle = item.posterTitle, x = MENU_X,
             menu = if (isMovie) ContentMenu.MOVIE else ContentMenu.SERIES,
             actions = actions, disabled = emptySet(), onDismiss = { pages.menu = null },
         )
@@ -204,6 +204,7 @@ internal fun TrendingHomeItem.toDetailsUi(meta: MetadataCacheEntity?, tmdbWins: 
         } else {
             poster ?: MetadataImages.poster(meta?.posterPath ?: snapshot.posterPath, size = "w500")
         },
+        posterTitle = posterTitle,
         metaLine = listOfNotNull(snapshot.year?.toString(), snapshot.rating?.let { stringResource(R.string.content_rating, it) }).joinToString(stringResource(R.string.content_epg_bits_separator)),
         genres = trendingJsonList(meta?.genresJson),
         plot = if (tmdbWins) tmdbPlot ?: providerPlot else providerPlot ?: tmdbPlot,

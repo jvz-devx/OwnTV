@@ -82,6 +82,7 @@ Questions, ideas, bug reports — **join the OwnTV Telegram group:**
 - **TMDB** posters, plots, cast and trailers in 40 languages — scales to ~50k channels / ~168k movies
 - **Movies & Series** as a wall of posters or a compact list, with the facts of the focused title above it. **OK** on a film opens its page: the poster flies there, over the film's own wide picture, title art, plot and cast
 - A **series page** with the show's picture and lettering, its seasons and every episode with progress
+- OwnTV [fetches missing posters](extras/USER_GUIDE.md#missing-posters) by default for series on TVmaze and movies on FreeAPI. This works with TMDB off and needs no account or API key.
 
 ### 📥 Sources & EPG
 - **Xtream**, **M3U** and **Stalker/Ministra** — add any of them from your phone over Wi-Fi (QR + PIN)
@@ -259,6 +260,10 @@ Thank you to Weblate and to every translator who has given the app their languag
 
 Movie & series metadata and trailers are provided by [TMDB](https://www.themoviedb.org/).
 **This product uses the TMDB API but is not endorsed or certified by TMDB.**
+
+Optional poster searches use series data from [TVmaze](https://www.tvmaze.com/) under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) and movie results from
+[FreeAPI](https://freeapi.pro/movies). The artwork belongs to its respective rights holders.
 
 <img src="extras/partner-logos/opensubtitles_logo.svg" alt="OpenSubtitles" width="200">
 

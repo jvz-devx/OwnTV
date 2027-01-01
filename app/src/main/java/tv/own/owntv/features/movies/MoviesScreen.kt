@@ -38,6 +38,7 @@ import tv.own.owntv.features.vod.jsonStrings
 import tv.own.owntv.features.vod.resumePosition
 import tv.own.owntv.features.vod.vodDetails
 import tv.own.owntv.ui.components.FailedPictures
+import tv.own.owntv.posters.PosterTitle
 import tv.own.owntv.ui.components.MenuAction
 import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.rememberInAppToast
@@ -78,8 +79,9 @@ fun MoviesScreen(
         type = MediaType.MOVIE,
         menu = ContentMenu.MOVIE,
         icon = OwnTVIcon.MOVIES,
+        poster = { PosterTitle.movie(it) },
         info = ::movieTitleInfo,
-        details = { movie, meta, tmdbWins -> vodDetails(remember(movie, meta, tmdbWins) { movieTitleInfo(movie, meta, tmdbWins) }) },
+        details = { movie, meta, tmdbWins -> vodDetails(remember(movie, meta, tmdbWins) { movieTitleInfo(movie, meta, tmdbWins) }, PosterTitle.movie(movie)) },
         pageActions = { movie, close ->
             val seen = progress[movie.id]?.takeUnless { vm.isMovieCompleted(it) }
             val resumeAt = resumePosition(seen?.positionMs ?: 0, resumeMode)

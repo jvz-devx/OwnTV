@@ -64,6 +64,8 @@ import tv.own.owntv.features.subtitles.OnlineSubtitlesClient
 import tv.own.owntv.features.subtitles.SubtitleSearchViewModel
 import tv.own.owntv.features.update.AppUpdater
 import tv.own.owntv.features.vod.FoundPosters
+import tv.own.owntv.posters.PosterPreferences
+import tv.own.owntv.posters.PosterResolver
 
 /**
  * Root Koin module. Each feature will contribute its own bindings as the app grows;
@@ -109,6 +111,8 @@ val appModule = module {
     singleOf(::EpisodeRounds)
     singleOf(::NewEpisodes)
     singleOf(::OnlineSubtitlesClient)
+    singleOf(::PosterPreferences)
+    singleOf(::PosterResolver)
     // The pattern and colors behind the screens. LookPictures is lazy: without a pattern nothing asks for it.
     singleOf(::LookPreferences)
     singleOf(::AppUpdater)
@@ -216,6 +220,7 @@ val appModule = module {
             okHttpClient = get(),
             metadataProvider = get(),
             metadataRepository = get(),
+            posterPreferences = get(),
             metadataBudget = get(),
             tmdbRoutes = get(),
             stalkerAuth = get(),

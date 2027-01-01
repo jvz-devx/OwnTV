@@ -55,6 +55,7 @@ import tv.own.owntv.core.settings.SubtitleStyle
 import tv.own.owntv.core.theme.AccentColor
 import tv.own.owntv.core.theme.ThemeMode
 import tv.own.owntv.core.theme.UiZoom
+import tv.own.owntv.posters.PosterPreferences
 
 /** Manage IPTV sources (list / add / re-sync / delete) for the active profile. */
 class SettingsViewModel(
@@ -74,6 +75,7 @@ class SettingsViewModel(
     private val okHttpClient: okhttp3.OkHttpClient,
     private val metadataProvider: tv.own.owntv.core.metadata.MetadataProvider,
     private val metadataRepository: tv.own.owntv.core.metadata.MetadataRepository,
+    private val posterPreferences: PosterPreferences,
     private val metadataBudget: tv.own.owntv.core.metadata.MetadataBudget,
     private val tmdbRoutes: tv.own.owntv.core.metadata.TmdbRoutes,
     private val stalkerAuth: tv.own.owntv.core.stalker.StalkerAuthManager,
@@ -1515,6 +1517,9 @@ class SettingsViewModel(
     }
 
     private class DnsNoAddressesException(val host: String) : java.io.IOException()
+
+    val autoFetchPosters: StateFlow<Boolean> = posterPreferences.enabled
+    fun setAutoFetchPosters(enabled: Boolean) = posterPreferences.setEnabled(enabled)
 
     // --- TMDB metadata enrichment: config + manual "look up title" test ---
 

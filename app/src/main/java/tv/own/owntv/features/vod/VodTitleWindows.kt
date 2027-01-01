@@ -25,6 +25,7 @@ import tv.own.owntv.features.shell.components.VodGroupOrganise
 import tv.own.owntv.features.shell.components.VodGroupWatch
 import tv.own.owntv.features.shell.components.VodOptionsMenu
 import tv.own.owntv.features.shell.components.VodTitleInfo
+import tv.own.owntv.posters.PosterTitle
 import tv.own.owntv.ui.components.FAVOURITE_ACTION
 import tv.own.owntv.ui.components.InAppToastState
 import tv.own.owntv.ui.components.MenuAction
@@ -41,6 +42,8 @@ internal class VodKind<T : Any>(
     val type: MediaType,
     val menu: ContentMenu,
     val icon: OwnTVIcon,
+    /** What a missing poster of a title is looked up with. */
+    val poster: (title: T) -> PosterTitle,
     /** A title with what TMDB knows of it, for the line above the posters. */
     val info: (title: T, meta: MetadataCacheEntity?, tmdbWins: Boolean) -> VodTitleInfo,
     /** The same for its details page. */
@@ -142,6 +145,7 @@ internal fun <T : Any> VodTitleWindows(
                 title = name,
                 subtitle = listOfNotNull(card.year?.toString(), card.categoryId?.let(categoryName)).joinToString(" · ").ifBlank { null },
                 posterUrl = posters[card.id] ?: card.posterUrl?.takeIf { it.isNotBlank() },
+                posterTitle = kind.poster(title),
                 x = 1320f,
                 menu = kind.menu,
                 actions = actions,

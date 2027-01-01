@@ -765,6 +765,24 @@ remembers it.
 **Metadata source** picks *Provider only*, *Provider + TMDB* or *TMDB only*. **Language** sets the
 language of plots and artwork — separate from the app's own language.
 
+### Missing posters
+
+**Automatically fetch missing posters** is on by default, even with TMDB off. If you already turned
+it off, it stays off. OwnTV never searches for posters in a kids profile.
+
+To change it, search Settings for "posters" or open **Settings → Content & metadata → TMDB**
+and look under **Library details**. The switch applies to the whole TV.
+
+If a poster is missing or fails to load, leave the title on screen for a moment. OwnTV checks for
+saved artwork first. It sends the cleaned playlist title to [TVmaze](https://www.tvmaze.com/) for
+series or [FreeAPI](https://freeapi.pro/movies) for movies. Movie images load from Amazon's image
+server. Neither search needs an account or API key.
+
+OwnTV checks the release year when it knows it. If two titles still match, it leaves the placeholder
+in place. It saves matches for up to 30 days and checks again after seven days if a search finds
+no clear match. Connection errors don't count as a miss. Turning the switch off stops these searches
+and hides the posters they supplied.
+
 ### 📊 How OwnTV reaches TMDB
 OwnTV asks TMDB directly. If your network can’t reach TMDB, OwnTV uses its relay.
 Only requests through the relay count towards your daily allowance.

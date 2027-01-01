@@ -41,20 +41,21 @@ import tv.own.owntv.core.home.TrendingHomeItem
 import tv.own.owntv.core.home.homeKey
 import tv.own.owntv.core.launcher.LauncherContinuationItem
 import tv.own.owntv.core.launcher.LauncherContinuationKind
+import tv.own.owntv.core.launcher.LauncherDeepLink
 import tv.own.owntv.core.live.LiveKey
 import tv.own.owntv.core.metadata.MetadataImages
 import tv.own.owntv.core.model.HomeLiveRowMode
 import tv.own.owntv.core.model.HomeRow
+import tv.own.owntv.core.model.MediaType
 import tv.own.owntv.core.sports.SportsConfig
 import tv.own.owntv.core.sports.model.Match
 import tv.own.owntv.features.episodes.SeriesNews
 import tv.own.owntv.features.episodes.newEpisodesLabel
 import tv.own.owntv.features.sports.MatchCard
-import tv.own.owntv.features.vod.FoundPosterArt
-import tv.own.owntv.features.vod.VodPosterArt
-import tv.own.owntv.ui.components.OwnTVIcon
 import tv.own.owntv.ui.components.ShownTitles
 import tv.own.owntv.ui.stage.PosterLabel
+import tv.own.owntv.posters.PosterTitle
+import tv.own.owntv.ui.components.PosterImage
 import tv.own.owntv.ui.stage.StagePoster
 import tv.own.owntv.ui.stage.inTurns
 import tv.own.owntv.ui.theme.mpx
@@ -377,7 +378,7 @@ internal fun HomeSectionView(
                 HomeHeading(stringResource(R.string.home_row_new_episodes))
                 HomeItemRow(section, line, section.items) { i, news ->
                     HomePoster(
-                        titles.of(news.series.name), news.series.posterUrl, OwnTVIcon.SERIES, onClick = { actions.onNewEpisode(news) }, modifier = item(i), id = news.series.id,
+                        titles.of(news.series.name), news.series.posterUrl, PosterTitle.series(news.series), onClick = { actions.onNewEpisode(news) }, modifier = item(i),
                         line = stringResource(R.string.content_season_episode, news.season, news.number),
                         label = newEpisodesLabel(news.count),
                     )
@@ -398,9 +399,7 @@ internal fun HomeSectionView(
                 HomeHeading(section.row.displayTitle())
                 HomeItemRow(section, line, section.items) { i, item ->
                     HomePoster(
-                        titles.of(item.title), item.posterUrl, if (section.row == HomeRow.CONTINUE_SERIES) OwnTVIcon.SERIES else OwnTVIcon.MOVIES, onClick = { actions.onContinue(section.row, item) }, modifier = item(i),
-                        // Of a show it is the number of the episode, and that has no poster.
-                        id = item.sourceItemId.takeIf { section.row != HomeRow.CONTINUE_SERIES },
+                        titles.of(item.title), item.posterUrl, remember(item) { item.posterTitle() }, onClick = { actions.onContinue(section.row, item) }, modifier = item(i),
                         progress = item.durationMs.takeIf { it > 0 }?.let { item.positionMs.toFloat() / it },
                     )
                 }
@@ -408,14 +407,14 @@ internal fun HomeSectionView(
             is HomeSection.Movies -> {
                 HomeHeading(HomeRow.FAVORITE_MOVIES.displayTitle())
                 HomeItemRow(section, line, section.items) { i, movie ->
-                    HomePoster(titles.of(movie.name), movie.posterUrl, OwnTVIcon.MOVIES, onClick = { actions.onMovie(movie) }, modifier = item(i), id = movie.id)
+                    HomePoster(titles.of(movie.name), movie.posterUrl, PosterTitle.movie(movie), onClick = { actions.onMovie(movie) }, modifier = item(i))
                 }
             }
             is HomeSection.Series -> {
                 HomeHeading(HomeRow.FAVORITE_SERIES.displayTitle())
                 HomeItemRow(section, line, section.items) { i, series ->
                     HomePoster(
-                        titles.of(series.name), series.posterUrl, OwnTVIcon.SERIES, onClick = { actions.onSeries(series) }, modifier = item(i), id = series.id,
+                        titles.of(series.name), series.posterUrl, PosterTitle.series(series), onClick = { actions.onSeries(series) }, modifier = item(i),
                         label = newEpisodesLabel(section.fresh[series.id]),
                     )
                 }
@@ -425,11 +424,10 @@ internal fun HomeSectionView(
                 HomeItemRow(section, line, section.items) { i, title ->
                     val menu = { actions.onTitleMenu(title) }
                     HomePoster(
-                        titles.of(title.name), title.poster, if (title is TrendingHomeItem.Series) OwnTVIcon.SERIES else OwnTVIcon.MOVIES, onClick = { actions.onTitle(title) }, onLongClick = menu,
+                        titles.of(title.name), title.poster, title.posterTitle, onClick = { actions.onTitle(title) }, onLongClick = menu,
                         rating = title.snapshot.rating?.let { String.format(Locale.getDefault(), "%.1f", it) },
                         favorite = favoriteTitles(title),
                         modifier = item(i).menuKey(menu),
-                        id = title.id,
                     )
                 }
             }
@@ -468,8 +466,7 @@ private fun <T> HomeItemRow(section: HomeSection, line: HomeLine, items: List<T>
 private fun HomePoster(
     title: String,
     url: String?,
-    /** The glyph of its section. */
-    placeholder: OwnTVIcon,
+    posterTitle: PosterTitle?,
     onClick: () -> Unit,
     modifier: Modifier,
     onLongClick: (() -> Unit)? = null,
@@ -478,15 +475,13 @@ private fun HomePoster(
     progress: Float? = null,
     line: String? = null,
     label: PosterLabel? = null,
-    /** Of the film or show, so the film database can be asked for a poster it does not have. */
-    id: Long? = null,
 ) {
     StagePoster(
         title = title, onClick = onClick, onLongClick = onLongClick,
         width = HomeSize.POSTER.mpx, height = HomeSize.POSTER_PICTURE.mpx,
         compact = true, rating = rating, favorite = favorite, progress = progress, line = line, label = label,
         artworkUsesFocusPalette = false, modifier = modifier,
-    ) { if (id == null) VodPosterArt(url, placeholder, title = title) else FoundPosterArt(id, isSeries = placeholder == OwnTVIcon.SERIES, url, title) }
+    ) { PosterImage(url, posterTitle, Modifier.fillMaxSize()) { tv.own.owntv.ui.components.TitleCover(title) } }
 }
 
 /** The Menu key opens the same menu as holding OK. */
@@ -519,6 +514,22 @@ internal val TrendingHomeItem.poster: String?
         is TrendingHomeItem.Movie -> movie.posterUrl
         is TrendingHomeItem.Series -> series.posterUrl
     }?.takeIf { it.isNotBlank() } ?: MetadataImages.poster(snapshot.posterPath)
+
+internal val TrendingHomeItem.posterTitle: PosterTitle
+    get() = when (this) {
+        is TrendingHomeItem.Movie -> PosterTitle.movie(movie)
+        is TrendingHomeItem.Series -> PosterTitle.series(series)
+    }
+
+/**
+ * What a missing poster is looked up with. The title of an item can be that of an episode, or one the user
+ * gave it. Its link has the name the playlist gives the film or the show.
+ */
+private fun LauncherContinuationItem.posterTitle(): PosterTitle? = when (val link = LauncherDeepLink.parse(playbackUri)) {
+    is LauncherDeepLink.Movie -> link.name?.let { PosterTitle(MediaType.MOVIE, it, year, link.itemId) }
+    is LauncherDeepLink.Episode -> link.seriesName?.let { PosterTitle(MediaType.SERIES, it, year = null, id = link.seriesItemId) }
+    else -> null
+}
 
 /** "S1 · E2 · 31 min left", "1 h 05 min left", or when a channel was last watched. */
 @Composable

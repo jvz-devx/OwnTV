@@ -66,6 +66,9 @@ import tv.own.owntv.ui.components.OwnTVPopup
 import tv.own.owntv.ui.components.PageScene
 import tv.own.owntv.ui.components.TitleCover
 import tv.own.owntv.ui.components.focusWhenThere
+import coil3.compose.AsyncImagePainter
+import tv.own.owntv.posters.PosterTitle
+import tv.own.owntv.ui.components.PosterImage
 import tv.own.owntv.ui.components.trapAllFocusExit
 import tv.own.owntv.ui.look.LocalLook
 import tv.own.owntv.ui.look.LookScreen
@@ -97,6 +100,7 @@ data class MediaDetailsUi(
     val subtitle: String? = null,       // e.g. "S2 · E5 · aired 2019-04-14"
     val backdropUrl: String? = null,    // 16:9, shown where there is no poster
     val posterUrl: String? = null,      // 2:3 poster (or 16:9 still for episodes)
+    val posterTitle: PosterTitle? = null, // what a missing poster is looked up with; null for episodes
     val metaLine: String = "",          // "2026 · ★ 7.6 · 2h 10m"
     val genres: List<String> = emptyList(),
     val plot: String? = null,
@@ -179,7 +183,7 @@ fun MediaDetailsScreen(
                     }
                 }
                 // An episode has no cover of its own: its still comes a moment later, or the place stays empty.
-                if (isScene || !details.backdropUrl.isNullOrBlank()) DetailsArt(poster ?: details.backdropUrl.takeIf { !isScene }, details.title, from?.picture, scene, isScene)
+                if (isScene || details.posterTitle != null || !details.backdropUrl.isNullOrBlank()) DetailsArt(details.posterTitle, poster ?: details.backdropUrl.takeIf { !isScene }, details.title, from?.picture, scene, isScene)
                 val textStart = if (isScene) SceneText else StageFrame.Nav + StageFrame.Main
                 Box(Modifier.fillMaxSize().drawnAt { Offset(0f, scene.rise * 24.mpx.toPx()) }.appears { scene.text }) {
                     Column(Modifier.padding(start = textStart, end = StageFrame.End, top = StageFrame.HeadTop, bottom = StageFrame.BodyBottom).fillMaxSize()) {
@@ -288,9 +292,8 @@ private fun SceneHead(details: MediaDetailsUi) {
  * card: it is there from the first frame, and the sharper one takes its place. Without any, a cover is drawn from the [title].
  */
 @Composable
-private fun DetailsArt(url: String?, title: String, known: Bitmap?, scene: PageScene, isScene: Boolean) {
+private fun DetailsArt(lookup: PosterTitle?, url: String?, title: String, known: Bitmap?, scene: PageScene, isScene: Boolean) {
     var wide by remember(url) { mutableStateOf(false) }
-    var failed by remember(url) { mutableStateOf(false) }
     val place = if (isScene) Modifier.padding(start = SceneStart, top = 192.mpx).width(380.mpx) else Modifier.padding(start = StageFrame.Nav + 28.mpx, top = StageFrame.HeadTop).width(392.mpx)
     Box(
         place.aspectRatio(if (wide && !isScene) 16f / 9f else 2f / 3f)
@@ -300,18 +303,10 @@ private fun DetailsArt(url: String?, title: String, known: Bitmap?, scene: PageS
             .then(if (isScene) Modifier.background(StageColors.Raised) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        if (known != null) {
-            Image(remember(known) { known.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        } else if (url.isNullOrBlank() || failed) {
-            TitleCover(title)
-        }
-        if (!url.isNullOrBlank()) {
-            AsyncImage(
-                model = url, contentDescription = null, contentScale = ContentScale.Crop,
-                onSuccess = { wide = it.painter.intrinsicSize.run { width > height } },
-                onError = { failed = true },
-                modifier = Modifier.fillMaxSize(),
-            )
+        PosterImage(url, lookup, Modifier.fillMaxSize(), onSuccess = { wide = it.isWide }) {
+            if (known != null) {
+                Image(remember(known) { known.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else TitleCover(title)
         }
     }
 }
@@ -329,6 +324,8 @@ private fun LateCast(cast: List<tv.own.owntv.core.metadata.CastMember>, scene: P
         CastGrid(cast)
     }
 }
+
+private val AsyncImagePainter.State.Success.isWide: Boolean get() = painter.intrinsicSize.run { width > height }
 
 /** A label above a part of the page ("Cast"). */
 @Composable
