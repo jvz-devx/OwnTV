@@ -611,9 +611,11 @@ internal class SilkRibbon(val id: Int) {
             nx /= nl
             ny /= nl
 
-            val u = i * 0.052f - time * 0.33f + id * 7.1f
-            var windForce = (260f * wind.n2(u, time * 0.21f) + 130f * gusts.n1(i * 0.13f + time * 0.8f)) * free * (1f + fast) * calm
-            var tw = 1.2f * twist.n2(i * 0.05f - time * 0.24f, time * 0.17f) + 0.5f * twirl.n1(i * 0.11f - time * 0.62f)
+            val u = i * 0.052f - time * 0.48f + id * 7.1f
+            val swell = wind.n2(u, time * 0.27f)
+            val fold = swell * m[i]
+            var windForce = ((260f + 180f * m[i]) * swell + 130f * gusts.n1(i * 0.13f + time * 0.8f)) * free * (1f + fast) * calm
+            var tw = 1.6f * fold + 1.2f * twist.n2(i * 0.05f - time * 0.24f, time * 0.17f) + 0.5f * twirl.n1(i * 0.11f - time * 0.62f)
             if (gust) {
                 var pl = 0f
                 for (p in 0 until 3) {
@@ -671,9 +673,9 @@ internal class SilkRibbon(val id: Int) {
                 } else if (h0 > 0f && mi < 1f) {
                     toW *= 1f + (0.42f - 1f) * (smooth(470f, 700f, y[i]) * (1f - mi))
                 }
-                if (gone) toW *= 0.3f
+                if (gone) toW *= 0.55f + 0.45f * light
             }
-            wt[i] = toW
+            wt[i] = toW * (1f + 0.13f * fold)
             val swTarget = sweep * smooth(600f, 7000f, hypot(gvxNow, gvyNow)) + (r?.sw ?: 0.1f)
             be[i] += (swTarget - be[i]) * min(1f, dt * 9f)
         }
@@ -841,32 +843,32 @@ internal class SilkState {
 
     val restHome = SilkRestPose(
         id = REST_HOME,
-        ctrl = floatArrayOf(2060f, 770f, 1920f, 640f, 1850f, 578f, 1690f, 462f, 1500f, 372f, 1350f, 300f, 1240f, 205f, 1165f, 95f, 1100f, -20f, 1030f, -180f),
-        width = 300f, side = -1f, sw = 0.10f,
+        ctrl = floatArrayOf(2060f, 770f, 1920f, 640f, 1820f, 562f, 1610f, 456f, 1390f, 392f, 1210f, 318f, 1090f, 226f, 1000f, 104f, 935f, -20f, 880f, -180f),
+        width = 372f, side = -1f, sw = 0.10f,
         turnFn = { q -> 0.34f + 0.62f * sin(q * 5.2f + 0.5f) },
         profFn = { q -> 0.55f + 0.45f * sin(PI.toFloat() * (q * 1.05f).coerceIn(0f, 1f)) },
         tx = tmpTx, ty = tmpTy, cx = tmpCx, cy = tmpCy,
     )
     val restList = SilkRestPose(
         id = REST_LIST,
-        ctrl = floatArrayOf(1552f, 1066f, 1690f, 1058f, 1802f, 1012f, 1868f, 926f, 1898f, 810f, 1909f, 660f, 1913f, 500f, 1916f, 330f, 1922f, 150f, 1936f, -60f),
-        width = 215f, side = 1f, sw = 0.12f,
+        ctrl = floatArrayOf(1180f, 1080f, 1390f, 1026f, 1550f, 952f, 1660f, 838f, 1710f, 706f, 1720f, 562f, 1702f, 418f, 1716f, 270f, 1790f, 116f, 1920f, -60f),
+        width = 340f, side = 1f, sw = 0.12f,
         turnFn = { q -> 0.30f + 0.42f * sin(q * 5f + 2.6f) },
-        profFn = { q -> 0.16f + 0.94f * exp(-((q - 0.52f) / 0.24f).let { it * it }) },
+        profFn = { q -> 0.28f + 0.82f * exp(-((q - 0.46f) / 0.32f).let { it * it }) },
         tx = tmpTx, ty = tmpTy, cx = tmpCx, cy = tmpCy,
     )
     val restLive = SilkRestPose(
         id = REST_LIVE,
-        ctrl = floatArrayOf(1868f, 120f, 1896f, 250f, 1905f, 420f, 1899f, 570f, 1868f, 706f, 1772f, 826f, 1600f, 884f, 1400f, 873f, 1210f, 816f, 1046f, 742f),
-        width = 236f, side = 1f, sw = 0.12f,
+        ctrl = floatArrayOf(1868f, 120f, 1896f, 250f, 1880f, 412f, 1810f, 565f, 1670f, 690f, 1480f, 752f, 1280f, 742f, 1090f, 670f, 910f, 612f, 740f, 630f),
+        width = 314f, side = 1f, sw = 0.12f,
         turnFn = { q -> 0.22f + 0.46f * sin(q * 5f + 0.4f) },
-        profFn = { q -> 0.20f + 0.92f * exp(-((q - 0.50f) / (if (q < 0.5f) 0.23f else 0.105f)).let { it * it }) },
+        profFn = { q -> 0.24f + 0.86f * exp(-((q - 0.57f) / 0.30f).let { it * it }) },
         tx = tmpTx, ty = tmpTy, cx = tmpCx, cy = tmpCy,
     )
     val restFilm = SilkRestPose(
         id = REST_FILM,
-        ctrl = floatArrayOf(1756f, 1160f, 1842f, 1085f, 1888f, 985f, 1904f, 860f, 1906f, 730f, 1896f, 600f, 1874f, 470f, 1836f, 350f, 1780f, 240f, 1706f, 150f),
-        width = 236f, side = 1f, sw = 0.10f,
+        ctrl = floatArrayOf(1756f, 1160f, 1842f, 1085f, 1888f, 985f, 1850f, 860f, 1790f, 730f, 1740f, 600f, 1720f, 470f, 1690f, 350f, 1610f, 230f, 1460f, 128f),
+        width = 294f, side = 1f, sw = 0.10f,
         turnFn = { q -> 0.24f + 0.46f * sin(q * 6.2f + 1.4f) },
         profFn = { q -> 0.13f + 0.90f * exp(-((q - 0.69f) / 0.25f).let { it * it }) },
         tx = tmpTx, ty = tmpTy, cx = tmpCx, cy = tmpCy,
@@ -1053,7 +1055,7 @@ internal class SilkState {
             to.screen == LookScreen.DETAILS && prevScreen != LookScreen.DETAILS -> {
                 eventType = EVENT_FILM
                 eventDir = 1
-                leaveOthers(null, 36f)
+                leaveOthers(null, 10f)
                 val r = freeRibbon().zero()
                 loadPoints(FLY_FILM, seed * 40f, 18f, 2, 7)
                 r.line.make(tmpCx, tmpCy, FLY_FILM.size / 2, 40, tmpTx, tmpTy)
@@ -1088,8 +1090,8 @@ internal class SilkState {
             prevScreen == LookScreen.DETAILS && to.screen != LookScreen.DETAILS -> {
                 eventType = EVENT_FILM_BACK
                 eventDir = -1
-                val canReel = cur.on && cur.rest === restFilm && destPose === restList
-                leaveOthers(if (canReel) cur else null, 36f)
+                val canReel = cur.isShown() && cur.s > 420f && cur.rest === restFilm && destPose === restList
+                leaveOthers(if (canReel) cur else null, 10f)
                 if (canReel) {
                     goHome(cur, seed)
                 } else {
@@ -1101,7 +1103,7 @@ internal class SilkState {
                 val dir = if (from == null) 1 else to.place.compareTo(from.place)
                 val down = dir >= 0
                 eventDir = if (down) 1 else -1
-                leaveOthers(null, 36f)
+                leaveOthers(null, 10f)
                 launchPageFlight(down = down, originY = eventOriginY, destPose = destPose, seed = seed)
             }
         }
@@ -1168,7 +1170,7 @@ internal class SilkState {
         r.rev = rev
         r.s = 2f
         r.sT = 0f
-        r.delay = 0.075f
+        r.delay = 0.045f
         if (down) {
             r.v = 10600f
             r.g = 66000f
@@ -1181,7 +1183,7 @@ internal class SilkState {
             r.len = 1220f
             r.wf = 400f + 40f * seed
             r.qb = 0.26f
-            r.land = 0.41f
+            r.land = 0.39f + 0.025f * seed
             r.open = 430f
         } else {
             r.v = 5600f
@@ -1195,7 +1197,7 @@ internal class SilkState {
             r.wf = 430f + 40f * seed
             r.qb = 0.20f
             r.tf = 0.28f
-            r.land = 0.25f
+            r.land = 0.34f + 0.025f * seed
             r.open = 460f
         }
         r.start()
@@ -1272,8 +1274,9 @@ internal class SilkState {
             r.ty[idx] = r.line.gy
             r.tvx[idx] = 0f
             r.tvy[idx] = 0f
-            r.vx[idx] = 0f
-            r.vy[idx] = 0f
+            // reverseChain kept the cloth velocity. Only the spline reference changed.
+            r.vx[idx] *= 0.75f
+            r.vy[idx] *= 0.75f
         }
     }
 
@@ -1334,9 +1337,9 @@ internal class SilkState {
 
         val calmIdx = calmIndexOf(activeScreen, activeIsGuide)
         val ck = 1f - exp(-dt * (if (since < 0.3f) 26f else 7f))
-        val calmEnable = since > 0.30f || eventType == EVENT_NONE
+        // Crossfade masks without exposing both pages at full brightness.
         for (i in 0 until 4) {
-            val goal = if (i == calmIdx && calmEnable) 1f else 0f
+            val goal = if (i == calmIdx) 1f else 0f
             calmWeights[i] += (goal - calmWeights[i]) * ck
         }
 
@@ -1601,8 +1604,8 @@ internal class SilkState {
             1878f, 520f, 1901f, 700f, 1904f, 850f, 1888f, 985f, 1842f, 1085f, 1756f, 1160f,
         )
         private val FLY_HOME = floatArrayOf(
-            1530f, 84f, 1340f, 112f, 1160f, 206f, 1006f, 350f, 976f, 520f, 990f, 720f,
-            1030f, 890f, 1130f, 1012f, 1290f, 1060f, 1450f, 1069f, 1620f, 1058f, 1770f, 1014f, 1860f, 930f,
+            1340f, 82f, 1210f, 114f, 1090f, 206f, 1006f, 350f, 976f, 520f, 990f, 720f,
+            1020f, 880f, 1100f, 1000f, 1210f, 1040f, 1350f, 1026f, 1490f, 978f, 1590f, 910f, 1660f, 838f,
         )
 
         // Flat (x, y, w, h, strength, softEdge) tuples for each calm mask channel (Home, Lists, Live, Film).
@@ -1614,7 +1617,7 @@ internal class SilkState {
                 630f, 985f, 360f, 56f, 0.85f, 95f,
             ),
             floatArrayOf(
-                630f, 488f, 1240f, 72f, 0.80f, 95f,
+                630f, 370f, 1240f, 190f, 0.80f, 95f,
                 630f, 905f, 1250f, 74f, 0.86f, 95f,
                 630f, 985f, 600f, 56f, 0.95f, 95f,
                 630f, 40f, 1240f, 100f, 0.75f, 95f,
@@ -1622,7 +1625,7 @@ internal class SilkState {
             floatArrayOf(
                 1486f, 362f, 376f, 340f, 0.93f, 95f,
                 630f, 1000f, 890f, 40f, 0.95f, 45f,
-                630f, 140f, 830f, 330f, 0.85f, 95f,
+                630f, 140f, 830f, 375f, 0.85f, 95f,
                 630f, 40f, 1240f, 66f, 0.75f, 95f,
             ),
             floatArrayOf(

@@ -155,6 +155,7 @@ internal class FlowCore {
     private var busy = false
     private var slip = 0f
     private var rush = 0f
+    private var frontEdge = 0f
     private var u0 = 0f
     private var len = 2400f
     private var dim = 1f
@@ -381,10 +382,17 @@ internal class FlowCore {
                 far[0] += dx; far[1] += dy; far[2] += dx; far[3] += dy
             }
         }
-        nearV.fill(0f)
-        farV.fill(0f)
+        // Keep a bounded fraction of the interrupted path's momentum. Widths, masks
+        // and light levels belong to the new scene and must never overshoot with it.
+        val redirect = run >= 0f
+        for (i in 0 until 8) {
+            nearV[i] = if (redirect) nearV[i].coerceIn(-1800f, 1800f) * 0.32f else 0f
+            farV[i] = if (redirect) farV[i].coerceIn(-1800f, 1800f) * 0.32f else 0f
+        }
+        nearV.fill(0f, 8)
+        farV.fill(0f, 8)
         nearV[I_WHIRL] = spec.whirl
-        wait = spec.wait
+        wait = if (redirect) 0f else spec.wait
         since = 0f
         ebb = 1
         run = 0f
@@ -395,7 +403,7 @@ internal class FlowCore {
         len = trace(near)
         frontU[0] = u0
         frontU[4] = spec.rag * (1f + j(0.25f))
-        frontU[5] = spec.edge * (1f + j(0.2f))
+        frontEdge = spec.edge * (1f + j(0.2f))
         frontU[7] = spec.tail
         frontU[9] = spec.stay
         frontU[10] = spec.calm
@@ -483,7 +491,7 @@ internal class FlowCore {
         frontU[1] = len
         frontU[2] = max(0f, d + (u0 - frontU[0]) * len)
         frontU[3] = max(0f, d - g.hold) * g.back
-        frontU[5] = min(frontU[5], 60f + d * 0.5f + 400f * smooth(0.1f, 0.2f, t))
+        frontU[5] = min(frontEdge, 60f + d * 0.5f + 400f * smooth(0.1f, 0.2f, t))
         frontU[6] = g.head * (1f - smooth(0.30f, 0.72f, t))
         frontU[8] = g.glow * (1f - smooth(0.30f, 0.66f, t))
         frontU[11] = smooth(g.clear0, g.clear1, t)
@@ -505,7 +513,7 @@ internal class FlowCore {
         val dt = dtRaw.coerceIn(0f, 0.05f)
         if (dt <= 0f) return
         since = min(since + dt, 100f)
-        if (ebb > 0 && since > (if (ebb > 1) 0.24f else 0.26f)) ebb = 0
+        if (ebb > 0 && since > (if (ebb > 1) 0.24f else OLD_0 + OLD_1 + inv)) ebb = 0
         if (run >= 0f) {
             run += dt
             updateFront(wallX)
@@ -680,12 +688,20 @@ internal class FlowCore {
         // A shared 36-second cycle keeps both ends of a strand in step. The transition shader
         // interpolates these angles, so oscillate them without wrapping across a full turn.
         val cycle = waveTime * (TAU / 36f)
+        // Let the two interior controls roll past each other without moving the endpoints.
+        val roll = sin(5f * cycle)
+        val echo = sin(4f * cycle)
+
         fun sway(index: Int, delta: Float) {
             seen[index] += delta
             seenF[index] += delta
         }
-        sway(13, 1.05f * sin(4f * cycle))
-        sway(15, 0.9f * sin(5f * cycle))
+        sway(3, 18f * roll + 13f * echo)
+        sway(5, 13f * echo - 18f * roll)
+        sway(2, 9f * echo)
+        sway(4, -12f * roll)
+        sway(13, 1.05f * echo)
+        sway(15, 0.9f * roll)
         sway(17, -0.75f * sin(6f * cycle))
         sway(19, 0.6f * sin(7f * cycle))
         seen[11] += 0.02f * s(83f, 0.3f); seenF[11] += 0.02f * s(83f, 0.3f)
@@ -887,7 +903,7 @@ internal class FlowCore {
         const val SUB_FULL = 3
         const val SUB_LIGHT = 2
         const val OLD_0 = 0.05f
-        const val OLD_1 = 0.05f
+        const val OLD_1 = 0.15f
         const val REST_PHASE = 0.15f
         const val TAU = (2.0 * PI).toFloat()
         private const val RAD = (PI / 180.0).toFloat()
@@ -999,31 +1015,31 @@ internal class FlowCore {
         )
 
         private val KIND_DOWN = KindSpec(
-            root = true, fan = floatArrayOf(300f, 120f, 1500f, 0.10f), side0 = 420f, side1 = 900f, late = 420f,
-            first = 160f, v = 7600f, slow = 0.06f, back = 0.1f, rag = 0.42f, edge = 240f, head = 1.0f, tail = 520f,
+            root = true, fan = floatArrayOf(480f, 320f, 1500f, 0.10f), side0 = 420f, side1 = 900f, late = 420f,
+            first = 160f, v = 5200f, slow = 0.06f, back = 0.1f, rag = 0.42f, edge = 240f, head = 1.0f, tail = 520f,
             glow = 1f, stay = 900f, wait = 0.10f, field = 9.2f, light = 7.4f, far = 0.84f, turn = 0.07f,
-            fin0 = 0.24f, fin1 = 0.70f, clear0 = 0.18f, clear1 = 0.31f, calm = 330f, gain = 1.35f, lines = 1f,
+            fin0 = 0.32f, fin1 = 0.82f, clear0 = 0.18f, clear1 = 0.31f, calm = 330f, gain = 1.35f, lines = 1f,
             whirl = 0f, wall = 1,
         )
         private val KIND_UP = KindSpec(
-            root = true, fan = floatArrayOf(260f, 105f, 1400f, 0.15f), side0 = 420f, side1 = 520f, late = 360f,
-            first = 200f, v = 7600f, slow = 0.04f, back = 0.1f, rag = 0.62f, edge = 280f, head = 0.9f, tail = 440f,
+            root = true, fan = floatArrayOf(460f, 300f, 1400f, 0.15f), side0 = 420f, side1 = 520f, late = 360f,
+            first = 200f, v = 5400f, slow = 0.04f, back = 0.1f, rag = 0.62f, edge = 280f, head = 0.9f, tail = 440f,
             glow = 1f, stay = 860f, wait = 0.12f, field = 9.6f, light = 7.8f, far = 0.84f, turn = 0.12f,
-            fin0 = 0.30f, fin1 = 0.75f, clear0 = 0.13f, clear1 = 0.265f, calm = 300f, gain = 1.3f, lines = 0.85f,
+            fin0 = 0.34f, fin1 = 0.85f, clear0 = 0.13f, clear1 = 0.265f, calm = 300f, gain = 1.3f, lines = 0.85f,
             whirl = 0f, wall = 1,
         )
         private val KIND_OPEN = KindSpec(
             root = false, fan = floatArrayOf(1500f, 1080f, 1400f, 0.5f), side0 = 430f, side1 = 90f, late = 170f,
-            first = 40f, v = 6500f, slow = 0.04f, back = 0.85f, rag = 0.60f, edge = 300f, head = 0.85f, tail = 380f,
+            first = 40f, v = 4800f, slow = 0.04f, back = 0.85f, rag = 0.60f, edge = 300f, head = 0.85f, tail = 380f,
             glow = 1f, stay = 760f, wait = 0.16f, field = 8.2f, light = 7.0f, far = 0.86f, turn = 0.055f,
-            fin0 = 0.24f, fin1 = 0.70f, clear0 = 0.13f, clear1 = 0.265f, calm = 300f, gain = 1.35f, lines = 1.1f,
+            fin0 = 0.31f, fin1 = 0.80f, clear0 = 0.13f, clear1 = 0.265f, calm = 300f, gain = 1.35f, lines = 1.1f,
             whirl = 4f, wall = 0, hold = 420f, line = -0.11f, tide = 700f, gate = floatArrayOf(260f, 620f),
         )
         private val KIND_BACK = KindSpec(
             root = false, fan = floatArrayOf(1200f, 840f, 1100f, 0.42f), side0 = 430f, side1 = 120f, late = 200f,
-            first = 200f, v = 6200f, slow = 0.04f, back = 0.95f, rag = 0.40f, edge = 240f, head = 0.8f, tail = 380f,
+            first = 200f, v = 4600f, slow = 0.04f, back = 0.95f, rag = 0.40f, edge = 240f, head = 0.8f, tail = 380f,
             glow = 1f, stay = 700f, wait = 0.15f, field = 9.0f, light = 7.8f, far = 0.84f, turn = 0.07f,
-            fin0 = 0.11f, fin1 = 0.50f, clear0 = 0.17f, clear1 = 0.30f, calm = 320f, gain = 1.3f, lines = 1f,
+            fin0 = 0.26f, fin1 = 0.76f, clear0 = 0.17f, clear1 = 0.30f, calm = 320f, gain = 1.3f, lines = 1f,
             whirl = -4f, wall = 2, hold = 200f, line = -0.15f, two = -0.09f, tide = 90f, gate = floatArrayOf(260f, 620f),
         )
         private val KIND_DRIFT = KindSpec(
@@ -1132,33 +1148,33 @@ internal class FlowCore {
         )
 
         private val LIST_BASE = FormSpec(
-            path = floatArrayOf(300f, 1010f, 1720f, 1170f, 2070f, 1230f, 1880f, -120f),
-            width = floatArrayOf(300f, 200f, 260f, 0.60f),
-            sway = floatArrayOf(8f, 0.4f),
+            path = floatArrayOf(300f, 965f, 1580f, 1120f, 1980f, 1090f, 1860f, -120f),
+            width = floatArrayOf(440f, 340f, 400f, 0.60f),
+            sway = floatArrayOf(20f, 0.4f),
             bends = floatArrayOf(0.40f, 0.3f, 0.24f, 1.7f, 0.12f, 0.5f),
             waves = floatArrayOf(16f, 20f, 760f, 0.3f, 10f, 80f, 420f, 1.0f),
             part = floatArrayOf(0f, 0.5f, 0.2f, 0f),
             lanes = floatArrayOf(0.10f, 0.03f, -0.16f, 0.02f),
-            light = floatArrayOf(1290f, 1064f, 760f, 66f, 0f, 1f, 1890f, 740f, 66f, 600f, 0f, 1f, 1780f, 1016f, 260f, 124f, -24f, 1f),
+            light = floatArrayOf(1290f, 1024f, 760f, 118f, 0f, 1f, 1870f, 740f, 106f, 600f, 0f, 1f, 1780f, 1016f, 260f, 124f, -24f, 1f),
             two = floatArrayOf(-0.10f, 0.12f), gain = 2.9f,
         )
         private val LIST_FORMS = arrayOf(
             FormSpec(
-                path = floatArrayOf(430f, 1010f, 980f, 1190f, 1560f, 960f, 2180f, 1090f),
-                width = floatArrayOf(400f, 200f, 420f, 0.56f),
+                path = floatArrayOf(430f, 940f, 980f, 1140f, 1630f, 1010f, 2100f, 800f),
+                width = floatArrayOf(500f, 350f, 500f, 0.56f),
                 sway = LIST_BASE.sway,
                 bends = floatArrayOf(0.42f, 2.8f, 0.24f, 0.2f, 0.12f, 3.0f),
                 waves = LIST_BASE.waves, part = LIST_BASE.part, lanes = LIST_BASE.lanes,
-                light = floatArrayOf(1250f, 1066f, 620f, 60f, 0f, 1f, 1780f, 1030f, 270f, 100f, -4f, 1f, 1900f, 850f, 50f, 230f, 0f, 0.8f),
+                light = floatArrayOf(1250f, 1020f, 650f, 112f, 0f, 1f, 1780f, 970f, 270f, 140f, -4f, 1f, 1900f, 850f, 50f, 230f, 0f, 0.8f),
                 two = floatArrayOf(0.08f, 0.13f), gain = 2.9f,
             ),
             FormSpec(
-                path = floatArrayOf(1000f, 1250f, 1700f, 1080f, 1900f, 1010f, 1900f, -160f),
-                width = floatArrayOf(560f, 230f, 300f, 0.46f),
+                path = floatArrayOf(760f, 1080f, 1670f, 990f, 1900f, 1050f, 1860f, -160f),
+                width = floatArrayOf(560f, 360f, 420f, 0.46f),
                 sway = LIST_BASE.sway,
                 bends = floatArrayOf(0.40f, 4.6f, 0.24f, 1.1f, 0.12f, 2.2f),
                 waves = LIST_BASE.waves, part = LIST_BASE.part, lanes = LIST_BASE.lanes,
-                light = floatArrayOf(1760f, 1034f, 320f, 104f, -14f, 1f, 1888f, 640f, 58f, 560f, 0f, 1f, 1360f, 1070f, 380f, 54f, 0f, 0.9f),
+                light = floatArrayOf(1760f, 1034f, 320f, 104f, -14f, 1f, 1868f, 640f, 104f, 560f, 0f, 1f, 1360f, 1024f, 500f, 110f, 0f, 0.9f),
                 two = floatArrayOf(0.02f, 0.12f), gain = 2.9f,
             ),
         )

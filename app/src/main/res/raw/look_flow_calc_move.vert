@@ -84,7 +84,9 @@ void main() {
     if (old) {
         B = 18;
         float w = K.y > 1.5 ? 0.0 : clamp(K.x / T1, 0.0, 1.0);
-        w = w * w * (1.6 - 0.75 * w);
+        // Preserve the outgoing arc while the new fan opens. Opposing tangents
+        // can cancel if we morph the old path halfway into the new one.
+        w = w * w * (0.90 - 0.60 * w);
         for (int i = 0; i < 6; i++) G[i] = mix(O[i], G[i], w);
     }
 

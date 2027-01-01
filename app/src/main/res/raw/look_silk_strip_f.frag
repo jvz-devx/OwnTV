@@ -93,11 +93,11 @@ void main() {
         (pow(s2, 8.0) * wt.x + pow(s2, 40.0) * wt.y) * (0.58 - 0.47 * run);
     float rim = pow(1.0 - nn.z, 2.5) * 0.20;
 
-    float t = 0.07 + ((0.40 * d * d + 0.05) * wt.z + sheen * (0.62 + br.x * 0.55)) * mix(0.3, 1.0, val) + rim;
+    float t = 0.07 + ((0.46 * d * d + 0.07) * wt.z + sheen * (0.74 + br.x * 0.48)) * mix(0.3, 1.0, val) + rim;
     t = 0.92 * (1.0 - exp(-t * 1.18));
     t *= lum;
     float far = smoothstep(-1.0, mix(-0.55, -0.12, open), v);
-    t *= mix(1.0, 0.45 + 0.55 * far, open);
+    t *= mix(1.0, 0.58 + 0.42 * far, open);
 
     vec3 c = lutc(t, b.z);
     c += sh * sheen;
